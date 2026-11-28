@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.0.21
+
+- Converting between Redshift and Karma makes one image node for a texture that feeds several inputs, and wires each input from the output it comes from. An alpha wired to opacity stays the alpha.
+- Converting from Karma takes the surface wired to the material's output. From a Collect, a conversion takes the shader made for the renderer it converts from, not a USD Preview Surface wired beside it.
+- A converted metal keeps its roughness, weight, thin film and normal.
+- A Redshift OpenPBR material converts to Karma as an OpenPBR surface.
+- A converted Redshift copy with only its displacement wired is reported as rendering black.
+- Importing a `.mtlx` file wires each connection from the output it names, and reads inputs set on a node graph's interface.
+- Swap Material changes the material where it is bound. For a prim in a Collection Based assignment, every prim in that collection changes and nothing outside it does. A binding made for Full Render can be swapped too.
+- Save saves the nodes it was opened with. A node deleted while the Save window is open is named in the status line and is not saved.
+- Dropping nodes on the Amaze pane leaves your network selection as it was.
+- A Node tile dropped into a network that refuses it shows the miss indicator.
+- Convert to Redshift is offered on materials only, not on an object subnet that holds a material network.
+- Going back to a section selects the category you had, also when two categories share a name.
+- Online: choosing a category scrolls the grid to the top. Refresh during the first listing starts a new listing.
+- A thumbnail render ends when husk exits, also when a process husk started keeps running.
+- Geometry Style in Preferences lists the flipbook's own shading choices. A Geometry Style chosen in an earlier Amaze, other than Hidden Line Ghost, is used as Hidden Line Ghost.
+
 ## 2.0.20
 
 - An icon in a menu is drawn in the colour of its name, so it turns dark on the row under the pointer and grey on a greyed row.
