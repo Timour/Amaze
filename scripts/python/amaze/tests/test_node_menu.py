@@ -140,6 +140,10 @@ class ConvertTest(_Menu):
         with test_support.plugins_loaded():
             self.assertFalse(_offered("amazeConvertToRedshift", source), "offered with no plugin")
         self.assertFalse(_offered("amazeConvertToRedshift", hou.node("/obj")), "offered on no material")
+        holder = hou.node("/obj").createNode("subnet", "nm20_objects")
+        self.addCleanup(test_support.drop_node, holder)
+        self.material("nm20_inside", holder.createNode("matnet"))
+        self.assertFalse(_offered("amazeConvertToRedshift", holder), "an object subnet read as a material")
 
     def test_nm21_convert_builds_the_copy_beside_the_source(self):
         source = self.material("nm21")
@@ -216,6 +220,15 @@ class ConvertTest(_Menu):
         self.assertEqual([messages.PANEL_NOT_OPEN % branding.APP_NAME],
                          [text for text, _details in self.said])
         self.assertEqual([other], list(hou.selectedNodes()))
+        saved = []
+        renamed = types.SimpleNamespace(    # an Amaze pane whose tab the user renamed
+            type=lambda: hou.paneTabType.PythonPanel, label=lambda: "Library",
+            activeInterface=lambda: types.SimpleNamespace(name=lambda: branding.APP_NAME),
+            activeInterfaceRootWidget=lambda: types.SimpleNamespace(pane=types.SimpleNamespace(
+                saving=types.SimpleNamespace(save_from_node=saved.append))))
+        with mock.patch.object(hou.ui, "paneTabs", lambda: (renamed,)):
+            rc_calls.save(source)
+        self.assertEqual([source], saved, "the pane was looked for by its tab's label")
 
 
 if __name__ == "__main__":

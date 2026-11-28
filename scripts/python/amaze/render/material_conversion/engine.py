@@ -115,20 +115,36 @@ def convert(container, source, target, parent, name, report=None) -> Converted:
         report.skip(reason)
         return Converted(None, None, False, report)
     reading, writing, intermediate = api(source), api(target), apis()[INTERMEDIATE]
-    if reading is intermediate:
-        made = writing.from_materialx(container, parent, name, report)
-    else:
+
+    def read_into_materialx():
         built = intermediate.build(parent, name, lambda builder: reading.to_materialx(
             container, builder, report))
-        made = Converted(built[0], built[1], built[2], report)
-        if writing is not intermediate and made.shader is not None:
-            middle = made.builder
-            made = writing.from_materialx(middle, parent, name, report)
-            with hou.undos.disabler():
-                middle.destroy()    # the MaterialX step is scaffolding
-            if made.builder is not None:
-                made.builder.setName(wording.sanitize_usd_path(name) or "material",
-                                     unique_name=True)
+        return Converted(built[0], built[1], built[2], report)
+
+    if writing is intermediate:
+        return _said_unwired(read_into_materialx(), report)
+    with hou.undos.disabler():    # the MaterialX step is scaffolding: a copy the writers start from
+        if reading is intermediate:
+            middle, read = hou.copyNodesTo((container,), parent)[0], True
+        else:
+            built = read_into_materialx()
+            middle, read = built.builder, built.shader is not None
+    try:
+        if not read:
+            return Converted(None, None, False, report)
+        with hou.undos.disabler():
+            intermediate.for_writers(middle, report)
+        made = writing.from_materialx(middle, parent, name, report)
+    finally:
+        with hou.undos.disabler():
+            middle.destroy()
+    if made.builder is not None:
+        made.builder.setName(wording.sanitize_usd_path(name) or "material", unique_name=True)
+    return _said_unwired(made, report)
+
+
+def _said_unwired(made: Converted, report) -> Converted:
+    """`made`, its report saying it renders black when its surface output is not wired."""
     if made.shader is not None and not made.wired and UNWIRED not in report.skipped:
         report.skip(UNWIRED)
     return made

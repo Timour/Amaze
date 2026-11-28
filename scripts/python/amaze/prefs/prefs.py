@@ -6,6 +6,7 @@ from amaze.core import library_files
 from amaze.core import renderers
 from amaze.helpers import hostos
 from amaze.prefs.persistence import (
+    GEOMETRY_SHADING,
     SHARED_KEYS,
     USER_KEYS,
     _Persistence,
@@ -402,12 +403,12 @@ class Prefs(_Persistence):
 
     @property
     def geometry_shading_mode(self) -> str:
-        """The flipbook ROP's shading token; with the black background, the highest-contrast look."""
+        """The flipbook ROP's shading token as stored; render/thumbs.py reads one it lacks as the default."""
         return self._geometry_shading_mode
 
     @geometry_shading_mode.setter
     def geometry_shading_mode(self, val: str) -> None:
-        self._geometry_shading_mode = str(val or "hiddenlineghost")
+        self._geometry_shading_mode = str(val or GEOMETRY_SHADING)
 
     @property
     def geometry_bg(self) -> str:

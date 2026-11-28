@@ -91,6 +91,8 @@ RENDERER_KEYS = {"_" + r.switch: r.switch_stored for r in renderers.ALL}  # keys
 
 IMG_SUBDIR = "img/"  # with each asset section's folder, what a library needs ▸p/library-creation
 
+GEOMETRY_SHADING = "ghost"  # the flipbook ROP's Hidden Line Ghost token, the geometry pictures' default
+
 _NEVER_SYNCED = object()  # a shared key this session never read from nor wrote to the library: the next push writes it
 
 POINTERS = (  # settings.json's own scalars as (stored key, setter, decode)
@@ -112,8 +114,7 @@ SHARED_KEYS = {  # stored in the library's shared settings: stored key -> (prope
         ("texture_parallel_conversions",
          "_texture_parallel_conversions", 4),
     "geometry_shading_mode":
-        ("geometry_shading_mode", "_geometry_shading_mode",
-         "hiddenlineghost"),
+        ("geometry_shading_mode", "_geometry_shading_mode", GEOMETRY_SHADING),
     "geometry_bg": ("geometry_bg", "_geometry_bg", "black"),
     "path_style": ("path_style", "_path_style", "home"),
 }

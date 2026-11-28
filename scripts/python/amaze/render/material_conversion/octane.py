@@ -7,13 +7,11 @@ import hou
 from amaze.core import debug, renderers
 from amaze.helpers import wording
 from amaze.render import nodes
-from amaze.render.material_conversion import engine, materialx, octane_reader
+from amaze.render.material_conversion import engine, materialx, octane_reader, walker
 
 BUILDER_SHADER = "octane::NT_MAT_STANDARD_SURFACE"    # what Octane's own builder starts with
-SOLARIS_TERMINAL = "octane_material"
 SUBNET_IO = ("subinput", "suboutput")
 PASS_THROUGH = "mtlxdot"
-CONDUCTOR = "mtlxconductor_bsdf"
 SURELY_ADMITTED = "mtlxstandard_surface"    # refused only where the filter cannot answer
 DROPPED = {    # inputs Octane has no place for when it renders MaterialX, by its own log
     "mtlxstandard_surface": ("tangent", "coat_affect_color", "coat_affect_roughness"),
@@ -49,83 +47,10 @@ def mark(builder: hou.Node) -> None:
         debug.event("octane", "tab menu not refreshed", builder=builder.path(), error=str(exc))
 
 
-def find_shader(container: hou.Node):
-    """The surface shader of any of Octane's three containers, or None."""
-    if container.type().name() == renderers.OCTANE.usd_builder:
-        terminal = next((c for c in container.children()
-                         if c.type().name() == SOLARIS_TERMINAL), None)
-        return terminal.input(0) if terminal is not None else None
-    return materialx.terminal_feed(container, "surface")
-
-
-def _fed_by(node: hou.Node, name: str = "in") -> tuple:
-    """(node, output index) on `node`'s input `name`, or (None, 0)."""
-    index = node.inputIndex(name)
-    for conn in node.inputConnections():
-        if conn.inputIndex() == index:
-            return conn.inputNode(), conn.outputIndex()
-    return None, 0
-
-
-def _consumers(node: hou.Node) -> list:
-    """(consumer, input index) for each wire leaving `node`; a network dot is a consumer too."""
-    return [(conn.outputItem(), conn.inputIndex()) for conn in node.outputConnections()]
-
-
-def _rewire(node: hou.Node, source, index: int) -> None:
-    """Every wire leaving `node` fed instead from `source`'s output `index`; None cuts them."""
-    for consumer, slot in _consumers(node):
-        try:
-            if isinstance(consumer, hou.NetworkDot):
-                consumer.setInput(source, index)
-            elif consumer is not None:
-                consumer.setInput(slot, source, index)
-        except hou.Error as exc:    # InvalidInput is a sibling ▸r/hou-errors
-            debug.event("octane", "wire not carried", node=node.path(), error=str(exc))
-
-
-def _metal(conductor: hou.Node, report) -> None:
-    """A measured metal as a metalness-1 Standard Surface coloured by its head-on reflectance."""
-    metal = conductor.parent().createNode("mtlxstandard_surface")
-    metal.setName(wording.sanitize_usd_path(conductor.name()) + "_metal", unique_name=True)
-    metal.setPosition(conductor.position())
-    metal.parmTuple("base_color").set(tuple(
-        materialx.normal_incidence_reflectance(float(n), float(k)) for n, k in zip(
-            conductor.parmTuple("ior").eval(), conductor.parmTuple("extinction").eval())))
-    metal.parm("base").set(conductor.parm("weight").eval())
-    metal.parm("metalness").set(1.0)
-    metal.parm("specular_roughness").set(conductor.parmTuple("roughness").eval()[0])
-    if conductor.parm("thinfilm_thickness").eval():
-        metal.parm("thin_film_thickness").set(conductor.parm("thinfilm_thickness").eval())
-        metal.parm("thin_film_IOR").set(conductor.parm("thinfilm_ior").eval())
-    normal, index = _fed_by(conductor, "normal")
-    if normal is not None:
-        metal.setInput(metal.inputIndex("normal"), normal, index)
-    for name in ("weight", "ior", "extinction", "roughness", "thinfilm_thickness",
-                 "thinfilm_ior", "tangent"):
-        if _fed_by(conductor, name)[0] is not None:
-            report.skip('"%s" feeds %s on the measured metal "%s", which the rebuilt metal '
-                        "takes as a value" % (_fed_by(conductor, name)[0].name(), name,
-                                              conductor.name()))
-    report.approximate(
-        '"%s": the measured complex index of refraction became a metalness-1 Standard '
-        "Surface with its normal-incidence reflectance as base colour - Octane's builder "
-        "takes no conductor BSDF" % conductor.name())
-    for consumer, _slot in _consumers(conductor):
-        if isinstance(consumer, hou.Node) and consumer.type().name() == "mtlxsurface":
-            for name in ("edf", "opacity"):
-                if _fed_by(consumer, name)[0] is not None:
-                    report.skip('"%s" feeds %s on "%s", which the rebuilt metal does not carry'
-                                % (_fed_by(consumer, name)[0].name(), name, consumer.name()))
-            _rewire(consumer, metal, 0)
-            consumer.destroy()
-    conductor.destroy()
-
-
 def _drop(node: hou.Node, report) -> None:
     """A child Octane's builder refuses, removed and named; what it fed keeps its own value."""
     fed = ['"%s" %s' % (consumer.name(), consumer.inputNames()[slot])
-           for consumer, slot in _consumers(node) if isinstance(consumer, hou.Node)]
+           for consumer, slot in walker.consumers(node) if isinstance(consumer, hou.Node)]
     report.skip('"%s" is a %s, which Octane\'s builder does not take, so it was left out%s' % (
         node.name(), node.type().name(),
         " and %s keeps its own value" % ", ".join(fed) if fed else ""))
@@ -141,21 +66,15 @@ def _node_exists(node: hou.Node) -> bool:
 
 
 def resolve(container: hou.Node, report) -> None:
-    """Each child Octane's builder refuses wired through, rebuilt as a metal, or reported and removed."""
+    """Each child Octane's builder refuses wired through, or reported and removed."""
     if not admitted(SURELY_ADMITTED):
         debug.event("octane", "the builder filter cannot answer here; nothing removed",
                     container=container.path())
         return
-
-    def of_type(*names):
-        return [n for n in container.allSubChildren(recurse_in_locked_nodes=False)
-                if n.type().name().split("::")[0] in names]
-
-    for node in of_type(PASS_THROUGH):
-        _rewire(node, *_fed_by(node))
+    for node in [n for n in container.allSubChildren(recurse_in_locked_nodes=False)
+                 if materialx.kind(n) == PASS_THROUGH]:
+        walker.rewire(node, *walker.feeds(node).get("in", (None, 0)), "octane")
         node.destroy()
-    for node in of_type(CONDUCTOR):
-        _metal(node, report)
     for node in container.allSubChildren(recurse_in_locked_nodes=False):
         if _node_exists(node) and not admitted(node.type().name()):
             _drop(node, report)
@@ -195,7 +114,7 @@ def classic_into(parent: hou.Node, vopnet: hou.Node, name: str = "") -> hou.Node
     """A classic `octane_vopnet` rebuilt inside `parent` into the container a LOP renders."""
     builder = parent.createNode(renderers.OCTANE.usd_builder, name or vopnet.name())    # wired at creation ▸r/octane-builder
     terminal = next(c for c in builder.children()
-                    if c.type().name() == SOLARIS_TERMINAL)
+                    if c.type().name() == nodes.OCTANE_TERMINAL)
     stock = [c for c in builder.children()
              if c != terminal and c.type().name() not in SUBNET_IO]
     items = [item for item in vopnet.allItems()    # dots too, or wires through them break
@@ -245,7 +164,7 @@ class OctaneAPI(engine.RendererAPI):
         return made
 
     def to_materialx(self, container, builder, report):
-        return octane_reader.to_materialx(find_shader(container), builder, report)
+        return octane_reader.to_materialx(nodes.terminal_feed(container), builder, report)
 
     def from_materialx(self, container, parent, name, report):
         copy = hou.copyNodesTo((container,), parent)[0]
@@ -253,10 +172,9 @@ class OctaneAPI(engine.RendererAPI):
         resolve(copy, report)
         report_ignored(copy, report)
         mark(copy)
-        shader = materialx.terminal_feed(copy) or materialx.find_shader(copy)
-        if shader is None:
-            report.skip("no MaterialX surface shader found inside the saved network")
-        return engine.Converted(copy, shader, nodes.surface_terminal_wired(copy), report)
+        fed = materialx.surface(copy, report)
+        return engine.Converted(copy, fed[0] if fed else None,
+                                nodes.surface_terminal_wired(copy), report)
 
     def for_solaris(self, container):
         return upgrade_to_solaris_builder(container)

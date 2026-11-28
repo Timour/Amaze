@@ -298,6 +298,18 @@ class SavingTest(unittest.TestCase):
             [key.value() for key in again.parm("specular_IOR").keyframes()],
             loaded.parm("control1").eval(), nodes.surface_terminal_wired(loaded)))
         self.assertAlmostEqual(0.5, again.parm("specular_roughness").eval())
+        with hou.undos.disabler():    # a loose surface whose collect also takes a displacement
+            loose = hou.node("/mat").createNode("mtlxstandard_surface", "sl_loose")
+            collect = hou.node("/mat").createNode("collect", "sl_collect")
+            collect.setInput(0, loose)
+            collect.setInput(1, hou.node("/mat").createNode("mtlxdisplacement", "sl_height"))
+        for made in [loose] + list(collect.inputs()[1:]) + [collect]:
+            self.addCleanup(test_support.drop_node, made)
+        self.node = loose
+        self.add()
+        loaded = self.imported(target="mat")
+        self.assertIn("mtlxdisplacement", [child.type().name() for child in loaded.children()],
+                      "the displacement branch was not saved")
 
     def test_sl21_a_node_setup_loads_back_with_its_notes_boxes_and_dots(self):
         model = cop_library.CopLibrary(preferences=self.prefs)

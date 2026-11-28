@@ -82,8 +82,10 @@ def _find_panel():
     ui = getattr(hou, "ui", None)
     if ui is None:
         return None
-    found = next((pane_tab for pane_tab in ui.paneTabs()
-                  if pane_tab.type() == hou.paneTabType.PythonPanel and pane_tab.label() == branding.APP_NAME), None)
+    found = next((pane_tab for pane_tab in ui.paneTabs()    # by its interface: a tab's label can be renamed
+                  if pane_tab.type() == hou.paneTabType.PythonPanel
+                  and pane_tab.activeInterface() is not None
+                  and pane_tab.activeInterface().name() == branding.APP_NAME), None)
     panel = found.activeInterfaceRootWidget() if found is not None else None
     if not panel:
         ui.displayMessage(

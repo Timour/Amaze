@@ -294,14 +294,17 @@ class PicturesTest(_Library):
     def test_tp12_no_render_process_outlives_houdini_or_its_cancel(self):
         deaf = ("import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
                 "print('ready', flush=True)\ntime.sleep(60)\n")
+        held = ("import subprocess, sys\nprint('ready', flush=True)\n"    # its child keeps the pipe
+                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(15)'])\n")
         with mock.patch.object(husk_job, "KILL_AFTER", 1.0):
-            for how in ("cancel", "silent", "quit"):
+            for how in ("cancel", "silent", "quit", "held"):
                 job_dir = test_support.scratch_dir("amaze_job_")
                 job = husk_job.HuskJob(batch(), job_dir, [("A1", "")])
                 started, jobs = time.monotonic(), husk_job.Jobs()
                 self.addCleanup(lambda job=job: job._timer and job._timer.stop())
-                with self.subTest(how), mock.patch.object(job, "command", lambda: [
-                        test_support.plain_python(), "-c", deaf]), mock.patch.object(
+                with self.subTest(how), mock.patch.object(job, "command", lambda how=how: [
+                        test_support.plain_python(), "-c", held if how == "held" else deaf]), \
+                        mock.patch.object(
                         husk_job, "STALL_SECONDS", 2 if how == "silent" else 600):
                     if how == "quit":
                         jobs.submit(job)
@@ -726,9 +729,16 @@ class PicturesTest(_Library):
     def test_tp31_a_geometry_picture_shows_the_whole_geometry_in_its_middle(self):
         from amaze.render import thumbs
         prefs = test_support.fixture_prefs(self)
-        picture = os.path.join(prefs.path, "cube.png")
-        self.assertTrue(thumbs.ThumbNailRenderer(prefs).create_thumb_geo_file(
-            os.path.join(test_support.FILES_FIXTURE_DIR, "cube.bgeo"), picture, 96))
+        prefs.geometry_shading_mode = "hiddenlineghost"    # no flipbook token: read as the default
+        picture, shown, render = os.path.join(prefs.path, "cube.png"), [], hou.RopNode.render
+
+        def rendering(rop, *args, **kwargs):
+            shown.append(rop.parm("shadingmode").evalAsString())
+            return render(rop, *args, **kwargs)
+        with mock.patch.object(hou.RopNode, "render", rendering):
+            self.assertTrue(thumbs.ThumbNailRenderer(prefs).create_thumb_geo_file(
+                os.path.join(test_support.FILES_FIXTURE_DIR, "cube.bgeo"), picture, 96))
+        self.assertEqual(["ghost"], shown, "not drawn in the default Hidden Line Ghost")
         image = QtGui.QImage(picture)
         ground = image.pixelColor(0, 0).rgb()
         lit = [(x, y) for y in range(96) for x in range(96) if image.pixelColor(x, y).rgb() != ground]

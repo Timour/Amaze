@@ -29,6 +29,23 @@ def _leaves_no_trace(method):
     return run
 
 
+def _shading_menu():
+    """The flipbook ROP's shading menu as this Houdini ships it, read off the node type."""
+    return hou.ropNodeTypeCategory().nodeTypes()["flipbook"].parmTemplateGroup().find("shadingmode")
+
+
+def shading_options() -> list:
+    """The flipbook ROP's shading choices as Preferences rows, {text, value} per menu item."""
+    menu = _shading_menu()
+    return [{"text": label, "value": token}
+            for token, label in zip(menu.menuItems(), menu.menuLabels())]
+
+
+def shading_token(stored: str) -> str:
+    """`stored` when it is one of the flipbook ROP's shading tokens, else the default."""
+    return stored if stored in _shading_menu().menuItems() else prefs.GEOMETRY_SHADING
+
+
 def usd_renderer(mat) -> str:
     """`Karma`, `Octane` or `Redshift`: the husk a material renders in; "" for a renderer with none."""
     if renderers.is_karma(mat.renderer):
@@ -247,49 +264,8 @@ class ThumbNailRenderer:
                     renderer_used = "flipbook ROP (viewport renderer)"
                     preview.safe_set(rop, "vobjects", geo.path())  # scoped to our nodes, not the user's whole /obj scene and lights
                     preview.safe_set(rop, "alights", light.path())
-                    shading = rop.parm("shadingmode")  # shading mode from Preferences, set by menu token, before the background block
-                    wanted = getattr(
-                        self._preferences,
-                        "geometry_shading_mode",
-                        "smoothwireshaded",
-                    )
-                    if shading is not None:
-                        try:
-                            menu_items = shading.parmTemplate().menuItems()  # maps the pref's long value onto this build's own menu tokens
-                        except hou.Error:
-                            menu_items = ()
-                        resolved = wanted if wanted in menu_items else None
-
-                        def _norm(token_string):
-                            for junk in ("shaded", "frame", "line", "_"):
-                                token_string = token_string.replace(junk, "")
-                            return token_string
-
-                        if resolved is None:
-                            normalized = _norm(wanted)
-                            for item in menu_items:
-                                if _norm(item) == normalized:
-                                    resolved = item
-                                    break
-                        if resolved is None:
-                            normalized = _norm(wanted)
-                            for item in menu_items:
-                                item_normalized = _norm(item)
-                                if (
-                                    item_normalized in normalized
-                                    or normalized in item_normalized
-                                ):
-                                    resolved = item
-                                    break
-                        if resolved is not None:
-                            try:
-                                shading.set(resolved)
-                            except hou.OperationFailed:
-                                resolved = None
-                        if resolved is None:
-                            debug.note("geometry thumbnail - no shading "
-                                "menu token matches '" + wanted + "'; this "
-                                "build offers: " + ", ".join(menu_items))
+                    wanted = shading_token(self._preferences.geometry_shading_mode)
+                    preview.safe_set(rop, "shadingmode", wanted)    # the ROP's own token
                     preview.safe_set(rop, "wireblend", 1.0)  # full strength, so wires read against a solid background
                     preview.safe_set(rop, "wirewidth", 1.0)
                     bg_mode = getattr(  # background from Preferences: the flipbook's sky, or a solid bgimage
@@ -309,12 +285,8 @@ class ThumbNailRenderer:
                         ThumbNailRenderer, "_geo_look_announced", None
                     ):
                         ThumbNailRenderer._geo_look_announced = look_key
-                        try:
-                            in_effect = shading.evalAsString() if shading else "?"
-                        except hou.Error:
-                            in_effect = "?"
                         debug.event(
-                            "geo", "look in effect", shading=in_effect,
+                            "geo", "look in effect", shading=rop.parm("shadingmode").evalAsString(),
                             wireblend=rop.parm("wireblend").eval()
                             if rop.parm("wireblend") else "?",
                             bg=bg_mode,
@@ -345,13 +317,7 @@ class ThumbNailRenderer:
                         parms[p.name()] = "?"
                 debug.event("geo", "rop in effect", rop=renderer_used,
                             rop_type=rop.type().name(), parms=parms)
-            preview.safe_set(rop, "tres", 1)  # square resolution override, across the parm namings this build may have
-            preview.safe_set(rop, "res1", size)
-            preview.safe_set(rop, "res2", size)
-            preview.safe_set(rop, "res_overridex", size)
-            preview.safe_set(rop, "res_overridey", size)
-            preview.safe_set(rop, "aspect", 1.0)
-            preview.safe_set(rop, "trange", 0)
+            preview.safe_set(rop, "trange", 0)    # either ROP renders at the camera's resx and resy
             cam_parm = rop.parm("camera")
             if cam_parm is None:
                 debug.note("geometry thumbnail - ROP has no camera "

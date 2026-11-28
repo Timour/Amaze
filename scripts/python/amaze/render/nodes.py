@@ -39,39 +39,70 @@ def make_karma_builder(parent: hou.Node, name: str) -> hou.Node:
     return builder
 
 
-def wire_builder_output(builder, surface_node, displacement_node=None):
-    """Wire shader/displacement into a builder, either flavour."""
-    connectors = {}
-    suboutput = None
-    for child in builder.children():
-        tname = child.type().name()
-        if tname == "subnetconnector":
-            kind = child.parm("connectorkind")
-            if kind is not None and kind.eval() == 1:      # output
-                pn = child.parm("parmname")
-                connectors[pn.eval() if pn else ""] = child
-        elif tname == "suboutput":
-            suboutput = child
+OCTANE_TERMINAL = "octane_material"    # Octane's Solaris builder's terminal, its surface on input 0
+TERMINAL_SHAPES = (material.REDSHIFT_TERMINALS, (OCTANE_TERMINAL,), ("subnetconnector",),
+                   ("collect",), ("suboutput",))    # in precedence: a builder may hold several
 
-    try:
-        if connectors:
-            wired = False
-            if surface_node is not None and "surface" in connectors:
-                connectors["surface"].setInput(0, surface_node)
-                wired = True
-            if displacement_node is not None and "displacement" in connectors:
-                connectors["displacement"].setInput(0, displacement_node)
-            return wired
-        if suboutput is not None:
-            if surface_node is not None:
-                suboutput.setInput(0, surface_node)
-            if displacement_node is not None:
-                suboutput.setInput(1, displacement_node)
-            return surface_node is not None
-    except hou.Error as exc:      # InvalidInput is not an OperationFailed ▸r/hou-errors
-        debug.event("karma", "could not wire builder output", error=str(exc))
-        debug.note("could not wire builder output: %s" % exc)
-    return False
+
+def _terminal_roles(node) -> dict:
+    """{role: input index} that a terminal-shaped node takes; {} for any other node."""
+    kind = node.type().name()
+    if kind in material.REDSHIFT_TERMINALS:
+        names = node.inputNames()
+        return {role: names.index(spelling) for role, spellings in material.TERMINAL_INPUTS.items()
+                for spelling in spellings if spelling in names}
+    if kind == OCTANE_TERMINAL:
+        return {"surface": 0}
+    if kind == "subnetconnector":
+        output, role = node.parm("connectorkind"), node.parm("parmname")
+        return ({role.eval(): 0} if output is not None and output.eval() == 1
+                and role is not None else {})
+    if kind == "collect":    # a collect's inputs are told apart by the data type wired into them
+        typed = list(enumerate(str(each) for each in node.inputDataTypes()))
+        return {name: index for index, name in reversed(typed) if name in ("surface", "displacement")}
+    if kind == "suboutput":
+        return {"surface": 0, "displacement": 1}
+    return {}
+
+
+def terminals(container) -> list:
+    """(terminal, roles) of the first shape `container` holds; a collect is its own; [] for none."""
+    held = (container,) if container.type().name() == "collect" else container.children()
+    for shape in TERMINAL_SHAPES:
+        found = [(node, _terminal_roles(node)) for node in held if node.type().name() in shape]
+        if found:
+            return found
+    return []
+
+
+def terminal_slot(container, role: str = "surface"):
+    """(terminal, input index) that takes `role` in `container`, or None."""
+    return next(((node, roles[role]) for node, roles in terminals(container) if role in roles), None)
+
+
+def terminal_feed(container, role: str = "surface"):
+    """(node, output index) wired into `container`'s `role` terminal input, or None."""
+    slot = terminal_slot(container, role)
+    if slot is None:
+        return None
+    return next(((wire.inputNode(), wire.outputIndex()) for wire in slot[0].inputConnections()
+                 if wire.inputIndex() == slot[1] and wire.inputNode() is not None), None)
+
+
+def wire_builder_output(builder, surface_node, displacement_node=None):
+    """Wire shader and displacement into the builder's terminal; whether the surface was wired."""
+    wired = False
+    for role, node in (("surface", surface_node), ("displacement", displacement_node)):
+        slot = terminal_slot(builder, role) if node is not None else None
+        if slot is None:
+            continue
+        try:
+            slot[0].setInput(slot[1], node)
+            wired = wired or role == "surface"
+        except hou.Error as exc:      # InvalidInput is not an OperationFailed ▸r/hou-errors
+            debug.event("karma", "could not wire builder output", role=role, error=str(exc))
+            debug.note("could not wire builder output: %s" % exc)
+    return wired
 
 
 def _connector_role(node):
@@ -167,6 +198,21 @@ def is_octane_builder(node) -> bool:
     return is_marked_builder(node, renderers.OCTANE)
 
 
+def _holds_materialx(node) -> bool:
+    """Whether a MaterialX node is inside `node`, breadth first, stopping at the first one."""
+    queue = list(node.children())
+    for child in queue:    # extended while it is read
+        if "mtlx" in child.type().name():
+            return True
+        queue.extend(child.children())
+    return False
+
+
+def loose_root(node):
+    """The collect a loose surface feeds, every input of which is the material's; else `node`."""
+    return next((out for out in node.outputs() if out.type().name() == "collect"), node)
+
+
 def saved_as_own_builder(renderer, saved_type) -> bool:
     """A `renderer` asset whose saved builder is a plain subnet: its own builder, saved whole."""
     return bool(renderer.builder_mark) and saved_type == "subnet"
@@ -182,21 +228,8 @@ def copy_network(nodes, staging) -> hou.Node:
 
 
 def surface_terminal_wired(builder) -> bool:
-    """Is a surface terminal wired? Three shapes. ▸r/save-shape"""
-    for child in builder.children():
-        tname = child.type().name()
-        if tname == "subnetconnector":
-            kind = child.parm("connectorkind")
-            pn = child.parm("parmname")
-            if (kind is not None and kind.eval() == 1
-                    and pn is not None and pn.eval() == "surface"):
-                return any(child.inputs())
-        elif tname == "suboutput":
-            inputs = child.inputs()
-            return bool(inputs) and inputs[0] is not None
-        elif tname in material.REDSHIFT_TERMINALS:
-            return any(child.inputs())
-    return False
+    """Whether something is wired into the builder's surface terminal input. ▸r/save-shape"""
+    return terminal_feed(builder, "surface") is not None
 
 
 def activate_shader_inputs(builder) -> int:
@@ -762,14 +795,9 @@ class NodeHandler:
                     or is_marked_builder(node, each)):
                 self._renderer = each.key
                 return self._renderer
-        if any(surface in kind for surface in KARMA_SURFACES):
-            self._renderer = renderers.KARMA.key
-        elif kind == "subnet":
-            for n in node.allSubChildren():  # the whole interior, subnets included
-                if "mtlx" in n.type().name():
-                    self._renderer = renderers.KARMA.key
-                    break
-        elif kind == "collect":
+        if (any(surface in kind for surface in KARMA_SURFACES) or kind == "collect"
+                or (kind == "subnet" and node.type().category() == hou.vopNodeTypeCategory()
+                    and _holds_materialx(node))):    # a VOP subnet: an object subnet is no material
             self._renderer = renderers.KARMA.key
         return self._renderer
 
@@ -1745,7 +1773,8 @@ class NodeHandler:
         loose = renderer is renderers.KARMA and (
             kind == "collect" or any(surface in kind for surface in KARMA_SURFACES))
         whole = not loose and (renderer is renderers.KARMA or is_marked_builder(node, renderer))
-        sources = ([n for n in helpers.get_connected_nodes(node) if n.type().name() not in CONNECTORS]
+        sources = ([n for n in helpers.get_connected_nodes(loose_root(node))
+                    if n.type().name() not in CONNECTORS]
                    if loose else [node])    # kept as a list: the thumbnail stage reads it as one
         file_name = material.payload_path(
             self._preferences, asset_id, self._preferences.ext, MATERIALS)

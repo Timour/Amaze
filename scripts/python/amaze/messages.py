@@ -237,7 +237,13 @@ MATX_NO_RESOLUTION_OFFERED = 'None of the downloads offered for "%s" names a res
 
 MATX_RESOLUTION_SETTING_UNREADABLE = 'The texture resolution set in Preferences, %s, is not a resolution, so "%s" was not imported.'
 
-CONVERSION_NO_WIRED_SURFACE ='no shader is wired into the Surface input of the Redshift material'
+CONVERSION_NO_WIRED_SURFACE = "nothing is wired into the material's surface output"
+
+CONVERSION_NO_SURFACE = 'the network has no surface output and holds %d surface shaders instead of one'
+
+CONVERSION_OUTPUT_UNMAPPED = '"%s" feeds from its %s output, which has no conversion mapping yet'
+
+CONVERSION_METAL = '"%s": the measured complex index of refraction became a metalness-1 Standard Surface with its normal-incidence reflectance as base colour'
 
 ASSET_FAILED_TO_IMPORT_LINE = '"%s" failed to import: %s'
 

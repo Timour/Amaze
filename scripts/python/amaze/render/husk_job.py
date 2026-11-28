@@ -78,7 +78,7 @@ class HuskJob(QtCore.QObject):
         self._stop_reason = ""    # "cancelled", or what the watchdog found
         self._last_line = 0.0    # when husk last printed anything
         self._terminated_at = None    # when it was asked to stop
-        self._killed_at = None    # when it was killed for not stopping
+        self._ended_at = None    # when husk was seen exited, or was killed for not stopping
         self._finished = False
 
     def exr(self, frame: int) -> str:
@@ -168,14 +168,15 @@ class HuskJob(QtCore.QObject):
         if self._proc is None or self._finished:
             return self._finished
         now = time.monotonic()
-        if self._killed_at is not None:    # its pipe may stay open after it exits: stop reading
-            return now - self._killed_at > KILL_AFTER
+        if self._ended_at is not None:    # a child of husk may keep its pipe open: stop reading
+            return now - self._ended_at > KILL_AFTER
         if self._proc.poll() is not None:
+            self._ended_at = now
             return False
         if self._terminated_at is not None:
             if now - self._terminated_at > KILL_AFTER:
                 self._proc.kill()
-                self._killed_at = now
+                self._ended_at = now
                 debug.event("thumb", "husk killed", renderer=self.renderer,
                             pid=self._proc.pid, why=self._stop_reason)
         elif now - self._last_line > STALL_SECONDS:

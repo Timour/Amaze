@@ -32,15 +32,7 @@ PrefsPage {
         ListMenuPref {
             label: "Geometry Style"
             pref: "geometry_shading_mode"
-            options: [
-                {text: "Hidden Line Ghost", value: "hiddenlineghost"},
-                {text: "Smooth Wire Shaded", value: "smoothwireshaded"},
-                {text: "Smooth Shaded", value: "smoothshaded"},
-                {text: "Flat Wire Shaded", value: "flatwireshaded"},
-                {text: "Flat Shaded", value: "flatshaded"},
-                {text: "Wireframe", value: "wireframe"},
-                {text: "Hidden Line Invisible", value: "hiddenlineinvisible"},
-            ]
+            options: SharedState.shadingOptions    // the flipbook ROP's own shading menu
         }
         ListMenuPref {
             label: "Geometry Background"

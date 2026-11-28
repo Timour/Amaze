@@ -17,7 +17,7 @@ from amaze import messages  # noqa: E402
 from amaze.actions import materials as material_actions  # noqa: E402
 from amaze.core import guard, library, library_db, library_files, locations, notes  # noqa: E402
 from amaze.render import nodes  # noqa: E402
-from amaze.render.material_conversion import engine, materialx  # noqa: E402
+from amaze.render.material_conversion import engine  # noqa: E402
 from amaze.render.material_conversion.report import ConversionReport  # noqa: E402
 from amaze.tests import faults, test_support  # noqa: E402
 
@@ -53,6 +53,21 @@ def textured(parent, texture: str):
     return builder
 
 
+def wires(node) -> dict:
+    """{input name: (source node, its output index)} for every wired input of `node`."""
+    return {wire.outputName(): (wire.inputNode(), wire.outputIndex())
+            for wire in node.inputConnections()}
+
+
+def redshift_material(parent, shader_type: str = "redshift::StandardMaterial"):
+    """A Redshift builder with a `shader_type` shader wired to its surface: (builder, shader)."""
+    from amaze.render import redshift_converter
+    builder = redshift_converter.make_redshift_builder(parent, "rs_source")
+    shader = builder.createNode(shader_type)
+    nodes.wire_builder_output(builder, shader)
+    return builder, shader
+
+
 class _Reader(engine.RendererAPI):
     name = "Reader"
 
@@ -70,7 +85,7 @@ class _Writer(engine.RendererAPI):
         return True
 
     def from_materialx(self, container, parent, name, report):
-        self.middle, self.fed = container, materialx.terminal_feed(container).type().name()
+        self.middle, self.fed = container, nodes.terminal_feed(container)[0].type().name()
         written = parent.createNode("subnet", "written")
         return engine.Converted(written, written, False, report)    # wired False: renders black
 
@@ -129,6 +144,14 @@ class _Convert(unittest.TestCase):
         return {"row": stored["assets"][str(self.source.mat_id)],
                 "files": every_file(self.folder(self.source)),
                 "comment": notes.note_for(self.prefs, self.note_key(self.source))}
+
+    def scratch(self):
+        """A material network for scene conversions; Redshift's own checks skip without it."""
+        if not test_support.renderer_loaded("Redshift"):
+            self.skipTest("Redshift is not loaded")
+        scratch = hou.node("/obj").createNode("matnet")
+        self.addCleanup(test_support.drop_node, scratch)
+        return scratch
 
 
 @needs_a_plugin
@@ -232,6 +255,29 @@ class ConvertTest(_Convert):
         with mock.patch.dict(engine._registry, registry, clear=True):
             made = engine.convert(scratch, "Reader", "Writer", scratch, "Unwired")
         self.assertEqual([engine.UNWIRED], made.report.skipped)
+        with self.subTest("the surface converted is the one wired to the surface output"):
+            scratch = self.scratch()
+            karma = nodes.make_karma_builder(scratch, "two_surfaces")
+            karma.createNode("mtlxstandard_surface", "decoy")
+            wired = karma.createNode("mtlxstandard_surface", "wired")
+            wired.parmTuple("base_color").set(BASE)
+            nodes.wire_builder_output(karma, wired)
+            made = engine.convert(karma, "Karma", "Redshift", scratch, "wired")
+            self.assertEqual(BASE, tuple(round(v, 3) for v in made.shader.parmTuple("base_color").eval()))
+            unwired = nodes.make_karma_builder(scratch, "unwired")
+            unwired.createNode("mtlxstandard_surface")
+            made = engine.convert(unwired, "Karma", "Redshift", scratch, "unwired")
+            self.assertEqual((None, [messages.CONVERSION_NO_WIRED_SURFACE]),
+                             (made.shader, made.report.skipped))
+            loose = scratch.createNode("subnet", "loose")
+            for child in loose.children():
+                child.destroy()
+            loose.createNode("mtlxstandard_surface")
+            self.assertIsNotNone(engine.convert(loose, "Karma", "Redshift", scratch, "loose").shader)
+            displaced, shader = redshift_material(scratch)
+            shader.destroy()
+            nodes.wire_builder_output(displaced, None, displaced.createNode("redshift::Displacement"))
+            self.assertFalse(nodes.surface_terminal_wired(displaced), "displacement alone read as wired")
 
     def test_mc24_the_copy_uses_its_own_copies_of_the_textures(self):
         copy, = self.convert()[2]
@@ -253,6 +299,26 @@ class ConvertTest(_Convert):
         _ok, report, _added = self.convert()
         self.assertTrue([line for line in report.skipped + report.approximated if "karma_ramp" in line],
                         report.summary_lines())
+        with self.subTest("a measured metal keeps its weight, thin film and normal"):
+            scratch = self.scratch()
+            karma = nodes.make_karma_builder(scratch, "metal")
+            conductor = karma.createNode("mtlxconductor_bsdf", "gold")
+            for name, value in (("weight", 0.8), ("thinfilm_thickness", 500.0), ("thinfilm_ior", 1.6)):
+                conductor.parm(name).set(value)
+            normal = karma.createNode("mtlxnormalmap")
+            normal.setNamedInput("in", karma.createNode("mtlximage"), 0)
+            conductor.setNamedInput("normal", normal, 0)
+            surface = karma.createNode("mtlxsurface")
+            surface.setNamedInput("bsdf", conductor, 0)
+            nodes.wire_builder_output(karma, surface)
+            made = engine.convert(karma, "Karma", "Redshift", scratch, "gold")
+            rs = made.shader
+            self.assertEqual((0.8, 500.0, 1.6, "redshift::BumpMap"), (
+                round(rs.parm("base_color_weight").eval(), 3), round(rs.parm("thinfilm_thickness").eval(), 3),
+                round(rs.parm("thinfilm_ior").eval(), 3),
+                wires(rs).get("bump_input", (normal,))[0].type().name()))
+            self.assertTrue([line for line in made.report.approximated if "gold" in line])
+            self.assertIsNotNone(karma.node("gold"), "the source's conductor was changed")
 
     def test_mc27_one_message_for_the_selection_and_a_failure_stops_nothing(self):
         second, real = self.saved(), material_actions.convert
@@ -302,6 +368,33 @@ class RouteTest(_Convert):
         self.assertEqual("mtlxstandard_surface", writer.fed, "the writer was not given MaterialX")
         with self.assertRaises(hou.ObjectWasDeleted):
             writer.middle.path()    # the MaterialX step is removed
+        with self.subTest("each node crosses once, wired from the output it comes from"):
+            scratch = self.scratch()
+            rs, shader = redshift_material(scratch)
+            sampler = rs.createNode("redshift::TextureSampler")
+            for name in ("base_color", "refl_color"):
+                shader.setNamedInput(name, sampler, 0)
+            made = wires(engine.convert(rs, "Redshift", "Karma", scratch, "from_rs").shader)
+            self.assertEqual(made["base_color"], made["specular_color"], "one texture became two")
+            karma = nodes.make_karma_builder(scratch, "to_rs")
+            surface = karma.createNode("mtlxstandard_surface")
+            image, alpha = karma.createNode("mtlximage"), karma.createNode("mtlximage")
+            alpha.parm("signature").set("color4")
+            split = karma.createNode("mtlxseparate4c")
+            split.setNamedInput("in", alpha, 0)
+            for name, source, output in (("base_color", image, 0), ("specular_color", image, 0),
+                                         ("opacity", split, 3)):
+                surface.setNamedInput(name, source, output)
+            nodes.wire_builder_output(karma, surface)
+            made = wires(engine.convert(karma, "Karma", "Redshift", scratch, "to_rs").shader)
+            self.assertEqual(made["base_color"], made["refl_color"], "one texture became two")
+            opacity = made.get("opacity_color", (karma, 0))
+            self.assertEqual(("redshift::RSColorSplitter", 3), (opacity[0].type().name(), opacity[1]))
+            rs, shader = redshift_material(scratch, "redshift::OpenPBRMaterial")
+            shader.parm("thin_film_thickness").set(0.7)
+            made = engine.convert(rs, "Redshift", "Karma", scratch, "open_pbr").shader
+            self.assertEqual(("mtlxopen_pbr_surface", 0.7), (
+                made.type().name(), round(made.parm("thin_film_thickness").eval(), 3)))
 
 
 if __name__ == "__main__":

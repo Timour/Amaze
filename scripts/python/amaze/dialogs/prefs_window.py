@@ -15,6 +15,7 @@ from amaze.helpers import hostos, ui_helpers
 from amaze.pane import files as pane_files
 from amaze.prefs import prefs as prefs_mod
 from amaze.qml import rows_model
+from amaze.render import thumbs
 from hutil.qt.common import qmlviews    # Houdini's own QML windows' base ▸r/qml-widget-blackout
 from hutil.qt.prefs import mainprefs    # Houdini's Preferences window: its state is the base here
 
@@ -85,7 +86,7 @@ ADDON = "addon/"    # an add-on switch's `pref`: this, its folder, a slash, its 
 SETTINGS = {    # a row's `pref` -> (the Prefs value as Houdini's rows' text, that text as the value)
     "rendersize": NUMBER,
     **{renderer.samples: NUMBER for renderer in renderers.RENDER_TAB},
-    "geometry_shading_mode": WORD,
+    "geometry_shading_mode": (thumbs.shading_token, str),    # a value the ROP lacks reads as the default
     "geometry_bg": WORD,
     "render_on_import": SWITCH,
     "texture_parallel_conversions": NUMBER,
@@ -219,6 +220,7 @@ class AmazePrefsState(mainprefs.PrefsState):
     rendererSwitches: list = RENDERER_SWITCHES
     sectionSwitches: list = SECTION_SWITCHES
     offeredRenderers: list = []    # the renderers switched on, unapplied switches included
+    shadingOptions: list = []    # the Geometry Style rows: the flipbook ROP's own shading menu
     logoHeight: int = ui_helpers.LOGO_HEIGHT
     repo: dict = dict(amazetheme.ABOUT_REPO, address=updater.REPO_URL.split("://", 1)[1])
     aboutText: str = ABOUT_TEXT
@@ -268,6 +270,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         self._addons_found: list = []    # what the last add-on check found, until installed
         self._addon_rows: dict = {}    # an add-on switch's `pref` -> (root, folder, row)
         self._refused: dict = {}    # the library pick the last Apply could not open, kept pending
+        self.shadingOptions = thumbs.shading_options()
         model_registry.refresh_all(prefs)    # other sessions' saves first, as the old dialog ▸r/peer-read
         prefs.apply_shared_changes()
         self.prefsUpdated.connect(self._follow_renderer_switches)

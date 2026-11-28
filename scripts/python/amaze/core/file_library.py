@@ -310,8 +310,7 @@ class FileFiles(grid_engine.GridEngine,
     def _get_geo_cache(self):
         """Geo's size+shading+background-keyed cache, same prefix."""
         size = self.preferences.rendersize
-        mode = getattr(
-            self.preferences, "geometry_shading_mode", "hiddenlineghost")
+        mode = self.preferences.geometry_shading_mode
         bg = getattr(self.preferences, "geometry_bg", "black")
         key = (size, mode, bg, hostos.cache_generation())
         if self._geo_cache is None or self._geo_cache_key != key:

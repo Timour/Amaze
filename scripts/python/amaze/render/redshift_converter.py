@@ -9,23 +9,17 @@ import hou
 from amaze.core import debug, material, renderers, texstore
 from amaze.helpers import wording
 from amaze.render import nodes
-from amaze.render.material_conversion import materialx
-from amaze.render.material_converter import (    # the forward converter's tables and helpers
-    ConversionReport,
-    OPENPBR_MATERIAL_PARM_MAP,
+from amaze.render.material_conversion import materialx, walker
+from amaze.render.material_conversion.report import ConversionReport
+from amaze.render.material_converter import (    # the forward converter's tables
+    COLOUR_INPUTS,
+    OPENPBR_INPUTS,
     STANDARD_MATERIAL_PARM_MAP,
     TANGENT_SPACE_NORMAL,
-    _COLOUR_INPUTS,
-    _copy_constant_parm,
-    _effective_signature,
-    _named_inputs,
 )
 
-OPENPBR_COLOUR_INPUTS = frozenset(    # the standard colour inputs by their OpenPBR names ▸r/redshift-nodes
-    openpbr for openpbr, standard in OPENPBR_MATERIAL_PARM_MAP
-    if standard in _COLOUR_INPUTS)
-
 GEOMETRY_TYPES = ("mtlxtexcoord", "mtlxtangent", "mtlxnormal", "mtlxposition")    # Redshift supplies these itself; nothing to build and nothing to report
+SPLITTER = "redshift::RSColorSplitter"    # outR, outG, outB, outA: one output per channel
 
 
 class RedshiftMaterial(NamedTuple):
@@ -48,28 +42,6 @@ def make_redshift_builder(parent: hou.Node, name: str) -> hou.Node:
     return builder
 
 
-def wire_redshift_output(builder, shader, displacement=None) -> bool:
-    """Wire Surface and Displacement into the terminal, by role; whether the surface was wired."""
-    terminal = material.redshift_terminal(builder)
-    if terminal is None:
-        return False
-    names = list(terminal.inputNames())
-    surface_wired = False
-    for role, node in (("surface", shader), ("displacement", displacement)):
-        if node is None:
-            continue
-        for spelling in material.TERMINAL_INPUTS[role]:
-            if spelling in names:
-                try:
-                    terminal.setNamedInput(spelling, node, 0)
-                    surface_wired = surface_wired or role == "surface"
-                except hou.Error as exc:    # InvalidInput is not an OperationFailed ▸r/hou-errors
-                    debug.event("redshift", "could not wire the terminal",
-                                role=role, error=str(exc))
-                break
-    return surface_wired
-
-
 def build_redshift_material(parent, name, produce) -> RedshiftMaterial:
     """Redshift engine: `produce(builder)` returns (shader, displacement); this does the rest."""
     builder = make_redshift_builder(parent, name)
@@ -79,33 +51,13 @@ def build_redshift_material(parent, name, produce) -> RedshiftMaterial:
     else:
         shader, displacement = result, None
     if shader is not None:
-        wire_redshift_output(builder, shader, displacement)
+        nodes.wire_builder_output(builder, shader, displacement)
     builder.layoutChildren()
     wired = shader is None or nodes.surface_terminal_wired(builder)
     if not wired:
         debug.event("redshift", "material has no wired surface terminal",
                     material=name, builder=builder.path())
     return RedshiftMaterial(builder, shader, wired)
-
-
-def convert_conductor(node: hou.Node, builder: hou.Node, report: ConversionReport):
-    """mtlxconductor_bsdf -> RS Standard Material at metalness 1, approximated. ▸r/redshift-nodes"""
-    rs = builder.createNode("redshift::StandardMaterial")
-    rs.setName(wording.sanitize_usd_path(node.name()), unique_name=True)
-    rs.parm("metalness").set(1.0)
-    ior = list(node.parmTuple("ior").eval()) if node.parmTuple("ior") else [1.0, 1.0, 1.0]
-    extinction = list(node.parmTuple("extinction").eval()) if node.parmTuple("extinction") else [0.0, 0.0, 0.0]
-    rs.parmTuple("base_color").set(tuple(
-        materialx.normal_incidence_reflectance(float(n), float(k))
-        for n, k in zip(ior[:3], extinction[:3])))
-    roughness = node.parmTuple("roughness")
-    if roughness is not None:
-        rs.parm("refl_roughness").set(float(roughness.eval()[0]))
-    report.approximate(
-        '"%s": the measured complex index of refraction became a metalness-1 '
-        "material with its normal-incidence reflectance as base colour - "
-        "Redshift's Standard Material has no complex IOR input" % node.name())
-    return rs
 
 
 def convert_karma_builder(source: hou.Node, parent: hou.Node, name: str, report=None):
@@ -120,65 +72,15 @@ def convert_karma_builder(source: hou.Node, parent: hou.Node, name: str, report=
 
 
 def convert_karma_network(source: hou.Node, builder: hou.Node, report: ConversionReport):
-    """The Redshift shader for `source`'s MaterialX one inside `builder`: (shader, displacement)."""
-    src = materialx.find_shader(source)
-    if src is None:
-        conductor = materialx.find_conductor(source)
-        if conductor is not None:
-            return convert_conductor(conductor, builder, report), None
-        report.skip("no MaterialX surface shader found inside the saved network")
+    """The Redshift shader for `source`'s MaterialX surface inside `builder`: (shader, displacement)."""
+    fed = materialx.surface(source, report)
+    if fed is None:
         return None, None
-    kind = src.type().name()
-    if kind == "mtlxstandard_surface":
-        rs = builder.createNode("redshift::StandardMaterial")
-        pairs = [(rs_name, mtlx_name) for rs_name, mtlx_name in STANDARD_MATERIAL_PARM_MAP]
-        colour_inputs = _COLOUR_INPUTS
-        normals = (("normal", "bump_input"),)    # (Karma input, Redshift input) per normal map
-    else:
-        rs = builder.createNode("redshift::OpenPBRMaterial")
-        pairs = [(rs_name, rs_name) for rs_name, _standard_name in OPENPBR_MATERIAL_PARM_MAP]    # an mtlxopen_pbr_surface spells every input as the RS OpenPBR material does
-        colour_inputs = OPENPBR_COLOUR_INPUTS
-        normals = (("geometry_normal", "geometry_normal"),    # both take a Bump Map ▸r/redshift-nodes
-                   ("geometry_coat_normal", "geometry_coat_normal"))
-    rs.setName(wording.sanitize_usd_path(src.name()), unique_name=True)
-
-    wired_inputs = _named_inputs(src)
-    for rs_name, mtlx_name in pairs:
-        _copy_constant_parm(src, mtlx_name, rs, rs_name)    # the value is copied whether or not a texture is wired to the input
-        feeding = wired_inputs.get(mtlx_name)
-        if feeding is None:
-            continue
-        role = "color" if mtlx_name in colour_inputs else "data"
-        _connect(rs, rs_name, convert_upstream(feeding, builder, report, role), feeding, report)
-
-    mapped = ({mtlx_name for _rs_name, mtlx_name in pairs} | {karma for karma, _rs in normals}
-              | {"displacement", "tangent", "coat_normal"})
-    for mtlx_name, feeding in wired_inputs.items():    # a texture on an input the table does not map is reported, not dropped
-        if mtlx_name not in mapped and feeding is not None:
-            report.skip('"%s" feeds %s, which the Redshift shader has no matching input for'
-                        % (feeding.name(), mtlx_name))
-
-    for normal_input, bump_input in normals:
-        normal_src = wired_inputs.get(normal_input)
-        if normal_src is None:
-            continue
-        bump = convert_upstream(normal_src, builder, report, "normal")
-        if bump is None:
-            continue
-        if bump_input in rs.inputNames():
-            _connect(rs, bump_input, bump, normal_src, report)
-            continue
-        terminal = material.redshift_terminal(builder)
-        names = list(terminal.inputNames()) if terminal is not None else []
-        spelling = next((s for s in material.TERMINAL_INPUTS["bump"] if s in names), "")
-        if spelling:
-            terminal.setNamedInput(spelling, bump, 0)
-
-    displacement = None
-    disp_src = materialx.find_displacement(source)
-    if disp_src is not None:
-        displacement = convert_displacement(disp_src, builder, report)
-    return rs, displacement
+    writer = RedshiftWriter(builder, report)
+    made = writer.read(fed[0], "surface", fed[1])
+    disp = nodes.terminal_feed(source, "displacement")
+    displacement = writer.read(disp[0], "displacement", disp[1]) if disp is not None else None
+    return (made[0] if made else None), (displacement[0] if displacement else None)
 
 
 def _constant_behind(node) -> hou.Node | None:
@@ -186,53 +88,70 @@ def _constant_behind(node) -> hou.Node | None:
     for _hop in range(8):
         if node is None:
             return None
-        kind = node.type().name().split("::")[0]
+        kind = materialx.kind(node)
         if kind == "mtlxconstant":
             return node
         if kind != "mtlxdot":
             return None
-        node = _named_inputs(node).get("in")
+        node = walker.named_inputs(node).get("in")
     return None
 
 
-def _connect(rs: hou.Node, rs_name: str, converted, feeding: hou.Node, report: ConversionReport, output_index: int = 0) -> None:
-    """Wire a converted node into the shader, or report a refused wire. ▸r/redshift-nodes"""
-    if converted is None:
-        constant = _constant_behind(feeding)
-        if constant is not None:
-            _copy_signature_parm(constant, "value", rs, rs_name)
+def _connect(w, target: hou.Node, name: str, fed: tuple, role: str) -> None:
+    """`fed`, the (node, output) on a MaterialX input, onto `target`'s `name`; a constant's value."""
+    made = w.read(fed[0], role, fed[1])
+    if made is not None:
+        w.wire(target, name, made)
         return
-    node, index = converted if isinstance(converted, tuple) else (converted, output_index)
-    try:
-        rs.setNamedInput(rs_name, node, index)
-    except hou.Error as exc:
-        report.skip('"%s" could not be wired into %s (%s)' % (feeding.name(), rs_name, exc))
+    constant = _constant_behind(fed[0])
+    if constant is not None:
+        _copy_signature_parm(constant, "value", target, name)
 
 
-def convert_upstream(node: hou.Node, builder: hou.Node, report: ConversionReport, role: str):
-    """The Redshift node for one MaterialX node, or None; `role` decides a texture's colour space."""
-    kind = node.type().name().split("::")[0]
-    if kind in GEOMETRY_TYPES:
-        return None
-    converter = NODE_CONVERTERS.get(kind)
-    if converter is None:
-        report.skip('"%s" (%s) has no Redshift equivalent - the input keeps '
-                    "the shader's own value" % (node.name(), node.type().name()))
-        return None
-    return converter(node, builder, report, role)
+def _inputs_across(w, node, target, pairs, role) -> None:
+    """Each (MaterialX input, Redshift input) of `pairs`: what feeds it, else its value."""
+    fed = walker.feeds(node)
+    for mtlx_name, rs_name in pairs:
+        if mtlx_name in fed:
+            _connect(w, target, rs_name, fed[mtlx_name], role)
+        else:
+            _copy_signature_parm(node, mtlx_name, target, rs_name)
+
+
+def _surface(rs_type: str, pairs, normals):
+    """A MaterialX surface's writer: `pairs` are (Redshift input, MaterialX input)."""
+    def write(w, node, role):
+        rs = w.make(rs_type, node)
+        fed = walker.feeds(node)
+        for rs_name, mtlx_name in pairs:
+            walker.copy_constant_parm(node, mtlx_name, rs, rs_name)    # whether or not a texture is wired to it
+            if mtlx_name in fed:
+                _connect(w, rs, rs_name, fed[mtlx_name],
+                         "color" if mtlx_name in COLOUR_INPUTS else "data")
+        for normal_input, bump_input in normals:
+            if normal_input in fed:
+                _connect(w, rs, bump_input, fed[normal_input], "normal")
+        mapped = ({mtlx_name for _rs_name, mtlx_name in pairs} | {karma for karma, _rs in normals}
+                  | {"displacement", "tangent", "coat_normal"})
+        for mtlx_name, (feeding, _output) in fed.items():    # a texture on an input the table does not map is reported, not dropped
+            if mtlx_name not in mapped:
+                w.report.skip('"%s" feeds %s, which the Redshift shader has no matching input for'
+                              % (feeding.name(), mtlx_name))
+        return rs
+    return write
 
 
 def _uv_scale(image: hou.Node) -> tuple:
     """The (u, v) scale the texcoord chain applies, (1, 1) when there is none."""
-    feeding = _named_inputs(image).get("texcoord")
-    if feeding is None or feeding.type().name() != "mtlxmultiply":
+    feeding = walker.named_inputs(image).get("texcoord")
+    if feeding is None or materialx.kind(feeding) != "mtlxmultiply":
         return (1.0, 1.0)
     return _pair(feeding, "in2", (1.0, 1.0))
 
 
 def _pair(node: hou.Node, name: str, default: tuple) -> tuple:
     """A (u, v) input's value: a wired constant's when one feeds it, else the node's own parm."""
-    constant = _constant_behind(_named_inputs(node).get(name))    # a wired constant takes precedence over the parm
+    constant = _constant_behind(walker.named_inputs(node).get(name))    # a wired constant takes precedence over the parm
     source, names = ((constant, _signature_slots(constant, "value"))
                      if constant is not None
                      else (node, _signature_slots(node, name)))
@@ -247,22 +166,21 @@ def _pair(node: hou.Node, name: str, default: tuple) -> tuple:
     return default
 
 
-def convert_image(node: hou.Node, builder: hou.Node, report: ConversionReport, role: str):
+def convert_image(w, node: hou.Node, role: str):
     """mtlximage -> RS Texture Sampler on the unexpanded path; colour sRGB, data Raw. ▸r/redshift-nodes"""
-    sampler = builder.createNode("redshift::TextureSampler")
-    sampler.setName(wording.sanitize_usd_path(node.name()), unique_name=True)
+    sampler = w.make("redshift::TextureSampler", node)
     file_parm = node.parm("file")
     if file_parm is not None:
         sampler.parm("tex0").set(texstore.raw_path(file_parm))
-    colour = role == "color" and _effective_signature(node) in ("color3", "color4")
+    colour = role == "color" and walker.effective_signature(node) in ("color3", "color4")
     sampler.parm("tex0_colorSpace").set("sRGB" if colour else "Raw")    # data types read raw, as in Karma
     sampler.parmTuple("scale").set(_uv_scale(node))
     return sampler
 
 
-def convert_tiledimage(node: hou.Node, builder: hou.Node, report: ConversionReport, role: str):
+def convert_tiledimage(w, node: hou.Node, role: str):
     """mtlxtiledimage -> its image's sampler, the tiling and offset combined in. ▸r/rs-sampler-uv"""
-    sampler = convert_image(node, builder, report, role)
+    sampler = convert_image(w, node, role)
     tiling = _pair(node, "uvtiling", (1.0, 1.0))
     scale = tuple(c * t for c, t in zip(_uv_scale(node), tiling))
     offset = _pair(node, "uvoffset", (0.0, 0.0))
@@ -271,64 +189,49 @@ def convert_tiledimage(node: hou.Node, builder: hou.Node, report: ConversionRepo
     return sampler
 
 
-def convert_normalmap(node: hou.Node, builder: hou.Node, report: ConversionReport, role: str):
+def convert_normalmap(w, node: hou.Node, role: str):
     """mtlxnormalmap -> RS Bump Map in tangent-space-normal mode, `scale` across. ▸r/redshift-nodes"""
-    bump = builder.createNode("redshift::BumpMap")
-    bump.setName(wording.sanitize_usd_path(node.name()), unique_name=True)
+    bump = w.make("redshift::BumpMap", node)
     bump.parm("inputType").set(TANGENT_SPACE_NORMAL)
-    _copy_constant_parm(node, "scale", bump, "scale")
-    feeding = _named_inputs(node).get("in")
-    if feeding is None:
-        report.skip('"%s": normal map has no texture to convert' % node.name())
+    walker.copy_constant_parm(node, "scale", bump, "scale")
+    fed = walker.feeds(node).get("in")
+    if fed is None:
+        w.report.skip('"%s": normal map has no texture to convert' % node.name())
         return bump
-    _connect(bump, "input", convert_upstream(feeding, builder, report, "normal"), feeding, report)
+    _connect(w, bump, "input", fed, "normal")
     return bump
 
 
-def convert_displacement(node: hou.Node, builder: hou.Node, report: ConversionReport, role: str = "data"):
+def convert_displacement(w, node: hou.Node, role: str):
     """mtlxdisplacement -> RS Displacement as a height field, `scale` copied. ▸r/redshift-nodes"""
-    disp = builder.createNode("redshift::Displacement")
-    disp.setName(wording.sanitize_usd_path(node.name()), unique_name=True)
-    if _effective_signature(node) == "vector3":    # a tangent-space vector (encoding 0, space 2), not a height ▸r/redshift-nodes
+    disp = w.make("redshift::Displacement", node)
+    if walker.effective_signature(node) == "vector3":    # a tangent-space vector (encoding 0, space 2), not a height ▸r/redshift-nodes
         disp.parm("map_encoding").set("0")
         disp.parm("space_type").set("2")
-        report.approximate('"%s": vector displacement written as a tangent-space vector map' % node.name())
+        w.report.approximate('"%s": vector displacement written as a tangent-space vector map' % node.name())
     else:
         disp.parm("map_encoding").set("2")
-    _copy_constant_parm(node, "scale", disp, "scale")
-    feeding = _named_inputs(node).get("displacement")
-    if feeding is None:
-        report.skip('"%s": displacement has no texture to convert' % node.name())
+    walker.copy_constant_parm(node, "scale", disp, "scale")
+    fed = walker.feeds(node).get("displacement")
+    if fed is None:
+        w.report.skip('"%s": displacement has no texture to convert' % node.name())
         return disp
-    _connect(disp, "texMap", convert_upstream(feeding, builder, report, "data"), feeding, report)
+    _connect(w, disp, "texMap", fed, "data")
     return disp
 
 
-def convert_mix(node: hou.Node, builder: hou.Node, report: ConversionReport, role: str):
+def convert_mix(w, node: hou.Node, role: str):
     """mtlxmix -> RS Color Mix: `bg` to Input 1, `fg` to Input 2. ▸r/redshift-nodes"""
-    mix = builder.createNode("redshift::RSColorMix")
-    mix.setName(wording.sanitize_usd_path(node.name()), unique_name=True)
-    wired = _named_inputs(node)
-    for mtlx_name, rs_name in (("bg", "input1"), ("fg", "input2"), ("mix", "mixAmount")):
-        feeding = wired.get(mtlx_name)
-        if feeding is not None:
-            _connect(mix, rs_name, convert_upstream(feeding, builder, report, role if mtlx_name != "mix" else "data"), feeding, report)
-        else:
-            _copy_signature_parm(node, mtlx_name, mix, rs_name)
+    mix = w.make("redshift::RSColorMix", node)
+    _inputs_across(w, node, mix, (("bg", "input1"), ("fg", "input2")), role)
+    _inputs_across(w, node, mix, (("mix", "mixAmount"),), "data")
     return mix
 
 
-def convert_multiply(node: hou.Node, builder: hou.Node, report: ConversionReport, role: str):
+def convert_multiply(w, node: hou.Node, role: str):
     """mtlxmultiply -> RS Mul or RS Mul Vector, each input converted or copied."""
-    mul = builder.createNode("redshift::RSMathMul" if _is_scalar(node) else "redshift::RSMathMulVector")
-    mul.setName(wording.sanitize_usd_path(node.name()), unique_name=True)
-    wired = _named_inputs(node)
-    for mtlx_name, rs_name in (("in1", "input1"), ("in2", "input2")):
-        feeding = wired.get(mtlx_name)
-        if feeding is not None:
-            _connect(mul, rs_name, convert_upstream(feeding, builder, report, role), feeding, report)
-        else:
-            _copy_signature_parm(node, mtlx_name, mul, rs_name)
+    mul = w.make("redshift::RSMathMul" if _is_scalar(node) else "redshift::RSMathMulVector", node)
+    _inputs_across(w, node, mul, (("in1", "input1"), ("in2", "input2")), role)
     return mul
 
 
@@ -344,113 +247,130 @@ TWO_INPUT_MATH = {    # mtlx category -> (RS float node, RS vector node, (mtlx i
 
 
 def _is_scalar(node: hou.Node) -> bool:
-    return _effective_signature(node) in ("default", "float", "FA")
+    return walker.effective_signature(node) in ("default", "float", "FA")
 
 
-def convert_math(node: hou.Node, builder: hou.Node, report: ConversionReport, role: str):
+def convert_math(w, node: hou.Node, role: str):
     """A MaterialX math node -> the Redshift node of the same operation. ▸r/redshift-nodes"""
-    scalar_type, vector_type, pairs = TWO_INPUT_MATH[node.type().name().split("::")[0]]
-    made = builder.createNode(scalar_type if _is_scalar(node) else vector_type)
-    made.setName(wording.sanitize_usd_path(node.name()), unique_name=True)
-    wired = _named_inputs(node)
-    for mtlx_name, rs_name in pairs:
-        feeding = wired.get(mtlx_name)
-        if feeding is not None:
-            _connect(made, rs_name, convert_upstream(feeding, builder, report, role), feeding, report)
-        else:
-            _copy_signature_parm(node, mtlx_name, made, rs_name)
+    scalar_type, vector_type, pairs = TWO_INPUT_MATH[materialx.kind(node)]
+    made = w.make(scalar_type if _is_scalar(node) else vector_type, node)
+    _inputs_across(w, node, made, pairs, role)
     return made
 
 
-def convert_clamp(node: hou.Node, builder: hou.Node, report: ConversionReport, role: str):
+def convert_clamp(w, node: hou.Node, role: str):
     """mtlxclamp -> RS Change Range, clamp on; float only, a colour clamp is reported."""
     if not _is_scalar(node):
-        report.skip('"%s" (mtlxclamp %s) has no Redshift equivalent - the input keeps '
-                    "the shader's own value" % (node.name(), _effective_signature(node)))
+        w.report.skip('"%s" (mtlxclamp %s) has no Redshift equivalent - the input keeps '
+                      "the shader's own value" % (node.name(), walker.effective_signature(node)))
         return None
-    rng = builder.createNode("redshift::RSMathRange")
-    rng.setName(wording.sanitize_usd_path(node.name()), unique_name=True)
+    rng = w.make("redshift::RSMathRange", node)
     for mtlx_name, rs_names in (("low", ("old_min", "new_min")), ("high", ("old_max", "new_max"))):
         for rs_name in rs_names:
-            _copy_constant_parm(node, mtlx_name, rng, rs_name)
+            walker.copy_constant_parm(node, mtlx_name, rng, rs_name)
     rng.parm("clamp").set(1)
-    feeding = _named_inputs(node).get("in")
-    if feeding is not None:
-        _connect(rng, "input", convert_upstream(feeding, builder, report, "data"), feeding, report)
+    fed = walker.feeds(node).get("in")
+    if fed is not None:
+        _connect(w, rng, "input", fed, "data")
     return rng
 
 
-def convert_remap(node: hou.Node, builder: hou.Node, report: ConversionReport, role: str):
+def convert_remap(w, node: hou.Node, role: str):
     """mtlxremap -> RS Change Range, float only; a colour remap is reported."""
-    signature = _effective_signature(node)
+    signature = walker.effective_signature(node)
     if signature not in ("default", "float"):
-        report.skip('"%s" (mtlxremap %s) has no Redshift equivalent - the input keeps '
-                    "the shader's own value" % (node.name(), signature))
+        w.report.skip('"%s" (mtlxremap %s) has no Redshift equivalent - the input keeps '
+                      "the shader's own value" % (node.name(), signature))
         return None
-    rng = builder.createNode("redshift::RSMathRange")
-    rng.setName(wording.sanitize_usd_path(node.name()), unique_name=True)
+    rng = w.make("redshift::RSMathRange", node)
     for mtlx_name, rs_name in (("inlow", "old_min"), ("inhigh", "old_max"),
                                ("outlow", "new_min"), ("outhigh", "new_max")):
-        _copy_constant_parm(node, mtlx_name, rng, rs_name)
-    feeding = _named_inputs(node).get("in")
-    if feeding is not None:
-        _connect(rng, "input", convert_upstream(feeding, builder, report, "data"), feeding, report)
+        walker.copy_constant_parm(node, mtlx_name, rng, rs_name)
+    fed = walker.feeds(node).get("in")
+    if fed is not None:
+        _connect(w, rng, "input", fed, "data")
     return rng
 
 
-def convert_extract(node: hou.Node, builder: hou.Node, report: ConversionReport, role: str):
+def _splitter(w, node, role):
+    """The RS Color Splitter for `node`'s input, built once for every channel read from it."""
+    def build():
+        splitter = w.make(SPLITTER, node)
+        fed = walker.feeds(node).get("in")
+        if fed is not None:
+            _connect(w, splitter, "input", fed, "data")
+        return splitter
+    return w.shared((node.path(), role, SPLITTER), build)
+
+
+def convert_extract(w, node: hou.Node, role: str):
     """mtlxextract -> RS Color Splitter, the channel picked as the output by `index`."""
-    splitter = builder.createNode("redshift::RSColorSplitter")
-    splitter.setName(wording.sanitize_usd_path(node.name()), unique_name=True)
     index_parm = node.parm("index")
     index = int(index_parm.eval()) if index_parm is not None else 0
-    feeding = _named_inputs(node).get("in")
-    if feeding is not None:
-        _connect(splitter, "input", convert_upstream(feeding, builder, report, "data"), feeding, report)
-    return (splitter, max(0, min(index, 3)))
+    return (_splitter(w, node, role), max(0, min(index, 3)))
 
 
-def convert_dot(node: hou.Node, builder: hou.Node, report: ConversionReport, role: str):
+def convert_separate(w, node: hou.Node, role: str, output: int):
+    """A MaterialX separate node -> RS Color Splitter, each channel's output by its index."""
+    return (_splitter(w, node, role), max(0, min(output, 3)))
+
+
+def convert_dot(w, node: hou.Node, role: str):
     """mtlxdot and mtlxconvert pass their input through: Redshift gets what feeds them."""
-    feeding = _named_inputs(node).get("in")
-    if feeding is None:
-        return None
-    return convert_upstream(feeding, builder, report, role)
+    fed = walker.feeds(node).get("in")
+    return w.read(fed[0], role, fed[1]) if fed is not None else None
 
 
-def convert_constant(node: hou.Node, builder: hou.Node, report: ConversionReport, role: str):
-    """A constant has no Redshift node: None, so `_connect` copies its value and wires nothing."""
+def convert_nothing(w, node: hou.Node, role: str):
+    """A constant or a geometry input has no Redshift node: `_connect` copies a constant's value."""
     return None
 
 
 def _signature_slots(node: hou.Node, name: str) -> tuple:
     """The parm names for one MaterialX input, current signature's first. ▸r/mtlx-vop-tuple-parms"""
-    return ("%s_%s" % (name, _effective_signature(node)), name)
+    return ("%s_%s" % (name, walker.effective_signature(node)), name)
 
 
 def _copy_signature_parm(src: hou.Node, src_name: str, dst: hou.Node, dst_name: str) -> None:
     """Copy a per-signature MaterialX input into a Redshift parm, width-aware. ▸r/mtlx-vop-tuple-parms"""
     for candidate in _signature_slots(src, src_name):
         if src.parmTuple(candidate) is not None:
-            _copy_constant_parm(src, candidate, dst, dst_name)
+            walker.copy_constant_parm(src, candidate, dst, dst_name)
             return
 
 
-NODE_CONVERTERS = {    # MaterialX node type, version stripped -> converter; anything absent is reported
-    "mtlximage": convert_image,
-    "mtlxtiledimage": convert_tiledimage,
-    "mtlxconvert": convert_dot,
-    "mtlxnormalmap": convert_normalmap,
-    "mtlxdisplacement": convert_displacement,
-    "mtlxmix": convert_mix,
-    "mtlxmultiply": convert_multiply,
-    "mtlxremap": convert_remap,
-    "mtlxextract": convert_extract,
-    "mtlxconstant": convert_constant,
-    "mtlxdot": convert_dot,
-    "mtlxclamp": convert_clamp,
-}
-NODE_CONVERTERS.update({category: convert_math for category in TWO_INPUT_MATH})
+class RedshiftWriter(walker.Walker):
+    """A MaterialX network written into a Redshift builder, each node once per output and role."""
+
+    READERS = {    # MaterialX node type, version stripped -> writer; anything absent is reported
+        "mtlxstandard_surface": _surface(
+            "redshift::StandardMaterial", STANDARD_MATERIAL_PARM_MAP, (("normal", "bump_input"),)),
+        "mtlxopen_pbr_surface": _surface(    # both normals take a Bump Map ▸r/redshift-nodes
+            "redshift::OpenPBRMaterial", [(name, name) for name in OPENPBR_INPUTS],
+            (("geometry_normal", "geometry_normal"),
+             ("geometry_coat_normal", "geometry_coat_normal"))),
+        "mtlximage": convert_image,
+        "mtlxtiledimage": convert_tiledimage,
+        "mtlxconvert": convert_dot,
+        "mtlxnormalmap": convert_normalmap,
+        "mtlxdisplacement": convert_displacement,
+        "mtlxmix": convert_mix,
+        "mtlxmultiply": convert_multiply,
+        "mtlxremap": convert_remap,
+        "mtlxextract": convert_extract,
+        "mtlxconstant": convert_nothing,
+        "mtlxdot": convert_dot,
+        "mtlxclamp": convert_clamp,
+        **{category: convert_math for category in TWO_INPUT_MATH},
+        **{category: convert_nothing for category in GEOMETRY_TYPES},
+    }
+    OUTPUTS = {category: convert_separate for category in (
+        "mtlxseparate2", "mtlxseparate3c", "mtlxseparate3v", "mtlxseparate4c", "mtlxseparate4v")}
+    UNMAPPED = '"%s" (%s) has no Redshift equivalent - the input keeps the shader\'s own value'
+    AREA = "redshift"
+
+    def kind(self, node) -> str:
+        return materialx.kind(node)
 
 
 CLASSIC_TERMINAL = material.REDSHIFT_TERMINALS[0]    # `redshift_material`, the OBJ-only output the upgrade does not keep
