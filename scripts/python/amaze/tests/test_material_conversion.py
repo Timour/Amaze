@@ -274,6 +274,13 @@ class ConvertTest(_Convert):
                 child.destroy()
             loose.createNode("mtlxstandard_surface")
             self.assertIsNotNone(engine.convert(loose, "Karma", "Redshift", scratch, "loose").shader)
+            both = scratch.createNode("collect", "both")    # a preview surface above the MaterialX one
+            both.setInput(0, scratch.createNode("usdpreviewsurface"))
+            mtlx = scratch.createNode("mtlxstandard_surface")
+            mtlx.parmTuple("base_color").set(BASE)
+            both.setInput(1, mtlx)
+            made = engine.convert(both, "Karma", "Redshift", scratch, "both")
+            self.assertEqual(BASE, tuple(round(v, 3) for v in made.shader.parmTuple("base_color").eval()))
             displaced, shader = redshift_material(scratch)
             shader.destroy()
             nodes.wire_builder_output(displaced, None, displaced.createNode("redshift::Displacement"))
@@ -305,6 +312,7 @@ class ConvertTest(_Convert):
             conductor = karma.createNode("mtlxconductor_bsdf", "gold")
             for name, value in (("weight", 0.8), ("thinfilm_thickness", 500.0), ("thinfilm_ior", 1.6)):
                 conductor.parm(name).set(value)
+            conductor.parmTuple("roughness").set((0.09, 0.09))    # roughness 0.3, squared
             normal = karma.createNode("mtlxnormalmap")
             normal.setNamedInput("in", karma.createNode("mtlximage"), 0)
             conductor.setNamedInput("normal", normal, 0)
@@ -313,9 +321,9 @@ class ConvertTest(_Convert):
             nodes.wire_builder_output(karma, surface)
             made = engine.convert(karma, "Karma", "Redshift", scratch, "gold")
             rs = made.shader
-            self.assertEqual((0.8, 500.0, 1.6, "redshift::BumpMap"), (
+            self.assertEqual((0.8, 500.0, 1.6, 0.3, "redshift::BumpMap"), (
                 round(rs.parm("base_color_weight").eval(), 3), round(rs.parm("thinfilm_thickness").eval(), 3),
-                round(rs.parm("thinfilm_ior").eval(), 3),
+                round(rs.parm("thinfilm_ior").eval(), 3), round(rs.parm("refl_roughness").eval(), 3),
                 wires(rs).get("bump_input", (normal,))[0].type().name()))
             self.assertTrue([line for line in made.report.approximated if "gold" in line])
             self.assertIsNotNone(karma.node("gold"), "the source's conductor was changed")

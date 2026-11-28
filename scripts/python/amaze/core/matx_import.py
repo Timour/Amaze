@@ -92,7 +92,8 @@ def _values_to_conductor_surface(values: dict, builder: hou.Node) -> hou.Node:
         _set_tuple("extinction", (ci[1], ci[3], ci[5]))   # k per channel
     roughness = values.get("roughness")
     if roughness is not None:
-        _set_tuple("roughness", (roughness, roughness))   # a vector2: the same value on both axes
+        alpha = float(roughness) ** 2    # the conductor takes roughness squared ▸r/conductor-roughness
+        _set_tuple("roughness", (alpha, alpha))
 
     surface = builder.createNode("mtlxsurface")
     surface.setNamedInput("bsdf", conductor, 0)   # the caller wires this mtlxsurface to the terminal

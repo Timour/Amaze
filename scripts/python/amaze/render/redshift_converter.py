@@ -78,7 +78,7 @@ def convert_karma_network(source: hou.Node, builder: hou.Node, report: Conversio
         return None, None
     writer = RedshiftWriter(builder, report)
     made = writer.read(fed[0], "surface", fed[1])
-    disp = nodes.terminal_feed(source, "displacement")
+    disp = nodes.terminal_feed(source, "displacement", materialx.RENDERS)
     displacement = writer.read(disp[0], "displacement", disp[1]) if disp is not None else None
     return (made[0] if made else None), (displacement[0] if displacement else None)
 

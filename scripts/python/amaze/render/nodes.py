@@ -44,8 +44,14 @@ TERMINAL_SHAPES = (material.REDSHIFT_TERMINALS, (OCTANE_TERMINAL,), ("subnetconn
                    ("collect",), ("suboutput",))    # in precedence: a builder may hold several
 
 
-def _terminal_roles(node) -> dict:
-    """{role: input index} that a terminal-shaped node takes; {} for any other node."""
+def _shader_for(source, renders) -> bool:
+    """Whether Houdini's render mask makes `source` a shader for the renderer `renders`."""
+    mask = source.renderMask().split() if source is not None else []
+    return renders in mask or "*" in mask    # ▸r/collect-render-mask
+
+
+def _terminal_roles(node, renders=None) -> dict:
+    """{role: input index} a terminal-shaped node takes, for `renders` if named; {} for others."""
     kind = node.type().name()
     if kind in material.REDSHIFT_TERMINALS:
         names = node.inputNames()
@@ -57,32 +63,34 @@ def _terminal_roles(node) -> dict:
         output, role = node.parm("connectorkind"), node.parm("parmname")
         return ({role.eval(): 0} if output is not None and output.eval() == 1
                 and role is not None else {})
-    if kind == "collect":    # a collect's inputs are told apart by the data type wired into them
-        typed = list(enumerate(str(each) for each in node.inputDataTypes()))
+    if kind == "collect":    # one shader per renderer: by the data type, and the mask of what feeds it
+        typed = [(index, str(each)) for index, each in enumerate(node.inputDataTypes())
+                 if renders is None or _shader_for(node.input(index), renders)]
         return {name: index for index, name in reversed(typed) if name in ("surface", "displacement")}
     if kind == "suboutput":
         return {"surface": 0, "displacement": 1}
     return {}
 
 
-def terminals(container) -> list:
+def terminals(container, renders=None) -> list:
     """(terminal, roles) of the first shape `container` holds; a collect is its own; [] for none."""
     held = (container,) if container.type().name() == "collect" else container.children()
     for shape in TERMINAL_SHAPES:
-        found = [(node, _terminal_roles(node)) for node in held if node.type().name() in shape]
+        found = [(node, _terminal_roles(node, renders)) for node in held if node.type().name() in shape]
         if found:
             return found
     return []
 
 
-def terminal_slot(container, role: str = "surface"):
-    """(terminal, input index) that takes `role` in `container`, or None."""
-    return next(((node, roles[role]) for node, roles in terminals(container) if role in roles), None)
+def terminal_slot(container, role: str = "surface", renders=None):
+    """(terminal, input index) that takes `role` in `container`, for `renders` if named, or None."""
+    return next(((node, roles[role]) for node, roles in terminals(container, renders)
+                 if role in roles), None)
 
 
-def terminal_feed(container, role: str = "surface"):
-    """(node, output index) wired into `container`'s `role` terminal input, or None."""
-    slot = terminal_slot(container, role)
+def terminal_feed(container, role: str = "surface", renders=None):
+    """(node, output index) wired into `container`'s `role` input, for `renders` if named, or None."""
+    slot = terminal_slot(container, role, renders)
     if slot is None:
         return None
     return next(((wire.inputNode(), wire.outputIndex()) for wire in slot[0].inputConnections()

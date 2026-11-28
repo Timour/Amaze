@@ -109,6 +109,7 @@ _CLASSIC_REPORT_ONLY = (    # classic parms with no Standard Surface target, rep
 TANGENT_SPACE_NORMAL = "1"    # redshift::BumpMap `inputType` is a STRING menu, `0` height, `1` this
 BUMP_MAP = "redshift::BumpMap"
 DISPLACEMENT = "redshift::Displacement"
+RENDERS = "Redshift"    # a Redshift shader's render mask ▸r/collect-render-mask
 SHADER_TYPES = ("redshift::StandardMaterial", "redshift::OpenPBRMaterial", "redshift::Material",
                 "redshift::MaterialBlender", "redshift::MaterialLayer")
 
@@ -928,7 +929,7 @@ class RedshiftReader(walker.Walker):
 
 def convert_redshift_container(vopnet, builder, report):
     """A rebuilt Redshift container's network as MaterialX nodes: (shader, displacement)."""
-    fed = nodes.terminal_feed(vopnet, "surface")
+    fed = nodes.terminal_feed(vopnet, "surface", RENDERS)
     if fed is None:
         report.skip(messages.CONVERSION_NO_WIRED_SURFACE)
         return None, None
@@ -941,11 +942,11 @@ def convert_redshift_container(vopnet, builder, report):
     if made is None:    # refused, or a blend with no convertible base; the reason is in the report
         return None, None
     shader = made[0]
-    bump = nodes.terminal_feed(vopnet, "bump")    # the shader's own bump takes precedence
+    bump = nodes.terminal_feed(vopnet, "bump", RENDERS)    # the shader's own bump takes precedence
     normal = NORMALS.get(shader.type().name().split("::")[0], (("", "normal"),))[0][1]
     if bump is not None and normal not in walker.feeds(shader):
         reader.wire(shader, normal, _normal_map(reader, *bump))
-    disp = nodes.terminal_feed(vopnet, "displacement")
+    disp = nodes.terminal_feed(vopnet, "displacement", RENDERS)
     displacement = _displacement(reader, *disp) if disp is not None else None
     shader.setName(    # a library name may hold spaces; setName takes node names only
         wording.sanitize_usd_path(report.mat_name), unique_name=True)

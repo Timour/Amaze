@@ -11,6 +11,7 @@ from amaze.render.material_conversion import engine, walker
 
 SHADERS = ("mtlxstandard_surface", "mtlxopen_pbr_surface")
 CONDUCTOR = "mtlxconductor_bsdf"
+RENDERS = "mtlx"    # a MaterialX shader's render mask ▸r/collect-render-mask
 SURFACE = "mtlxsurface"    # the surface a BSDF such as the conductor is wired through
 
 
@@ -22,7 +23,7 @@ def kind(node) -> str:
 def surface(container, report):
     """(shader, output) a MaterialX material renders: its terminal's, else its one loose shader."""
     if nodes.terminals(container):
-        fed = nodes.terminal_feed(container, "surface")
+        fed = nodes.terminal_feed(container, "surface", RENDERS)
         if fed is None:
             report.skip(messages.CONVERSION_NO_WIRED_SURFACE)
         return fed
@@ -57,7 +58,8 @@ def _metal(conductor, report) -> None:
             conductor.parmTuple("ior").eval(), conductor.parmTuple("extinction").eval())))
     metal.parm("base").set(conductor.parm("weight").eval())
     metal.parm("metalness").set(1.0)
-    metal.parm("specular_roughness").set(conductor.parmTuple("roughness").eval()[0])
+    alpha = conductor.parmTuple("roughness").eval()    # roughness squared per axis ▸r/conductor-roughness
+    metal.parm("specular_roughness").set((alpha[0] * alpha[1]) ** 0.25)
     if conductor.parm("thinfilm_thickness").eval():
         metal.parm("thin_film_thickness").set(conductor.parm("thinfilm_thickness").eval())
         metal.parm("thin_film_IOR").set(conductor.parm("thinfilm_ior").eval())
