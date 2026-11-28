@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.19
+
+- The Amaze folder no longer holds Amaze's tests and their six test materials. Installing this update removes them.
+- Windows: an update waits a moment for a program that is reading one of its new files, such as a virus scanner, instead of stopping with `Access is denied`.
+
 ## 2.0.18
 
 - With two Amaze panes open on one library, a library switch in Preferences moves both panes and closes the Save, Code, Customize, Versions and Name windows of each.
