@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.18
+
+- With two Amaze panes open on one library, a library switch in Preferences moves both panes and closes the Save, Code, Customize, Versions and Name windows of each.
+- Each Amaze pane's sidebar counts follow its own Filter, and each pane browses its own folder in File.
+- A heart, icon, comment or capture set in one pane shows in the other at once.
+
 ## 2.0.17
 
 - Library format 3.4: a material's versions keep its COP network. Switching to an older version brings back the COP network it was saved with. A library at format 3.4 opens in Amaze 2.0.17 and later.
