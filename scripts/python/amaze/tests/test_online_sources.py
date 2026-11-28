@@ -267,7 +267,8 @@ class OnlineSourceTest(unittest.TestCase):
             model.index(row, 0).data() for row in range(model.rowCount())))
         self.assertEqual(1, sum("Gone Site" in line for line in log.messages("refuse")),
                          log.messages(None))
-        main, refreshed, listed, release = QtCore.QThread.currentThread(), [], [], threading.Event()
+        main, refreshed, listed, overlapped = QtCore.QThread.currentThread(), [], [], []
+        release, first_done = threading.Event(), threading.Event()
 
         class Held(_Listing):    # its first listing waits until released: Refresh comes during it
             def refresh(self):
@@ -278,6 +279,9 @@ class OnlineSourceTest(unittest.TestCase):
                 number = listed[-1]
                 if number == 1:
                     release.wait(10)
+                    first_done.set()
+                else:
+                    overlapped.append(not first_done.is_set())
                 return [matx_sources.MatxRecord(source=self.name, uid="m", title="Listing %d" % number)]
         with mock.patch.object(matx_sources, "all_sources", lambda: [Held("Held")]):
             model = matx_library.MatxOnlineLibrary()
@@ -285,11 +289,13 @@ class OnlineSourceTest(unittest.TestCase):
             model.reload(force=True)
             test_support.pump_until(lambda: listed)
             online.OnlineContext(types.SimpleNamespace(matx_online_model=model)).menu_refresh([], None)
-            test_support.pump_until(lambda: len(listed) == 2)
+            test_support.pump_until(lambda: len(listed) == 2 or any(
+                worker.isInterruptionRequested() for worker in model._workers))
             release.set()
-            test_support.pump_until(lambda: not model._workers)
-        self.assertEqual((["Listing 2"], {True}), ([model.index(row, 0).data() for row in range(
-            model.rowCount())], set(refreshed)), "Refresh during a listing, or a source reset on the UI thread")
+            test_support.pump_until(lambda: len(listed) == 2 and not model._workers)
+        self.assertEqual((["Listing 2"], {True}, [False]), ([model.index(row, 0).data() for row in range(
+            model.rowCount())], set(refreshed), overlapped),
+            "Refresh during a listing, a source reset on the UI thread, or two listings at once")
 
     def test_on21_the_resolution_asked_for_or_the_nearest_is_fetched(self):
         offered = ["1k", "2k", "8k"]

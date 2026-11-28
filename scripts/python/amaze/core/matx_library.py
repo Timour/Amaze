@@ -186,6 +186,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         self._generation = 0
         self._loaded = False
         self._loading = False
+        self._waiting = None    # a listing waiting for the one it stopped to end: whether it is fresh
         self._workers = []
         # a QThread destroyed while running crashes Houdini; shutdown() runs at aboutToQuit
         app = QtCore.QCoreApplication.instance()
@@ -296,9 +297,20 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         if self._loading and not force:
             return    # the listing running now serves this call
         self._loading = True
-        self._generation += 1    # a listing still running is dropped when it ends
-        worker = _CatalogueWorker(    # Refresh is the user asking for a new listing, so it reuses nothing
-            self._sources, self._generation, () if force else self._all, fresh=force)
+        listing = [worker for worker in self._workers if isinstance(worker, _CatalogueWorker)]
+        if listing:    # it stops before its next source, then this one starts: one thread per source
+            self._waiting = bool(force)
+            self._generation += 1    # what it lists is dropped
+            for worker in listing:
+                worker.requestInterruption()
+            return
+        self._list(force)
+
+    def _list(self, fresh) -> None:
+        """A listing of every source on a worker; `fresh` is a Refresh, which reuses nothing."""
+        self._generation += 1
+        worker = _CatalogueWorker(
+            self._sources, self._generation, () if fresh else self._all, fresh=fresh)
         worker.done.connect(self._on_catalogue)
         worker.progressed.connect(self._on_catalogue_progress)
         worker.finished.connect(lambda w=worker: self._retire(w))
@@ -366,6 +378,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
 
     def shutdown(self) -> None:
         """Stop every worker and wait for it; safe to call twice or when nothing runs."""
+        self._waiting = None    # first: a stopped listing starts no new one
         workers.stop(self._workers, "online", cancel=False)    # its workers check only isInterruptionRequested
         self._workers = []
         self._loading = False
@@ -373,8 +386,12 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
     def _retire(self, worker):
         if worker in self._workers:
             self._workers.remove(worker)
-        if isinstance(worker, _CatalogueWorker) and worker.generation == self._generation:
-            # `finished` is emitted even when run() raises before `done`
+        if not isinstance(worker, _CatalogueWorker):
+            return
+        if self._waiting is not None:    # the listing it stopped has ended
+            fresh, self._waiting = self._waiting, None
+            self._list(fresh)
+        elif worker.generation == self._generation:    # `finished` comes even when run() raises
             self._loading = False
 
     @staticmethod
