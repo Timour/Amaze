@@ -692,12 +692,12 @@ class AssetLibrary(grid_engine.GridEngine,
         if not library_db.takes_change(self):
             asset_record.discard(staged)
             return False
-        for record in records:
-            self._append_record(record)
-        row = as_stored(records[-1].get_as_dict())
+        self._insert_records(records)
+        last = records[-1]
+        row = as_stored(last.get_as_dict())
         guard = library_db.guard_of(self.preferences)
         with library_db.library_for(self.preferences).holding():
-            self._stage_rows(self._doc())
+            self._stage_rows(self._doc(), records)
         sections = library_db.record_sections(self._doc(), row)
         saved = library_db.save(self.preferences, self.DB_FILENAME, also=lambda change: (
             asset_record.add_staged(change, guard, staged, sections)))
@@ -706,8 +706,8 @@ class AssetLibrary(grid_engine.GridEngine,
             for record in records:
                 self._remove_unsaved_record(record)
             return False
-        self._content_state[str(record.mat_id)] = self._content_stat(    # its files are on disk now
-            record.mat_id)
+        self._content_state[str(last.mat_id)] = self._content_stat(    # its files are on disk now
+            last.mat_id)
         return True
 
     def add_shipped(self, mark: str, records: list, pages: dict, category_model) -> int:
@@ -739,13 +739,17 @@ class AssetLibrary(grid_engine.GridEngine,
                 debug.event("database", "added row not readable",
                             file=self.DB_FILENAME, error=str(exc),
                             asset_id=str(row.get("id", "")))
-        if not parsed:
+        self._insert_records(parsed)
+
+    def _insert_records(self, records: list) -> None:
+        """Append records in one block with its row signals, then rebuild the maps, sort once."""
+        if not records:
             return
         start = len(self._assets)
         self.beginInsertRows(QtCore.QModelIndex(), start,
-                             start + len(parsed) - 1)
+                             start + len(records) - 1)
         try:
-            self._assets.extend(parsed)
+            self._assets.extend(records)
         finally:
             self.endInsertRows()
         self.rebuild_thumbs()
