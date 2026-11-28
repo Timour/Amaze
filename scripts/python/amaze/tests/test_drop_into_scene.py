@@ -509,7 +509,7 @@ class SwapMaterialTest(_Drops):
             stage = layered.displayNode().stage()
             return [str(api(stage.GetPrimAtPath(path)).ComputeBoundMaterial("full")[0].GetPath())
                     for path in ("/set/ball", "/set/cap", "/rim")]
-        self.assertEqual((["/materials/dd_mat", "/felt", "/wool"], ["/felt", "/felt", "/materials/dd_mat"]), (
+        self.assertEqual((["/materials/dd_mat", "/materials/dd_mat", "/wool"], ["/felt", "/felt", "/materials/dd_mat"]), (
             full_render_after_swapping("/set/ball"), full_render_after_swapping("/rim")))
 
 

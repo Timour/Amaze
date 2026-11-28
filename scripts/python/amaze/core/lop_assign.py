@@ -27,7 +27,7 @@ def name_new_assign(lopnet, before, assign_path) -> None:
 
 
 def bound_materials_under(stage, primpath):
-    """`[(material, purpose, [prims to rebind])]`: what USD binds `primpath` and each prim below."""
+    """`[(material, purpose, [(pattern, entry parms)])]`: where USD binds `primpath` and below."""
     try:
         from pxr import Usd, UsdShade
     except Exception:
@@ -37,9 +37,8 @@ def bound_materials_under(stage, primpath):
         return []
     api = UsdShade.MaterialBindingAPI    # ▸r/usd-binding-resolution
     prims = list(Usd.PrimRange(root))
-    found, every_purpose = {}, {}    # (material, purpose) -> prims; prim -> its all-purpose binding
+    found, every_purpose = {}, {}    # (material, purpose) -> places; prim -> its all-purpose binding
     for purpose in sorted(api.GetMaterialPurposes(), key=bool):    # the all-purpose one first
-        rebound = {}    # prim path -> the collection binding rebound on it, for this purpose
         for prim, rel in zip(prims, api.ComputeBoundMaterials(prims, purpose)[1]):
             path = str(prim.GetPath())
             if not purpose:
@@ -49,40 +48,41 @@ def bound_materials_under(stage, primpath):
             material = str(api.GetResolvedTargetPathFromBindingRel(rel)) if rel else ""
             if not material:
                 continue
-            if api.CollectionBinding.IsCollectionBindingRel(rel):    # this prim, not the collection
-                rebound[path] = rel
-                if rebound.get(str(prim.GetParent().GetPath())) == rel:
-                    continue    # the binding made on its parent covers it
-                at = path
+            if api.CollectionBinding.IsCollectionBindingRel(rel):    # the collection owns it ▸r/collection-binding
+                strong = api.GetMaterialBindingStrength(rel) == UsdShade.Tokens.strongerThanDescendants
+                place = (str(api.CollectionBinding(rel).GetCollectionPath()), (
+                    ("bindmethod", "collection"), ("bindpath", str(rel.GetPrim().GetPath())),
+                    ("bindname", rel.GetBaseName()), ("bindstrength", "strong" if strong else "fallback")))
             else:
-                at = str(rel.GetPrim().GetPath())    # the prim the winning binding is authored on
+                place = (str(rel.GetPrim().GetPath()), ())    # the prim the winning binding is authored on
             places = found.setdefault((material, purpose), [])
-            if at not in places:
-                places.append(at)
+            if place not in places:
+                places.append(place)
     return [(material, purpose, places) for (material, purpose), places in found.items()]
 
 
-def _bind(stock, lopnet, anchor, prim, matpath, purpose):
-    """`prim` bound to `matpath` by Houdini's assignMat, for `purpose` alone if named; its node."""
-    if anchor is not None and anchor.type().name() == "assignmaterial":
-        if not purpose:
-            stock.assignMat(prim, matpath, anchor)
+def _bind(stock, lopnet, anchor, pattern, matpath, parms):
+    """`pattern` bound to `matpath` by Houdini's assignMat, or an entry of its own with `parms`."""
+    assigns = anchor is not None and anchor.type().name() == "assignmaterial"
+    if assigns and not parms:
+        stock.assignMat(pattern, matpath, anchor)    # takes `pattern` out of the entries naming it
+        return anchor
+    if assigns:    # assignMat sets no binding parms: an entry of its own
+        node, at = anchor, anchor.parm("nummaterials").eval() + 1
+        node.parm("nummaterials").set(at)
+        node.parm("primpattern%d" % at).set(pattern)
+        node.parm("matspecpath%d" % at).set(matpath)
+    else:
+        before = set(lopnet.children())
+        stock.assignMat(pattern, matpath, anchor)    # a new assignmaterial after `anchor`, `pattern` its entry
+        made = [node for node in lopnet.children()
+                if node not in before and node.type().name() == "assignmaterial"]
+        if not made:
             return anchor
-        count = anchor.parm("nummaterials")    # assignMat takes no purpose: an entry of its own
-        at = count.eval() + 1
-        count.set(at)
-        for name, value in (("primpattern", prim), ("matspecpath", matpath), ("bindpurpose", purpose)):
-            anchor.parm("%s%d" % (name, at)).set(value)
-        return anchor
-    before = set(lopnet.children())
-    stock.assignMat(prim, matpath, anchor)    # a new assignmaterial after `anchor`, this prim its entry
-    made = [node for node in lopnet.children()
-            if node not in before and node.type().name() == "assignmaterial"]
-    if not made:
-        return anchor
-    if purpose:
-        made[0].parm("bindpurpose1").set(purpose)
-    return made[0]
+        node, at = made[0], 1
+    for name, value in parms:
+        node.parm("%s%d" % (name, at)).set(value)
+    return node
 
 
 def swap_assignments(stock, lopnet, liblop, anchor, targets, vop):
@@ -92,13 +92,14 @@ def swap_assignments(stock, lopnet, liblop, anchor, targets, vop):
     except Exception as exc:
         debug.event("drag", "swap failed", error=str(exc))
         return "imported, but the swap failed: %s" % exc
-    for _old, purpose, prims in sorted(targets, key=lambda target: bool(target[1])):
-        for p in prims:    # all-purpose first: assignMat adds to the last entry naming the material
+    for _old, purpose, places in sorted(targets, key=lambda target: bool(target[1])):
+        for pattern, parms in places:    # all-purpose first: assignMat adds to the last entry naming it
             try:
-                anchor = _bind(stock, lopnet, anchor, p, matpath, purpose)
+                anchor = _bind(stock, lopnet, anchor, pattern, matpath,
+                               parms + ((("bindpurpose", purpose),) if purpose else ()))
             except Exception as exc:
                 debug.event("drag", "swap assign failed",
-                            prim=p, purpose=purpose, error=str(exc))
+                            prim=pattern, purpose=purpose, error=str(exc))
     olds = list(dict.fromkeys(old for old, _purpose, _prims in targets))
     removed = [old for old in olds if remove_unreferenced_material(lopnet, liblop, old)]
     debug.event("drag", "swap", new=matpath, old=olds, removed=removed)
