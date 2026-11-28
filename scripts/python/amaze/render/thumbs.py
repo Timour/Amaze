@@ -46,6 +46,14 @@ def shading_token(stored: str) -> str:
     return stored if stored in _shading_menu().menuItems() else prefs.GEOMETRY_SHADING
 
 
+def _imported_into(handler, mat, refused: list, library) -> list:
+    """`mat` imported into the batch stage's `library` LOP: the nodes made, [] with the reason kept."""
+    ok, reason, created = handler.import_asset_to_scene(mat, context_node=library, verify=False)
+    if not ok and reason:
+        refused.append(reason)
+    return created
+
+
 def usd_renderer(mat) -> str:
     """`Karma`, `Octane` or `Redshift`: the husk a material renders in; "" for a renderer with none."""
     if renderers.is_karma(mat.renderer):
@@ -134,7 +142,7 @@ class ThumbNailRenderer:
 
     @staticmethod
     def _render_group(preferences, renderer: str, mats) -> list:
-        """Import each into /mat, write the batch from them, then delete them; why each was not."""
+        """Import each into its library LOP in the batch stage, else into /mat; why each was not."""
         handlers = []
         items = []
         refused = []
@@ -144,11 +152,15 @@ class ThumbNailRenderer:
                        for mat in mats]
             mats = ()    # nothing imported, so render_batch has nothing to stage
         with helpers.preserving_selection_and_current(), hou.undos.disabler():    # ▸r/undo-groups
-            try:    # the imports select what they load, and their cleanup deletes it
+            try:    # the imports select what they load; the stage goes with what is built in it
                 for mat in mats:
                     handler = nodes.NodeHandler(preferences)
+                    if "lop" in handler.import_targets(mat):    # built once, in the stage
+                        items.append((mat.mat_id, functools.partial(
+                            _imported_into, handler, mat, refused)))
+                        continue
                     ok, reason, _created = handler.import_asset_to_scene(mat, target="mat")
-                    handlers.append(handler)
+                    handlers.append(handler)    # a /mat-only container: copied into the stage, then deleted
                     if ok:
                         items.append((mat.mat_id, handler.builder_node))
                     elif reason:

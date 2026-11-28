@@ -159,8 +159,8 @@ def build_usd_scaffold(preferences, renderer="Karma"):
     }
 
 
-def _stage_material(lib, node, asset_id, prim_path: str) -> str:
-    """Copy one material into `lib` as its only entry at `prim_path`; the path, `""` with none."""
+def _copied_into(lib, node, asset_id) -> list:
+    """The copy of a scene material `node`, or of a loose save's list of nodes, made in `lib`."""
     curr_items = node
     if not isinstance(node, list):
         if curr_items.type().name() in COPIED_WHOLE:
@@ -173,16 +173,20 @@ def _stage_material(lib, node, asset_id, prim_path: str) -> str:
     with debug.timed("batch", "copy nodes into lib", asset_id=str(asset_id)):
         if not isinstance(node, list) and node.type().name() == renderers.OCTANE.classic_container:
             from amaze.render.material_conversion import octane    # late: it imports render/
-            curr_nodes = [octane.classic_into(lib, node)]
-        elif isinstance(node, list):    # a loose save's nodes, with their dots ▸r/node-items
+            return [octane.classic_into(lib, node)]
+        if isinstance(node, list):    # a loose save's nodes, with their dots ▸r/node-items
             from amaze.render import nodes    # late, as octane above
-            curr_nodes = [item for item in nodes.copy_with_dots(curr_items, lib)
-                          if isinstance(item, hou.Node)]    # a dot is no material candidate
-        else:
-            curr_nodes = hou.copyNodesTo(curr_items, lib)  # type: ignore
-            if not isinstance(node, list) and node.type().name() == renderers.REDSHIFT.classic_container:
-                from amaze.render.material_conversion import engine    # late: it imports render/
-                curr_nodes = [engine.ready_for_solaris(curr_nodes[0], "Redshift")]    # the copy, as the USD builder
+            return [item for item in nodes.copy_with_dots(curr_items, lib)
+                    if isinstance(item, hou.Node)]    # a dot is no material candidate
+        curr_nodes = hou.copyNodesTo(curr_items, lib)  # type: ignore
+        if node.type().name() == renderers.REDSHIFT.classic_container:
+            from amaze.render.material_conversion import engine    # late: it imports render/
+            curr_nodes = [engine.ready_for_solaris(curr_nodes[0], "Redshift")]    # the copy, as the USD builder
+    return curr_nodes
+
+
+def _stage_material(lib, curr_nodes, asset_id, prim_path: str) -> str:
+    """Make the material in `curr_nodes`, inside `lib`, its only entry at `prim_path`; `""` for none."""
     if curr_nodes:    # empty for a builder subnet with no children: nothing to render
         curr_nodes[0].setSelected(True)
 
@@ -234,8 +238,13 @@ def _stage_material(lib, node, asset_id, prim_path: str) -> str:
     return path
 
 
+def _placed(lib, source, asset_id) -> list:
+    """What `source` puts in `lib`: a callable builds it there, a scene node or list is copied."""
+    return list(source(lib)) if callable(source) else _copied_into(lib, source, asset_id)
+
+
 def write_batch(scaffold, items, out_dir: str) -> dict:
-    """Write each (asset_id, node) to ONE USD file for husk, a prim each. ▸r/husk-startup"""
+    """Write each (asset_id, source) to ONE USD file for husk, a prim each. ▸r/husk-startup"""
     net = scaffold["net"]
     render_props = scaffold["render_props"]
     rop = scaffold["rop"]
@@ -245,11 +254,12 @@ def write_batch(scaffold, items, out_dir: str) -> dict:
         with hou.undos.disabler():    # every node operation is an undo entry ▸r/undo-groups
             try:
                 upstream = scaffold["lib1"]
-                for i, (asset_id, node) in enumerate(items):
+                for i, (asset_id, source) in enumerate(items):
                     lib = net.createNode("materiallibrary")
                     lib.setFirstInput(upstream)
                     libs.append(lib)
-                    prims.append(_stage_material(lib, node, asset_id, BATCH_MATERIAL % i))
+                    prims.append(_stage_material(lib, _placed(lib, source, asset_id), asset_id,
+                                                 BATCH_MATERIAL % i))
                     upstream = lib
                 render_props.setFirstInput(upstream)
                 rop.parm("runcommand").set(0)    # the caller starts husk, in the background

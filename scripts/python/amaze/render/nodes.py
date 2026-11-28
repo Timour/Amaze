@@ -850,13 +850,16 @@ class NodeHandler:
         mat: material.Material,
         target: str = "auto",
         context_node: hou.Node | None = None,
+        verify: bool = True,
     ):
-        """The import entry point: (ok, reason, created); [] on refusal."""
+        """The import entry point: (ok, reason, created); [] on refusal; `verify` False for staging."""
         self._builder_node = None
         self._context_override = context_node    # the network the target is read from, this import only
         self._builder_cache = {}    # the builder is read once for this import, and only for it
         try:
             ok, reason = self._import_asset_to_scene_inner(mat, target)
+            if ok and verify:    # a staging import gets no warning and no cook of its library
+                self._verify_import_registration(mat)
         finally:
             self._context_override = None
             self._builder_cache = None
@@ -956,8 +959,6 @@ class NodeHandler:
             if not completed:
                 self._undo_cop_companion()
                 self._drop_created_container()
-
-        self._verify_import_registration(mat)
         return (True, "")
 
     def _drop_created_container(self) -> None:
