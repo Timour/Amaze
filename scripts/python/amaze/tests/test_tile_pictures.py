@@ -321,6 +321,7 @@ class PicturesTest(_Library):
                     self.assertIsNotNone(job._proc.poll(), "husk outlived its stop")
                     if how == "held":
                         self.assertEqual({1}, job._done, "husk's last line was not read")
+                        self.assertLess(time.monotonic() - started, 1.0, "the job outlived husk")
                     self.assertFalse(os.path.exists(job_dir), "the job folder was left")
                     self.assertLess(time.monotonic() - started, 12.0, "the stop waited too long")
 
