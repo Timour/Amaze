@@ -130,17 +130,26 @@ if [ -z "$scratch" ]; then
     fi
 fi
 
+# The test suite is never installed: its test library holds materials, and an install holds none.
+NOT_INSTALLED="tests"
+
 # Compiled copies go first: the mirror removes a deleted folder only once its cache is out.
 find "$install" -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
-amaze_mirror "$repo/scripts" "$install/scripts" '__pycache__'
+# A folder left out of the mirror is not deleted by it, so an older sync's tests go here.
+find "$install/scripts" -name "$NOT_INSTALLED" -type d -prune -exec rm -rf {} + 2>/dev/null || true
+amaze_mirror "$repo/scripts" "$install/scripts" '__pycache__' "$NOT_INSTALLED"
 amaze_mirror "$repo/python_panels" "$install/python_panels"
 amaze_mirror "$repo/toolbar" "$install/toolbar"
 cp "$repo/OPmenu.xml" "$install/OPmenu.xml"
 
 # Verify the whole of scripts/, not just python/amaze: the rsync copies
 # "$repo/scripts/", so anything added beside it would ship UNVERIFIED.
+if [ -n "$(find "$install/scripts" -name "$NOT_INSTALLED" -type d 2>/dev/null)" ]; then
+    echo "sync-install: MISMATCH - the install still holds a $NOT_INSTALLED folder" >&2
+    exit 1
+fi
 if diff -rq "$repo/scripts" "$install/scripts" \
-        --exclude=__pycache__ --exclude=.DS_Store >/dev/null \
+        --exclude=__pycache__ --exclude=.DS_Store --exclude="$NOT_INSTALLED" >/dev/null \
    && diff -rq "$repo/python_panels" "$install/python_panels" \
         --exclude=.DS_Store >/dev/null \
    && diff -rq "$repo/toolbar" "$install/toolbar" \

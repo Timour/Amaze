@@ -30,3 +30,4 @@ must do. The engine is `core/updater.py`, `dialogs/update_dialog.py`, the versio
 - UP-23 Wrong output: Opening a 3.x library that an older Amaze wrote records this Amaze's format at once, with no question.
 - UP-24 Wrong output: A library a newer Amaze wrote is not opened; the library open before stays open and named in the settings, and Update Amaze is offered once Houdini is idle.
 - UP-25 Wrong output: Before Apply, Preferences ▸ Library says what Apply will do to the picked library: nothing, update it to this Amaze's format, or nothing until Amaze is updated, in which case Apply is refused; an open Preferences shows the new format after an update.
+- UP-26 Wrong output: An update installs no test suite and no material of its test library, from any release.

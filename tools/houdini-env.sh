@@ -138,8 +138,9 @@ amaze_python() {
 # robocopy on Windows, where Git Bash has no rsync and the exit codes,
 # argument rewriting and retry default are all traps. The two paths may
 # differ because sync-install.sh diffs the trees afterwards.
-amaze_mirror() {
-    local src="${1:-}" dst="${2:-}" exclude="${3:-}"
+amaze_mirror() {    # src dst [folder name left out]...: neither copies nor deletes one left out
+    local src="${1:-}" dst="${2:-}"
+    shift 2 || return 1
     if [ ! -d "$src" ]; then
         echo "amaze_mirror: no such source: $src" >&2
         return 1
@@ -147,7 +148,7 @@ amaze_mirror() {
     if amaze_is_windows; then
         local args rc=0
         args=(/MIR /NJH /NJS /NP /NDL /NFL /R:2 /W:1)
-        if [ -n "$exclude" ]; then args+=(/XD "$exclude"); fi
+        if [ $# -gt 0 ]; then args+=(/XD "$@"); fi
         MSYS_NO_PATHCONV=1 robocopy \
             "$(cygpath -w "$src")" "$(cygpath -w "$dst")" \
             "${args[@]}" >/dev/null 2>&1 || rc=$?
@@ -157,9 +158,7 @@ amaze_mirror() {
         fi
         return 0
     fi
-    if [ -n "$exclude" ]; then
-        rsync -a --delete --exclude "$exclude" "$src/" "$dst/"
-    else
-        rsync -a --delete "$src/" "$dst/"
-    fi
+    local left_out=() name
+    for name in "$@"; do left_out+=(--exclude "$name"); done
+    rsync -a --delete ${left_out[@]+"${left_out[@]}"} "$src/" "$dst/"
 }

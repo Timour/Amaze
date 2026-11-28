@@ -24,6 +24,7 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-25 Wrong output: An older checkout goes over a newer install only when `AMAZE_REPLACE_INSTALLED` names the installed version.
 - GT-26 Wrong output: A sync copies the code, the menus and the shelf to the install, runs no tests, and prints its last line.
 - GT-27 Wrong output: A scratch sync copies the working tree as it is, uncommitted files included, and leaves the real install untouched.
+- GT-86 Wrong output: A sync leaves the test suite and its test library out of the install, and removes one an install already holds.
 - GT-29 Wrong output: A committed change syncs without being pushed.
 - GT-30 Wrong output: A sync in a fresh clone sets `core.hooksPath` to the repository's hooks, and says so only the first time.
 - GT-31 Wrong output: The maintainer's checks run before the tests; when they refuse, the push is refused and no test runs.

@@ -166,6 +166,13 @@ class UpdateTest(_Install):
         self.assertEqual(sorted(ENTRIES + ("addons",)), sorted(os.listdir(self.install)))
         self.refused(self.found(release("9.10", drop=("toolbar",))))
 
+    def test_up26_an_update_installs_no_test_suite(self):
+        material = "Amaze/scripts/python/amaze/tests/assets/library/materials/a__1/1.mat"
+        updater.install(self.found(release(extra={material: "nodes"})), self.install)
+        self.assertEqual(([], True), (
+            [here for here, _folders, _files in os.walk(self.install) if os.path.basename(here) == "tests"],
+            os.path.isfile(os.path.join(self.install, "scripts", "a.txt"))))
+
     def test_up05_an_update_keeps_every_add_on_or_installs_nothing(self):
         updater.install(self.found(release()), self.install)
         self.assertEqual("9.9", self.version_in(self.install), "the add-on was not kept")

@@ -249,6 +249,7 @@ def download(url: str, into: str, digest: str = "", size: int = 0, on_bytes=None
 
 
 INSTALL_ENTRIES = ("scripts", "python_panels", "toolbar", "OPmenu.xml")    # what a staged update must contain; also in sync-install.sh ▸p/updater-shape
+NOT_INSTALLED = ("tests",)    # folders no install holds: the test suite and its materials; also in sync-install.sh
 
 
 def _archive_root(names) -> str:
@@ -306,7 +307,7 @@ def stage_release(archive: str, into: str) -> str:
         source = os.path.join(root, entry)
         target = os.path.join(into, entry)
         if os.path.isdir(source):
-            shutil.copytree(source, target)
+            shutil.copytree(source, target, ignore=shutil.ignore_patterns(*NOT_INSTALLED))
         else:
             shutil.copy2(source, target)
     shutil.rmtree(unpacked, ignore_errors=True)

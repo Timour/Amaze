@@ -1274,7 +1274,11 @@ dialogs/check_dialog.py   Check Library's one flow: the report, Fix All,
                           that cannot be read); never imports the pane
 core/updater.py           is a newer Amaze released, and can this one
                           update to it - checked only on request, never at
-                          launch (shelf tool + the About tab button)
+                          launch (shelf tool + the About tab button). No
+                          install holds the test suite (`NOT_INSTALLED`):
+                          the updater and `tools/sync-install.sh` leave
+                          `tests/` out, and `.gitattributes` keeps it out of
+                          the release archive
 core/asset_files.py       the files one asset owns, by kind - the one
                           module that names them, used by both the library
                           model and the version store

@@ -380,6 +380,21 @@ class SyncInstallGateTest(GateFixture):
         self.assertReachedEnd(result, SYNC_END)
         self.assertEqual("1.35.1", self._installed_version())
 
+    def test_gt86_the_install_gets_no_test_suite_and_loses_one_it_holds(self):
+        """No test and no material of the test library reaches an install, nor stays in one."""
+        tests = os.path.join("scripts", "python", "amaze", "tests")
+        _write(os.path.join(self.repo, tests, "assets", "library", "materials", "a__1", "1.mat"),
+               "nodes\n")
+        self._git("add", "-A")
+        self._git("commit", "-q", "-m", "a test library")
+        _write(os.path.join(self.install, tests, "test_old.py"), "x = 1\n")    # a sync made before
+        result = self.sync()
+        self.assertEqual(result.returncode, 0, self.both(result))
+        self.assertReachedEnd(result, SYNC_END)
+        self.assertEqual((False, True), (
+            os.path.exists(os.path.join(self.install, tests)),
+            os.path.isfile(os.path.join(self.install, "scripts", "python", "amaze", "widget.py"))))
+
 
 class PrePushGateTest(GateFixture):
 

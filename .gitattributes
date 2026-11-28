@@ -1,0 +1,2 @@
+# A release archive holds no test suite: its test library carries materials, an install none.
+/scripts/python/amaze/tests export-ignore
