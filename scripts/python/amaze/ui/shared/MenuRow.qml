@@ -14,16 +14,17 @@ MenuItem {
     property var art: null    // a ui/ file drawn at its own box: {file, width, height, gap}, from menus.row_art
 
     contentItem: Item {    // laid out as pluto's SymbolLabel; text and art take one colour
+        readonly property real slot: 16    // SymbolLabel's symbolSize: a submenu's row has a 0 x 0 icon
         readonly property bool hasImage: row.symbol !== "" || !!row.art
-        readonly property real textX: row.textPadding + (hasImage ? row.icon.width + row.spacing : 0)
+        readonly property real textX: row.textPadding + (hasImage ? slot + row.spacing : 0)
         implicitWidth: textX + words.implicitWidth + (row.subMenu && row.arrow ? row.arrow.width + row.spacing : 0)
-        implicitHeight: Math.max(hasImage ? row.icon.height : 0, words.implicitHeight)
+        implicitHeight: Math.max(hasImage ? slot : 0, words.implicitHeight)
 
         PhosphorIcon {    // a greyed row's glyph keeps the text's colour under the pointer
             visible: row.symbol !== ""
             x: row.textPadding
             anchors.verticalCenter: parent.verticalCenter
-            pixelSize: row.icon.width
+            pixelSize: parent.slot
             symbol: row.symbol
             color: row.enabled && (row.down || row.hovered) ? Theme.highlightFg : row.symbolColor
         }

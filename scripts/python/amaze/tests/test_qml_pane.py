@@ -107,6 +107,22 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                          (drawn.width(), drawn.height(), drawn.x() + drawn.width()),
                          "(width, height, right edge): the art is not at its file's box, the gap before the text")
 
+        root = panel.view.rootObject()    # Qt gives a row that opens a submenu the submenu's 0 x 0 icon
+        QtCore.QMetaObject.invokeMethod(root, "openMenu", QtCore.Qt.ConnectionType.DirectConnection,
+                                        QtCore.Q_ARG("QVariant", [
+                                            {"key": "a0", "text": "Import", "enabled": True, "glyph": "upload_simple"},
+                                            {"key": "a1", "text": "Convert", "enabled": True, "glyph": "copy_simple",
+                                             "rows": [{"key": "a1.0", "text": "Octane", "enabled": True}]},
+                                            {"key": "a2", "text": "Redshift", "enabled": True, "art": art}]),
+                                        QtCore.Q_ARG("QVariant", None), QtCore.Q_ARG("QVariant", None))
+        menu = next(o for o in root.findChildren(QtCore.QObject) if "AmazeMenu" in o.metaObject().className())
+        self.addCleanup(QtCore.QMetaObject.invokeMethod, menu, "close")    # the menu destroys itself on close
+        made = menu.findChildren(QtQuick.QQuickItem) + menu.property("contentItem").findChildren(QtQuick.QQuickItem)
+        text_x = {item.property("text"): item.findChild(QtQuick.QQuickItem, "words").x() for item in made
+                  if "MenuRow" in item.metaObject().className() and item.property("text") != "Octane"}
+        self.assertEqual(dict.fromkeys(("Import", "Convert", "Redshift"), text_x.get("Redshift")), text_x,
+                         "a glyph row's text, or a submenu row's, does not start where an art row's does")
+
 
 if __name__ == "__main__":
     unittest.main()
