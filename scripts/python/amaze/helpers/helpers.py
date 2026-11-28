@@ -283,13 +283,14 @@ def preserving_selection_and_current():
                 after = hou.selectedNodes()
             except hou.Error:
                 after = ()
+            kept = set(before)    # hou.Node hashes: one lookup per node, not a compare per pair
             for node in after:
-                if node not in before:
+                if node not in kept:
                     try:
                         node.setSelected(False)
                     except (hou.OperationFailed, hou.ObjectWasDeleted):
                         pass
-            for node in before:
+            for node in before:    # all, in order: setSelected makes its node the last selected, current
                 try:
                     node.setSelected(True)
                 except (hou.OperationFailed, hou.ObjectWasDeleted):
