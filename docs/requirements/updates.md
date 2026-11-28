@@ -21,6 +21,7 @@ must do. The engine is `core/updater.py`, `dialogs/update_dialog.py`, the versio
 ## Severe
 
 - UP-10 Severe: After an update is installed, the running Houdini keeps working until it restarts, and the user is told to restart.
+- UP-27 Severe: An update is installed when another program holds one of its new files for a moment, as a virus scanner does.
 
 ## Wrong output
 

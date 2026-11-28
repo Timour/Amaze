@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import types
 import unittest
 import zipfile
@@ -166,6 +167,15 @@ class UpdateTest(_Install):
         self.assertEqual(sorted(ENTRIES + ("addons",)), sorted(os.listdir(self.install)))
         self.refused(self.found(release("9.10", drop=("toolbar",))))
 
+    def test_up27_an_update_goes_in_while_another_program_holds_a_new_file_a_moment(self):
+        staged = os.path.join(self.dir, "Amaze.update", "staged")
+        self.lay_out(staged, "new")
+        held = open(os.path.join(staged, "scripts", "a.txt"))    # no delete sharing ▸r/held-file-blocks-folder-rename
+        self.addCleanup(held.close)
+        threading.Timer(0.2, held.close).start()
+        updater.apply_update(staged, self.install)
+        self.assertEqual("new", self.version_in(self.install))
+
     def test_up26_an_update_installs_no_test_suite(self):
         material = "Amaze/scripts/python/amaze/tests/assets/library/materials/a__1/1.mat"
         updater.install(self.found(release(extra={material: "nodes"})), self.install)
@@ -245,7 +255,7 @@ class UpdateTest(_Install):
         with mock.patch.object(hou, "ui", types.SimpleNamespace(
                 displayMessage=lambda text, **how: said.append(text)), create=True), \
                 mock.patch.object(updater, "install_root", lambda: self.install):
-            self.assertTrue(update_dialog.install_and_report(found))
+            self.assertTrue(update_dialog.install_and_report(found), said)    # a refusal names its reason
         self.assertEqual([messages.UPDATE_INSTALLED % "9.9"], said)
         self.assertIn("Restart Houdini", messages.UPDATE_INSTALLED)
         self.assertEqual("9.9", self.version_in(self.install))

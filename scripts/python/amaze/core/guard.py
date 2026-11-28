@@ -128,7 +128,7 @@ class Disk:
     def move(self, source: str, target: str) -> None:
         hostos.check_sandbox(target)
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        os.replace(source, target)
+        hostos.replace_file(source, target)    # past a file held a moment ▸r/held-file-blocks-folder-rename
 
     def remove(self, path: str) -> None:
         hostos.check_sandbox(path)
