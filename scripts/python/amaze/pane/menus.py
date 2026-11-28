@@ -1,8 +1,11 @@
 """The one menu engine: a section's menu table and its selection become rows; a pick runs its row."""
 
-from PySide6 import QtCore
+import functools
+
+from PySide6 import QtCore, QtSvg
 
 import amaze
+from amaze import amazetheme
 from amaze.pane import asks
 from amaze.sections import base
 
@@ -26,6 +29,13 @@ def enabled(context, entry, indexes, current) -> bool:
     if entry.needs == "any":
         return bool(indexes)
     return resolve(context, entry.needs, indexes, current, False)
+
+
+@functools.lru_cache(maxsize=None)
+def row_art(icon: str) -> dict:
+    """A row's ui/ art for MenuRow: its file, the file's own box and its gap before the text."""
+    box = QtSvg.QSvgRenderer(amaze.package_file("ui", icon + ".svg")).viewBoxF()
+    return {"file": icon + ".svg", "width": box.width(), "height": box.height(), "gap": amazetheme.MENU_ART_GAP}
 
 
 def is_chip(icon) -> bool:
@@ -119,8 +129,7 @@ class Menu:
             elif isinstance(icon, base.Glyph):
                 row["glyph"] = str(icon)
             elif icon:
-                row["icon"] = icon
-                row["iconFile"] = amaze.package_file("ui", icon + ".svg")    # Houdini's row draws our SVG
+                row["art"] = row_art(icon)
             if checked is None:
                 self.runs[key] = (entry.handler, payload)
             else:

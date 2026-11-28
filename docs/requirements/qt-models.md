@@ -14,3 +14,4 @@ The levels and the rules for tests are in the [README](README.md).
 - QM-15 Severe: The Amaze QML pane is built on Houdini's main thread, and closing it deletes the pane, its view, its state and its engine.
 - QM-16 Wrong output: Qt's tree acts once on a click on a sidebar row: no view of the QML pane scrolls by dragging.
 - QM-17 Wrong output: With Show Tooltips off in Preferences, the pane and its windows show no tip; in Preferences, a row's tip shows only while Control is held.
+- QM-18 Wrong output: A menu row draws its ui/ icon at the icon file's own size, its right edge 6 px before the text, in the colour of the row's text: at rest, under the pointer and greyed.

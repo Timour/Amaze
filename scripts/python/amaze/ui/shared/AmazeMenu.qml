@@ -55,11 +55,9 @@ Menu {
                 // owned by the menu, not in it yet: our pick is wired before the menu's own close
                 const item = entry.createObject(menu, { text: row.text, enabled: row.enabled,
                                                         checked: row.checked === true,
-                                                        symbol: root.rowSymbol(row) })
+                                                        symbol: root.rowSymbol(row), art: row.art || null })
                 if (row.chip)
                     item.symbolColor = row.chip
-                if (row.iconFile)    // Houdini's own icon system draws our SVG ▸r/pluto-menu-runtime
-                    item.icon.source = row.iconFile
                 const key = row.key
                 item.triggered.connect(() => root.chosen = key)    // before the menu closes it
                 menu.addItem(item)

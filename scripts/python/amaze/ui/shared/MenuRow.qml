@@ -11,17 +11,40 @@ MenuItem {
                              implicitIndicatorHeight + topPadding + bottomPadding)
     symbolColor: enabled ? textColor : Theme.dimFg
 
-    contentItem: SymbolLabel {    // pluto's label, but a greyed row's glyph keeps the text's colour on hover
-        leftPadding: row.textPadding
-        rightPadding: row.subMenu && row.arrow ? row.arrow.width + row.spacing : 0
-        spacing: row.spacing
-        alignment: Qt.AlignLeft
-        icon: row.icon
-        text: row.text
-        symbol: row.symbol
-        symbolColor: row.enabled && (row.down || row.hovered) ? Theme.highlightFg : row.symbolColor
-        font: row.font
-        color: row.effectiveTextColor
-        highlighted: row.down || row.hovered
+    property var art: null    // a ui/ file drawn at its own box: {file, width, height, gap}, from menus.row_art
+
+    contentItem: Item {    // laid out as pluto's SymbolLabel; text and art take one colour
+        readonly property bool hasImage: row.symbol !== "" || !!row.art
+        readonly property real textX: row.textPadding + (hasImage ? row.icon.width + row.spacing : 0)
+        implicitWidth: textX + words.implicitWidth + (row.subMenu && row.arrow ? row.arrow.width + row.spacing : 0)
+        implicitHeight: Math.max(hasImage ? row.icon.height : 0, words.implicitHeight)
+
+        PhosphorIcon {    // a greyed row's glyph keeps the text's colour under the pointer
+            visible: row.symbol !== ""
+            x: row.textPadding
+            anchors.verticalCenter: parent.verticalCenter
+            pixelSize: row.icon.width
+            symbol: row.symbol
+            color: row.enabled && (row.down || row.hovered) ? Theme.highlightFg : row.symbolColor
+        }
+        AmazeIcon {    // C01b: right edge `gap` before the text
+            objectName: "art"
+            visible: !!row.art && row.symbol === ""
+            file: row.art ? row.art.file : ""
+            width: row.art ? row.art.width : 0
+            height: row.art ? row.art.height : 0
+            x: parent.textX - (row.art ? row.art.gap : 0) - width
+            anchors.verticalCenter: parent.verticalCenter
+            color: row.effectiveTextColor
+        }
+        Text {
+            id: words
+            objectName: "words"
+            x: parent.textX
+            anchors.verticalCenter: parent.verticalCenter
+            text: row.text
+            font: row.font
+            color: row.effectiveTextColor
+        }
     }
 }

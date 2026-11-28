@@ -67,7 +67,7 @@ BADGE_LEAST = 12                # px: a corner badge is never smaller, at any ti
 RENDERER_ICON_BLEED = 4         # px painted around a renderer icon's own box, for its shadow
 TILE_SIZES = (64, 128, 192, 256, 320, 384, 448, 512)    # the slider's steps; a tile below 64 is smaller than its badges
 LIST_TILE_SIZE = 16             # list mode's one size; `thumbsize_list` is still written, never read
-MENU_ICON = 16                  # ▸ C13: a menu entry's icon box, the size Houdini draws it ▸r/menu-checked-look
+MENU_ART_GAP = 6                # px ▸ C01b: from a menu row's art to its text
 LIST_TEXT_COLOR = "#d8d6d4"            # a table is read down its columns, so every column is drawn in this except Category
 
 MENU_IDLE_BODY = "#5d7abd"

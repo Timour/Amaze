@@ -81,6 +81,32 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             prefs.showHelpTip("", "", "sidebar_counts")
             self.assertTrue(houdini_tip.called, "Control held, the row's tip did not show")
 
+    def test_qm18_a_menu_rows_art_takes_its_text_colour_and_its_own_box(self):
+        """C01b: the art at its file's box, MENU_ART_GAP before the text, in the text's colour."""
+        from PySide6 import QtQml
+        import amaze
+        from amaze.pane import menus
+        panel = test_support.fixture_qml_pane(self)
+        component = QtQml.QQmlComponent(panel.view.engine(), QtCore.QUrl.fromLocalFile(
+            amaze.package_file("ui", "shared", "MenuRow.qml")))
+        art = menus.row_art("filter_redshift")
+        row = component.createWithInitialProperties({"text": "Redshift", "art": art})
+        self.assertEqual([], [error.toString() for error in component.errors()], "MenuRow did not take its art")
+        row.setParent(panel.view.rootObject())    # deleted with the pane, on the main thread
+        row.setParentItem(panel.view.rootObject())
+        drawn, words = (row.findChild(QtQuick.QQuickItem, name) for name in ("art", "words"))
+        self.assertTrue(drawn and words, "the row has no art or no text item")
+        colours = []
+        for enabled, down in ((True, False), (True, True), (False, False), (False, True)):    # down: the pointer
+            row.setProperty("enabled", enabled)
+            row.setProperty("down", down)
+            colours.append((drawn.property("color").name(), words.property("color").name()))
+        self.assertEqual([(text, text) for _art, text in colours], colours,
+                         "(art, text) at rest, under the pointer, greyed, greyed under it: not one colour")
+        self.assertEqual((art["width"], art["height"], words.x() - art["gap"]),
+                         (drawn.width(), drawn.height(), drawn.x() + drawn.width()),
+                         "(width, height, right edge): the art is not at its file's box, the gap before the text")
+
 
 if __name__ == "__main__":
     unittest.main()
