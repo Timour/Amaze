@@ -6,6 +6,7 @@ import re
 import shutil
 import ssl
 import tempfile
+import threading
 import types
 import unittest
 import urllib.error
@@ -13,7 +14,7 @@ import zipfile
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6 import QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtWidgets  # noqa: E402
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -23,11 +24,36 @@ from amaze import messages  # noqa: E402
 from amaze.core import (debug, matx_import, matx_library, matx_sources,  # noqa: E402
                         matx_translate, notes, packages)
 from amaze.render import thumbs  # noqa: E402
+from amaze.sections import online  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
 
 SIMREADY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "simready")
 URL = "https://example.invalid/v9/Stone.zip"
 BIG = 300 * 1024    # a texture over several blocks, so its download reports progress
+PARTS = """<?xml version="1.0"?>
+<materialx version="1.39">
+  <nodegraph name="look">
+    <input name="tint" type="color3" value="0.2, 0.4, 0.6"/>
+    <multiply name="tinted" type="color3">
+      <input name="in1" type="color3" interfacename="tint"/>
+      <input name="in2" type="color3" value="1, 1, 1"/>
+    </multiply>
+    <separate3 name="parts" type="multioutput"><input name="in" type="vector3" value="0.1, 0.2, 0.3"/></separate3>
+    <output name="green" type="float" nodename="parts" output="outy"/>
+    <output name="color" type="color3" nodename="tinted"/>
+  </nodegraph>
+  <separate3 name="split" type="multioutput"><input name="in" type="vector3" value="0.1, 0.2, 0.3"/></separate3>
+  <standard_surface name="surface" type="surfaceshader">
+    <input name="specular_roughness" type="float" nodename="split" output="outz"/>
+    <input name="coat" type="float" nodename="split" output="outw"/>
+    <input name="metalness" type="float" nodegraph="look" output="green"/>
+    <input name="base_color" type="color3" nodegraph="look" output="color"/>
+  </standard_surface>
+  <surfacematerial name="Parts" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="surface"/>
+  </surfacematerial>
+</materialx>
+"""    # separate3 read from one output, directly and through a nodegraph, and an interface input
 
 
 def _read(*parts) -> bytes:
@@ -241,6 +267,29 @@ class OnlineSourceTest(unittest.TestCase):
             model.index(row, 0).data() for row in range(model.rowCount())))
         self.assertEqual(1, sum("Gone Site" in line for line in log.messages("refuse")),
                          log.messages(None))
+        main, refreshed, listed, release = QtCore.QThread.currentThread(), [], [], threading.Event()
+
+        class Held(_Listing):    # its first listing waits until released: Refresh comes during it
+            def refresh(self):
+                refreshed.append(QtCore.QThread.currentThread() is not main)
+
+            def list_materials(self, search="", offset=0, limit=60):
+                listed.append(len(listed) + 1)
+                number = listed[-1]
+                if number == 1:
+                    release.wait(10)
+                return [matx_sources.MatxRecord(source=self.name, uid="m", title="Listing %d" % number)]
+        with mock.patch.object(matx_sources, "all_sources", lambda: [Held("Held")]):
+            model = matx_library.MatxOnlineLibrary()
+            self.addCleanup(model.shutdown)
+            model.reload(force=True)
+            test_support.pump_until(lambda: listed)
+            online.OnlineContext(types.SimpleNamespace(matx_online_model=model)).menu_refresh([], None)
+            test_support.pump_until(lambda: len(listed) == 2)
+            release.set()
+            test_support.pump_until(lambda: not model._workers)
+        self.assertEqual((["Listing 2"], {True}), ([model.index(row, 0).data() for row in range(
+            model.rowCount())], set(refreshed)), "Refresh during a listing, or a source reset on the UI thread")
 
     def test_on21_the_resolution_asked_for_or_the_nearest_is_fetched(self):
         offered = ["1k", "2k", "8k"]
@@ -284,17 +333,24 @@ class OnlineSourceTest(unittest.TestCase):
         test_support.hip_in_scratch(self)
         source, record, textures = simready(self)
         destination = hou.node("/mat") or hou.node("/").createNode("mat")
+        scene = sorted(node.path() for node in hou.node("/").allSubChildren())
         with hou.undos.group("one step"):
             builder, why = matx_import.build_in_scene(record, source, None, destination,
                                                       path_style="hip")
         self.assertIsNotNone(builder, why)
-        self.addCleanup(builder.destroy)
+        self.addCleanup(test_support.drop_node, builder)
         images = [node.parm("file") for node in builder.children()
                   if node.type().name().startswith("mtlxtiledimage")]
         self.assertEqual(len(textures), len(images))
         self.assertEqual([], [p.unexpandedString() for p in images
                               if not p.unexpandedString().startswith("$HIP/tex/")
                               or not os.path.isfile(p.eval())])
+        built = sorted(node.path() for node in hou.node("/").allSubChildren())
+        hou.undos.performUndo()
+        undone = sorted(node.path() for node in hou.node("/").allSubChildren())
+        hou.undos.performRedo()
+        self.assertEqual((scene, built), (undone, sorted(node.path() for node in hou.node("/").allSubChildren())),
+                         "one undo, or its redo, did not take back or bring back the whole import")
 
 
 class _Measured(matx_sources.MatxSource):
@@ -341,6 +397,20 @@ class InThePaneTest(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def test_on23_the_new_material_has_its_renderer_fields_and_a_credit_comment(self):
+        folder = test_support.scratch_dir("amaze_on23_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        document = test_support.put(folder, "parts.mtlx", PARTS)
+        with hou.undos.disabler():
+            builder = hou.node("/mat").createNode("subnet")
+        self.addCleanup(test_support.drop_node, builder)
+        with test_support.captured_log() as log:
+            matx_translate.build_material(document, builder, "Parts")
+        self.assertEqual(({"specular_roughness": ("split", "outz"), "metalness": ("parts", "outy"),
+                           "base_color": ("tinted", "out")}, (0.2, 0.4, 0.6)), (
+            {wire.outputName(): (wire.inputNode().name(), wire.inputName())    # hou names a wire by its ends
+             for wire in builder.node("surface").inputConnections()},
+            tuple(round(value, 4) for value in builder.node("tinted").parmTuple("in1_color3").eval())))
+        self.assertTrue(any("surface.coat" in line for line in log.messages()), log.messages())
         target = next((key for key in ("Redshift", "Octane") if test_support.renderer_loaded(key)), "")
         for renderer in ("Karma",) + ((target,) if target else ()):
             before = test_support.asset_ids(self.model)

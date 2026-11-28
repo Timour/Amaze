@@ -14,6 +14,11 @@ _TYPE_OVERRIDES = {  # categories whose VOP type is not mtlx<category> or its ::
     "surfacematerial": None,       # the material prim - the builder node is the material, none is made
 }
 
+_BY_INPUT_TYPE = {  # (category, type of input `in`) -> VOP type: Houdini has one VOP per type here
+    ("separate3", "color3"): "mtlxseparate3c", ("separate3", "vector3"): "mtlxseparate3v",
+    ("separate4", "color4"): "mtlxseparate4c", ("separate4", "vector4"): "mtlxseparate4v",
+}
+
 _TYPE_TO_SIGNATURE = {  # mtlx `type` -> mtlximage `signature`; a color3 image reads sRGB, others raw
     "color3": "color3",
     "color4": "color4",
@@ -24,10 +29,14 @@ _TYPE_TO_SIGNATURE = {  # mtlx `type` -> mtlximage `signature`; a color3 image r
 }
 
 
-def _vop_type_for(category: str, parent: hou.Node) -> str | None:
-    """The VOP node type for a MaterialX node category."""
+def _vop_type_for(mnode, parent: hou.Node) -> str | None:
+    """The VOP node type for a MaterialX node, by its category and the type of its input."""
+    category, source = mnode.getCategory(), mnode.getInput("in")
     if category in _TYPE_OVERRIDES:
         return _TYPE_OVERRIDES[category]
+    split = _BY_INPUT_TYPE.get((category, source.getType() if source is not None else ""))
+    if split:
+        return split
     for candidate in ("mtlx" + category, "mtlx" + category + "::2.0"):
         try:
             if parent.type().childTypeCategory().nodeType(candidate) is not None:
@@ -43,6 +52,11 @@ def _signature(mnode) -> str | None:
     if inp is not None:
         return inp.getType() + mnode.getType()
     return _TYPE_TO_SIGNATURE.get(mnode.getType())
+
+
+def _holder(inp):
+    """The input holding `inp`'s value or connection: its nodegraph's input it names, or itself."""
+    return inp.getInterfaceInput() if inp.getInterfaceName() else inp
 
 
 def _resolve_file(value: str, mtlx_dir: str, prefix: str) -> str:
@@ -139,21 +153,15 @@ def build_material(mtlx_path: str, builder: hou.Node, name: str):
 
     mtlx_dir = os.path.dirname(mtlx_path)
 
-    all_mtlx_nodes = []  # (mtlx_node, active_file_prefix), every graph flattened; key by getNamePath()
-
-    for node in doc.getNodes():
-        if node.getCategory() == "surfacematerial":
-            continue
-        all_mtlx_nodes.append((node, node.getActiveFilePrefix()))
-
+    all_mtlx_nodes = [node for node in doc.getNodes()    # every graph flattened; key by getNamePath()
+                      if node.getCategory() != "surfacematerial"]
     for graph in doc.getNodeGraphs():
-        for node in graph.getNodes():
-            all_mtlx_nodes.append((node, node.getActiveFilePrefix()))
+        all_mtlx_nodes.extend(graph.getNodes())
 
     vop_by_path = {}               # mtlx name path -> VOP node
     skipped = []                   # name (category) pairs with no VOP type here
-    for mnode, prefix in all_mtlx_nodes:  # pass 1: create a VOP node for each, set constant values + signature
-        vtype = _vop_type_for(mnode.getCategory(), builder)
+    for mnode in all_mtlx_nodes:  # pass 1: create a VOP node for each, set constant values + signature
+        vtype = _vop_type_for(mnode, builder)
         if vtype is None:
             continue
         try:
@@ -177,16 +185,20 @@ def build_material(mtlx_path: str, builder: hou.Node, name: str):
                 pass
 
         for inp in mnode.getInputs():
-            if inp.getValue() is None:
+            held = _holder(inp)
+            if held is None:    # an interfacename its nodegraph has no input for
+                _DROPPED.append("%s.%s (%s)" % (vnode.name(), inp.getName(), inp.getInterfaceName()))
+                continue
+            if held.getValue() is None:
                 continue            # a connection, handled in pass 2
             if inp.getType() == "filename":
                 resolved = _resolve_file(
-                    inp.getValueString(), mtlx_dir, prefix
+                    held.getValueString(), mtlx_dir, held.getActiveFilePrefix()
                 )
                 fp = vnode.parm(inp.getName())
                 if fp is not None:
                     fp.set(resolved)
-                cs = inp.getAttribute("colorspace")    # the input's own; without one, the signature sets it
+                cs = held.getAttribute("colorspace")    # the input's own; without one, the signature sets it
                 csp = vnode.parm("filecolorspace")
                 if cs and csp is not None:
                     try:
@@ -195,7 +207,7 @@ def build_material(mtlx_path: str, builder: hou.Node, name: str):
                         pass
             else:
                 _set_value(vnode, inp.getName(), inp.getType(),
-                           inp.getValueString())
+                           held.getValueString())
 
     if skipped:
         debug.event("import", "vop nodes skipped", nodes=skipped)
@@ -204,6 +216,31 @@ def build_material(mtlx_path: str, builder: hou.Node, name: str):
             "Everything else in the material was built."
             % (len(skipped), "" if len(skipped) == 1 else "s",
                _named_few(skipped)))
+
+    def _wire_from(mnode):
+        """Each connected input of `mnode` wired from the VOP output its connection names."""
+        vnode = vop_by_path.get(mnode.getNamePath())
+        if vnode is None:
+            return
+        for inp in mnode.getInputs():
+            held, source = _holder(inp), inp.getConnectedNode()    # MaterialX's own lookup
+            if held is None or source is None:
+                continue
+            passed = held.getConnectedOutput()    # a nodegraph output names the node output it passes
+            output = passed.getOutputString() if passed is not None else held.getOutputString()
+            src = vop_by_path.get(source.getNamePath())
+            at = (src.outputIndex(output) if output else 0) if src is not None else -1
+            if at < 0:    # outputIndex answers -999 for an output the VOP does not have
+                _DROPPED.append("%s.%s (%s.%s)" % (vnode.name(), inp.getName(), source.getName(),
+                                                   output or "out"))
+                continue
+            try:
+                vnode.setNamedInput(inp.getName(), src, at)
+            except hou.OperationFailed as exc:
+                _DROPPED.append("%s.%s (%s)" % (vnode.name(), inp.getName(), exc))
+
+    for mnode in all_mtlx_nodes:  # pass 2: wire connections, now that every node exists
+        _wire_from(mnode)
     if _DROPPED:  # note() is the message the user sees with Debug Mode off
         debug.event("import", "mtlx inputs dropped", inputs=list(_DROPPED))
         debug.note(
@@ -214,47 +251,8 @@ def build_material(mtlx_path: str, builder: hou.Node, name: str):
                            _named_few(_DROPPED)))
         _DROPPED.clear()
 
-    def _source_node(mnode, inp):
-        """The mtlx node feeding this input, looked up in its own scope by MaterialX, or None."""
-        direct = inp.getNodeName()
-        if direct:
-            parent = mnode.getParent()
-            return parent.getNode(direct) if parent is not None else None
-        graph = inp.getNodeGraphString()
-        out = inp.getOutputString()
-        if not (graph and out):
-            return None
-        gobj = doc.getNodeGraph(graph)
-        if gobj is None:
-            return None
-        oobj = gobj.getOutput(out)
-        if oobj is None:
-            return None
-        return gobj.getNode(oobj.getNodeName())
-
-    def _wire_from(mnode):
-        vnode = vop_by_path.get(mnode.getNamePath())
-        if vnode is None:
-            return
-        for inp in mnode.getInputs():
-            src_node = _source_node(mnode, inp)
-            if src_node is None:
-                continue
-            src = vop_by_path.get(src_node.getNamePath())
-            if src is None:
-                continue
-            try:
-                vnode.setNamedInput(inp.getName(), src, 0)
-            except hou.OperationFailed:
-                debug.event("import", "translate: could not wire input",
-                            node=mnode.getNamePath(), input=inp.getName(),
-                            source=src_node.getNamePath())
-
-    for mnode, _prefix in all_mtlx_nodes:  # pass 2: wire connections, now that every node exists
-        _wire_from(mnode)
-
     shader = displacement = None  # find the surface shader and displacement to return to the caller
-    for mnode, _prefix in all_mtlx_nodes:
+    for mnode in all_mtlx_nodes:
         cat = mnode.getCategory()
         vnode = vop_by_path.get(mnode.getNamePath())
         if vnode is None:

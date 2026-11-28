@@ -23,7 +23,6 @@ class Pane(QtCore.QObject):
     library_switching = QtCore.Signal()    # the models are about to read another library
     library_switched = QtCore.Signal()    # the models now read the library in `prefs.dir`
     library_updated = QtCore.Signal()    # the library was updated to this Amaze's version
-    context_leaving = QtCore.Signal()    # the shown section is about to change
     context_bound = QtCore.Signal(object)    # this section's models go on the sidebar and grid
     context_shown = QtCore.Signal(object)    # this section, or online, is shown and filtered
     tabs_changed = QtCore.Signal()    # the tab list changed: `tabs()` and `current_tab()`
@@ -31,7 +30,6 @@ class Pane(QtCore.QObject):
     filter_changed = QtCore.Signal()    # the Filter menu's entries or its choice changed
     sidebar_highlight = QtCore.Signal(QtCore.QModelIndex)    # the app moves the sidebar's highlight
     sidebar_reveal = QtCore.Signal(str)    # unfold the sidebar down to this folder
-    sidebar_changed = QtCore.Signal()    # sidebar rows changed without a layout signal
     grid_reordered = QtCore.Signal()    # a grid proxy was sorted, maybe by another pane
     grid_to_top = QtCore.Signal()    # the grid shows its first row
     progress_shown = QtCore.Signal(bool)    # background work's bar shown or hidden
@@ -55,7 +53,7 @@ class Pane(QtCore.QObject):
         self.online_source = None
         self.search_text = ""
         self.favourites_only = False
-        self._sidebar_choice = {}    # section key -> the sidebar row's shown text when it was left
+        self._sidebar_choice = {}    # section key -> the key of the sidebar row it was left on
         self._search_timer = QtCore.QTimer(self)    # only typing starts it ▸p/filter-pass-cost
         self._search_timer.setSingleShot(True)
         self._search_timer.setInterval(FILTER_DEBOUNCE_MS)
@@ -152,7 +150,7 @@ class Pane(QtCore.QObject):
             context.filter_text(self.search_text)
             context.filter_favorites(self.favourites_only)
             self._apply_filter_choice()    # each section keeps its own menu choice
-            self._restore_sidebar_choice(context.key)
+            self._restore_sidebar_choice(context)
         self.context_shown.emit(context)
         self.empty_state.watch()
 
@@ -165,23 +163,16 @@ class Pane(QtCore.QObject):
         self.show_progress(False)
 
     def _leave_context(self) -> None:
-        """Remember the shown section's sidebar row for `_restore_sidebar_choice`; the host its scroll."""
-        current = self.sidebar.current()    # a fresh index, safe for `.data()`
-        self._sidebar_choice[self.current_section] = current.data() if current is not None else None
-        self.context_leaving.emit()
+        """Remember the shown section's sidebar row by its key, for `_restore_sidebar_choice`."""
+        section, current = self.active_section(), self.sidebar.current()    # a fresh index
+        self._sidebar_choice[self.current_section] = (
+            section.sidebar_key(current) if section is not None and current is not None else "")
 
-    def _restore_sidebar_choice(self, key: str) -> None:
-        """Re-select the section's last sidebar row by its shown text; File restores its own."""
-        text = self._sidebar_choice.get(key)
-        model = self.sidebar.model
-        if not text or key in ("file",) or model is None:
-            return
-        for row in range(model.rowCount()):
-            index = model.index(row, 0)
-            if index.data() == text:
-                self.sidebar.highlight(index)
-                self.sidebar.show_row(index)    # what a row the user chose runs
-                break
+    def _restore_sidebar_choice(self, context) -> None:
+        """Re-select the context's last sidebar row by its key; File restores its own."""
+        key = self._sidebar_choice.get(context.key)
+        if key and context.key != "file":
+            context.select_sidebar_key(key)    # a row since removed gives All
 
     def enter_online(self, source: str = "") -> None:
         """Switch to the online tab strip; leaving returns to the section shown before."""

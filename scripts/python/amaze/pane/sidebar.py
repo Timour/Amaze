@@ -191,7 +191,6 @@ class Sidebar:
         """Re-evaluate empty-category hiding and counts, for changes that emit no layoutChanged."""
         for proxy in self.proxies():
             proxy.refresh()
-        self.pane.sidebar_changed.emit()
         self._ensure_selection(self.pane.current_section)    # the refilter may hide the grid's row
 
     def _ensure_selection(self, section_key: str) -> None:

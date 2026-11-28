@@ -264,8 +264,7 @@ def _staged_build(record, source, resolution, dest, progress,
     if error:
         yield None, note, error
         return
-    with hou.undos.disabler():    # the staging matnet is not recorded for undo ▸r/undo-groups
-        scratch = hou.node("/obj").createNode("matnet")
+    scratch = hou.node("/obj").createNode("matnet")    # in the caller's undo, as nodes.py stages ▸r/undo-groups
     try:
         builder, shader, wired = nodes_mod.build_karma_material(
             scratch, name, produce)
@@ -287,8 +286,7 @@ def _staged_build(record, source, resolution, dest, progress,
         yield builder, note, ""
     finally:
         try:
-            with hou.undos.disabler():
-                scratch.destroy()
+            scratch.destroy()
         except (hou.OperationFailed, hou.ObjectWasDeleted):
             pass
 

@@ -67,18 +67,24 @@ class _CatalogueWorker(QtCore.QThread):
     done = QtCore.Signal(object, object, int)   # (records, [(source, why)], generation)
     progressed = QtCore.Signal(int, int, int)    # (sources listed, sources, generation): for the progress bar
 
-    def __init__(self, sources, generation, previous=()):
+    def __init__(self, sources, generation, previous=(), fresh=False):
         super().__init__()
         self._sources = list(sources)
-        self._generation = generation
+        self.generation = generation    # the model drops what an older generation lists
         self._previous = list(previous)    # the last full listing, which a source may reuse
+        self._fresh = fresh    # Refresh: each source drops its caches here, off the UI thread
 
     def run(self):
         records, errors = [], []
-        self.progressed.emit(0, len(self._sources), self._generation)
+        self.progressed.emit(0, len(self._sources), self.generation)
         for listed, src in enumerate(self._sources, 1):
             if self.isInterruptionRequested():
                 return    # on quit: no `done`, or a partial listing is cached as complete
+            try:
+                if self._fresh:
+                    src.refresh()    # drops its caches, never fetches
+            except Exception as exc:                    # noqa: BLE001
+                debug.exception("refresh source", exc, source=src.name)
             try:
                 src.remember([r for r in self._previous if r.source == src.name])
             except Exception as exc:                    # noqa: BLE001
@@ -96,9 +102,9 @@ class _CatalogueWorker(QtCore.QThread):
             except Exception as exc:                    # noqa: BLE001
                 errors.append((src.name, "%s: %s"    # the MESSAGE, not just the type - the reason is what makes a missing source diagnosable
                                          % (type(exc).__name__, exc)))
-            self.progressed.emit(listed, len(self._sources), self._generation)
+            self.progressed.emit(listed, len(self._sources), self.generation)
         try:
-            self.done.emit(records, errors, self._generation)
+            self.done.emit(records, errors, self.generation)
         except Exception:                               # noqa: BLE001
             pass    # nothing to report to (the model may be gone); `finished` still clears the loading flag
 
@@ -287,12 +293,12 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
                 self._loaded = True
                 self._apply_filter()
 
-        if self._loading:
-            return
+        if self._loading and not force:
+            return    # the listing running now serves this call
         self._loading = True
-        self._generation += 1
+        self._generation += 1    # a listing still running is dropped when it ends
         worker = _CatalogueWorker(    # Refresh is the user asking for a new listing, so it reuses nothing
-            self._sources, self._generation, () if force else self._all)
+            self._sources, self._generation, () if force else self._all, fresh=force)
         worker.done.connect(self._on_catalogue)
         worker.progressed.connect(self._on_catalogue_progress)
         worker.finished.connect(lambda w=worker: self._retire(w))
@@ -325,9 +331,9 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
             self.progress_changed.emit(listed, sources)
 
     def _on_catalogue(self, records, errors, generation):
-        self._loading = False
         if generation != self._generation:
-            return
+            return    # a listing a Refresh replaced
+        self._loading = False
         partial = bool(errors)    # a partial fetch must not overwrite a fuller disk cache - keep whichever has more
         if errors:    # each source named; what loaded is shown, never cached
             debug.refuse(messages.ONLINE_SOURCES_NOT_REACHED % wording.and_list(
@@ -367,7 +373,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
     def _retire(self, worker):
         if worker in self._workers:
             self._workers.remove(worker)
-        if isinstance(worker, _CatalogueWorker):
+        if isinstance(worker, _CatalogueWorker) and worker.generation == self._generation:
             # `finished` is emitted even when run() raises before `done`
             self._loading = False
 

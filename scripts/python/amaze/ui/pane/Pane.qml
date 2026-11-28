@@ -155,10 +155,13 @@ PaneRoot {
             Item {    // the grid's area: the grid or the list of the same rows and selection, never both
                 SplitView.fillWidth: true
 
-                Connections {    // an Amaze hotkey's move goes to whichever of the two is shown
+                Connections {    // a hotkey's move, and a pick that starts at the top, go to the one shown
                     target: SharedState
                     function onKeyStepped(name, extend) {
                         (grid.active ? grid : list).item?.step(name, extend)
+                    }
+                    function onGridToTop() {
+                        (grid.active ? grid : list).item?.toTop()
                     }
                 }
                 Loader {    // made only in grid mode, so a hidden grid holds no picture

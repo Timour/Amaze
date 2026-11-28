@@ -33,6 +33,10 @@ Item {
         keys.step(name, extend, view.rows,
                   Math.max(1, Math.floor(view.height * view.rows / Math.max(view.contentHeight, 1))), view.moved)
     }
+    function toTop() {    // the first row in view
+        if (view.rows > 0)
+            view.positionViewAtRow(0, TableView.AlignTop)
+    }
 
     Keys.forwardTo: root.ownKeys ? [view] : []    // the table given the keys: the rows take them
 

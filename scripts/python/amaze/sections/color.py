@@ -193,7 +193,7 @@ class GradientSection(base.AssetSection):
         categories = self.pane.gradient_model.user_categories()
         return categories, (categories[0][0] if categories else "")
 
-    def commit_save(self, nodes, node, answer) -> None:
+    def commit_save(self, nodes, node, answer, items) -> None:
         """The node's first color ramp, registered as a user gradient."""
         from amaze.helpers import helpers
         parm = helpers.find_color_ramp_parm(node)

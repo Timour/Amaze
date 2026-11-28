@@ -198,7 +198,7 @@ class CodeSection(base.AssetSection):
         parm = helpers.find_code_parm(nodes[0]) if len(nodes) == 1 else None
         return parm is not None and bool(parm.eval().strip())    # an empty snippet saves nothing
 
-    def commit_save(self, nodes, node, answer) -> None:
+    def commit_save(self, nodes, node, answer, items) -> None:
         """The snippet is the current value of the node's code parm."""
         from amaze.helpers import helpers
         parm = helpers.find_code_parm(node)

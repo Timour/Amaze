@@ -171,7 +171,7 @@ class MaterialSection(base.AssetSection):
             nodes_mod.NodeHandler(self.pane.prefs).get_renderer_from_node(n)
             for n in nodes)
 
-    def commit_save(self, nodes, node, answer) -> None:
+    def commit_save(self, nodes, node, answer, items) -> None:
         renderers = []
         failures = []
         total, done = len(nodes), 0

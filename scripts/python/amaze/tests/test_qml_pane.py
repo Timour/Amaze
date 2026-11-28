@@ -58,6 +58,26 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                                 QtCore.Qt.KeyboardModifier.NoModifier, at)
         self.assertEqual(([False], 1), (taps, panel.state.sidebarSelection.currentIndex().row()),
                          "(drag scrolling at Qt's tap, the current row): on, Qt acts on the release too")
+        pane = panel.pane
+        model, kept = pane.material_model, [pane.category_model.check_add_category(name) for name in "AB"]
+        for row, key in enumerate(kept):    # two categories, both shown as Metal
+            model.edit_tiles([model.tile_key(row)], category=key)
+            pane.category_model.set_name(key, "Metal")
+        pane.sidebar.refresh()
+        pane.sections["material"].select_sidebar_key(kept[1])
+        for tab in ("code", "material"):
+            pane.choose_tab(tab)
+        restored = pane.sidebar.selected_category_name()
+        pane.sections["material"].select_sidebar_key("")    # All, one tile a row: the grid scrolls
+        panel.resize(400, 260)
+        QtWidgets.QApplication.processEvents()
+        grid = next(item for item in panel.view.rootObject().findChildren(QtQuick.QQuickItem)
+                    if item.metaObject().className().startswith("QQuickGridView"))
+        grid.setProperty("contentY", 40.0)
+        scrolled = grid.property("contentY")
+        pane.scroll_grid_to_top()    # what an Online category pick asks for
+        self.assertEqual((kept[1], 40.0, 0.0), (restored, scrolled, grid.property("contentY")),
+                         "(back on Material, the row chosen; the grid scrolled; after a category pick, its top)")
 
     def test_qm17_show_tooltips_off_in_preferences_shows_no_tip_anywhere(self):
         """Every QML tip reads `tipsShown` first (check-code's `tips_follow_the_switch`)."""

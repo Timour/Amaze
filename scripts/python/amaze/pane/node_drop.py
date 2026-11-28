@@ -35,16 +35,13 @@ def save(pane, mime) -> bool:
                 text=(mime.text() or "")[:120], parsed=paths)
     if not paths:
         return False
-    nodes = [hou.node(path) for path in paths]
-    with hou.undos.disabler():    # a selection is an undo entry of its own
-        for number, node in enumerate(nodes):    # the dropped nodes become the selection the save reads
-            node.setSelected(True, clear_all_selected=(number == 0))
+    nodes = [hou.node(path) for path in paths]    # saved as they are; the scene selection is left alone
     section = getattr(pane.active_section(), "key", "")    # out of the drop: no modal mid-gesture ▸r/qt-windows-macos
 
     @debug.guarded("node_drop.save")
     def route() -> None:
         debug.event("save", "drop save routed", node=nodes[0].path(), section=section)
-        pane.saving.save_from_node(nodes[0], prefer=section)
+        pane.saving.save_from_node(prefer=section, nodes=nodes)
 
     helpers.run_at_top_of_loop(route, "drop save")    # a bare timer can fire during a builder's processEvents
     return True

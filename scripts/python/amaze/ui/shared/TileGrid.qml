@@ -27,6 +27,9 @@ ScrollArea {
         keys.step(name, extend, view.count, Math.max(1, Math.floor(view.height / view.cellHeight))
                   * Math.max(1, Math.floor(view.width / view.cellWidth)), view.moved)
     }
+    function toTop() {    // the first row in view
+        view.positionViewAtBeginning()
+    }
 
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     background: Rectangle {

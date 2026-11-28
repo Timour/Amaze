@@ -15,7 +15,7 @@ from amaze import messages
 from amaze.actions import materials as material_actions, nodes as node_actions
 from amaze.core import asset_record, guard, library, library_db, library_files, library_settings
 from amaze.core import cop_library, debug, material
-from amaze.pane import asks, menus, pane as pane_mod
+from amaze.pane import asks, menus, node_drop, pane as pane_mod
 from amaze.prefs import prefs as prefs_mod
 from amaze.render import nodes, thumbs
 from amaze.tests import faults, test_support
@@ -48,6 +48,21 @@ class Accepting(asks.Asks):
 
     def open_save(self, question, then) -> None:
         then(asks.SaveAnswer(question.section, question.name, "", "", False, ""))
+
+
+class Holding(asks.Asks):
+    """The window a pane engine is shown in, holding each Save dialog open until `ok`."""
+
+    def open_save(self, question, then) -> None:
+        self.question, self.then = question, then
+
+    def ok(self) -> str:
+        """OK as the window's slot runs it: what it raised, which Qt would swallow, or nothing."""
+        try:
+            self.then(asks.SaveAnswer(self.question.section, self.question.name, "", "", False, ""))
+        except Exception as exc:    # noqa: BLE001
+            return "%s: %s" % (type(exc).__name__, exc)
+        return ""
 
 
 class SavingTest(unittest.TestCase):
@@ -252,6 +267,29 @@ class SavingTest(unittest.TestCase):
         self.maxDiff = None
         self.assertEqual(([self.cops], before, ()), (
             list(hou.selectedNodes()), digest(self.node), hou.undos.undoLabels()))
+        with hou.undos.disabler():
+            dropped = hou.node("/obj").createNode("geo", "sl_dropped")
+            dropped.createNode("box")
+        self.addCleanup(test_support.drop_node, dropped)
+        self.cops.setSelected(True, clear_all_selected=True)    # a new node is selected as it is made
+        mime, setups = QtCore.QMimeData(), test_support.asset_ids(pane.cop_model)
+        mime.setText(dropped.path())    # what a node dragged onto the pane carries
+        self.assertTrue(node_drop.save(pane, mime))
+        self.assertTrue(test_support.pump_until(lambda: test_support.arrived(pane.cop_model, setups)))
+        after_drop = [node.path() for node in hou.selectedNodes()]
+        self.cops.setSelected(True, clear_all_selected=True)
+        pane.ui, setups, refused = Holding(), test_support.asset_ids(pane.cop_model), []
+        with mock.patch.object(rc_calls, "start"), mock.patch.object(
+                rc_calls, "_find_panel", return_value=types.SimpleNamespace(pane=pane)), \
+                mock.patch.object(debug, "refuse", lambda reason, **data: refused.append(str(reason))):
+            rc_calls.save(dropped)    # the window opens on the node alone, the copnet still selected
+            said = pane.ui.ok()
+            rc_calls.save(dropped)
+            test_support.drop_node(dropped)    # deleted while its Save window is open
+            gone = pane.ui.ok()
+        self.assertEqual(([self.cops.path()], "", ["SOP"], "", [messages.SAVED_NODE_GONE % "sl_dropped"]), (
+            after_drop, said, [made.renderer for made in test_support.arrived(pane.cop_model, setups)],
+            gone, refused), "(the selection after a drop, then a Save window's OK on what it opened with)")
 
     def test_sl11_an_import_carries_its_assets_id_and_the_nodes_inside_carry_none(self):
         self.node.node("surface").setUserData("assetlib_id", "an_older_asset")

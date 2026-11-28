@@ -63,7 +63,7 @@ class CopSection(base.AssetSection):
         if ok:
             helpers.place_nodes(created,
                                 pane.drop_placement.release_position_in(context))
-        return True
+        return ok
 
     library_model_attrs = ("cop_model", "cop_category_model")
     model_attr = "cop_model"
@@ -91,11 +91,11 @@ class CopSection(base.AssetSection):
         return (bool(nodes) and len({n.parent() for n in nodes}) == 1
                 and cop_nodes.can_save(nodes[0]))
 
-    def commit_save(self, nodes, node, answer) -> None:
+    def commit_save(self, nodes, node, answer, items) -> None:
         """Works in any context the Nodes section supports; the asset records which one."""
         ui = getattr(hou, "ui", None)
         net = node.parent()
-        items = [i for i in hou.selectedItems() if i.parent() == net]
+        items = [i for i in items if i.parent() == net]    # what the window opened with, in one network
         if not any(i == node for i in items):
             items.append(node)
         if len(items) == 1 and cop_nodes.saves_whole_network(node):    # a container alone saves its network

@@ -25,6 +25,7 @@ try:    # without Houdini every test here skips
     from amaze.pane import drag_session, drop_placement, loading, menus
     from amaze.render import nodes
     from amaze.sections import code as code_section, file as file_section, material as material_section
+    from amaze.sections import node as node_section
 except ImportError:
     hou = None
 
@@ -488,6 +489,28 @@ class SwapMaterialTest(_Drops):
         self.swap(prims(chosen=["/world/ball"]))    # a prim with no material
         self.assertEqual((before, imported, [messages.NOTHING_TO_SWAP % "/world/ball"]),
                          (self.names(self.lopnet), len(self.imported), self.refused[-1:]))
+        folder = test_support.scratch_dir("amaze_dd29_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        looks = test_support.put(folder, "set.usda", '#usda 1.0\ndef Material "felt"\n{\n}\n'
+                                 'def Material "wool"\n{\n}\ndef Xform "set" (\n'
+                                 '    prepend apiSchemas = ["MaterialBindingAPI", "CollectionAPI:metal"]\n)\n{\n'
+                                 '    rel collection:metal:includes = [</set/ball>, </set/cap>]\n'
+                                 '    rel material:binding:collection:metal = [</set.collection:metal>, </felt>]\n'
+                                 '    def Sphere "ball"\n    {\n    }\n    def Sphere "cap"\n    {\n    }\n}\n'
+                                 'def Sphere "rim"\n{\n    rel material:binding:full = </wool>\n}\n')
+
+        def full_render_after_swapping(prim) -> list:    # /set binds ball and cap by a collection
+            layered = hou.node("/stage").createNode("lopnet")
+            self.addCleanup(test_support.drop_node, layered)
+            layer = layered.createNode("sublayer")
+            layer.parm("filepath1").set(looks)
+            layer.setDisplayFlag(True)
+            self.swap(_Viewer(layered, chosen=[prim]))
+            stage = layered.displayNode().stage()
+            return [str(api(stage.GetPrimAtPath(path)).ComputeBoundMaterial("full")[0].GetPath())
+                    for path in ("/set/ball", "/set/cap", "/rim")]
+        self.assertEqual((["/materials/dd_mat", "/felt", "/wool"], ["/felt", "/felt", "/materials/dd_mat"]), (
+            full_render_after_swapping("/set/ball"), full_render_after_swapping("/rim")))
 
 
 class WhereADropGoesTest(_Drops):
@@ -503,6 +526,13 @@ class WhereADropGoesTest(_Drops):
         self.assertFalse(self.release(network=hou.node("/obj")), "a network that holds no wrangle")
         self.assertFalse(self.release(), "a release over nothing")
         self.assertEqual(objects, self.names(hou.node("/obj")))
+        setups = node_section.CopSection(types.SimpleNamespace(    # a Node tile whose import is refused
+            cop_model=object(), cop_sorted_model=self.pane.material_sorted_model, drop_placement=self.placement))
+        with mock.patch.object(self.placement, "context_under_cursor", return_value=self.geo), \
+                mock.patch.object(node_section.node_actions, "import_asset_to_scene",
+                                  return_value=(False, "the network is locked", [])):
+            self.assertFalse(setups.drop_cop_at_release(self.pane.material_sorted_model.index(0, 0)),
+                             "a refused Node drop shows no miss")
 
     def released_by(self, found) -> bool:
         """The snippet released into network space where the editor's drop radius holds `found()`."""

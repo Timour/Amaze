@@ -20,17 +20,20 @@ class Saving:
         self.pane = pane
 
     def save_from_node(self, node: hou.Node | None = None,
-                       prefer: str = "") -> None:
-        """THE function a scene node is saved through: right-click and drop. ▸p/save-section-row"""
-        ui = getattr(hou, "ui", None)
-        selected = hou.selectedNodes()
-        node = node or (selected[0] if selected else None)
+                       prefer: str = "", nodes=None) -> None:
+        """THE function scene nodes are saved through: a right-click's `node`, a drop's `nodes`."""
+        ui = getattr(hou, "ui", None)    # ▸p/save-section-row
+        if nodes is None:    # a right-click: the selection the node is in, else the node alone
+            selected = hou.selectedNodes()
+            node = node or (selected[0] if selected else None)
+            nodes, items = (selected, hou.selectedItems()) if node in selected else ([node], [node])
+        else:    # a drop: what was dropped, the selection left as it is
+            node, items = nodes[0], list(nodes)
         if node is None:
             if ui is not None:
                 ui.displayMessage(messages.NO_NODE_TO_SAVE,
                                   title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
             return
-        nodes = selected if node in selected else [node]
         keys = self._save_targets(nodes)
         debug.event("save", "save_from_node", node=node.path(), offered=keys,
                     prefer=prefer)
@@ -43,7 +46,7 @@ class Saving:
         if key == "material":
             self.save_asset(nodes)    # the already-in-the-library prompt comes first
             return
-        self._save_new(nodes, key, node)
+        self._save_new(nodes, key, node, items)
 
     def _save_targets(self, nodes: list) -> list:
         """The keys of the sections, in tab order, that can save these nodes."""
@@ -56,12 +59,11 @@ class Saving:
         shown = [key for key in able if key in pane.prefs.enabled_sections]
         return shown or able    # a hidden tab is still a place to save
 
-    def _save_new(self, nodes: list, key: str,
-                  node: hou.Node | None = None) -> None:
-        """D09 for these nodes, opened on section `key`, then that section's save."""
+    def _save_new(self, nodes: list, key: str, node: hou.Node, items: list) -> None:
+        """D09 for these nodes, opened on section `key`, then that section's save of them."""
         from amaze.helpers import helpers
         pane = self.pane
-        node = node or nodes[0]
+        name = node.name()    # read now: the node may be gone at OK
         keys = self._save_targets(nodes) or [key]
         cats, current = pane.sections[key].save_categories()
         one = nodes[0] if len(nodes) == 1 else None
@@ -85,9 +87,21 @@ class Saving:
                 category=answer.categories if answer is not None else "", preselected=current,
             )
             if answer is not None:
-                pane.sections[chosen].commit_save(nodes, node, answer)
+                self._commit(pane.sections[chosen], answer, nodes, node, items, name)
 
         pane.ui.open_save(question, saved)
+
+    @staticmethod
+    def _commit(section, answer, nodes, node, items, name: str) -> None:
+        """`section`'s save of the nodes its window opened with, once they can still be saved."""
+        try:
+            savable = section.can_save(nodes)
+        except hou.Error:    # hou.ObjectWasDeleted: a node deleted while the window was open
+            savable = False
+        if not savable:
+            debug.refuse(messages.SAVED_NODE_GONE % name)    # ▸p/refuse-vs-alert
+            return
+        section.commit_save(nodes, node, answer, items)
 
     def save_asset(self, nodes=None) -> None:
         """Save `nodes`, else the selection; ones in the library get one save-over or new prompt."""
@@ -218,7 +232,7 @@ class Saving:
         pane = self.pane
         if not pane.material_model or not pane.category_model or not sel:
             return
-        self._save_new(sel, "material")
+        self._save_new(sel, "material", sel[0], sel)
 
     def enable_renderer_on_add(self, renderer: str) -> None:
         """Switch a renderer on when its first material is saved, so the save shows in its own tab."""

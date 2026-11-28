@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from amaze.core import debug, renderers
+from amaze.core import renderers
 from amaze.sections import base
 
 
@@ -107,12 +107,7 @@ class OnlineContext(base.Section):
 
     def menu_refresh(self, indexes, current, payload=None) -> None:
         """Refresh queries the live site, even for sources that browse from a shipped table."""
-        for source in self.pane.matx_online_model.sources:
-            try:
-                source.refresh()
-            except Exception as exc:                     # noqa: BLE001
-                debug.exception("refresh source", exc, source=source.name)
-        self.pane.matx_online_model.reload(force=True)    # force, or a loaded catalogue just re-filters and the user's explicit Refresh did nothing
+        self.pane.matx_online_model.reload(force=True)    # a new listing, its sources reset in its thread
 
     takes_comments = False    # the three the online section does not offer; the toolbar reads them
     takes_info = False

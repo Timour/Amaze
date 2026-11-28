@@ -399,7 +399,7 @@ class DropPlacement:
                 lopnet = viewer.pwd()
                 children = lopnet.children()
                 shown = lopnet.displayNode() or (children[-1] if children else None)
-                bound = lop_assign.bound_materials_under(    # the nearest binding and every one below
+                bound = lop_assign.bound_materials_under(    # what USD binds the prim and each one below
                     shown.stage() if shown is not None else None, prim)
                 if not bound:    # checked first: nothing is imported for a prim with no material
                     debug.refuse(messages.NOTHING_TO_SWAP % prim)

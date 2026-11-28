@@ -204,8 +204,8 @@ class Section:
         """(the categories this section's save offers, the one pre-selected)."""
         return [], ""
 
-    def commit_save(self, nodes, node, dialog) -> None:
-        """Save into this section from an accepted D09; `node` is the target node, among `nodes`."""
+    def commit_save(self, nodes, node, dialog, items) -> None:
+        """Save from an accepted D09 what it opened with: `node` among `nodes`, `items` the scene items."""
         raise NotImplementedError
 
     @classmethod

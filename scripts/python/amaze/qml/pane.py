@@ -191,6 +191,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     commentGlyphs: list = []    # each to-do's glyph and click zone, in its document's px
 
     infoAnother = QtCore.Signal()    # another selection is shown: the info page starts at the top
+    gridToTop = QtCore.Signal()    # the engine's: the grid or the list shows its first row
 
     searchCleared = QtCore.Signal()    # the empty state's Clear Search: the QML empties its field
     keyStepped = QtCore.Signal(str, bool)    # a move by Houdini's hotkey: its name, and if Shift extends
@@ -279,6 +280,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         pane.context_bound.connect(self._use_sidebar_rows)
         pane.context_bound.connect(self._show_grid)
         pane.grid_reordered.connect(self._show_sort)    # sorted here, or in another pane on the same model
+        pane.grid_to_top.connect(self.gridToTop)
         pane.context_shown.connect(self._show_context)
         pane.online_changed.connect(self._show_online)
         pane.sidebar_highlight.connect(self._highlight_sidebar_row)
