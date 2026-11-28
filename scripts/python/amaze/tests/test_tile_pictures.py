@@ -294,8 +294,9 @@ class PicturesTest(_Library):
     def test_tp12_no_render_process_outlives_houdini_or_its_cancel(self):
         deaf = ("import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
                 "print('ready', flush=True)\ntime.sleep(60)\n")
-        held = ("import subprocess, sys\nprint('ready', flush=True)\n"    # its child keeps the pipe
-                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(15)'])\n")
+        held = ("import subprocess, sys\nprint('ready', flush=True)\n"    # its child keeps the output
+                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(15)'])\n"
+                "print('%s 1', flush=True)\n" % husk_job.DONE)
         with mock.patch.object(husk_job, "KILL_AFTER", 1.0):
             for how in ("cancel", "silent", "quit", "held"):
                 job_dir = test_support.scratch_dir("amaze_job_")
@@ -318,6 +319,8 @@ class PicturesTest(_Library):
                             threading.Timer(1.0, job.cancel).start()
                         jobs.submit(job, blocking=True)
                     self.assertIsNotNone(job._proc.poll(), "husk outlived its stop")
+                    if how == "held":
+                        self.assertEqual({1}, job._done, "husk's last line was not read")
                     self.assertFalse(os.path.exists(job_dir), "the job folder was left")
                     self.assertLess(time.monotonic() - started, 12.0, "the stop waited too long")
 

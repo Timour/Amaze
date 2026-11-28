@@ -2,10 +2,8 @@
 import atexit
 import collections
 import os
-import queue
 import shutil
 import subprocess
-import threading
 import time
 
 import hou
@@ -22,6 +20,7 @@ STALL_SECONDS = 600    # silent this long, a husk is killed; finished tiles are 
 LOCAL_DATA = {"Redshift": "REDSHIFT_LOCALDATAPATH"}    # a renderer whose husk keeps its own cache and log
 PROGRESS = "ALF_PROGRESS"
 DONE = "AMAZE_FRAME_DONE"
+LOG = "husk.log"    # husk's output: whole once husk exits, whatever its children hold open
 
 PREFRAME = '''from pxr import UsdShade
 import hou
@@ -70,7 +69,8 @@ class HuskJob(QtCore.QObject):
         self.frames = list(frames)
         self.status = ""
         self._proc = None
-        self._lines = queue.Queue()
+        self._log = None    # husk's output, read as it grows
+        self._partial = b""    # the log's last line, until its newline is written
         self._tail = collections.deque(maxlen=30)
         self._done = set()    # the frames the post-frame script reported done
         self._timer = None
@@ -78,7 +78,6 @@ class HuskJob(QtCore.QObject):
         self._stop_reason = ""    # "cancelled", or what the watchdog found
         self._last_line = 0.0    # when husk last printed anything
         self._terminated_at = None    # when it was asked to stop
-        self._ended_at = None    # when husk was seen exited, or was killed for not stopping
         self._finished = False
 
     def exr(self, frame: int) -> str:
@@ -119,42 +118,49 @@ class HuskJob(QtCore.QObject):
 
     def _spawn(self) -> None:
         self._write_scripts()
-        self._proc = subprocess.Popen(
-            self.command(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            env=self.environment(), cwd=self.job_dir,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))    # Windows: no console
+        log = os.path.join(self.job_dir, LOG)
+        with open(log, "wb") as out:    # husk holds its own handle
+            self._proc = subprocess.Popen(
+                self.command(), stdout=out, stderr=subprocess.STDOUT,
+                env=self.environment(), cwd=self.job_dir,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))    # Windows: no console
+        self._log = open(log, "rb")
         debug.event("thumb", "husk started", renderer=self.renderer,
                     frames=len(self.frames), pid=self._proc.pid)
         self._last_line = time.monotonic()
-        threading.Thread(target=self._read, daemon=True).start()
 
-    def _read(self) -> None:
-        """The reader thread: every output line onto the queue, then None at the end."""
-        for raw in iter(self._proc.stdout.readline, b""):
-            self._lines.put(raw.decode(errors="replace").rstrip())
-        self._lines.put(None)
+    def _new_lines(self, ended: bool) -> list:
+        """The lines husk wrote since the last call; once it has `ended`, its unfinished last one too."""
+        *lines, self._partial = (self._partial + self._log.read()).split(b"\n")
+        if ended and self._partial:
+            lines.append(self._partial)
+        return [raw.decode(errors="replace").rstrip() for raw in lines]
 
     def start(self) -> None:
-        """In the background: the main thread drains the reader's lines on a timer."""
+        """In the background: the main thread reads the log on a timer."""
         self._spawn()
         self._timer = QtCore.QTimer(self)
         self._timer.timeout.connect(self._drain)
         self._timer.start(100)
 
     def run_blocking(self) -> None:
-        """With no event loop (hython, tests): the same lines, handled as they come."""
+        """With no event loop (hython, tests): the same lines, read each second or at husk's exit."""
         self._spawn()
-        while True:
+        ended = False
+        while not ended:
             try:
-                line = self._lines.get(timeout=1.0)
-            except queue.Empty:
-                if self._watch():
-                    break
-                continue
-            if line is None:
-                break
-            self._handle(line)
+                self._proc.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                pass
+            ended = self._read_log()
         self._finish()
+
+    def _read_log(self) -> bool:
+        """Each line husk wrote since the last read handled; whether husk has exited."""
+        ended = self._watch()    # asked first: after husk's exit the log holds all it wrote
+        for line in self._new_lines(ended):
+            self._handle(line)
+        return ended
 
     def cancel(self, why: str = "cancelled") -> None:
         self._cancelled = True
@@ -164,19 +170,15 @@ class HuskJob(QtCore.QObject):
             self._terminated_at = time.monotonic()
 
     def _watch(self) -> bool:
-        """Kill a husk that ignored its terminate, or went silent; True once it has ended."""
+        """Kill a husk that ignored its terminate, or went silent; True once husk has exited."""
         if self._proc is None or self._finished:
             return self._finished
-        now = time.monotonic()
-        if self._ended_at is not None:    # a child of husk may keep its pipe open: stop reading
-            return now - self._ended_at > KILL_AFTER
         if self._proc.poll() is not None:
-            self._ended_at = now
-            return False
+            return True
+        now = time.monotonic()
         if self._terminated_at is not None:
             if now - self._terminated_at > KILL_AFTER:
                 self._proc.kill()
-                self._ended_at = now
                 debug.event("thumb", "husk killed", renderer=self.renderer,
                             pid=self._proc.pid, why=self._stop_reason)
         elif now - self._last_line > STALL_SECONDS:
@@ -190,20 +192,9 @@ class HuskJob(QtCore.QObject):
         return False
 
     def _drain(self) -> None:
-        if self._watch():
+        if self._read_log():
             self._timer.stop()
             self._finish()
-            return
-        while True:
-            try:
-                line = self._lines.get_nowait()
-            except queue.Empty:
-                return
-            if line is None:
-                self._timer.stop()
-                self._finish()
-                return
-            self._handle(line)
 
     def batch_percent(self, frame_percent: int) -> int:
         """The whole batch's percent: the frames done, plus this frame's share of the rest."""
@@ -231,10 +222,7 @@ class HuskJob(QtCore.QObject):
         if self._finished:
             return
         self._finished = True
-        try:
-            code = self._proc.wait(timeout=KILL_AFTER)    # a killed husk has exited; its pipe may still be open
-        except subprocess.TimeoutExpired:
-            code = -1
+        code = self._proc.returncode    # set: the job finishes once _watch sees husk exited
         if self._cancelled:
             self.status = ("cancelled" if self._stop_reason == "cancelled"
                            else "failed: " + self._stop_reason)
@@ -251,6 +239,10 @@ class HuskJob(QtCore.QObject):
         self.finished.emit(self.status)
 
     def discard(self) -> None:
+        if self._timer is not None:
+            self._timer.stop()    # a discarded job has nothing left to read
+        if self._log is not None:
+            self._log.close()    # Windows removes no file that is open
         shutil.rmtree(self.job_dir, ignore_errors=True)
 
     def stop(self, timeout: float = KILL_AFTER) -> None:
