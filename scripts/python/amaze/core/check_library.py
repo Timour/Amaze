@@ -30,15 +30,15 @@ def held_here(library_dir: str) -> bool:
 
 
 
-def survey(library_dir: str, preferences=None) -> dict:
+def survey(library_dir: str, preferences=None, walked=None) -> dict:
     """What the library holds and what is wrong with it; reading it changes nothing."""
     library_dir = str(library_dir)
     held = guard.Guard(library_dir)
-    databases = [_database(held, reading) for reading in held.health()]
+    databases = _databases(held)
     rows = {entry["name"]: entry["rows"] for entry in databases if entry["name"] in LISTS}
     listed = {entry["name"]: entry["listed"] for entry in databases if entry["name"] in LISTS}
     ids = set().union(*(set(found) for found in rows.values()))
-    listing, out_of_place, unreadable = _walk(library_dir)
+    listing, out_of_place, unreadable = walked or _walk(library_dir)    # or a fix's own walk
     spent = _spent_folders(library_dir, listing, ids)
     accounted = ids | {library_files.folder_id(library_files.split(one)[-1]) for one in spent}
     orphans, unlisted_versions = _versions_unlisted(library_dir, listing)
@@ -55,6 +55,11 @@ def survey(library_dir: str, preferences=None) -> dict:
     findings.update(_files_section(preferences))
     findings["holding_back"] = _holding_back(findings)
     return findings
+
+
+def _databases(held) -> list:
+    """Each database as read now: its state, rows, categories and backups."""
+    return [_database(held, reading) for reading in held.health()]
 
 
 def _database(held, reading) -> dict:
@@ -83,6 +88,20 @@ def _walk(library_dir: str) -> tuple:
         if kind in library_files.OUT_OF_PLACE:
             out.append((relative, kind, detail, info))
     return listing, out, unreadable
+
+
+def _forget(walked: tuple, folders: list) -> None:
+    """Folders a fix trashed taken out of its walk, with all under them, as a new walk would."""
+    listing, out, _unreadable = walked    # none: a fix trashes nothing while a folder is unread
+
+    def under(relative: str) -> bool:
+        return any(relative == folder or relative.startswith(folder + "/") for folder in folders)
+    for folder in folders:
+        parts = library_files.split(folder)
+        (listing.get(library_files.join(parts[:-1])) or {}).pop(parts[-1], None)
+    for folder in [one for one in listing if under(one)]:
+        del listing[folder]
+    out[:] = [one for one in out if not under(one[0])]
 
 
 def _spent_folders(library_dir: str, listing: dict, ids: set) -> dict:
@@ -453,11 +472,12 @@ def _records_of(library_dir: str, section: str) -> dict:
     return found
 
 
-def recover(library_dir: str, user: str = "") -> int:
+def recover(library_dir: str, user: str = "", walked=None) -> int:
     """Each unlisted asset folder listed in its section's database from its record; how many."""
     held, added = _guard(library_dir), 0
-    for section in ASSET_SECTIONS:
-        found = [one for one in recoverable(survey(library_dir)) if one["section"] == section]
+    for section in ASSET_SECTIONS:    # surveyed per section: the next one reads the rows this adds
+        found = [one for one in recoverable(survey(library_dir, walked=walked))
+                 if one["section"] == section]
         if not found:
             continue
         reading = _section_reading(held, section)
@@ -525,9 +545,9 @@ def start_empty(library_dir: str, name: str, user: str = "") -> None:
     change.commit()
 
 
-def remove_rows(library_dir: str, keys: list, user: str = "") -> int:
+def remove_rows(library_dir: str, keys: list, user: str = "", walked=None) -> int:
     """The named rows whose files are still missing, removed, and their folders trashed."""
-    fresh = survey(library_dir)
+    fresh = survey(library_dir, walked=walked)
     if fresh["holding_back"]:
         raise Refused(fresh["holding_back"])
     held, removed = _guard(library_dir), 0
@@ -542,18 +562,20 @@ def remove_rows(library_dir: str, keys: list, user: str = "") -> int:
                 if key not in going}
         change = held.change(user)
         change.put(reading.ticket, dict(reading.document or {}, assets=rows))
-        for asset_id in going:
-            folder = material.folder_in(library_dir, section, asset_id)
-            if os.path.isdir(folder):
-                change.trash(held.inside(folder))
+        folders = [material.folder_in(library_dir, section, asset_id) for asset_id in going]
+        trashed = [held.inside(folder) for folder in folders if os.path.isdir(folder)]
+        for relative in trashed:
+            change.trash(relative)
         change.commit()
         removed += len(going)
+        if walked is not None:
+            _forget(walked, trashed)
     return removed
 
 
-def trash(library_dir: str, shown: dict, keys: list, user: str = "") -> tuple:
+def trash(library_dir: str, shown: dict, keys: list, user: str = "", walked=None) -> tuple:
     """Leftovers, and the named files the check showed and are still so; (files, folders) moved."""
-    fresh = survey(library_dir)
+    fresh = survey(library_dir, walked=walked)
     if fresh["holding_back"]:
         raise Refused(fresh["holding_back"])
     named = {key[1] for key in keys if key[0] == "path"}
@@ -574,10 +596,10 @@ def trash(library_dir: str, shown: dict, keys: list, user: str = "") -> tuple:
     return len(going) - folders, folders
 
 
-def uncategorized(library_dir: str, user: str = "") -> int:
+def uncategorized(library_dir: str, user: str = "", walked=None) -> int:
     """Every row with no listed category put in Uncategorized, in its database and its record."""
     held, done = _guard(library_dir), 0
-    fresh = survey(library_dir)
+    fresh = survey(library_dir, walked=walked)
     for section in ASSET_SECTIONS:
         loose = [asset_id for asset_id, _name in fresh["no_category"].get(section, ())]
         if not loose:
@@ -619,9 +641,9 @@ def drop_favorites(preferences, shown: dict) -> int:
     return len(going)
 
 
-def fix_light(library_dir: str, user: str = "") -> dict:
+def fix_light(library_dir: str, user: str = "", walked=None) -> dict:
     """The light fixes alone, Preferences' Fix: each row with no category put in Uncategorized."""
-    return {"uncategorized": uncategorized(library_dir, user)}
+    return {"uncategorized": uncategorized(library_dir, user, walked)}
 
 
 def relist(library_dir: str, shown: dict, user: str = "") -> int:
@@ -641,10 +663,12 @@ def relist(library_dir: str, shown: dict, user: str = "") -> int:
     return guard.retried(attempt)
 
 
-def fix_safe(library_dir: str, preferences, shown: dict, user: str = "") -> dict:
+def fix_safe(library_dir: str, preferences, shown: dict, user: str = "", walked=None) -> dict:
     """What loses nothing: recover, relist versions, the light fixes, set aside, gone favorites."""
-    done = {"recovered": recover(library_dir, user), "relisted": relist(library_dir, shown, user)}
-    done.update(fix_light(library_dir, user))
+    walked = walked or _walk(library_dir)    # one walk: these fixes write databases and records
+    done = {"recovered": recover(library_dir, user, walked),
+            "relisted": relist(library_dir, shown, user)}
+    done.update(fix_light(library_dir, user, walked))
     if preferences is not None and hostos.canonical_path_key(str(getattr(preferences, "dir", ""))) \
             == hostos.canonical_path_key(library_dir):    # the Files section is the open library's
         done["folders"] = set_aside(preferences, shown)
@@ -655,7 +679,7 @@ def fix_safe(library_dir: str, preferences, shown: dict, user: str = "") -> dict
 def _mend(library_dir: str, user: str) -> dict:
     """Each database that cannot be read: its newest readable backup, a rebuild, or empty."""
     held, done = _guard(library_dir), {}
-    for entry in survey(library_dir)["databases"]:
+    for entry in _databases(held):
         name = entry["name"]
         if entry["state"] not in MENDS:
             continue
@@ -683,9 +707,10 @@ def _reads(held, name: str, backup: str) -> bool:
 def fix_all(library_dir: str, preferences, shown: dict, keys: list, user: str = "") -> dict:
     """Mend the databases, run the safe fixes, remove the named rows, then trash what was shown."""
     done = {"mended": _mend(library_dir, user)}
-    done.update(fix_safe(library_dir, preferences, shown, user))
-    done["removed"] = remove_rows(library_dir, keys, user)
-    done["trashed"] = trash(library_dir, shown, keys, user)
+    walked = _walk(library_dir)    # after the mend, once: remove_rows takes out what it trashes
+    done.update(fix_safe(library_dir, preferences, shown, user, walked))
+    done["removed"] = remove_rows(library_dir, keys, user, walked)
+    done["trashed"] = trash(library_dir, shown, keys, user, walked)
     debug.event("check", "fix all", **{key: value for key, value in done.items()
                                         if key != "mended"}, mended=sorted(done["mended"]))
     return done

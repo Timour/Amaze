@@ -169,11 +169,24 @@ class NothingIsLostTest(_Library):
                             for name in kept), "the unreadable database was not kept in backup/")
 
     def test_cl03_a_fix_acts_only_on_what_the_check_showed(self):
+        twin = tempfile.mkdtemp(prefix="amaze_check_twin_")
+        self.addCleanup(shutil.rmtree, twin, True)
+        shutil.copytree(self.dir, twin, dirs_exist_ok=True)
+        document = guard.Guard(self.dir).read(MATERIALS).document
+        document["assets"]["H1"] = {"name": "Half", "categories": [WALLS[0]]}    # its .mat is gone
+        put(self.dir, MATERIALS, document)
+        put(self.dir, "materials/Half__H1/H1.json", record("Half", WALLS))
+        os.utime(put(self.dir, "materials/Half__H1/H1.mat.x2" + guard.SCRATCH, b"half"),
+                 (time.time() - 2 * check_library.SCRATCH_MIN_AGE,) * 2)
         shown = check_library.survey(self.dir)
         late = put(self.dir, "materials/late.txt", b"made after the check")
         keys = [key for key, _label in check_library.confirmable(check_library.survey(self.dir))]
-        check_library.fix_all(self.dir, None, shown, keys, USER)
+        done = check_library.fix_all(self.dir, None, shown, keys, USER)
         self.assertTrue(os.path.exists(late), "a file the check never showed was trashed")
+        self.dir = twin    # the same library without the row Half
+        alike = self.fix_all(named=True)["trashed"]
+        self.assertEqual((2, alike), (done["removed"], done["trashed"]),
+                         "a leftover trashed with its row's folder was trashed again")
 
     def test_cl04_nothing_is_trashed_while_the_check_is_incomplete(self):
         put(self.dir, NODES, b"{ not a database")
