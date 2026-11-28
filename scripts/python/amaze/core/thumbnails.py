@@ -261,10 +261,7 @@ class ThumbnailEngine(QtCore.QObject):
         )
         free = parallel - live
         if free <= 0:
-            self._convert_queue = items + self._convert_queue    # retried one frame later
-            if not self._convert_scheduled:
-                self._convert_scheduled = True
-                QtCore.QTimer.singleShot(16, self._dispatch_converts)
+            self._convert_queue = items + self._convert_queue    # a loader's end dispatches it
             return
         parallel = min(parallel, free)
         chunks = [c for c in (items[i::parallel] for i in range(parallel)) if c]
@@ -296,10 +293,7 @@ class ThumbnailEngine(QtCore.QObject):
             if isinstance(t, _FileLoader) and not workers.finished(t)
         )
         if live >= self.FILE_LOADER_LIMIT:
-            self._file_queue = items + self._file_queue    # back on the queue: it waits for a free slot instead of starting a thread per turn
-            if not self._dispatch_scheduled:
-                self._dispatch_scheduled = True
-                QtCore.QTimer.singleShot(16, self._dispatch_files)    # one frame, never zero
+            self._file_queue = items + self._file_queue    # it waits for a free slot: a loader's end dispatches it
             return
         loader = _FileLoader(items)
         loader.loaded.connect(self._on_loaded)
@@ -352,11 +346,13 @@ class ThumbnailEngine(QtCore.QObject):
         self._convert_scheduled = False
 
     def _prune_threads(self, finisher=None) -> None:
-        """A finished loader's own unloaded keys are reset to be requested again; other loaders' are kept."""
+        """A loader ended: waiting work starts in its slot, its own unloaded keys are asked for again."""
         if finisher is None:
             finisher = self.sender()    # fallback for a direct call; the connect sites pass the loader explicitly
         self._threads = [t for t in self._threads    # another finished loader stays until its own signal
                          if t is not finisher and not workers.gone(t)]
+        self._dispatch_files()    # the only start of work that waited for a slot; nothing polls
+        self._dispatch_converts()
         if finisher is None:
             return
         try:

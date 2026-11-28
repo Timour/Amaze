@@ -700,6 +700,27 @@ class PicturesTest(_Library):
         folder = os.path.dirname(model.tile_picture(row).files[0][0])
         self.assertTrue(os.path.basename(folder).startswith("Renamed Brick__"), folder)
         self.assertTrue(os.path.isdir(folder), "the tile names a folder that is gone")
+        engine, gate, read = thumbnails.ThumbnailEngine(), threading.Event(), thumbnails._FileLoader.run
+        self.addCleanup(engine.shutdown)
+        self.addCleanup(gate.set)
+        picture = test_support.put(self.dir, "shown.png", NEW)
+
+        def held(loader):    # every loader but the waiting picture's reads once the gate opens
+            if loader.requests()[0][0] == "waiting" or gate.wait(10):
+                read(loader)
+        with mock.patch.object(thumbnails._FileLoader, "run", held), mock.patch.object(
+                engine, "_dispatch_files", wraps=engine._dispatch_files) as dispatch:
+            for n in range(engine.FILE_LOADER_LIMIT):
+                engine.request_file(("busy", n), picture)
+                self.assertTrue(test_support.pump_until(lambda: len(engine._threads) > n, 5.0))
+            engine.request_file("waiting", picture)
+            test_support.pump_until(lambda: dispatch.call_count > engine.FILE_LOADER_LIMIT, 5.0)
+            asked = dispatch.call_count
+            self.assertFalse(test_support.pump_until(lambda: dispatch.call_count > asked, 0.2),
+                             "the waiting picture was polled for while every loader was busy")
+            gate.set()
+            self.assertTrue(test_support.pump_until(lambda: engine.peek("waiting") is not None, 5.0),
+                            "a picture that waited for a free loader never loaded")
 
     def test_tp29_a_file_preview_is_kept_in_the_users_cache(self):
         cache = texture_library.ThumbnailCache(size=64)
