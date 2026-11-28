@@ -25,8 +25,12 @@ def selected_rows(selection) -> list:
     """The grid selection as ONE index per row, at column 0; every caller reads the selection here."""
     if selection is None:
         return []
-    return [index for index in selection.selectedIndexes()
-            if index.column() == 0]
+    rows = []
+    for span in selection.selection():    # its ranges in order, as selectedIndexes() walks them
+        if span.left() == 0:    # no flags() read: every row of these models is selectable and enabled
+            top = span.topLeft()
+            rows.extend(top.sibling(row, 0) for row in range(span.top(), span.bottom() + 1))
+    return rows
 
 
 def live_current_index(view):
