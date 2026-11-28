@@ -501,6 +501,11 @@ the container, the wiring, activation and verification; each input is an
   and Karma → Redshift), and `octane.py` (MaterialX copied into Octane's own
   builder, which renders MaterialX; the classic container rebuilt for
   Solaris) reading through `octane_reader.py` (Octane's nodes → MaterialX).
+  Every reader and writer walks a network through `walker.py`: each source node is
+  built once per output and role, and each wire is set from the output it comes from.
+  Before any writer runs, a copy of the MaterialX step is made and its measured metals
+  rebuilt once (`MaterialXAPI.for_writers`, which calls `materialx.metals`); the copy is
+  removed afterwards.
   A new renderer is a new module here and one entry in `core/renderers.py`,
   which names the module, its node types and the order every menu lists it. The callers:
   `MaterialLibrary.convert(index, target)`, the Convert to menu, the online
@@ -797,8 +802,8 @@ drag image's target check and the rect-tracked pane (`ghost_tick` /
 `pane_under_cursor_tracked` — target checks at the picking rate, the pane kept
 by its screen rect and checked again slowly, the outline following every move;
 a full per-move lookup kept the event loop fully busy at the mouse's event rate,
-2026-08-23), the viewer picks and highlights, the assign node a swap reuses
-(`find_assignmaterial`), and Houdini's stock LOP drop script (`stock_lop()`).
+2026-08-23), the viewer picks and highlights, and Houdini's stock LOP drop script
+(`stock_lop()`).
 **Over a scene viewer** a row whose drop rule names an `on_viewer` handler gets, at
 the picking rate, Houdini's own highlight of what it would drop on: in an object
 viewer the drop glow, asked for with drag events sent to the viewport's window
@@ -1181,6 +1186,7 @@ render/material_conversion/materialx.py   its MaterialX API, the middle step of 
 render/material_conversion/redshift.py    its Redshift API, over the two converters above
 render/material_conversion/octane.py      its Octane API: the MaterialX copy, classic -> Solaris
 render/material_conversion/octane_reader.py   Adapter: Octane -> MaterialX
+render/material_conversion/walker.py      the one node walker every reader and writer uses
 render/material_conversion/report.py      ConversionReport: what a conversion skipped
 core/matx_sources.py      Online source adapters (GPUOpen/PolyHaven/...)
 core/matx_import.py       Online import orchestration + Values Adapter

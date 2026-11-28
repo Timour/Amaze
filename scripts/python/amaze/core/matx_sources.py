@@ -485,7 +485,7 @@ class GPUOpenSource(MatxSource):
         self._categories = None
 
     def refresh(self):
-        self._categories = None    # never fetch here: refresh() runs on the UI thread
+        self._categories = None    # only the cache goes: the listing worker that called this fetches
         super().refresh()
 
     def _category_map(self):
@@ -745,7 +745,7 @@ class PhysicallyBasedSource(MatxSource):
         self._all = None
 
     def refresh(self):
-        self._all = None    # never fetch here: refresh() runs on the UI thread
+        self._all = None    # only the cache goes: the listing worker that called this fetches
         super().refresh()
 
     def _usable(self, payload) -> bool:

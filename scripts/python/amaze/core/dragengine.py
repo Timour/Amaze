@@ -748,11 +748,3 @@ def _first_child_where(network, matches, connected_to=None):
         except AttributeError:
             continue
     return None
-
-
-def find_assignmaterial(network, connected_to=None):
-    """The first assignmaterial node in the network, or None; pass `connected_to` for a viewport drop."""
-    return _first_child_where(
-        network,
-        lambda child: child.type().name() == "assignmaterial",
-        connected_to)
