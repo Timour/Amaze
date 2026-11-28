@@ -297,11 +297,11 @@ def _move_captures(preferences, moves: dict) -> None:
         from amaze.core import captures
     except ImportError:
         return
-    for old, new in moves.items():
-        try:
-            captures.move_file_capture(preferences, old, new)
-        except OSError as exc:
-            debug.event("file", "a capture did not follow its key", key=old, error=str(exc))
+    try:
+        captures.move_file_captures(preferences, moves)
+    except OSError as exc:
+        debug.event("file", "the captures did not follow their keys", keys=len(moves),
+                    error=str(exc))
 
 
 def register(preferences, path: str) -> bool:

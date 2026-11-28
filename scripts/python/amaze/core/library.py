@@ -149,8 +149,9 @@ class AssetLibrary(grid_engine.GridEngine,
         """A capture was saved for one of `keys`: refresh its tile's paths, drop its picture, repaint."""
         if QtCore.Qt.ItemDataRole.DecorationRole not in roles:
             return    # a file's heart or comment; this model's own changes repaint its rows directly
+        wanted = set(keys)
         for row in range(self.rowCount()):
-            if self.tile_key(row) in keys:
+            if self.tile_key(row) in wanted:
                 self._add_thumb_paths(row, base_changed=False)
 
     def switch_model_data(self):

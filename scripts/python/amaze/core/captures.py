@@ -37,24 +37,29 @@ def exists(path: str) -> bool:
         return False
 
 
-def move_file_capture(preferences, old_key: str, new_key: str) -> bool:
-    """Move a moved file's capture to its new key; a capture already at the new key is trashed."""
+def move_file_captures(preferences, keys: dict) -> list:
+    """Each moved file's capture to its new key, `{old: new}`, in ONE change; the keys moved."""
     from amaze.core import guard, library_db
-    old, new = file_path(preferences, old_key), file_path(preferences, new_key)
-    if not exists(old):
-        return False
-    held = library_db.guard_of(preferences)
+    held, moved = library_db.guard_of(preferences), []
     change = held.change(library_db.user(preferences))
-    if os.path.lexists(new):
-        change.trash(held.inside(new))
-    change.take(held.inside(new), old)
+    for old_key, new_key in keys.items():
+        old, new = file_path(preferences, old_key), file_path(preferences, new_key)
+        if not exists(old):
+            continue
+        if os.path.lexists(new):    # a capture already at the new key is trashed
+            change.trash(held.inside(new))
+        change.take(held.inside(new), old)
+        moved.append(new_key)
+    if not moved:
+        return []
     try:
         change.commit()
     except (OSError, guard.Refused) as exc:
-        debug.event("capture", "a moved file's capture stays under its old key", error=str(exc))
-        return False
-    signal_capture_saved(new_key)
-    return True
+        debug.event("capture", "moved files' captures stay under their old keys",
+                    files=len(moved), error=str(exc))
+        return []
+    signal_tiles_changed(moved, [QtCore.Qt.ItemDataRole.DecorationRole])
+    return moved
 
 
 class _Signals(QtCore.QObject):

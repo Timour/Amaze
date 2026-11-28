@@ -222,12 +222,11 @@ def rekey_moved_files(preferences, pairs) -> None:
             keys[before] = after
     if keys:
         locations.files_moved(preferences, keys)
-    for before, after in keys.items():
         try:
-            captures.move_file_capture(preferences, before, after)
+            captures.move_file_captures(preferences, keys)
         except OSError as exc:
-            debug.event("move", "a capture did not follow its file",
-                        key=before, error=str(exc))
+            debug.event("move", "the captures did not follow their files",
+                        files=len(keys), error=str(exc))
     for name, hook in list(move_hooks.items()):
         try:
             hook(preferences, pairs)

@@ -157,9 +157,14 @@ class WhatAMoveDoesTest(_Folders):
                     captures.exists(captures.file_path(prefs, key)),
                     sorted(user for user, own in held.everyones(locations.FAVORITES).items() if key in own))
         kept = (True, True, True, sorted([other, test_support.FIXTURE_USER]))
-        file_moves.mover.start([(self.plate, self.moved_to)], prefs, lambda *_: None, lambda _r: None)
+        slate, slate_to = os.path.join(self.a, "slate.exr"), os.path.join(self.b, "slate.exr")
+        test_support.write_text(slate, "slate")
+        test_support.write_text(captures.file_path(prefs, captures.file_key(prefs, slate)), "its")
+        file_moves.mover.start([(self.plate, self.moved_to), (slate, slate_to)], prefs,
+                               lambda *_: None, lambda _r: None)
         _wait_for_the_mover()
         self.assertEqual(kept, data(self.moved_to))
+        self.assertTrue(data(slate_to)[2], "the second moved file's capture stayed behind")
         copied = os.path.join(self.a, "plate.exr")
         file_moves.mover.start([(self.moved_to, copied)], prefs, lambda *_: None, lambda _r: None,
                                copying=True)
