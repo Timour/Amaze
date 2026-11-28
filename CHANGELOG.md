@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.20
+
+- An icon in a menu is drawn in the colour of its name, so it turns dark on the row under the pointer and grey on a greyed row.
+- The MaterialX, Redshift and Octane icons in menus are drawn at their own size, 6 px left of their name.
+
 ## 2.0.19
 
 - The Amaze folder no longer holds Amaze's tests and their six test materials. Installing this update removes them.
