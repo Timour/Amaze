@@ -235,6 +235,8 @@ class SavingTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         pane = pane_mod.Pane(Accepting())
+        self.addCleanup(test_support.dispose_panel, pane)
+        self.addCleanup(test_support.stop_panel_workers, types.SimpleNamespace(pane=pane))
         pane.prefs.dir = test_support.with_fixture_user(test_support.fresh_library(self))
         pane.prefs.library_user, pane.prefs.render_on_import = test_support.FIXTURE_USER, 0
         self.assertTrue(pane.library.open_library())

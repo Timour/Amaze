@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from PySide6 import QtCore
+
 from amaze.core import (category, code_library, cop_library, debug, file_library,
                         gradient_library, library, library_db, library_files, locations,
                         sidebar_model)
@@ -10,7 +12,6 @@ SOURCE_MODELS = (    # attribute on the pane engine -> the class that builds it,
     ("category_model", category.Categories),
     ("material_model", library.MaterialLibrary),
     ("file_folders_model", file_library.FileFolders),
-    ("file_files_model", file_library.FileFiles),
     ("gradient_model", gradient_library.GradientLibrary),
     ("gradient_categories_model", gradient_library.GradientCategories),
     ("cop_model", cop_library.CopLibrary),
@@ -19,34 +20,69 @@ SOURCE_MODELS = (    # attribute on the pane engine -> the class that builds it,
     ("code_category_model", code_library.CodeCategories),
 )
 
-_models: dict = globals().get("_models", {})    # survives the panel's module reload ▸r/module-reload
+
+class SharedModels(QtCore.QObject):
+    """One library's source models, which every pane on it shows, and what those panes follow."""
+
+    moved = QtCore.Signal(object, object)    # (the switching pane's Prefs, the set its panes use now)
+    scene_changed = QtCore.Signal()    # Houdini saved, opened or cleared a scene: each File grid follows
+
+    def __init__(self, preferences) -> None:
+        super().__init__()    # parentless, as the models are ▸r/model-parent
+        self.models = {attr: cls(preferences) for attr, cls in SOURCE_MODELS}
+        self.scene_watch = None    # the one Houdini scene callback of this set, from its first pane
+        self._unwatch = None
+
+    def watch_scene(self, callback, remove) -> None:
+        """Keep `callback`, the set's scene callback; `remove(callback)` runs when the set is released."""
+        self.scene_watch, self._unwatch = callback, remove
+
+    def unwatch_scene(self) -> None:
+        """Remove the scene callback; the models stay usable by whoever still holds them."""
+        watch, self.scene_watch = self.scene_watch, None
+        if watch is not None:
+            self._unwatch(watch)
 
 
-def models_for(preferences) -> dict:
-    """`{attribute: model}` for this library - built once, then handed to every panel."""
+_models: dict = globals().get("_models", {})    # library key -> SharedModels; survives the panel's module reload ▸r/module-reload
+
+
+def shared(preferences) -> SharedModels:
+    """The set for this library - built once, then handed to every panel."""
     key = library_db.key_of(preferences)
     library_db.library_for(preferences)    # stores the Prefs each database reads its user name from
     library_db.use(preferences)
     found = _models.get(key)
     if found is None:
-        found = {attr: cls(preferences) for attr, cls in SOURCE_MODELS}
-        _models[key] = found
+        found = _models[key] = SharedModels(preferences)
     else:
-        for model in found.values():
+        for model in found.models.values():
             model.preferences = preferences    # the panel that built these may be closed; use the caller's Prefs
     return found
 
 
-def rebind(preferences, model) -> None:
-    """Re-key the set holding `model` to `preferences.dir` after a library switch changed the folder."""
+def models_for(preferences) -> dict:
+    """`{attribute: model}` of this library's set."""
+    return shared(preferences).models
+
+
+def registered(preferences):
+    """The set open on the library `preferences` names, or None."""
+    return _models.get(library_db.key_of(preferences))
+
+
+def rebind(preferences, moving: SharedModels) -> SharedModels:
+    """`moving` reads `preferences.dir` now: re-keyed, or joined to the set open there."""
     key = library_db.key_of(preferences)
     library_db.use(preferences)
-    for old, models in list(_models.items()):
-        if old != key and any(held is model for held in models.values()):
-            _models.pop(old)
-            _models[key] = models
-            library_db.unuse(old)    # no model uses the old key any more
-            return
+    for old in [held for held, found in _models.items() if found is moving and held != key]:
+        del _models[old]
+        library_db.unuse(old)    # no model uses the old key any more
+    target = _models.setdefault(key, moving)    # a set open there stays: one set per library
+    moving.moved.emit(preferences, target)    # every pane on `moving` follows
+    if target is not moving:    # its panes have left it; a pane's own disconnects still hold its models
+        moving.unwatch_scene()
+    return target
 
 
 def sidebars_first(models) -> list:
@@ -57,7 +93,8 @@ def sidebars_first(models) -> list:
 def apply_merged(preferences, name: str, also=None) -> list:
     """Run `apply_refresh` on each model of this library on database `name`; return those that changed."""
     sharing = [] if also is None else [also]
-    for model in (_models.get(library_db.key_of(preferences)) or {}).values():
+    found = _models.get(library_db.key_of(preferences))
+    for model in (found.models if found is not None else {}).values():
         if getattr(model, "DB_FILENAME", None) == name and not any(
                 model is held for held in sharing):
             sharing.append(model)
@@ -80,7 +117,8 @@ def refresh_all(preferences=None) -> list:
     moved = []
     for key, changed in library_db.refresh(preferences).items():
         held = library_db.preferences_of(key)
-        models = _models.get(key) or {}
+        found = _models.get(key)
+        models = found.models if found is not None else {}
         for name in changed:
             moved.append(name)
             if name == library_files.FILES:
@@ -89,9 +127,9 @@ def refresh_all(preferences=None) -> list:
                 continue
             if name == library_files.FILES:
                 locations.fold_duplicate_ids(held)
-            shared = apply_merged(held, name)
+            refreshed = apply_merged(held, name)
             moved.extend(attr for attr, model in models.items()
-                         if any(model is one for one in shared))
+                         if any(model is one for one in refreshed))
     return moved
 
 
@@ -110,9 +148,12 @@ library_db.on_saved(_after_save)
 
 
 def release(preferences=None) -> None:
-    """Drop the cached models and databases - a library switch onto a different tree, or a test."""
+    """Drop the cached sets and databases - a library switch onto a different tree, or a test."""
     if preferences is None:
+        dropped = list(_models.values())
         _models.clear()
     else:
-        _models.pop(library_db.key_of(preferences), None)
+        dropped = [found for found in (_models.pop(library_db.key_of(preferences), None),) if found]
+    for found in dropped:
+        found.unwatch_scene()
     library_db.release(preferences)

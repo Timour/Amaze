@@ -160,10 +160,10 @@ class Comments(QtCore.QObject):
             debug.event("notes", "comment not saved", key=str(self._key))
 
     def _mark_row(self) -> None:
-        """The subject's row reads its comment mark again, in every view of its model."""
+        """The subject's row reads its comment mark again, in every pane that shows it."""
         row = self._row
         if row is not None and row.isValid():
-            row.model().row_changed(row.row(), [row.model().NotesRole])
+            row.model().stored_changed([row.row()], [row.model().NotesRole])
 
     def add_rows(self) -> list:
         """The add menu's rows, as `pane.menus.Menu` gives a menu's rows."""

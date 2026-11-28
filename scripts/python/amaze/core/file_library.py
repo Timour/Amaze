@@ -268,7 +268,7 @@ class FileFiles(grid_engine.GridEngine,
     progress_changed = QtCore.Signal(int, int)  # (done, total) of the current image batch or geometry pass; drives the bar above the grid
 
     def __init__(self, preferences, parent=None) -> None:
-        super().__init__()
+        super().__init__(parent)    # its pane's own list, deleted with the pane ▸p/one-model-set
         self.preferences = preferences
         self._folder = ""
         self._all_folders_mode = False
@@ -296,7 +296,7 @@ class FileFiles(grid_engine.GridEngine,
         thumbnails.signals.convert_attempted.connect(
             self._on_convert_attempted)
         thumbnails.signals.converted.connect(self._on_converted)
-        captures.signals.capture_saved.connect(self._on_capture_saved)    # from any panel or the shelf
+        captures.signals.tiles_changed.connect(self._on_tiles_changed)    # from any panel or the shelf
 
     def _get_image_cache(self):
         """The texture pipeline's cache, rebuilt when the cache generation or the size changes."""
@@ -574,12 +574,19 @@ class FileFiles(grid_engine.GridEngine,
         image = QtGui.QImage(path) if captures.exists(path) else QtGui.QImage()
         return None if image.isNull() else image
 
-    def _on_capture_saved(self, key) -> None:
-        """A capture was saved for `key`: drop the old picture and repaint the rows showing that file."""
-        thumbnails.engine.discard(("capture", captures.file_path(self.preferences, str(key))))
+    def _on_tiles_changed(self, keys, roles) -> None:
+        """Files keyed `keys` changed in the library, in any pane: repaint this list's rows of them."""
+        if QtCore.Qt.ItemDataRole.DecorationRole in roles:    # a capture's old picture is not shown again
+            for key in keys:
+                thumbnails.engine.discard(("capture", captures.file_path(self.preferences, key)))
+        wanted = set(keys)
         for row in range(len(self._files)):
-            if self.file_key(row) == str(key):
-                self.row_changed(row, [QtCore.Qt.ItemDataRole.DecorationRole])
+            if self.file_key(row) in wanted:
+                self.row_changed(row, roles)
+
+    def stored_changed(self, rows, roles) -> None:
+        """What the library stores for `rows` changed: every pane's list of these files repaints."""
+        captures.signal_tiles_changed([self.file_key(row) for row in rows], roles)
 
     def row_for_path(self, path: str) -> int:
         wanted = hostos.canonical_path_key(path or "")
@@ -617,8 +624,7 @@ class FileFiles(grid_engine.GridEngine,
         if not wanted:
             return
         locations.set_favourites(self.preferences, wanted)
-        for row in flipped:
-            self.row_changed(row, [self.FavoriteRole])
+        self.stored_changed(flipped, [self.FavoriteRole])
 
     def rerender_thumbnails(self, rows: list) -> None:
         """Force-regenerate thumbnails: images re-convert, geometry re-renders; hip and other rows skip."""
@@ -721,8 +727,7 @@ class FileFiles(grid_engine.GridEngine,
             return len(rows)
         held = tile_icons.set_overrides(  # what was really written - a read-only library must not accept icons
             self.preferences, dict(keyed.values()), locations.FILES)
-        for row in keyed:
-            self.row_changed(row, [QtCore.Qt.ItemDataRole.DecorationRole])
+        self.stored_changed(list(keyed), [QtCore.Qt.ItemDataRole.DecorationRole])
         return len(rows) - sum(1 for key, _spec in keyed.values() if held[key])
 
     def commit_tile_icons(self, rows=None) -> None:

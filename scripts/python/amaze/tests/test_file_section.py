@@ -324,7 +324,7 @@ class IntoTheSceneTest(_Folders):
         self.addCleanup(hou.hipFile.clear, suppress_save_prompt=True)
         shown = []
         watch = files_actions.watch_scene(types.SimpleNamespace(set_scene_folder=shown.append),
-                                          types.SimpleNamespace(open_scene_changed=lambda: None))
+                                          lambda: None)
         self.addCleanup(files_actions.unwatch_scene, watch)
         path = os.path.join(self.c, "shot.hip")
         for step, folder in ((lambda: hou.hipFile.save(path, save_to_recent_files=False), self.c),

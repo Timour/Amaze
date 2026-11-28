@@ -97,7 +97,7 @@ class AssetLibrary(grid_engine.GridEngine,
 
         self._thumb_rows = {}  # maps each loaded thumbnail's key back to the row to repaint
         thumbnails.signals.ready.connect(self._on_thumb_key_ready)  # through the relay, never the engine singleton, which a module reload replaces
-        captures.signals.capture_saved.connect(self._on_capture_saved)    # from any panel or the shelf
+        captures.signals.tiles_changed.connect(self._on_tiles_changed)    # from any panel or the shelf
         self.rebuild_thumbs()
         self.order_rows()    # in the grid's order before any view has the rows
 
@@ -144,12 +144,13 @@ class AssetLibrary(grid_engine.GridEngine,
             return ""
         return tile_icons.thumbnail_path(self.preferences, mat_id, self.DB_FILENAME, asset.name)
 
-    def _on_capture_saved(self, key) -> None:
-        """A capture was saved for `key`: refresh that tile's paths, drop its cached picture, repaint."""
+    def _on_tiles_changed(self, keys, roles) -> None:
+        """A capture was saved for one of `keys`: refresh its tile's paths, drop its picture, repaint."""
+        if QtCore.Qt.ItemDataRole.DecorationRole not in roles:
+            return    # a file's heart or comment; this model's own changes repaint its rows directly
         for row in range(self.rowCount()):
-            if self.tile_key(row) == str(key):
+            if self.tile_key(row) in keys:
                 self._add_thumb_paths(row, base_changed=False)
-                return
 
     def switch_model_data(self):
         """Point this model at the library Preferences names, its rows read afresh."""

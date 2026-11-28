@@ -6,7 +6,6 @@ from PySide6 import QtCore, QtGui
 import hou
 
 from amaze import messages
-from amaze.actions import files as files_actions
 from amaze.core import debug, folders, locations
 from amaze.helpers import wording
 
@@ -52,7 +51,6 @@ class Files:
 
     def __init__(self, pane) -> None:
         self.pane = pane
-        self.scene_watch = None    # the scene row's hipFile callback, one per pane
 
     def hip_path_for(self, index):
         """The scene path behind a File-grid index, or '' for a row that is not a scene."""
@@ -158,9 +156,3 @@ class Files:
         context = self.pane.active_section()
         return bool(context is not None and context.takes_file_drops
                     and context.move_files_to(folder))
-
-    def unwatch_scene(self) -> None:
-        """The scene row stops tracking the open scene; a second call does nothing."""
-        watch, self.scene_watch = self.scene_watch, None
-        if watch is not None:
-            files_actions.unwatch_scene(watch)

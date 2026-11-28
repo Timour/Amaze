@@ -66,10 +66,10 @@ GRID_MENU_TAIL = (    # the tile's picture rows, Render Image only where one ren
 )
 
 
-def _disconnect(signal, slot, *_destroyed) -> None:
+def _disconnect(sender, name: str, slot, *_destroyed) -> None:
     """Drop a connection a section made; one already gone is no error."""
     try:
-        signal.disconnect(slot)
+        getattr(sender, name).disconnect(slot)
     except (RuntimeError, TypeError):
         pass
 
@@ -113,6 +113,7 @@ class Section:
 
     def __init__(self, pane) -> None:
         self.pane = pane
+        self._sidebar_followed = None    # the sidebar list whose row changes this section follows
         sidebar = self._p(self.sidebar_attr)
         if sidebar is None:
             return
@@ -120,13 +121,22 @@ class Section:
         self._reselect_timer.setSingleShot(True)
         self._reselect_timer.setInterval(0)
         self._reselect_timer.timeout.connect(self._reselect_sidebar_row_if_shown)
-        for moved in (sidebar.modelReset, sidebar.layoutChanged, sidebar.rowsRemoved):
-            self.follow(moved, self._sidebar_rows_changed)
+        self.follow_models()
 
-    def follow(self, signal, slot) -> None:
-        """`signal` calls `slot` until the pane is deleted: Qt cannot disconnect a section."""
-        signal.connect(slot)
-        self.pane.destroyed.connect(functools.partial(_disconnect, signal, slot))
+    def follow_models(self) -> bool:
+        """Follow the sidebar list's rows, at build and once the pane shows another set; True if new."""
+        sidebar = self._p(self.sidebar_attr)
+        if sidebar is None or sidebar is self._sidebar_followed:
+            return False
+        self._sidebar_followed = sidebar
+        for name in ("modelReset", "layoutChanged", "rowsRemoved"):
+            self.follow(sidebar, name, self._sidebar_rows_changed)
+        return True
+
+    def follow(self, sender, name: str, slot) -> None:
+        """`sender.name` calls `slot` until the pane is deleted, which keeps `sender` until then."""
+        getattr(sender, name).connect(slot)
+        self.pane.destroyed.connect(functools.partial(_disconnect, sender, name, slot))
 
     def reject_drop(self) -> bool:
         """A drop no target accepts: the red cross and a status line that it was canceled; False."""
@@ -675,8 +685,7 @@ class AssetSection(Section):
             st.proxy.removeFilter(st.model.RendererRole)    # remove, never an accept-all value, which costs a data() call per row
         else:
             st.proxy.setFilter(st.model.RendererRole, value)    # every asset section keeps its kind in this role; a filter on any other role is ignored
-        st.categories.set_renderer_filter(value)    # the sidebar too, with the proxy's value, never the menu's label
-        self.pane.sidebar.refresh()
+        self.pane.sidebar.show_kind(self._p(self.sidebar_attr), value)    # the proxy's value, never the menu's label
 
     def select_category(self, index) -> None:
         """Filter the grid to the clicked row's category, always by its key."""

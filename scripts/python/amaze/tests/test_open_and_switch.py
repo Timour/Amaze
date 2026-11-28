@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6 import QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -213,6 +213,127 @@ class ShownAfterASwitchTest(_Pane):
         self.assertEqual([], self.pane.prefs.file_folders, "the File sidebar shows another's")
 
 
+class TwoPanelsTest(_Pane):
+    """Two panels on one fixture library: the Amaze pane off screen, and a pane engine beside it."""
+
+    def setUp(self):
+        self.panel = test_support.fixture_qml_pane(self)
+        self.pane, self.beside = self.panel.pane, test_support.another_pane(self)
+        self.first = self.pane.prefs.dir
+
+    def switch_beside(self, folder: str) -> None:
+        holder = types.SimpleNamespace(pane=self.beside)
+        self.assertTrue(test_support.apply_library(self, holder, folder, user="Sage"))
+
+    def select(self, asset_id: str) -> None:
+        """Select the tile of `asset_id` in the Amaze pane, as a click does."""
+        pane, flags = self.pane, QtCore.QItemSelectionModel.SelectionFlag
+        model = pane.material_model
+        index = pane.material_sorted_model.mapFromSource(
+            model.index(model.find_asset_row_by_id(asset_id), 0))
+        pane.material_selection_model.setCurrentIndex(index, flags.ClearAndSelect | flags.Rows)
+
+    def type(self, words: str) -> None:
+        cursor = QtGui.QTextCursor(self.pane.comments.document.document)
+        cursor.movePosition(QtGui.QTextCursor.MoveOperation.End)
+        cursor.insertText(" " + words)
+
+    @staticmethod
+    def comment(library: str, asset_id: str) -> str:
+        """The text of the comment of `asset_id`, as it is on disk in `library`."""
+        pages = guard.Guard(library).read(MATERIALS).document.get(notes.SECTION) or {}
+        items = (pages.get(asset_id) or {}).get("items", [])
+        return " ".join(" ".join(item.get("text", "") for item in items).split())
+
+    def show_files(self) -> str:
+        """Both panels list the fixture's File location; its folder."""
+        folder = self.pane.prefs.file_folders[0]
+        for pane in (self.pane, self.beside):
+            pane.choose_tab("file")
+            pane.sections["file"].select_sidebar_key(folder)
+        return folder
+
+    def test_sw05_a_switch_in_one_panel_switches_every_panel_on_that_library(self):
+        pane, gold = self.pane, "139888336889814930"
+        pane.choose_tab("material")
+        self.panel.state.showComments(True)
+        QtWidgets.QApplication.processEvents()
+        model = pane.material_model
+        pane.sidebar.select_key(next(iter(model.assets[model.find_asset_row_by_id(gold)].categories)))
+        self.select(gold)
+        self.type("typed before")
+        other, _made = self.library("Sage")
+        self.switch_beside(other)
+        self.assertEqual(("typed before", ""), (self.comment(self.first, gold),
+                                                self.comment(other, gold)),
+                         "what was typed was not saved to its own library at the switch")
+        self.assertEqual((other, other), (pane.prefs.dir, pane.library.models_dir),
+                         "the panel still names the library it was on")
+        self.assertEqual(pane.material_sorted_model.filter_value(model.CategoryRole) or "",
+                         pane.sidebar.selected_category_name(), "the grid and sidebar differ")
+        self.panel.state.showComments(True)    # the new user's view state, saved by the switch, closed it
+        QtWidgets.QApplication.processEvents()
+        self.select(gold)
+        self.type("typed after")
+        pane.comments.flush()
+        self.assertEqual(("typed before", "typed after"), (self.comment(self.first, gold),
+                                                           self.comment(other, gold)))
+
+    def test_sw06_a_switch_closes_every_window_a_panel_on_that_library_opened(self):
+        handed = []    # the Name window: the Code window's editor needs Houdini's own UI
+        self.pane.ui.ask_name("Rename", "gold", handed.append)
+        other, _made = self.library("Sage")
+        self.switch_beside(other)
+        self.assertEqual([None], handed, "the window stays open on the old library")
+
+    def test_sw26_a_kind_picked_in_one_panel_leaves_the_other_panels_counts(self):
+        from amaze.core import category, renderers
+
+        def counts(pane):
+            shown = pane.category_sorted_model
+            return [shown.index(row, 0).data(category.SIDEBAR_COUNT_ROLE)
+                    for row in range(shown.rowCount())]
+        for pane in (self.beside, self.pane):
+            pane.choose_tab("material")
+        before = counts(self.beside)
+        self.pane.sections["material"].apply_filter(renderers.REDSHIFT.key)
+        self.assertNotEqual(before, counts(self.pane), "premise: the kind changes the counts")
+        self.assertEqual(before, counts(self.beside), "another panel's kind changed these counts")
+
+    def test_sw27_a_folder_one_panel_lists_leaves_the_other_panels_files(self):
+        folder = self.show_files()
+        files = self.pane.file_files_model
+        listed = (files.browsing(), files.rowCount())
+        self.beside.sections["file"].select_sidebar_key(folder + "nested")
+        self.assertEqual(folder + "nested", self.beside.file_files_model.browsing(), "premise")
+        self.assertEqual((folder, listed[1]), (self.pane.file_files_model.browsing(),
+                                               self.pane.file_files_model.rowCount()))
+
+    def test_sw28_a_heart_or_icon_set_in_one_panel_shows_in_every_panel_at_once(self):
+        path = self.show_files() + "ramp.png"
+        mine, theirs = self.pane.file_files_model, self.beside.file_files_model
+        shown, painted = theirs.row_for_path(path), set()
+        theirs.dataChanged.connect(lambda first, last, roles=(): painted.update(
+            roles if first.row() <= shown <= last.row() else ()))
+        mine.toggle_favorites([mine.row_for_path(path)])
+        mine.set_tile_icons([mine.row_for_path(path)], {"face": "generic"})
+        self.assertEqual(({theirs.FavoriteRole, QtCore.Qt.ItemDataRole.DecorationRole}, True), (
+            painted & {theirs.FavoriteRole, QtCore.Qt.ItemDataRole.DecorationRole},
+            theirs.index(shown, 0).data(theirs.FavoriteRole)), "the other panel was not repainted")
+
+    def test_sw29_one_scene_callback_serves_every_panel_on_a_library(self):
+        ours = [one for one in hou.hipFile.eventCallbacks()
+                if getattr(one, "__qualname__", "").startswith("watch_scene.")]
+        self.assertEqual(1, len(ours), "a scene callback per panel")
+        self.show_files()
+        marked = set()
+        for pane in (self.pane, self.beside):
+            pane.file_files_model.dataChanged.connect(
+                lambda *_changed, pane=pane: marked.add(id(pane)))
+        ours[0](hou.hipFileEventType.AfterSave)
+        self.assertEqual({id(self.pane), id(self.beside)}, marked, "a File grid missed the save")
+
+
 class OpenTest(_Pane):
     """Requirements on which library opens, and with whom."""
 
@@ -296,6 +417,16 @@ class OpenTest(_Pane):
         joined.path, joined.dir = self.pane.prefs.path, other
         self.assertIs(self.pane.material_model, model_registry.models_for(joined)["material_model"],
                       "a panel opened after a switch got a second set of rows")
+        third, made = self.library("Sage")
+        settings = os.path.join(self.pane.prefs.path, "settings.json")
+        with open(settings, encoding="utf-8") as handle:
+            named = dict(json.load(handle), directory=third, library_user=made["Sage"])
+        test_support.put(self.pane.prefs.path, "settings.json", json.dumps(named))
+        opened = test_support.another_pane(self)
+        self.assertTrue(opened.library.serves(third), "premise: a panel open on the third library")
+        self.assertTrue(self.apply(third, "Sage"))
+        self.assertIs(opened.material_model, self.pane.material_model,
+                      "a panel switched to an open library got a second set of rows")
 
     def test_sw25_a_database_that_cannot_be_read_does_not_stop_a_switch(self):
         other, _made = self.library("Sage")

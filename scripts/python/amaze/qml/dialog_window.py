@@ -82,6 +82,7 @@ class DialogWindow(qmlviews.BaseQmlView):
         window = _open[cls] = cls(title, question, then)
         window.sharedState().tipsShown = owner.tipsShown
         owner.destroyed.connect(window.close)    # it never outlives the pane it answers
+        owner.library_switching.connect(window.close)    # nor its library: a Cancel, as at a close
         window.show()    # as Houdini shows its Preferences window
         window.raise_()
         window.requestActivate()

@@ -27,6 +27,8 @@ class Sidebar:
         self.pane = pane
         self.model = None    # the rows the sidebar shows
         self.selection = None    # the host's sidebar view's selection of them
+        self._names_timer = None    # `watch_names`: the same-name question, once Qt is idle
+        self._names_followed = []    # the category lists whose same-name signal it follows
 
     def show_model(self, model) -> None:
         """The sidebar shows `model`'s rows; the host's view then gives its selection of them."""
@@ -129,14 +131,16 @@ class Sidebar:
 
     def watch_names(self) -> None:
         """Ask about categories of one name now and after each read that leaves some, while the pane lives."""
-        self._names_timer = QtCore.QTimer(self.pane)    # owned: a closed pane leaves nothing scheduled
-        self._names_timer.setSingleShot(True)
-        self._names_timer.setInterval(0)    # a question inside a model's own signal would nest its reset
-        self._names_timer.timeout.connect(self._settle_names)
+        if self._names_timer is None:
+            self._names_timer = QtCore.QTimer(self.pane)    # owned: a closed pane leaves nothing scheduled
+            self._names_timer.setSingleShot(True)
+            self._names_timer.setInterval(0)    # a question inside a model's own signal would nest its reset
+            self._names_timer.timeout.connect(self._settle_names)
         for section in self.pane.sections.values():
             st = section.stack()
-            if st is not None:
-                section.follow(st.categories.names_clash, self._names_timer.start)
+            if st is not None and not any(st.categories is one for one in self._names_followed):
+                self._names_followed.append(st.categories)    # each list once, the set joined later too
+                section.follow(st.categories, "names_clash", self._names_timer.start)
         self._names_timer.start()    # the models were read before anything listened
 
     def _settle_names(self) -> None:
@@ -177,6 +181,11 @@ class Sidebar:
             buttons=messages.BUTTONS_SAME_NAME, default_choice=2, close_choice=2,
             title=messages.TITLE_AMAZE)
         return (category.JOIN, category.KEEP_BOTH, "")[picked]
+
+    def show_kind(self, proxy, kind) -> None:
+        """This pane's `proxy` counts `kind`, as its grid shows it; All when that hides the grid's row."""
+        proxy.set_kind(kind)
+        self._ensure_selection(self.pane.current_section)
 
     def refresh(self) -> None:
         """Re-evaluate empty-category hiding and counts, for changes that emit no layoutChanged."""

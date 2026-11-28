@@ -37,13 +37,16 @@ class FolderSection(base.Section):
     search_hint = ""    # files carry no tags or categories, so the name is all there is to match
     library_model_attrs = ("file_folders_model",)    # the folders are stored in the library's files.json ▸p/folders-follow-the-library
 
-    def __init__(self, pane) -> None:
-        super().__init__(pane)
+    def follow_models(self) -> bool:
+        """The folder list's rows, and the moves of its scene row, followed."""
+        if not super().follow_models():
+            return False
+        folders = self._p(self.sidebar_attr)
         for name, slot in (("scene_folder_changed", self._scene_moved),
                            ("scene_folder_left", self._scene_left)):
-            signal = getattr(self._p(self.sidebar_attr), name, None)
-            if signal is not None:
-                self.follow(signal, slot)
+            if hasattr(folders, name):
+                self.follow(folders, name, slot)
+        return True
 
     def _scene_left(self, old: str) -> None:
         """The scene row was removed: a grid showing its folder calls `activate` again."""

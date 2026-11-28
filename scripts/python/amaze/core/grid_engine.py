@@ -169,6 +169,11 @@ class GridEngine:
         if 0 <= row < self.rowCount():
             self._repaint_rows(row, row, roles)
 
+    def stored_changed(self, rows, roles) -> None:
+        """What the library stores for `rows` changed, shown in `roles`: every view repaints them."""
+        for row in rows:
+            self.row_changed(row, roles)
+
     def user_changed(self) -> None:
         """Another user is current: every row's star read again, across every column."""
         role = getattr(self, "FavoriteRole", None)

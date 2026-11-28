@@ -15,8 +15,8 @@ GEO_PASS_FAIL_LOG = "geo thumbnails failed"
 GEO_PASS_LOG_BUDGET = 20
 
 
-def connect(files_model, folders_model, os_icon=None) -> None:
-    """Give the File models $HFS, the open scene, Write Paths As, the geometry render and icons."""
+def connect(files_model, os_icon=None) -> None:
+    """Give a pane's File list $HFS, the open scene, the geometry render and its system icons."""
     files_model.hfs = hou.text.expandString("$HFS")
     files_model.open_scene = lambda: scene_captures.current_scene_path()
     files_model.render_geo = lambda misses: render_geo_misses(files_model, misses)
@@ -64,8 +64,8 @@ def scene_folder() -> str:
     return hip if hip.endswith("/") else hip + "/"
 
 
-def watch_scene(folders_model, files_model):
-    """On Save, Open and New: the sidebar's scene row and the open-scene marks; returns the callback."""
+def watch_scene(folders_model, changed):
+    """On Save, Open and New: the sidebar's scene row, then `changed()`; returns the callback."""
     folders_model.set_scene_folder(scene_folder())
     moves = (hou.hipFileEventType.AfterSave, hou.hipFileEventType.AfterLoad,
              hou.hipFileEventType.AfterClear)    # the three events that change $HIP ▸r/hip-and-scene-events
@@ -74,7 +74,7 @@ def watch_scene(folders_model, files_model):
     def on_scene_event(event_type, **_kwargs):
         if event_type in moves:
             folders_model.set_scene_folder(scene_folder())
-            files_model.open_scene_changed()
+            changed()
     hou.hipFile.addEventCallback(on_scene_event)
     return on_scene_event
 

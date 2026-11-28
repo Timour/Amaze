@@ -570,7 +570,7 @@ def serves(name: str, library) -> bool:
     from amaze.core import model_registry
     wanted = os.path.realpath(str(library).rstrip("/\\"))
     return any(os.path.realpath(str(model.preferences.dir).rstrip("/\\")) == wanted
-               for models in model_registry._models.values() for model in models.values()
+               for found in model_registry._models.values() for model in found.models.values()
                if getattr(model, "DB_FILENAME", None) == name)
 
 
@@ -683,6 +683,14 @@ def _isolated(pane, scene: str) -> None:
 
 def fixture_pane(testcase, render_geometry=False):
     """The pane engine with no window over a private fixture library; `pane.ui.asked`: its asks."""
+    scene = _fixture_world(testcase, render_geometry)
+    pane = another_pane(testcase)
+    _isolated(pane, scene)
+    return pane
+
+
+def another_pane(testcase):
+    """A pane engine with no window, opened on the library the fixture's settings name now."""
     from PySide6 import QtGui
     from amaze.core import library_db
     from amaze.pane import asks, pane as pane_mod
@@ -700,13 +708,11 @@ def fixture_pane(testcase, render_geometry=False):
         def os_file_icon(path: str, side: int):
             return QtGui.QImage()
 
-    scene = _fixture_world(testcase, render_geometry)
     pane = pane_mod.Pane(Host())
     testcase.addCleanup(dispose_panel, pane)
     testcase.addCleanup(stop_panel_workers, types.SimpleNamespace(pane=pane))
     pane.library.start()
     library_db.drop_scheduler()    # a test reads what it changed at once, never after a timer
-    _isolated(pane, scene)
     return pane
 
 
@@ -772,15 +778,18 @@ def stop_panel_workers(panel) -> None:
         except Exception:                                # noqa: BLE001
             pass
     try:
-        panel.pane.files.unwatch_scene()    # `destroyed` is never emitted here after deleteLater
-    except Exception:                                    # noqa: BLE001
-        pass
-    try:
         thumbnails.engine.shutdown()
     except Exception:                                    # noqa: BLE001
         pass
     try:
         flush_pending_saves()
+    except Exception:                                    # noqa: BLE001
+        pass
+    try:
+        from amaze.core import model_registry
+        held = model_registry.registered(panel.pane.prefs)
+        if held is not None:
+            held.unwatch_scene()    # its set's Houdini callback, which no later test may receive
     except Exception:                                    # noqa: BLE001
         pass
 

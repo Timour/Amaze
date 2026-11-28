@@ -121,9 +121,9 @@ class PaneTest(_Models):
         return built
 
     def connected(self) -> dict:
-        """{(model, signal): how many connections} of the shared models' signals."""
+        """{(model, signal): how many connections} of the shared models' and their set's signals."""
         found = {}
-        for attr, model in self.models.items():
+        for attr, model in dict(self.models, set=model_registry.shared(self.prefs)).items():
             meta = model.metaObject()
             for method in map(meta.method, range(meta.methodCount())):
                 if method.methodType() == QtCore.QMetaMethod.MethodType.Signal:

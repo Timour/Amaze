@@ -13,7 +13,7 @@ from amaze import messages
 from amaze.actions import files as files_actions
 from amaze.actions import library as library_actions
 from amaze.actions import materials as material_actions
-from amaze.core import (category, debug, documents, gradient_library, library_db,
+from amaze.core import (category, debug, documents, file_library, gradient_library, library_db,
                         library_files, locations, matx_library, model_registry,
                         multifilterproxy_model, texstore, texture_library, users)
 from amaze.helpers import hostos
@@ -40,11 +40,13 @@ def _stop_online_on_close(online, *_destroyed) -> None:
     online.shutdown()    # a QThread freed while it runs aborts Houdini ▸r/model-contracts
 
 
-class Library:
+class Library(QtCore.QObject):
     """Every way onto a library, one sequence; the pane holds it as `library`. ▸o/section-api"""
 
     def __init__(self, pane) -> None:
+        super().__init__(pane)    # deleted with the pane, which ends its connections to the shared set
         self.pane = pane
+        self.shared = None    # the set of source models this pane shows, from `model_registry`
         self.models_dir = None    # the library the models use, for closing Preferences and for a Cancel
         self.models_user = ""    # the user they show the stars and locations of
         self._conversion_for = ("", "")    # the folder and user the waiting conversion offer is for
@@ -260,7 +262,7 @@ class Library:
         return tuple(found)
 
     def switch_all_models(self) -> None:
-        """The models' step of `open_library`: every library-backed model re-pointed at `prefs.dir`."""
+        """The models' step of `open_library`: the shared set re-pointed at `prefs.dir`, or joined."""
         pane = self.pane
         pane.library_switching.emit()    # a pending comment is saved to its own library first
         library_db.flush()    # pending saves are written to the library they were made in
@@ -270,16 +272,57 @@ class Library:
         if not models:
             return
         pane.prefs.load()    # the switch's one read of the settings; every model takes this Prefs
-        for m in model_registry.sidebars_first(models):    # each resets itself; no layout pair around a reset
-            m.preferences = pane.prefs    # a shared model may hold another pane's ▸p/one-model-set
-            m.switch_model_data()
-        model_registry.rebind(pane.prefs, pane.material_model)    # the shared set, re-registered under its library
+        open_there = model_registry.registered(pane.prefs)
+        if open_there is None or open_there is self.shared:    # else the set open there is joined
+            for m in model_registry.sidebars_first(models):    # each resets itself; no layout pair around a reset
+                m.preferences = pane.prefs    # a shared model may hold another pane's ▸p/one-model-set
+                m.switch_model_data()
+        self._switched(model_registry.rebind(pane.prefs, self.shared))    # the other panes follow first
+
+    @debug.guarded("Library.follow_switch")
+    def _follow_switch(self, preferences, shared) -> None:
+        """Another pane switched the set this one shows: this pane's typing saved, then the same steps."""
+        pane = self.pane
+        if preferences is pane.prefs:
+            return    # the pane that switched runs them in `switch_all_models`
+        pane.library_switching.emit()
+        pane.prefs.load()    # the library and user that pane's switch saved
+        self._switched(shared)
+
+    def _switched(self, shared) -> None:
+        """The end of a switch in each pane on the set: `shared` shown, and the section shown again."""
+        pane = self.pane
+        if shared is not self.shared:
+            self._join(shared)
         pane.library_switched.emit()
         self._note_models_library()
         debug.event("session", "library switched", dir=self.models_dir)
         section = pane.active_section()
         if section is not None:
             section.library_switched()
+
+    def _join(self, shared) -> None:
+        """Show `shared`, the set another pane has open on this library, through this pane's proxies."""
+        pane = self.pane
+        swapped = [(getattr(pane, attr), model) for attr, model in shared.models.items()]
+        for attr, model in shared.models.items():
+            setattr(pane, attr, model)
+        for proxy in pane.findChildren(QtCore.QAbstractProxyModel):
+            source = proxy.sourceModel()
+            for old, new in swapped:
+                if source is old:
+                    proxy.setSourceModel(new)
+        material_actions.connect(pane.material_model)
+        for section in pane.sections.values():
+            section.follow_models()
+        pane.sidebar.watch_names()
+        self._follow(shared)
+
+    def _follow(self, shared) -> None:
+        """Show and follow `shared`: a switch made in another pane, and Houdini's scene events."""
+        self.shared = shared
+        shared.moved.connect(self._follow_switch)
+        shared.scene_changed.connect(self.pane.file_files_model.open_scene_changed)
 
     def _update_library(self) -> None:
         """Update the library to this Amaze's version before any tile paints, with no prompt."""
@@ -433,15 +476,16 @@ class Library:
         """Build the models, this pane's proxies and selections, and the sections; show the first."""
         pane = self.pane
         self._start_save_timer()
-        for attr, model in model_registry.models_for(pane.prefs).items():
+        shared = model_registry.shared(pane.prefs)
+        for attr, model in shared.models.items():
             setattr(pane, attr, model)    # shared with every pane on this library; the proxies below are this pane's
-        files_actions.connect(pane.file_files_model, pane.file_folders_model,
-                              os_icon=pane.ui.os_file_icon)
-        if pane.files.scene_watch is None:    # one callback per pane, however often setup runs
-            pane.files.scene_watch = files_actions.watch_scene(pane.file_folders_model,
-                                                               pane.file_files_model)
-            pane.destroyed.connect(    # holds the callback, never the pane
-                functools.partial(files_actions.unwatch_scene, pane.files.scene_watch))
+        pane.file_files_model = file_library.FileFiles(pane.prefs, pane)    # the folder it lists is this pane's
+        files_actions.connect(pane.file_files_model, os_icon=pane.ui.os_file_icon)
+        if shared.scene_watch is None:    # one callback per set, however many panes show it
+            shared.watch_scene(files_actions.watch_scene(pane.file_folders_model,
+                                                         shared.scene_changed.emit),
+                               files_actions.unwatch_scene)
+        self._follow(shared)
         material_actions.connect(pane.material_model)
         self._note_models_library()
 
@@ -450,8 +494,7 @@ class Library:
             multifilterproxy_model.MultiFilterProxyModel(pane), pane.material_model)
         pane.file_sorted_model, pane.file_selection_model = self._grid_proxy(
             texture_library.TextureFilterProxyModel(pane), pane.file_files_model)
-        pane.file_files_model.progress_changed.connect(
-            pane._on_file_folder_progress)    # a bound method, never a lambda: the model outlives a closed pane tab
+        pane.file_files_model.progress_changed.connect(pane._on_file_folder_progress)
         pane.gradient_category_sorted_model = self._sidebar_proxy(pane.gradient_categories_model)
         pane.gradient_sorted_model, pane.gradient_selection_model = self._grid_proxy(
             gradient_library.GradientFilterProxyModel(pane), pane.gradient_model)

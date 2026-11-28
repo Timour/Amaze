@@ -348,7 +348,7 @@ class AmazePrefsState(mainprefs.PrefsState):
                 self._setPreference(name, value)
         self._prefs.save()
         if FILE_TAB_SWITCHES.intersection(pending):
-            self._relist_files(FILE_TAB_SWITCHES.intersection(pending))
+            self._relist_files()
         if "debug_mode" in pending:
             self._reconfigure_debug()
         if CACHE in pending:
@@ -386,16 +386,11 @@ class AmazePrefsState(mainprefs.PrefsState):
         if self._prefs.debug_mode:
             debug.prefs_snapshot(self._prefs)
 
-    def _relist_files(self, names) -> None:
-        """The File model's own Prefs takes the switches, then its folder relists. ▸p/one-model-set"""
+    def _relist_files(self) -> None:
+        """The pane's File list, which reads these Prefs, lists its folder again with the switches."""
         files = getattr(self._pane, "file_files_model", None)
-        if files is None:
-            return
-        shown = getattr(files, "preferences", None)
-        if shown is not None and shown is not self._prefs:
-            for name in names:
-                setattr(shown, name, getattr(self._prefs, name))
-        files.refresh_current_folder()
+        if files is not None:
+            files.refresh_current_folder()
 
     def _recompose_tile_icons(self) -> None:
         """Line weight changed: forget composed pictures, then every tile-icon model redraws."""

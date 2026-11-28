@@ -196,6 +196,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     keyStepped = QtCore.Signal(str, bool)    # a move by Houdini's hotkey: its name, and if Shift extends
     sidebarOpened = QtCore.Signal(QtCore.QModelIndex)    # the tree opens this folder and those above it
     menuOffered = QtCore.Signal("QVariantList", QtCore.QPoint)    # the engine's menu at a screen point
+    library_switching = QtCore.Signal()    # the engine's: every window this pane opened closes
 
     pane = None    # the engine, built by `start`
     drag = None    # the view's `drag_session`, which a press on a tile or row past the drag distance begins
@@ -284,6 +285,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         pane.sidebar_reveal.connect(self._reveal_folder)
         pane.library_shown.connect(self._show_settings)
         pane.library_switched.connect(self._show_settings)
+        pane.library_switching.connect(self.library_switching)
         pane.library_updated.connect(self._refresh_open_prefs)
         pane.progress_shown.connect(self._show_progress)
         pane.progress.connect(self._set_progress)

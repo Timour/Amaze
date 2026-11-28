@@ -58,12 +58,12 @@ def move_file_capture(preferences, old_key: str, new_key: str) -> bool:
 
 
 class _Signals(QtCore.QObject):
-    """Emits a tile key when a new capture is saved, so every open model repaints that tile."""
+    """Tile keys whose capture, heart, icon or comment changed, so every open model repaints them."""
 
-    capture_saved = QtCore.Signal(object)
+    tiles_changed = QtCore.Signal(object, object)    # (keys, the roles that show the change)
 
 
-_RELAY_VERSION = 2    # bumped when a signal is added, removed or changes arity
+_RELAY_VERSION = 3    # bumped when a signal is added, removed or changes arity
 
 signals = globals().get("signals")    # kept across a module reload, so connections made before it keep working
 if signals is None or getattr(signals, "version", None) != _RELAY_VERSION:
@@ -71,12 +71,17 @@ if signals is None or getattr(signals, "version", None) != _RELAY_VERSION:
     signals.version = _RELAY_VERSION
 
 
-def signal_capture_saved(key: str) -> None:
-    """Tell every live model that the tile keyed `key` has a new capture."""
+def signal_tiles_changed(keys, roles) -> None:
+    """Tell every live model that the tiles keyed `keys` changed in the library, shown in `roles`."""
+    keys = [str(key) for key in keys]
     try:
-        signals.capture_saved.emit(str(key))
+        signals.tiles_changed.emit(keys, list(roles))
     except Exception as exc:                                  # noqa: BLE001
-        debug.event("capture", "could not signal a saved capture",
-                    key=str(key), error=str(exc))
+        debug.event("capture", "could not signal changed tiles", keys=keys, error=str(exc))
+
+
+def signal_capture_saved(key: str) -> None:
+    """Tell every live model that the tile keyed `key` has a new capture: its picture changed."""
+    signal_tiles_changed([key], [QtCore.Qt.ItemDataRole.DecorationRole])
 
 

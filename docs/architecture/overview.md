@@ -115,9 +115,18 @@ Plus one *view mode*, not a section:
   registered locations (`FolderTreeModel.set_scene_folder`, no record on
   disk): the scene's folder, shown only while the scene has a file on
   disk (`actions/files.scene_saved`), browsed and counted by those same rules,
-  re-pointed in place by one `hou.hipFile` callback per panel
-  (`actions/files.watch_scene`, on AfterSave, AfterLoad and AfterClear)
+  re-pointed in place by one `hou.hipFile` callback per model set, however
+  many panels show it (`actions/files.watch_scene`, on AfterSave, AfterLoad and
+  AfterClear, kept and removed with the set in `core/model_registry.py`), which
+  then tells each panel's Files Model through the set's `scene_changed`,
   and remembered in `last_file_folder` by the token `$HIP`.
+  The Folders Model is the library's, shared by every panel on it; the
+  Files Model is each panel's own, as the folder it lists is: its list,
+  sort order and system icons belong to that panel. What the library
+  stores per file (a heart, an icon, a comment, a capture) is shared, so a
+  change made in one panel reaches every panel's Files Model through one
+  relay, `captures.signals.tiles_changed` (keys and roles), which each
+  list answers by repainting its rows of those keys (`FileFiles.stored_changed`).
 
 - **Gradient Archetype** (`GradientSection`) — the palette library.
   Color. Fully read-write: gradients are added (including from a
@@ -694,8 +703,9 @@ again in it. New rows are sorted in at once by
 now; rows another session added are sorted in at once too; a change to
 a value the order uses, a rename say, re-sorts on the next event-loop turn;
 a new thumbnail changes nothing the order uses and costs nothing. Two
-panels on one library share each tab's order, because they share its
-model (§5, the one model set). It is in `core/grid_engine.py`.
+panels on one library share each asset tab's order, because they share its
+model (§5, the one model set); the File tab's order is each panel's, as its
+Files Model is. It is in `core/grid_engine.py`.
 
 ---
 
@@ -711,10 +721,10 @@ model (§5, the one model set). It is in `core/grid_engine.py`.
 | **Category Colour** | A colour on a category, painted under every tile in it and down its sidebar row. Stored with the category's name under its id in the same JSON, so the grid reads it from the connector's shared data dict. | `core/category.py` → `Categories.set_color` |
 | **Sidebar Model** | What every Sidebar list is: All on row 0, the top rows, and the rows under a row, each row keyed by its parent row and its key. It answers the key role, `index_of(key)` and the reorder calls; the Categories Model, the Folders Model and the online source list are built on it. | `core/sidebar_model.py` → `SidebarModel` |
 | **Categories Model** | The Sidebar list for an Asset section, a Sidebar Model with top rows only. | `core/category.py` → `Categories` |
-| **Sidebar Proxy** | Presents the STORED category order (no sort — the manual order, 2026-08-14) and hides empty categories (renderer-aware). All four category sidebars go through it, Color included. | `category.CategoriesSidebarProxy` |
+| **Sidebar Proxy** | Presents the STORED category order (no sort — the manual order, 2026-08-14) and hides empty categories. It is each panel's own, so it holds the kind its panel's Filter menu picked (`set_kind`) and answers the count role with the shared Categories Model's count for that kind (`Categories.count`, cached per kind): one panel's kind leaves another's counts as they are. All four category sidebars go through it, Color included. | `category.CategoriesSidebarProxy` |
 | **Filter Proxy** | The Grid's search/renderer/favourite/tag filter (Asset sections). | `core/multifilterproxy_model.py` |
 | **Asset Stack** | The four models an Asset section works through — Library Model, Filter Proxy, selection model, Categories Model — as `base.AssetStack`, whose fields are `model` / `proxy` / `selection` / `categories`. A bare 4-tuple until 2026-08-03: it was unpacked in nine places and read by NUMBER in three more (`st[0]`, `st[3]`), which is where a reorder would have gone unnoticed. | `section.stack()` |
-| **Folders Model / Files Model** | The Folder-archetype pair (registered dirs / files inside). Folders share ONE base — `core/folders.py` `FolderTreeModel` (counts, add/remove/relocate, the scene row, and each folder's subfolders, read with its count on the same worker once its row shows), a Sidebar Model whose keys are folder paths; each section only names its prefs surface + extension predicate. | `core/folders.py`, `texture_library.py`, `geo_library.py`, `scene_captures.py` |
+| **Folders Model / Files Model** | The Folder-archetype pair (registered dirs / files inside): the Folders Model is in the library's model set, the Files Model is built per panel, parented to it (§3, Folder Archetype). Folders share ONE base — `core/folders.py` `FolderTreeModel` (counts, add/remove/relocate, the scene row, and each folder's subfolders, read with its count on the same worker once its row shows), a Sidebar Model whose keys are folder paths; each section only names its prefs surface + extension predicate. | `core/folders.py`, `texture_library.py`, `geo_library.py`, `scene_captures.py` |
 | **Online world** | A PARALLEL world, not a view mode over Materials. The toolbar's Online button enters it and turns green — the colour is the only indication — and the tab strip becomes the SOURCES in source order (Amaze first, then GPUOpen, PolyHaven, SimReady, PhysicallyBased, RGL) from `matx_sources.all_sources()`. The Amaze source browses the `AmazePackages` repository per TILE: folders under `packages/` are categories, every entry in every `.amazepkg` is one record read by ranged requests (a plain-file entry becomes a bare tile), and importing fetches only the chosen tiles' members. No File tab, and `enabled_sections` does not apply, because these are not sections. ONE strip, two lists: entering or leaving emits `tabs_changed`, and the strip is rebuilt from `online_tabs` or the sections. A tab click picks a source. Leaving returns you to the section you left from. `is_online()` is only the mode: this world implements `search_hint`, `filter_text`, `filter_favorites`, `select_category`, `double_click` and an empty `SIDEBAR_MENU` like any section, so the code asks the CONTEXT, not the mode, for section questions. Favourites and Comments are disabled here: an online record has no favourite state, and a comment is written against a library asset. | `pane/pane.py` `enter_online` / `leave_online`, `core/matx_sources.py` |
 | **Filtering & sorting** | THREE proxies, one base: `core/grid_proxy.py`'s `GridProxyModel`, inherited by `MultiFilterProxyModel` (the asset sections and Online), `TextureFilterProxyModel` (File) and `GradientFilterProxyModel` (Color). They differ in what they FILTER ON; the base decides WHAT IS SHOWN, and the ORDER is the model's (the Grid Engine, §4i) - a proxy's `sortColumn()` stays -1, so rows coming back from a filter come back in the model's order and nothing re-sorts after an insert. `setDynamicSortFilter(False)` also turns off the re-test of a row whose DATA changed (2026-08-03 — un-favouriting a tile with Favourites-only on left it in the grid, star off), so the base restores that: role-aware (`watched_roles`) and coalesced onto one pass per event-loop turn. | `core/grid_proxy.py`, `core/multifilterproxy_model.py` |
 | **Scrolling** | Every view takes the wheel as Houdini's Context Options list takes it: the event's pixels, else its step, at once. The distance is the system's own. | `ui/shared/WheelScroll.qml` |
@@ -759,8 +769,10 @@ The pane's dialogs are separate windows on one engine, **DialogWindow**
 (`qml/dialog_window.py`), made as Houdini makes its own (`qmlviews.BaseQmlView`,
 as its Create Asset window): not modal, one open per kind (asked again, the open
 one is cancelled and replaced), as tall as its content, closed with the pane that
-asked. OK hands the answer to the asker once the window is gone; Cancel, Esc, the
-window's own close and the pane's close all hand on None. Each kind's QML is a
+asked and when that pane's library switches (`library_switching`, the switch made
+there or in another pane on the same library). OK hands the answer to the asker
+once the window is gone; Cancel, Esc, the window's own close, the pane's close and
+a library switch all hand on None. Each kind's QML is a
 `ui/shared/DialogRoot.qml`: its rows, then OK and Cancel in Houdini's order.
 
 ---
@@ -1149,7 +1161,11 @@ core/grid_engine.py       GRID ENGINE (every grid model's cells and row order)
 core/library.py           Library Model (Materials) + base for Cop/Code;
                           no cleanup of its own - Check Library is
                           core/check_library.py's
-core/model_registry.py    the ONE source-model set per library; panes are views
+core/model_registry.py    the ONE source-model set per library (`SharedModels`);
+                          panes are views. A switch re-points the set in
+                          place, or joins the set another pane has open on
+                          the new library, and every pane on it follows
+                          (`moved`); the set keeps its one scene callback
 core/material.py          Material record
 core/renderers.py         the renderer table: names, icons, switches, samples, converters,
                           and RENDERABLE_CONTEXTS, the node contexts whose tile can hold a render
@@ -1200,9 +1216,9 @@ actions/code.py           the Code section's Houdini actions: a Python
                           click's kwargs, and a snippet set onto a
                           node's code parm
 actions/files.py          the File section's Houdini side: the geometry
-                          render pass, and what the File models are
-                          given when the panel builds them - $HFS, the
-                          open scene, Write Paths As and the OS icons
+                          render pass, the scene callback, and what a
+                          panel's Files Model is given when the panel
+                          builds it - $HFS, the open scene and the OS icons
 actions/nodes.py          the Node section's Houdini actions: saving a
                           network or a selection as an asset, loading it
                           back, and re-rendering its tile
