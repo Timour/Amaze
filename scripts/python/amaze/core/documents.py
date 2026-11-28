@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import copy
+import itertools
 
 from amaze.core import debug, guard
 
@@ -16,6 +17,7 @@ SAVED, UNCHANGED, NO_USER, MOVED, DENIED = "", "unchanged", "no-user", "moved", 
 UNFINISHED = "unfinished"    # recorded in the journal; the next read or save puts the files in place
 
 _GONE = object()
+_changes = globals().get("_changes") or itertools.count(1)    # numbers every document's changes
 
 Collision = collections.namedtuple("Collision", "document section key field by theirs")    # theirs: the value not kept
 
@@ -130,6 +132,7 @@ class Document:
         self._user = user
         self._defer = defer    # `defer(save)`: the caller's timer, so many quick changes make one save
         self.collisions = []
+        self._last_change = {}    # section -> the number of its last change in memory
         self.load()
 
     def user(self) -> str:
@@ -144,15 +147,23 @@ class Document:
         self.verdict, self.why, self.shrunk = reading.verdict, reading.why, reading.shrunk
         self._ticket = reading.ticket
         self._data, self._extra = self._split(reading.document or {})
-        self._base = copy.deepcopy(self._data)
+        self._base = self._snapshot()
         self._dirty = False
+        self._count(self.kind.sections)
 
     def _split(self, document: dict) -> tuple:
-        """(the declared sections, every other key the file holds) of one parsed file."""
-        sections = {name: copy.deepcopy(document.get(name) or {}) for name in self.kind.sections}
+        """(the declared sections, every other key) of a file just parsed: taken as they are."""
+        sections = {name: document.get(name) or {} for name in self.kind.sections}
         extra = {key: value for key, value in document.items()
                  if key not in self.kind.sections and key != "format"}
         return sections, extra
+
+    def _snapshot(self) -> dict:
+        """The data now: its tables copied, its entries shared, as an edit replaces an entry."""
+        return {section: ({user: dict(own) if isinstance(own, dict) else own
+                           for user, own in self._data[section].items()}
+                          if how == guard.PER_USER else dict(self._data[section]))
+                for section, how in self.kind.sections.items()}
 
     def _whole(self) -> dict:
         return dict(self._extra, **self._data)
@@ -171,10 +182,18 @@ class Document:
             raise KeyError("%s has no %s section %r" % (self.name, how, section))
         return self.user() if self.writable else ""
 
-    def _touch(self) -> None:
+    def _touch(self, section: str) -> None:
         self._dirty = True
+        self._count((section,))
         if self._defer is not None:
             self._defer(self.save)
+
+    def _count(self, sections) -> None:
+        self._last_change.update(dict.fromkeys(sections, next(_changes)))
+
+    def last_change(self, section: str) -> int:
+        """The number of a section's last change in memory: an edit, a read or a merge; unique."""
+        return self._last_change[section]
 
     def table(self, section: str) -> dict:
         """A shared section as held in memory: read it, never change it in place."""
@@ -193,7 +212,7 @@ class Document:
         stamped = copy.deepcopy(_bare(entry))
         stamped[BY], stamped[AT] = user, self.guard.stamp()
         self._data[section][str(key)] = stamped
-        self._touch()
+        self._touch(section)
         return True
 
     def edit(self, section: str, key: str, **fields) -> bool:
@@ -204,7 +223,7 @@ class Document:
         if not self._may_change(section, guard.SHARED) or key not in self._data[section]:
             return False
         del self._data[section][key]
-        self._touch()
+        self._touch(section)
         return True
 
     def mine(self, section: str) -> dict:
@@ -228,7 +247,7 @@ class Document:
                 del self._data[section][user]
         else:
             self._data[section].setdefault(user, {})[str(key)] = copy.deepcopy(value)
-        self._touch()
+        self._touch(section)
         return True
 
     def drop_user(self, section: str, user: str) -> bool:
@@ -236,7 +255,7 @@ class Document:
         if not self._may_change(section, guard.PER_USER) or user not in self._data[section]:
             return False
         del self._data[section][user]
-        self._touch()
+        self._touch(section)
         return True
 
     def rekey_everyones(self, section: str, old: str, new: str) -> int:
@@ -256,7 +275,7 @@ class Document:
                 if not own:
                     del self._data[section][user]
         if taken:
-            self._touch()
+            self._touch(section)
         return taken
 
     def put_everyones(self, section: str, key: str, by_user: dict) -> int:
@@ -269,7 +288,7 @@ class Document:
             if isinstance(was, dict) and isinstance(there, dict):
                 was = dict(was, **there)
             own[str(key)] = there if there is not None and not isinstance(was, dict) else was
-        self._touch()
+        self._touch(section)
         return len(by_user)
 
     def was(self, section: str, key: str, default=None):
@@ -280,7 +299,8 @@ class Document:
         """The keys of a section that differ from the file as last read: what the next save writes."""
         ours, base = self._data[section], self._base.get(section) or {}
         return sorted(key for key in set(ours) | set(base)
-                      if not _same(ours.get(key, _GONE), base.get(key, _GONE)))
+                      if ours.get(key, _GONE) is not base.get(key, _GONE)
+                      and not _same(ours.get(key, _GONE), base.get(key, _GONE)))
 
     def take_collisions(self, wanted=None) -> list:
         """Each field two users changed at once where ours was kept, or those `wanted` picks; once."""
@@ -309,6 +329,7 @@ class Document:
             merged[section] = table
         self._data, self._base = merged, theirs
         self._extra = dict(extra, **self._extra)
+        self._count(self.kind.sections)
 
     def refresh(self) -> bool:
         """Read in what another session saved; True when the data in memory changed."""
@@ -326,7 +347,7 @@ class Document:
         if self._ticket is None and not self._dirty:
             self._use_reading(reading)
             return True
-        before = copy.deepcopy(self._data)
+        before = self._data    # `_merge` builds new tables: these stay as they were
         self._merge(reading.document)
         self._ticket = reading.ticket
         self.verdict, self.why, self.shrunk = reading.verdict, reading.why, reading.shrunk
@@ -371,7 +392,7 @@ class Document:
         except (guard.Refused, OSError, ValueError) as exc:
             return Saved(False, DENIED, str(exc), merged)
         self._ticket = tickets.get(self.name, self._ticket)
-        self._base = copy.deepcopy(self._data)
+        self._base = self._snapshot()
         self._dirty = False
         self.verdict = guard.FINE
         return Saved(True, UNFINISHED if change.waiting else SAVED, change.waiting, merged)

@@ -107,9 +107,10 @@ class AssetLibrary(grid_engine.GridEngine,
 
     def _read_rows(self) -> list:
         """One record per row in the database; an unreadable row is skipped."""
-        found = []
+        found, held = [], self._doc()
         self.read_from = library_db.key_of(self.preferences)    # the library these rows came from
-        for key, row in self._doc().table(ROWS).items():
+        self._rows_seen = held.last_change(ROWS)    # the rows' change these records last matched
+        for key, row in held.table(ROWS).items():
             if not isinstance(row, dict):
                 continue
             try:
@@ -390,8 +391,8 @@ class AssetLibrary(grid_engine.GridEngine,
             [asset for asset in self._assets if str(asset.mat_id) in wanted])
 
     def _saved_rows_changed(self, assets, roles=None) -> bool:
-        """Save, then repaint each record at its row AFTER the save: a save can add and remove rows."""
-        stored = self.save()
+        """Save these records, then repaint each at its row AFTER the save, which can move rows."""
+        stored = self.save(assets)
         rows = {str(asset.mat_id): row for row, asset in enumerate(self._assets)}
         for asset in assets:
             self.row_changed(rows.get(str(asset.mat_id), -1), roles)
@@ -544,43 +545,49 @@ class AssetLibrary(grid_engine.GridEngine,
                 notes.note_key(self.NOTES_SECTION, asset.mat_id))
         return None
 
-    def _stage_rows(self, held) -> None:
-        """Put every record in the database as this user's change, drop the removed rows; not saved."""
-        for asset in self._assets:
+    def _stage_rows(self, held, assets=None) -> None:
+        """Put the records, every one or `assets`, as this user's change, drop the removed rows."""
+        matched = held.last_change(ROWS) == self._rows_seen
+        for asset in self._assets if assets is None else assets:
             held.put(ROWS, str(asset.mat_id), as_stored(asset.get_as_dict()))
         for key in self._removed_ids:
             held.drop(ROWS, key)
         self._removed_ids = set()
+        if matched:    # the rows took this model's own records, so they still match them
+            self._rows_seen = held.last_change(ROWS)
 
-    def save(self) -> bool:
-        """Stage the records in the database for the timer to save; False when it accepts no change."""
+    def save(self, assets=None) -> bool:
+        """Stage the records, or `assets`, for the timer to save; False when it takes no change."""
         if not library_db.takes_change(self):
             return False
         held = self._doc()
         with library_db.library_for(self.preferences).holding():
-            self._stage_rows(held)
+            self._stage_rows(held, assets)
         library_db.changed(self.preferences, self.DB_FILENAME)
         return True
 
     def apply_refresh(self) -> bool:
         """Load the database's changes that this model lacks; True when the model changed."""
         self._picture_paths_current()    # a rename here or in another session moved a folder
-        rows = {key: dict(stored(row), id=row.get("id", key))
-                for key, row in self._doc().table(ROWS).items() if isinstance(row, dict)}
-        have = {str(asset.mat_id): asset for asset in self._assets}
-        added = [row for key, row in rows.items()
-                   if key not in have and key not in self._removed_ids]
-        gone = [{"id": key} for key in have if key not in rows]
-        fields = []
-        for key, asset in have.items():
-            if key not in rows:
-                continue
-            mine = as_stored(asset.get_as_dict())
-            fields.extend((key, field, value) for field, value in as_stored(rows[key]).items()
-                          if mine.get(field) != value)
-        self._insert_added_rows(added)
-        self._apply_field_changes(fields)
-        self._drop_rows(gone)
+        held = self._doc()
+        added, fields, gone = [], [], []
+        if held.last_change(ROWS) != self._rows_seen:    # changed since they matched the records
+            rows = {key: dict(stored(row), id=row.get("id", key))
+                    for key, row in held.table(ROWS).items() if isinstance(row, dict)}
+            have = {str(asset.mat_id): asset for asset in self._assets}
+            added = [row for key, row in rows.items()
+                     if key not in have and key not in self._removed_ids]
+            gone = [{"id": key} for key in have if key not in rows]
+            for key, asset in have.items():
+                if key not in rows:
+                    continue
+                mine = as_stored(asset.get_as_dict())
+                fields.extend((key, field, value) for field, value in as_stored(rows[key]).items()
+                              if mine.get(field) != value)
+            self._insert_added_rows(added)
+            self._apply_field_changes(fields)
+            self._drop_rows(gone)
+            self._rows_seen = held.last_change(ROWS)
         held, seen = self._categories_held(), self._categories_seen
         self._categories_seen = held
         recoloured = {key: one[1] for key, one in held.items()} != {

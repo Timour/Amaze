@@ -632,6 +632,14 @@ class TwoSessionsTest(_TwoUsers):
         saved = self.both_save()[ASSETS]
         self.assertEqual({"A1", "A2", "A3"}, set(saved))
         self.assertEqual("Octane", saved["A1"]["renderer"])
+        self.anna.put_mine(STARS, "A1", True)
+        self.assertTrue(self.anna.save())
+        here, there = (self.open(ANNA).document(MATERIALS) for _ in range(2))    # one user, two sessions
+        here.put_mine(STARS, "A2", True)
+        there.put_mine(STARS, "A1", None)
+        self.assertTrue(here.save() and there.save())
+        self.assertEqual({"A2": True}, self.on_disk()[STARS][ANNA],
+                         "a session's heart change was lost")
         disk = faults.FaultDisk()
         racing = self.open(ERIK, disk=disk).document(MATERIALS)
         racing.put(ASSETS, "E9", {"name": "Erik's"})
