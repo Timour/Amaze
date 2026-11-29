@@ -381,16 +381,14 @@ class TextureFilterProxyModel(grid_proxy.GridProxyModel):
     ) -> bool:
         model = self.sourceModel()
         index = model.index(source_row, 0, source_parent)
-        if self._favorites_only and not index.data(model.FavoriteRole):
-            return False
+        if self._name_filter:
+            name = index.data(QtCore.Qt.ItemDataRole.DisplayRole) or ""
+            if self._name_filter.lower() not in name.lower():
+                return False
         if self._kind_filter:
             kind_role = getattr(model, "KindRole", None)  # no role, no match
             if kind_role is None:
                 return False
             if index.data(kind_role) != self._kind_filter:
                 return False
-        if self._name_filter:
-            name = index.data(QtCore.Qt.ItemDataRole.DisplayRole) or ""
-            if self._name_filter.lower() not in name.lower():
-                return False
-        return True
+        return not self._favorites_only or bool(index.data(model.FavoriteRole))    # last: a store read
