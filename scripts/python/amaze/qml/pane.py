@@ -243,7 +243,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.table = amazetheme.drawn_list()
         tabs = amazetheme.drawn_tabs()
         self.toolbar = dict(amazetheme.drawn_toolbar(), end_gap=amazetheme.TOOLBAR_SEARCH_END_GAP,
-                            field_text=amazetheme.TOOLBAR_FIELD_TEXT, on=amazetheme.TOOLBAR_ON)
+                            on=amazetheme.TOOLBAR_ON)
         self.strip = {"height": tabs["height"], "left": tabs["left"]}
         self.tips = {"online": tooltips.PANEL_ONLINE, "favourites": tooltips.PANEL_FAVORITES,
                      "viewMode": tooltips.PANEL_VIEW_MODE, "viewMenu": tooltips.PANEL_VIEW_MENU,

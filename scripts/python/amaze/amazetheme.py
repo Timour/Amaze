@@ -50,7 +50,6 @@ ONLINE_ICON_COLOR = "#598c76"    # ▸ the toolbar's Online button while the onl
 ABOUT_REPO = {"row": 55, "mark": {"x": 6, "y": 15, "w": 26, "h": 25}, "gap": 10, "text": "#979797"}    # ▸ P06: GitHub's mark, its address
 TOOLBAR_ON = {"fill": "#393939", "border": "#a3abc5", "ring": "#364269"}    # ▸ B01c: a button on or open
 TOOLBAR_SEARCH_END_GAP = 6    # the least space between the Search box and the right-end buttons, narrow
-TOOLBAR_FIELD_TEXT = 20    # the Search box's text inset, past its magnifier; an empty box shows none of it
 INFO_ICON_COLOR = "#b69c51"      # ▸ the info pane (N02): its header icon, and its toolbar button while open
 INFO_HIDE_PREVIEW = "Hide Preview"    # the header button's tooltip while the picture is shown
 INFO_SHOW_PREVIEW = "Show Preview"    # and while it is hidden
@@ -1296,7 +1295,7 @@ def drawn_toolbar(frame_key: str = "B01") -> dict:
         return n[1] + n[3]
 
     slider, label = node("slider", "click_slider"), node("label", "filter_label")
-    field, search = node("field", "line_filter"), node("icon", "line_filter")
+    field = node("field", "line_filter")
     switch = node("buttons list-grid")    # grid and list: two segments, one control
     segments = (node("segment 1"), node("segment 3"))
     buttons = sorted(drawn_by_owner(frame_key, "button").items(), key=lambda item: item[1][1])
@@ -1332,9 +1331,6 @@ def drawn_toolbar(frame_key: str = "B01") -> dict:
         "track": node("groove", "click_slider")[4],    # the groove's thickness
         "handle": node("handle", "click_slider")[3],
         "field_w": field[3],
-        "field_h": field[4],
-        "search_icon": search[3],
-        "search_pad": search[1] - field[1],
     }
 
 

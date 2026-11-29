@@ -145,42 +145,17 @@ Item {
             verticalAlignment: Text.AlignVCenter
             text: SharedState.words.search
         }
-        TextField {    // Houdini's field, square as B01 draws it, with Amaze's magnifier
+        SearchField {    // Houdini's own, as the Customize window's: Esc empties a filled box, x clears it
             id: search
             Layout.leftMargin: root.drawn.label_gap
             Layout.fillWidth: true
             Layout.maximumWidth: root.drawn.field_w
-            Layout.preferredHeight: root.drawn.field_h
-            leftPadding: root.drawn.field_text
-            rightPadding: clear.visible ? clear.width : padding
             placeholderText: SharedState.searchHint
             ToolTip.text: SharedState.tips.search
             ToolTip.visible: SharedState.tipsShown && hovered
             ToolTip.delay: Config.toolTipDelay
             onTextChanged: SharedState.typeSearch(text)
-            Keys.onEscapePressed: {    // as Houdini's SearchField: Esc empties a filled box
-                if (search.text)
-                    search.text = ""
-            }
 
-            AmazeIcon {
-                file: "icon_search.svg"
-                width: root.drawn.search_icon
-                height: width
-                x: root.drawn.search_pad
-                y: Math.floor((parent.height - height) / 2)
-            }
-            RoundButton {    // Houdini's SearchField's clear button
-                id: clear
-                visible: search.text !== ""
-                width: 22
-                height: parent.height
-                anchors.right: parent.right
-                symbol: PhosphorGlyphs.x
-                symbolSize: 14
-                flat: true
-                onClicked: search.text = ""
-            }
             Connections {
                 target: SharedState
                 function onSearchCleared() {
