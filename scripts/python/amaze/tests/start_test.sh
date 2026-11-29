@@ -41,7 +41,11 @@ fi
 # a deprecated template to GNU's, which refuses one carrying no X.
 AMAZE_LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/amaze_test_log.XXXXXX")"
 export AMAZE_LOG_DIR
-trap 'rm -rf "$AMAZE_LOG_DIR"' EXIT
+# Houdini's preferences and temp folders for this run, removed with it: every hython writes
+# font.cache, dso.cache, hotkeys.pref and pdgservices.json into its preferences folder, which
+# was the user's own. ▸r/batch4-measured
+houdini_home="$(mktemp -d "${TMPDIR:-/tmp}/amaze_test_houdini.XXXXXX")"
+trap 'rm -rf "$AMAZE_LOG_DIR" "$houdini_home"' EXIT
 
 # THE SANDBOX: armed, every JSON write outside a temp dir is refused
 # BEFORE it lands, rather than asserted after.
@@ -94,6 +98,28 @@ if [ -n "${AMAZE_HOUDINI:-}" ] || ! command -v hython >/dev/null 2>&1; then
         cd "$HFS"
         source houdini_setup
     fi
+fi
+
+# The user's packages (Redshift, Octane) still load, read from their own folder; read BEFORE
+# HOUDINI_USER_PREF_DIR is pointed at this run's folder, as it may name the user's.
+houdini_version="$(amaze_houdini_version "${HFS:-$(command -v hython || true)}")"
+user_prefs="$(amaze_houdini_user_prefs "$houdini_version")"
+HOUDINI_USER_PREF_DIR="$houdini_home/houdini__HVER__"
+HOUDINI_TEMP_DIR="$houdini_home/temp"
+mkdir -p "$HOUDINI_TEMP_DIR"
+if amaze_is_windows; then    # hython.exe reads Windows paths
+    HOUDINI_USER_PREF_DIR="$(cygpath -m "$HOUDINI_USER_PREF_DIR")"
+    HOUDINI_TEMP_DIR="$(cygpath -m "$HOUDINI_TEMP_DIR")"
+fi
+export HOUDINI_USER_PREF_DIR HOUDINI_TEMP_DIR
+if [ -n "$user_prefs" ]; then
+    separator=":"
+    if amaze_is_windows; then separator=";"; user_prefs="$(cygpath -m "$user_prefs")"; fi
+    HOUDINI_PACKAGE_DIR="$user_prefs/packages${HOUDINI_PACKAGE_DIR:+$separator$HOUDINI_PACKAGE_DIR}"
+    export HOUDINI_PACKAGE_DIR
+    echo "suite: Houdini preferences and temp in this run's folder, packages from $user_prefs"
+else
+    echo "suite: no Houdini version in '${HFS:-hython on PATH}', so the user's packages are not loaded"
 fi
 
 cd "$tests_dir"

@@ -73,6 +73,27 @@ amaze_houdini_major() {
     printf '%s' "$1" | sed -nE 's/.*([Hh]oudini ?|hfs)([0-9]+).*/\2/p'
 }
 
+# A root's MAJOR.MINOR from its own spelling, the __HVER__ of a preferences folder: 22.0.
+amaze_houdini_version() {
+    printf '%s' "$1" | sed -nE 's/.*([Hh]oudini ?|hfs)([0-9]+\.[0-9]+).*/\2/p'
+}
+
+# The user's own preferences folder for a MAJOR.MINOR: $HOUDINI_USER_PREF_DIR with
+# __HVER__ filled in when it is set, else the platform's default; nothing without a version.
+amaze_houdini_user_prefs() {
+    local version="${1:-}"
+    [ -n "$version" ] || return 0
+    if [ -n "${HOUDINI_USER_PREF_DIR:-}" ]; then
+        printf '%s\n' "${HOUDINI_USER_PREF_DIR//__HVER__/$version}"
+    elif amaze_is_windows; then
+        printf '%s\n' "$HOME/Documents/houdini$version"
+    elif [ "$(uname -s)" = "Darwin" ]; then
+        printf '%s\n' "$HOME/Library/Preferences/houdini/$version"
+    else
+        printf '%s\n' "$HOME/houdini$version"
+    fi
+}
+
 amaze_hython() {
     local root="${1:-}"
     if [ -x "$root/bin/hython.exe" ]; then
