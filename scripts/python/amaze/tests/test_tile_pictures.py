@@ -402,12 +402,14 @@ class PicturesTest(_Library):
             self.assertTrue(ok, report)
             mats += test_support.arrived(model, held)
         jobs, samples, write = [], {}, preview.write_batch
-        names = {"Karma": "samplesperpixel", "Redshift": "redshiftglobalUnifiedMaxSamples",
-                 "Octane": "xn__octaneglobalmaxsamples4_jebg"}
+        names = {"Karma": "karma:global:samplesperpixel", "Redshift": "redshift:global:UnifiedMaxSamples",
+                 "Octane": "octane:global:maxsamples4"}
 
-        def written(scaffold, items, out_dir):    # the settings node the stage is written with
-            samples[scaffold["renderer"]] = [scaffold["render_props"].parm(
-                names[scaffold["renderer"]]).eval()]    # Octane's mirrors it on a node inside
+        def written(scaffold, items, out_dir):    # the samples the stage hands the renderer
+            settings = next(prim for prim in scaffold["render_props"].stage().Traverse()
+                            if prim.GetTypeName() == "RenderSettings")
+            authored = settings.GetAttribute(names[scaffold["renderer"]])
+            samples[scaffold["renderer"]] = [authored.Get() if authored.IsAuthored() else None]
             return write(scaffold, items, out_dir)
 
         viewer = {"display": "sRGB", "view": "Raw", "space": "ACEScg"}

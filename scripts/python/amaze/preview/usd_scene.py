@@ -80,6 +80,7 @@ def _redshift_settings(net, preferences) -> tuple:
     settings.parm("res_mode").set("manual")
     for name in ("RS_overrideRes1", "RS_overrideRes2"):
         settings.parm(name).set(preferences.rendersize)
+    settings.parm("redshiftglobalEnableAutomaticSampling").set(0)    # on, it writes no samples ▸r/render-in-session
     settings.parm("redshiftglobalUnifiedMaxSamples").set(preferences.rendersamples)
 
     rop = net.createNode("usdrender_rop")
