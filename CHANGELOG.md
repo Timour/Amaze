@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.23
+
+- A material's picture renders faster. Each render starts only the renderer it uses, not Karma, Octane and Redshift every time.
+- A render keeps Redshift's cache and log in Amaze's own folder, apart from the open Houdini's.
+- Redshift renders with the samples set for it in Preferences.
+- Redshift renders a picture as one bucket. Pictures render without motion blur in every renderer.
+
 ## 2.0.22
 
 - Render Image on several materials builds each material once, straight into the stage it renders in, instead of in /mat and again in the stage.
