@@ -8,7 +8,7 @@ from amaze.render import cop_nodes, nodes
 
 def add_asset(model, node: hou.Node, cats: str, tags: str, fav: bool,
               items: list | None = None, name: str = "") -> str:
-    """Save `node`, or `items` in it, into `model` with its row as one unit: its label, or ""."""
+    """Save `node`, or `items` in it, with its row as one unit: its label, empty, or nodes.SaveRefused."""
     handler = nodes.NodeHandler(model.preferences)
     new_mat = material.Material()
     context = cop_nodes.context_of(node, items)
@@ -18,8 +18,7 @@ def add_asset(model, node: hou.Node, cats: str, tags: str, fav: bool,
 
     def save(staging, _own):
         handler.staging = staging    # the files are committed together with the row, as one change
-        if not handler.save_node_cop(node, new_mat.mat_id, items=items):
-            return False
+        handler.save_node_cop(node, new_mat.mat_id, items=items)
         new_mat.cop_net = handler.cop_info    # holds `thumb_node`, read from the display flag
         return True
     if not model.save_new(new_mat, save):

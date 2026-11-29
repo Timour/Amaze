@@ -112,6 +112,7 @@ class Loading:
         context = self.pane.active_section()
         selection = context.grid_selection_model() if context is not None else None    # the grid's
         failures = []
+        ui = getattr(hou, "ui", None)
         with hou.undos.group(label):    # the containers and what loads into them revert as one step
             for index in grid_columns.selected_rows(selection):
                 source_index = proxy.mapToSource(index)
@@ -126,7 +127,9 @@ class Loading:
                     continue
                 if not ok and reason:
                     failures.append(reason)
-        ui = getattr(hou, "ui", None)
+                elif reason and ui is not None:    # an import's warning, shown as it is made
+                    ui.displayMessage(reason, title=messages.TITLE_AMAZE,
+                                      severity=hou.severityType.Warning)
         if failures and ui is not None:
             ui.displayMessage(summary, details="\n".join(failures),
                               title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
@@ -163,6 +166,9 @@ class Loading:
             if reason:
                 debug.refuse(reason)    # the import marks library damage, which shows the dialog ▸p/refuse-vs-alert
             return None
+        ui = getattr(hou, "ui", None)
+        if reason and ui is not None:    # the import's warning
+            ui.displayMessage(reason, title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
         return handler.builder_node
 
     def import_material_into_container(self, asset_id, container):
@@ -224,6 +230,9 @@ class Loading:
             if not ok and reason:
                 debug.refuse(reason, net=context.path())    # library damage shows the dialog ▸p/refuse-vs-alert
                 break    # ONE failure message per multi-drop, never one per asset ▸p/dialogs-interrupt
+            ui = getattr(hou, "ui", None)
+            if reason and ui is not None:    # the import's warning
+                ui.displayMessage(reason, title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
             if position is not None:
                 helpers.place_nodes(created, hou.Vector2(
                     position.x() + offset * 0.6,

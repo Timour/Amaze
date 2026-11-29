@@ -115,8 +115,8 @@ class ThumbNailRenderer:
         return True
 
     @staticmethod
-    def render_assets(preferences, mats) -> None:
-        """Re-render library materials: each renderer's in ONE husk; one with no husk is listed."""
+    def render_assets(preferences, mats) -> str:
+        """Re-render materials, each renderer's in ONE husk: why some were not, empty for none."""
         groups = {}
         refused = []
         for mat in mats:
@@ -128,17 +128,10 @@ class ThumbNailRenderer:
                                % (mat.name, renderers.label(mat.renderer)))
         if not preview.ocio_from_viewer():    # every renderer takes its OCIO from a Scene Viewer
             debug.event("thumb", "no scene viewer - the batch renders nothing")
-            ui = getattr(hou, "ui", None)
-            if ui is not None:
-                ui.displayMessage(messages.NO_SCENE_VIEWER_FOR_THUMBNAIL,
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
-            return
+            return messages.NO_SCENE_VIEWER_FOR_THUMBNAIL
         for renderer, group in groups.items():
             refused += ThumbNailRenderer._render_group(preferences, renderer, group)
-        ui = getattr(hou, "ui", None)
-        if refused and ui is not None:    # ONE message for every row that was not rendered
-            ui.displayMessage("\n".join(refused),
-                              title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+        return "\n".join(refused)    # ONE message for every row that was not rendered
 
     @staticmethod
     def _render_group(preferences, renderer: str, mats) -> list:
@@ -171,9 +164,9 @@ class ThumbNailRenderer:
                     handler.cleanup()    # the stage is written: husk reads the file, not these
         return refused
 
-    def create_thumbnail(self) -> None:
-        """Render this material's thumbnail in the background: a batch of one."""
-        ThumbNailRenderer.render_assets(self._preferences, [self._mat])
+    def create_thumbnail(self) -> str:
+        """Render this material's thumbnail in the background, a batch of one: why not, or empty."""
+        return ThumbNailRenderer.render_assets(self._preferences, [self._mat])
 
     def create_thumb(self, renderer: str, node, asset_id: str) -> bool:
         """One material's thumbnail in its `renderer`'s stage, in the background: a batch of one."""

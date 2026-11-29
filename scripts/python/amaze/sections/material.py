@@ -175,6 +175,7 @@ class MaterialSection(base.AssetSection):
         renderers = []
         failures = []
         total, done = len(nodes), 0
+        ui = getattr(hou, "ui", None)
         try:
             with hou.InterruptableOperation(    # type: ignore
                 messages.SAVING_MATERIALS, open_interrupt_dialog=True
@@ -189,6 +190,11 @@ class MaterialSection(base.AssetSection):
                         )
                     except hou.OperationInterrupted:
                         raise
+                    except nodes_mod.SaveRefused as refusal:    # its message now, its name in the list
+                        if ui is not None:
+                            ui.displayMessage(str(refusal), title=messages.TITLE_AMAZE,
+                                              severity=hou.severityType.Warning)
+                        renderer = ""
                     except Exception as exc:                    # noqa: BLE001
                         debug.exception("save_asset", exc, node=asset.path())
                         failures.append('"%s": %s' % (asset.name(), exc))
@@ -202,7 +208,6 @@ class MaterialSection(base.AssetSection):
         except hou.OperationInterrupted:
             debug.status(messages.SAVE_STOPPED % (done, total))
 
-        ui = getattr(hou, "ui", None)
         if failures and ui is not None:
             ui.displayMessage(
                 messages.MATERIALS_SAVE_FAILURES, details="\n".join(failures),
@@ -216,8 +221,10 @@ class MaterialSection(base.AssetSection):
     def update_preview(self, indexes) -> None:
         """Update Render on Material tiles: the whole selection in one render batch."""
         model, rows = self._model_and_rows(indexes)
-        if rows:
-            material_actions.render_thumbnails(model, rows)
+        said = material_actions.render_thumbnails(model, rows) if rows else ""
+        ui = getattr(hou, "ui", None)
+        if said and ui is not None:
+            ui.displayMessage(said, title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
 
     @classmethod
     def save_rank(cls, nodes) -> int:

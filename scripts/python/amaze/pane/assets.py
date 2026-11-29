@@ -77,14 +77,17 @@ class Assets:
                for index in indexes]    # by ID, with no layout pair: each converted copy inserts and saves
         before = {str(mat.mat_id) for mat in model.assets}    # the converted copies are the rows added after this
         done = material_actions.convert_rows(model, ids, target)
+        ui = getattr(hou, "ui", None)
+        if done is not None and ui is not None:
+            for refusal in done[3]:    # each refused save's message, before the pictures and the summary
+                ui.displayMessage(refusal, title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
         self.render_new_thumbnails(before)
         if done is None:
             return
-        message, details, complete = done
+        message, details, complete, _refused = done
         if complete:    # every copy converted whole: the status line, as the node menu does
             debug.status(message)
             return
-        ui = getattr(hou, "ui", None)
         if ui is not None:
             ui.displayMessage(message, details=details, title=messages.TITLE_AMAZE,
                               severity=hou.severityType.Warning)
@@ -101,7 +104,10 @@ class Assets:
             path = tile_icons.tile_read_path(model.preferences, str(mat.mat_id), model.DB_FILENAME)
             if path and not captures.exists(path):    # a hosted image is already the thumbnail
                 rows.append(row)
-        material_actions.render_thumbnails(model, rows)    # one husk per renderer ▸r/husk-startup
+        said = material_actions.render_thumbnails(model, rows)    # one husk per renderer ▸r/husk-startup
+        ui = getattr(hou, "ui", None)
+        if said and ui is not None:
+            ui.displayMessage(said, title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
 
     def open_versions(self, index, proxy, model) -> None:
         """The Versions dialog over `model`'s row at `index`: Select makes the picked one active."""

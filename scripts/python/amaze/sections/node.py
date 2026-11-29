@@ -7,7 +7,7 @@ import hou
 from amaze import messages
 from amaze.actions import nodes as node_actions
 from amaze.core import debug, section_list
-from amaze.render import cop_nodes
+from amaze.render import cop_nodes, nodes as nodes_mod
 from amaze.sections import base
 
 
@@ -113,6 +113,10 @@ class CopSection(base.AssetSection):
                 items=items,
                 name=answer.name,
             )
+        except nodes_mod.SaveRefused as refusal:    # its message, then the not-saved one below
+            if ui is not None:
+                ui.displayMessage(str(refusal), title=messages.TITLE_AMAZE,
+                                  severity=hou.severityType.Warning)
         except Exception as exc:                        # noqa: BLE001
             debug.exception("_commit_cop_save", exc, node=node.path())
             save_error = str(exc)

@@ -269,7 +269,14 @@ class Saving:
 
         def save(node, name, *args, **kwargs):
             key = pane.category_model.check_add_category(name)    # before the row, which names it
-            return material_actions.add_asset(pane.material_model, node, key, *args, **kwargs)
+            try:
+                return material_actions.add_asset(pane.material_model, node, key, *args, **kwargs)
+            except nodes_mod.SaveRefused as refusal:    # shown here, a failed save to the import
+                ui = getattr(hou, "ui", None)
+                if ui is not None:
+                    ui.displayMessage(str(refusal), title=messages.TITLE_AMAZE,
+                                      severity=hou.severityType.Warning)
+                return ""
         return save
 
     def import_galleries(self) -> None:
@@ -345,6 +352,10 @@ class Saving:
         except hou.OperationInterrupted:
             interrupted = True
             debug.event("gallery", "import interrupted", **summary)
+        not_rendered = summary.pop("not_rendered", "")
+        if not_rendered and ui is not None:
+            ui.displayMessage(not_rendered, title=messages.TITLE_AMAZE,
+                              severity=hou.severityType.Warning)
         pane.sidebar.refresh()
         imported, skipped, failed = (summary.get(key, 0) for key in ("imported", "skipped", "failed"))
         if interrupted:

@@ -123,19 +123,19 @@ def import_entries(save, entries, staging_parent=None,
             except hou.Error:
                 pass
         debug.event("gallery", "import finished", **summary)
-        _render_saved(library, saved_ids)    # after Esc too: what was saved gets its picture
+        summary["not_rendered"] = _render_saved(library, saved_ids)    # after Esc too: what was saved gets its picture
     return summary
 
 
-def _render_saved(library, saved_ids) -> None:
-    """One render batch of the saved rows, when Render on Import is on; a failure is only logged."""
+def _render_saved(library, saved_ids) -> str:
+    """One render batch of the saved rows when Render on Import is on: why some were not, or empty."""
     if library is None or not library.preferences.render_on_import:
-        return
+        return ""
     try:
         from amaze.render import thumbs
         rows = [library.find_asset_row_by_id(key) for key in saved_ids if key]
         mats = [library.assets[row] for row in rows if row != -1]
-        if mats:
-            thumbs.ThumbNailRenderer.render_assets(library.preferences, mats)
+        return thumbs.ThumbNailRenderer.render_assets(library.preferences, mats) if mats else ""
     except Exception as exc:                          # noqa: BLE001 - never masks the import's own end
         debug.exception("gallery render", exc)
+        return ""

@@ -23,7 +23,7 @@ def connect(model) -> None:
 def add_asset(model, node: hou.Node, cats: str, tags: str, fav: bool,
               name: str | None = None, picture: str = "", render: bool = True,
               about: str | None = None, license: str | None = None, sources=()) -> str:
-    """Save `node` and `sources` as a new material, row and files in one change: its renderer, or ""."""
+    """Save `node` and `sources` as one material: its renderer or empty; raises SaveRefused."""
     handler = nodes.NodeHandler(model.preferences)
     handler.supplied_thumbnail = picture    # a hosted picture, which replaces the render
     handler.render_after_save = render    # False: the caller renders its rows in one batch
@@ -34,8 +34,7 @@ def add_asset(model, node: hou.Node, cats: str, tags: str, fav: bool,
 
     def save(staging, own):
         handler.staging = staging    # the files are committed together with the row, as one change
-        if not handler.save_node(node, new_mat.mat_id, False):
-            return False
+        handler.save_node(node, new_mat.mat_id, False)
         for path in sources:    # a download's own files, at the folder's top level
             texstore.copy_file_into_library(path, model.preferences, own, staging, "")
         new_mat.cop_net = handler.cop_info
@@ -96,8 +95,7 @@ def update_asset_content(model, row: int, node: hou.Node) -> str:
             debug.event("versions", "overwrite refused - the material as it was "
                         "could not be kept as a version", mat_id=str(mat.mat_id), name=mat.name)
             raise UpdateRefused(messages.UPDATE_REFUSED_NOT_KEPT)
-    if not handler.save_node(node, mat.mat_id, True):  # its two checks already ran above
-        return ""
+    handler.save_node(node, mat.mat_id, True)  # its two checks already ran above
     model._content_state[str(mat.mat_id)] = model._content_stat(  # our own write is the new baseline for this id
         mat.mat_id)
     mat.cop_net = handler.cop_info
@@ -135,16 +133,17 @@ def render_thumbnail(model, row: int) -> None:
     render_thumbnails(model, [row])  # a batch of one, through the same code
 
 
-def render_thumbnails(model, rows) -> None:
-    """Re-render each row in `rows`: each renderer's rows in ONE husk. ▸r/husk-startup"""
+def render_thumbnails(model, rows) -> str:
+    """Re-render `rows`, each renderer's in ONE husk: the text to show, empty for none. ▸r/husk-startup"""
     from amaze.render import thumbs
     rows = [row for row in rows if 0 <= row < model.rowCount()]
     if not rows:
-        return
-    thumbs.ThumbNailRenderer.render_assets(
+        return ""
+    said = thumbs.ThumbNailRenderer.render_assets(
         model.preferences, [model._assets[row] for row in rows])
     for row in rows:
         model._add_thumb_paths(row)
+    return said
 
 
 def import_asset_to_scene(
@@ -175,10 +174,10 @@ def rebuilt_as(preferences, mat, target: str, report):
             scratch.destroy()
 
 
-def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True):
+def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True, report=None):
     """Convert this row to a `target` material, saved as a new row, same name: (ok, report)."""
     mat = model._assets[index.row()]
-    report = conversion_report.ConversionReport(mat.name)
+    report = report if report is not None else conversion_report.ConversionReport(mat.name)
     reason = conversion_engine.why_not(mat.renderer, target)
     if reason:    # before the rebuild: a missing plugin makes it raise
         report.skip(reason)
@@ -193,8 +192,8 @@ def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True):
 
 
 def convert_rows(model, ids, target: str):
-    """Convert to for the rows `ids` that have a route: (message, details, all converted whole)."""
-    lines, converted, eligible, sources, clean = [], 0, 0, set(), True
+    """Convert to for the rows `ids` with a route: (message, details, all whole, refused saves' texts)."""
+    lines, converted, eligible, sources, clean, refused = [], 0, 0, set(), True, []
     for row in (model.find_asset_row_by_id(mat_id) for mat_id in ids):
         if row < 0:
             continue
@@ -203,8 +202,12 @@ def convert_rows(model, ids, target: str):
             continue
         eligible += 1
         sources.add(renderers.normalized(mat.renderer))
+        report = conversion_report.ConversionReport(mat.name)
         try:
-            ok, report = convert(model, model.index(row, 0), target, render=False)
+            ok, report = convert(model, model.index(row, 0), target, render=False, report=report)
+        except nodes.SaveRefused as refusal:    # shown by the caller; the row counts as not converted
+            ok = False
+            refused.append(str(refusal))
         except Exception as exc:                              # noqa: BLE001 - one crash costs its row
             lines.append(messages.CONVERSION_CRASHED_LINE % (mat.name, exc))
             continue
@@ -214,4 +217,4 @@ def convert_rows(model, ids, target: str):
     if not eligible:
         return None
     message = conversion_report.summary(converted, eligible, sources, renderers.label(target))
-    return message, "\n".join(lines), converted == eligible and clean
+    return message, "\n".join(lines), converted == eligible and clean, refused

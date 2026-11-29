@@ -433,6 +433,7 @@ class PicturesTest(_Library):
         from amaze.core import library
         from amaze.preview import thumbnail_scene
         from amaze.render import thumbs
+        from amaze.sections import material as material_section
         prefs = test_support.fixture_prefs(self)
         model = library.MaterialLibrary(prefs)
         gold = model.assets[model.find_asset_row_by_id("139888336889814930")]
@@ -444,18 +445,19 @@ class PicturesTest(_Library):
         ui = types.SimpleNamespace(displayMessage=lambda text, **how: said.append(text),
                                    curDesktop=lambda: types.SimpleNamespace(
                                        paneTabOfType=lambda kind: None))
+        section = material_section.MaterialSection.__new__(material_section.MaterialSection)
+        section._model_and_rows = lambda indexes: (model, [model.assets.index(gold)])
         with mock.patch.object(hou, "ui", ui, create=True), test_support.plugins_loaded(), \
                 mock.patch.object(husk_job.jobs, "submit", lambda job, **how: jobs.append(job)):
-            thumbs.ThumbNailRenderer.render_assets(prefs, mats)
+            section.update_preview([None])    # Update Render, which shows what the render returns
             self.assertEqual(([messages.NO_SCENE_VIEWER_FOR_THUMBNAIL], [], scene), (said, jobs, sorted(
                 node.path() for node in hou.node("/").allSubChildren())), "no viewer, yet it went on")
-            said.clear()
             viewer = {"display": "sRGB", "view": "Raw", "space": "ACEScg"}    # one is open now
             with mock.patch.object(thumbnail_scene, "ocio_from_viewer", lambda: viewer), \
                     mock.patch.object(preview, "ocio_from_viewer", lambda: viewer):
-                thumbs.ThumbNailRenderer.render_assets(prefs, mats)
+                refused = thumbs.ThumbNailRenderer.render_assets(prefs, mats)
         self.assertEqual(1, len(said), said)
-        self.assertTrue("Ruby" in said[0] and "Opal" in said[0], said)
+        self.assertTrue("Ruby" in refused and "Opal" in refused, refused)
         self.assertEqual([str(gold.mat_id)], [key for job in jobs for key, _path in job.frames])
 
     @needs_houdini
@@ -549,10 +551,12 @@ class PicturesTest(_Library):
             self.addCleanup(test_support.drop_node, node)
 
         def save_each() -> dict:
-            """Each network saved anew: {kind: its id}."""
+            """Each network saved anew: {kind: its id}; the empty one is refused."""
             material_actions.add_asset(materials, made["material"], "", "", False)
-            for kind in ("SOP", "COP", "other"):
+            for kind in ("SOP", "COP"):
                 node_actions.add_asset(networks, made[kind], "", "", False)
+            with self.assertRaises(nodes.SaveRefused):
+                node_actions.add_asset(networks, made["other"], "", "", False)
             return {kind: node.userData("assetlib_id") for kind, node in made.items()}
 
         for on in (1, 0):

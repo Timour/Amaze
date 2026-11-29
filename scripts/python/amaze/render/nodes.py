@@ -647,6 +647,10 @@ def ocio_set() -> bool:
     return bool(hou.getenv("OCIO"))
 
 
+class SaveRefused(Exception):
+    """Raised by a save that wrote nothing; its text is the message the interface shows."""
+
+
 class NodeHandler:
     """Save, import and convert, in the user's open scene."""
 
@@ -856,14 +860,14 @@ class NodeHandler:
         context_node: hou.Node | None = None,
         verify: bool = True,
     ):
-        """The import entry point: (ok, reason, created); [] on refusal; `verify` False for staging."""
+        """Import `mat`: (ok, reason or warning, created); `verify` False to stage."""
         self._builder_node = None
         self._context_override = context_node    # the network the target is read from, this import only
         self._builder_cache = {}    # the builder is read once for this import, and only for it
         try:
             ok, reason = self._import_asset_to_scene_inner(mat, target)
             if ok and verify:    # a staging import gets no warning and no cook of its library
-                self._verify_import_registration(mat)
+                reason = self._verify_import_registration(mat)
         finally:
             self._context_override = None
             self._builder_cache = None
@@ -979,14 +983,14 @@ class NodeHandler:
             debug.event("import", "could not undo the import container",
                         error=str(exc))
 
-    def _verify_import_registration(self, mat) -> None:
-        """Will it SHOW as a material? Parms only. ▸r/matlib-entries"""
+    def _verify_import_registration(self, mat) -> str:
+        """Will it SHOW as a material? The warning to show, or empty. Parms only. ▸r/matlib-entries"""
         node = self._builder_node
         if node is None or self._import_path is None:
-            return
+            return ""
         try:
             if self._import_path.type().name() != "materiallibrary":
-                return
+                return ""
             problem = ""
             if not node.isMaterialFlagSet():
                 problem = "its Material flag is not set"
@@ -1007,14 +1011,12 @@ class NodeHandler:
                 debug.event("import", "material may not appear",
                             material=mat.name, reason=problem,
                             library=self._import_path.path())
-                hou.ui.displayMessage(  # type: ignore
-                    messages.IMPORTED_MATERIAL_MAY_NOT_APPEAR
-                    % (mat.name, self._import_path.path(), problem),
-                    title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                )
+                return messages.IMPORTED_MATERIAL_MAY_NOT_APPEAR % (
+                    mat.name, self._import_path.path(), problem)
         except Exception as exc:
             debug.event("import", "registration check failed",
                         error=str(exc))
+        return ""
 
     def cleanup(self):
         """Remove what THIS import created, its COP companion too; never a context node."""
@@ -1547,27 +1549,20 @@ class NodeHandler:
         asset_id: str,
         update: bool = False,
         items: list | None = None,
-    ) -> bool:
-        """Save a COP network, or a selection inside one. ▸r/node-items"""
+    ) -> None:
+        """Save a COP network, or a selection in one; SaveRefused when it is empty. ▸r/node-items"""
         from amaze.helpers import helpers
         from amaze.render import thumbs
-        ui = getattr(hou, "ui", None)  # ▸r/status-bar
         if items is not None:
             net = node.parent()
             selection_nodes = [i for i in items if isinstance(i, hou.Node)]
             if not selection_nodes:
-                if ui is not None:
-                    ui.displayMessage(messages.NO_NODES_SELECTED_TO_SAVE,
-                                      title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
-                return False
+                raise SaveRefused(messages.NO_NODES_SELECTED_TO_SAVE)
         else:
             net = node
             selection_nodes = None
             if not node.children():
-                if ui is not None:
-                    ui.displayMessage(messages.NETWORK_EMPTY_NOTHING_TO_SAVE,
-                                      title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
-                return False
+                raise SaveRefused(messages.NETWORK_EMPTY_NOTHING_TO_SAVE)
         file_name = material.payload_path(
             self._preferences, str(asset_id), self._preferences.ext, NODES)
         saved_items = items if items is not None else net.allItems()
@@ -1601,7 +1596,6 @@ class NodeHandler:
             render_later()
         else:
             self.after_commit.append(render_later)
-        return True
 
     def import_cop_asset(
         self,
@@ -1751,33 +1745,26 @@ class NodeHandler:
         self._imported_cop_nodes = [container]
         return (True, "")
 
-    def save_node(self, node: hou.Node, asset_id: str, update: bool) -> bool:
-        """Save a material node's files and its thumbnail; the library is not touched."""
+    def save_node(self, node: hou.Node, asset_id: str, update: bool) -> None:
+        """Save a material node's files and its thumbnail, else SaveRefused; the library is untouched."""
         from amaze.helpers import helpers
         self.texture_inventory = []    # filled by the save; add_asset/update copy it onto the row
-        ui = getattr(hou, "ui", None)  # without a UI the refusals below still return False ▸r/status-bar
         if not ocio_set():
-            if ui is not None:
-                ui.displayMessage(messages.OCIO_NOT_SET,
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
-            return False
+            raise SaveRefused(messages.OCIO_NOT_SET)
         renderer = renderers.get(self._renderer)
         if renderer is None:
-            if ui is not None:
-                ui.displayMessage(messages.NODE_IS_NOT_A_MATERIAL_BUILDER,
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
-            return False
+            raise SaveRefused(messages.NODE_IS_NOT_A_MATERIAL_BUILDER)
         try:
             with helpers.preserving_selection_and_current(), \
                     hou.undos.disabler(), \
                     hou.InterruptableOperation(    # the staging copies select themselves
                         "Rendering", "Performing Tasks",
                         open_interrupt_dialog=True):
-                return self._save_copy(node, asset_id, update, renderer)    # all scratch work ▸r/undo-groups
+                self._save_copy(node, asset_id, update, renderer)    # all scratch work ▸r/undo-groups
         finally:
             self._discard_pending_cop_promote()    # a save that never reached `save_asset_pair` keeps no companion
 
-    def _save_copy(self, node: hou.Node, asset_id: str, update: bool, renderer) -> bool:
+    def _save_copy(self, node: hou.Node, asset_id: str, update: bool, renderer) -> None:
         """Every material save: a scratch copy, its textures copied in, the pair written, a render."""
         from amaze.helpers import helpers
         from amaze.render import thumbs
@@ -1823,4 +1810,3 @@ class NodeHandler:
             update, renderer.key, asset_id, node.path(),
             lambda: thumbs.ThumbNailRenderer(self._preferences).create_thumb(
                 renderer.key, sources if loose else node, asset_id))
-        return True
