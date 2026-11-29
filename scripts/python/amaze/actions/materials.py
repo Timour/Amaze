@@ -193,8 +193,8 @@ def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True):
 
 
 def convert_rows(model, ids, target: str):
-    """Convert to for the rows `ids` that have a route: (message, details, all converted)."""
-    lines, converted, eligible, sources = [], 0, 0, set()
+    """Convert to for the rows `ids` that have a route: (message, details, all converted whole)."""
+    lines, converted, eligible, sources, clean = [], 0, 0, set(), True
     for row in (model.find_asset_row_by_id(mat_id) for mat_id in ids):
         if row < 0:
             continue
@@ -209,8 +209,9 @@ def convert_rows(model, ids, target: str):
             lines.append(messages.CONVERSION_CRASHED_LINE % (mat.name, exc))
             continue
         converted += 1 if ok else 0
+        clean = clean and report.is_clean()    # a skipped or approximated input is reported, as the node menu does
         lines.extend(report.summary_lines())
     if not eligible:
         return None
     message = conversion_report.summary(converted, eligible, sources, renderers.label(target))
-    return message, "\n".join(lines), converted == eligible
+    return message, "\n".join(lines), converted == eligible and clean

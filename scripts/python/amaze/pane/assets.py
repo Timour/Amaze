@@ -5,7 +5,7 @@ import hou
 
 from amaze import messages
 from amaze.actions import materials as material_actions
-from amaze.core import captures, grid_columns, guard, tile_icons, versions
+from amaze.core import captures, debug, grid_columns, guard, tile_icons, versions
 from amaze.pane import asks
 
 
@@ -81,11 +81,13 @@ class Assets:
         if done is None:
             return
         message, details, complete = done
+        if complete:    # every copy converted whole: the status line, as the node menu does
+            debug.status(message)
+            return
         ui = getattr(hou, "ui", None)
         if ui is not None:
             ui.displayMessage(message, details=details, title=messages.TITLE_AMAZE,
-                              severity=(hou.severityType.Message if complete
-                                        else hou.severityType.Warning))
+                              severity=hou.severityType.Warning)
 
     def render_new_thumbnails(self, before: set) -> None:
         """ONE render batch for the materials saved since `before` that have no thumbnail yet."""
