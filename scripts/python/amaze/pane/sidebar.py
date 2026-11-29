@@ -5,9 +5,10 @@ import functools
 import hou
 from PySide6 import QtCore
 
-from amaze import amazetheme, messages
+from amaze import amazetheme, messages, sections
 from amaze.core import category, category_list, grid_columns, library_db, library_files
 from amaze.helpers import wording
+from amaze.sections import base
 
 KEY_PAUSE_MS = 180    #: the arrow keys' pause before the row they stop on is shown: a File step lists a folder
 
@@ -15,12 +16,6 @@ KEY_PAUSE_MS = 180    #: the arrow keys' pause before the row they stop on is sh
 class Sidebar:
     """Which sidebar rows are shown and selected; the pane holds it as `sidebar`."""
 
-    SIDEBAR_PROXY_ATTRS = {    # section key -> its sidebar proxy attribute
-        "material": "category_sorted_model",
-        "cop": "cop_category_sorted_model",
-        "code": "code_category_sorted_model",
-        "gradient": "gradient_category_sorted_model",    # Colors
-    }
     DEFAULT_SIDEBAR_COLOUR = amazetheme.SIDEBAR_PICKER_START
 
     def __init__(self, pane) -> None:
@@ -123,8 +118,8 @@ class Sidebar:
     def proxies(self) -> tuple:
         """Every asset section's sidebar proxy that exists right now."""
         found = []
-        for attr in self.SIDEBAR_PROXY_ATTRS.values():
-            proxy = getattr(self.pane, attr, None)
+        for cls in sections.SECTION_CLASSES:
+            proxy = getattr(self.pane, cls.sidebar_attr, None) if issubclass(cls, base.AssetSection) else None
             if proxy is not None:
                 found.append(proxy)
         return tuple(found)
@@ -197,12 +192,10 @@ class Sidebar:
         """Select All when the filter hid the grid's category in section `section_key`."""
         if self.pane.current_section != section_key:
             return
-        proxy = getattr(self.pane, self.SIDEBAR_PROXY_ATTRS.get(section_key, ""), None)
-        if proxy is None or self.model is not proxy:
-            return
         section = self.pane.active_section()
         stack = section.stack() if section is not None else None
-        if stack is None:
+        proxy = getattr(self.pane, section.sidebar_attr, None) if stack is not None else None
+        if proxy is None or self.model is not proxy:
             return
         shown = stack.proxy.filter_value(stack.model.CategoryRole)    # the grid's filter, never the selection
         if not shown:

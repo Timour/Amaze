@@ -74,7 +74,7 @@ NUMBER = (str, _number_value)    # Houdini's number rows write "256"; Prefs hold
 
 SECTION = "enabled_sections."    # a Sections switch's `pref`: this, then the section's key
 SECTION_PREFS = tuple(SECTION + key for key in section_list.keys())
-MATERIAL = SECTION + "material"    # on again when every other section is off, as the old dialog
+FIRST_SECTION = SECTION_PREFS[0]    # on again when every other section is off, as the old dialog
 
 LIBRARY = "library"    # the Active Library row's `pref`: the folder picked, opened on Apply
 USER = "library_user"    # the Active User row's `pref`: the user picked, switched to with the library
@@ -331,10 +331,10 @@ class AmazePrefsState(mainprefs.PrefsState):
             return
         if record and name.startswith(SECTION) and not _switch_value(value) and not any(
                 self.getBool(other) for other in SECTION_PREFS if other != name):
-            if name == MATERIAL:
+            if name == FIRST_SECTION:
                 self.prefsUpdated.emit()    # its switch reads its value again: on
             else:
-                self.setAll({name: value, MATERIAL: "1"}, registry, auto_apply)
+                self.setAll({name: value, FIRST_SECTION: "1"}, registry, auto_apply)
             return
         super().setPref(name, value, registry, auto_apply=auto_apply, record=record)
 

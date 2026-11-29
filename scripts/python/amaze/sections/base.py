@@ -84,13 +84,17 @@ class Section:
     takes_info = True    # the info pane describes a library item or a file; online has neither
     takes_favourites = True  # online rows return False, so the favourites filter empties the grid
     takes_filter_menu = True  # the entries describe the LOCAL section under it
-    kind_filter_menu = False  # True for online: the filter menu offers All/Materials/Colors/Nodes/Code there
+    kind_filter_menu = False  # True for online: the filter menu offers All and each kind_filter_label there
+    kind_filter_label = ""    # this section's row in the online Filter menu, "" for none
+    kind_filter_glyph = None    # that row's Glyph
     takes_capture = True    # Capture saves the Scene View image as a tile's thumbnail ▸r/tile-captures
     exports_categories = False    # the View menu's Export Category is enabled where the sidebar holds categories
 
     empty_noun = "items"  # the noun the shared empty-state texts use for these
 
     sidebar_attr = ""     # the list the sidebar shows
+    restores_own_sidebar_row = False    # its activate selects the row a setting names; the pane's is not put back
+    files_attr = ""       # a folder section's files model, this pane's own; "" elsewhere
     proxy_attr = ""       # the grid's proxy, which `activate` binds to the grid views
     delegate_attr = ""
     tile_badges: tuple = ()    # the badge IDs this section's tile shows ▸r/tile-from-frame

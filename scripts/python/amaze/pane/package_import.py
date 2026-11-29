@@ -84,7 +84,7 @@ class PackageImport:
         for cls in sections.SECTION_CLASSES:
             attr = getattr(cls, "model_attr", "")
             model = getattr(self.pane, attr, None) if attr else None
-            if model is not None and getattr(cls, "key", "") != "file":
+            if model is not None:
                 models[cls.key] = model
         return models
 

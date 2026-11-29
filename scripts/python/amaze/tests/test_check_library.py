@@ -526,6 +526,8 @@ class InThePaneTest(unittest.TestCase):
         self.addCleanup(test_support.stop_panel_workers, types.SimpleNamespace(pane=opening))
         with self.answering(0, 0):    # Repair, then Rebuild: no backup
             opening.library.start()
+            self.assertEqual((None, None), tuple(getattr(opening, name, "absent") for name in (
+                "gradient_model", "gradient_categories_model")), "the pane with no library yet lacks one")
             test_support.pump_until(lambda: opening.library.serves(other), 5)
         self.assertEqual([messages.BUTTONS_REPAIR_OR_CANCEL, messages.BUTTONS_REBUILD_ONLY],
                          self.asked)    # the library opens without its Nodes either way

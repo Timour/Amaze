@@ -177,7 +177,6 @@ class ShownAfterASwitchTest(_Pane):
 
     def test_sw23_after_a_switch_each_section_shows_the_new_library_as_it_is_on_disk(self):
         from amaze.core import category
-        from amaze.pane import sidebar
         other, made = self.library("Sage")
         for name in (MATERIALS, library_files.CODE):    # the two libraries differ on disk
             held = documents.Library(other, made["Sage"]).document(name)
@@ -194,7 +193,7 @@ class ShownAfterASwitchTest(_Pane):
             section, disk = self.pane.sections[key], guard.Guard(other).read(name).document or {}
             listed = disk.get("assets") or {}
             model, grid = getattr(self.pane, section.model_attr), getattr(self.pane, section.proxy_attr)
-            shown = getattr(self.pane, sidebar.Sidebar.SIDEBAR_PROXY_ATTRS[key])
+            shown = getattr(self.pane, section.sidebar_attr)
             used = {one for row in listed.values() for one in row.get("categories") or ()}
             rows = {shown.index(row, 0).data(category.SIDEBAR_KEY_ROLE)
                     for row in range(shown.rowCount())} - {""}

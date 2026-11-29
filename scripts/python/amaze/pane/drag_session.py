@@ -8,12 +8,11 @@ from amaze.core import debug, dragengine
 from amaze.render import cop_nodes
 from amaze.sections import base as section_base
 
-DRAG_SECTIONS = ("material", "gradient", "cop", "code", "file")    #: rows that drag; each section drops its own way
-
 
 def drags(pane, section_key: str) -> bool:
-    """Whether a press on a row of `section_key` may start a drag; an online row has no node or file."""
-    return section_key in DRAG_SECTIONS and not pane.is_online()
+    """Whether a press on a row of `section_key` may start a drag: its section declares a drop."""
+    cls = sections.SECTION_INDEX.get(section_key)    # online is no section: its rows have no node or file
+    return cls is not None and bool(cls.DROP or cls.DROP_BY_KIND) and not pane.is_online()
 
 
 class DragSession:

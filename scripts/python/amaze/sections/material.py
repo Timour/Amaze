@@ -14,6 +14,7 @@ from amaze.sections import base
 class MaterialSection(base.AssetSection):
     key = "material"
     label = section_list.label(key)
+    kind_filter_label, kind_filter_glyph = "Materials", base.Glyph("sphere")
     empty_noun = "material"
 
     @staticmethod

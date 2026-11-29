@@ -4,6 +4,7 @@ import os
 
 from amaze.core import library_files
 from amaze.core import renderers
+from amaze.core import section_list
 from amaze.helpers import hostos
 from amaze.prefs.persistence import (
     GEOMETRY_SHADING,
@@ -487,9 +488,9 @@ class Prefs(_Persistence):
 
     @enabled_sections.setter
     def enabled_sections(self, val) -> None:
-        # Never leave the panel with no tabs - fall back to Materials.
+        # Never leave the panel with no tabs - fall back to the first section.
         val = [str(k) for k in val] if val else []
-        self._enabled_sections = val or ["material"]
+        self._enabled_sections = val or section_list.keys()[:1]
 
     @property
     def texture_parallel_conversions(self) -> int:

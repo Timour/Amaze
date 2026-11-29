@@ -48,7 +48,7 @@ class Pane(QtCore.QObject):
         hostos.set_cache_override(self.prefs.cache_dir)    # set before any cache is touched
         self.sections = {}    # one object per tab, built with the models
         self.online_context = None    # a Section's interface, not in `sections`; `active_section()` returns it
-        self.current_section = "material"
+        self.current_section = self.ALL_SECTIONS[0][0]
         self.online_mode = False
         self.online_source = None
         self.search_text = ""
@@ -117,7 +117,7 @@ class Pane(QtCore.QObject):
         else:
             enabled = self.prefs.enabled_sections
             segments = [(k, lbl) for (k, lbl) in self.ALL_SECTIONS if k in enabled]
-        return segments or [("material", "Material")]
+        return segments or list(self.ALL_SECTIONS[:1])
 
     def current_tab(self) -> str:
         """The tab shown checked: the source online, else the section, else the first tab."""
@@ -169,9 +169,9 @@ class Pane(QtCore.QObject):
             section.sidebar_key(current) if section is not None and current is not None else "")
 
     def _restore_sidebar_choice(self, context) -> None:
-        """Re-select the context's last sidebar row by its key; File restores its own."""
+        """Re-select the context's last sidebar row by its key, unless it restores its own."""
         key = self._sidebar_choice.get(context.key)
-        if key and context.key != "file":
+        if key and not context.restores_own_sidebar_row:
             context.select_sidebar_key(key)    # a row since removed gives All
 
     def enter_online(self, source: str = "") -> None:
@@ -223,7 +223,7 @@ class Pane(QtCore.QObject):
         enabled = self.prefs.enabled_sections
         self.tabs_changed.emit()
         if self.current_section not in enabled and self.material_model:
-            keys = [k for k, _ in self.ALL_SECTIONS if k in enabled] or ["material"]
+            keys = [k for k, _ in self.ALL_SECTIONS if k in enabled] or [self.ALL_SECTIONS[0][0]]
             if self.is_online():
                 self.current_section = keys[0]    # a tab here is a SOURCE; leaving Online shows this one
             else:

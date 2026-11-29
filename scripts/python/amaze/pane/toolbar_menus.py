@@ -1,11 +1,12 @@
 """The toolbar's View and Filter menus as tables on the pane; the menu engine makes their rows."""
 
+from amaze import sections
 from amaze.pane import menus
 from amaze.sections import base
 
-KIND_FILTER = (("All", None, base.ALL_GLYPH), ("Materials", "material", base.Glyph("sphere")),
-               ("Colors", "gradient", base.Glyph("swatches")), ("Nodes", "cop", base.Glyph("git_fork")),
-               ("Code", "code", base.Glyph("code")))    # online: (label, section key, glyph) the Filter button offers
+KIND_FILTER = (("All", None, base.ALL_GLYPH),) + tuple(    # online: (label, section key, glyph) the Filter button offers
+    (cls.kind_filter_label, cls.key, cls.kind_filter_glyph) for cls in sections.SECTION_CLASSES
+    if cls.kind_filter_label)
 
 
 class ToolbarMenus:

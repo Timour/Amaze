@@ -73,14 +73,10 @@ class Library(QtCore.QObject):
     def _open_libraryless(self) -> None:
         """The no-library shape: every model attribute present and None, so the gear still works."""
         pane = self.pane
-        pane.material_model = None
-        pane.category_model = None
-        pane.cop_model = None    # a right-click save reads every model before one is built
-        pane.cop_category_model = None
-        pane.code_model = None
-        pane.code_category_model = None
-        pane.file_files_model = None    # Preferences reads it through the pane, and takes None
-        pane.file_folders_model = None
+        for cls in sections.SECTION_CLASSES:    # a right-click save reads every model before one is built
+            for attr in cls.library_model_attrs + (cls.files_attr,):    # Preferences reads the files model
+                if attr:
+                    setattr(pane, attr, None)
         pane.matx_online_model = None    # setup() builds the online world; `enter_online` refuses without it
         pane.online_changed.emit()
 
@@ -410,11 +406,8 @@ class Library(QtCore.QObject):
     def _seed_curated_content(self) -> None:
         """Add the shipped starters, on construction and on a switch. ▸archive/actions/library.py"""
         pane = self.pane
-        code_model = getattr(pane, "code_model", None)    # with no library open the models are None
-        gradient_model = getattr(pane, "gradient_model", None)
-        library_actions.seed_starters(
-            code_model, pane.code_category_model if code_model is not None else None,
-            gradient_model, pane.gradient_categories_model if gradient_model is not None else None)
+        library_actions.seed_starters(pane.code_model, pane.code_category_model,
+                                      pane.gradient_model, pane.gradient_categories_model)
 
     def ensure_library_user(self) -> str:
         """After the first paint: this computer's user, or a prompt to open Preferences."""
@@ -520,9 +513,9 @@ class Library(QtCore.QObject):
         pane.sections = sections.build_sections(pane)    # one object per tab; shared handlers dispatch through active_section()
         pane.models_built.emit()    # the host's delegates exist before the first section binds them
 
-        pane.current_section = next(    # the first enabled section
+        pane.current_section = next(    # the first enabled section, else the first
             (k for k, _ in pane.ALL_SECTIONS if k in pane.prefs.enabled_sections),
-            "material",
+            pane.ALL_SECTIONS[0][0],
         )
         pane.show_context(pane.sections[pane.current_section])    # the path a tab click takes
         pane.library_shown.emit()

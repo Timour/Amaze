@@ -25,6 +25,7 @@ class GradientSection(base.AssetSection):
 
     key = "gradient"
     label = section_list.label(key)
+    kind_filter_label, kind_filter_glyph = "Colors", base.Glyph("swatches")
     empty_noun = "palette"
     library_model_attrs = ("gradient_model", "gradient_categories_model")    # the raw models; sidebar_attr names the proxy over them
     model_attr = "gradient_model"

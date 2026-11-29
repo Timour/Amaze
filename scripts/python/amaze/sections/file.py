@@ -30,8 +30,8 @@ def _file_count(count: int) -> str:
 class FolderSection(base.Section):
     """A folder list and a files model behind TextureFilterProxyModel; stack() is None."""
 
-    files_attr = ""
     last_folder_pref = ""
+    restores_own_sidebar_row = True    # the folder `last_folder_pref` names
     selection_attr = ""    # with delegate_attr, what activate() points the shared grid at
     delegate_attr = ""
     search_hint = ""    # files carry no tags or categories, so the name is all there is to match

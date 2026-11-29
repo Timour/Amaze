@@ -24,6 +24,7 @@ class CopSection(base.AssetSection):
 
     key = "cop"
     label = section_list.label(key)
+    kind_filter_label, kind_filter_glyph = "Nodes", base.Glyph("git_fork")
     empty_noun = "node asset"
     GRID_MENU = (    # the material menu without renderer-specific entries; Import takes a multi-selection
         base.MenuEntry("Import", handler="menu_import", glyph="upload_simple"),

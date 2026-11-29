@@ -27,6 +27,7 @@ class CodeSection(base.AssetSection):
 
     key = "code"
     label = section_list.label(key)
+    kind_filter_label, kind_filter_glyph = "Code", base.Glyph("code")
     empty_noun = "snippet"
     GRID_MENU = (    # Import and Edit act on one snippet; New File needs no selection and stays enabled
         base.MenuEntry("New File", handler="menu_new_snippet", needs="always", opens="open_code",
