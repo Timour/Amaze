@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.22
+
+- Render Image on several materials builds each material once, straight into the stage it renders in, instead of in /mat and again in the stage.
+- Renaming or editing one tile saves that tile's record, not every record in its database.
+- Amaze reads and saves its databases without copying them in memory.
+- A new library adds its starter palettes and snippets in one step.
+- Fix All reads the library folder once.
+- Moving files in File moves their captures in one step, and each pane updates their tiles once.
+- With Info open, selecting many tiles reads each selected row once instead of once per column.
+- After a render, a save or a geometry thumbnail, the node selection is put back with one check per node.
+- A tile picture waiting to load starts as soon as a loader is free.
+- Convert to on tiles shows a window only when a material was not converted whole. A whole conversion is reported on Houdini's status line.
+
 ## 2.0.21
 
 - Converting between Redshift and Karma makes one image node for a texture that feeds several inputs, and wires each input from the output it comes from. An alpha wired to opacity stays the alpha.
