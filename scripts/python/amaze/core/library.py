@@ -152,7 +152,7 @@ class AssetLibrary(grid_engine.GridEngine,
         wanted = set(keys)
         for row in range(self.rowCount()):
             if self.tile_key(row) in wanted:
-                self._add_thumb_paths(row, base_changed=False)
+                self.repaint_tile(row, base_changed=False)
 
     def switch_model_data(self):
         """Point this model at the library Preferences names, its rows read afresh."""
@@ -195,12 +195,12 @@ class AssetLibrary(grid_engine.GridEngine,
         self._folders_stamp = stamp
         for row in range(len(self._assets)):
             if row >= len(self._mat_paths) or self._tile_image_path(row) != self._mat_paths[row]:
-                self._add_thumb_paths(row, base_changed=False)
+                self.repaint_tile(row, base_changed=False)
 
     def rows_reordered(self) -> None:
         self._thumb_rows = {key: row for row, key in enumerate(self._row_keys)}
 
-    def _add_thumb_paths(self, row: int, base_changed: bool = True):
+    def repaint_tile(self, row: int, base_changed: bool = True):
         """Refresh one row's thumbnail maps and repaint it, never a whole-model rebuild."""
         if not 0 <= row < self.rowCount():
             return
@@ -431,7 +431,7 @@ class AssetLibrary(grid_engine.GridEngine,
 
     def _tile_icon_saved(self, row: int, spec, stored: bool) -> bool:
         """After the store write: refresh the tile; a custom icon is composed for display, no file."""
-        self._add_thumb_paths(row, base_changed=False)
+        self.repaint_tile(row, base_changed=False)
         return stored
 
     def commit_tile_icons(self, rows=None) -> None:
@@ -644,7 +644,7 @@ class AssetLibrary(grid_engine.GridEngine,
             self._assets.append(record)
         finally:
             self.endInsertRows()
-        self._add_thumb_paths(row)
+        self.repaint_tile(row)
         moved = self.resort()    # now, so no caller keeps a row number that is about to change
         return moved.get(row, row) if moved else row
 
@@ -707,8 +707,7 @@ class AssetLibrary(grid_engine.GridEngine,
             for record in records:
                 self._remove_unsaved_record(record)
             return False
-        self._content_state[str(last.mat_id)] = self._content_stat(    # its files are on disk now
-            last.mat_id)
+        self.rebase_content(last.mat_id)    # its files are on disk now
         return True
 
     def add_shipped(self, mark: str, records: list, pages: dict, category_model) -> int:
@@ -966,11 +965,9 @@ class AssetLibrary(grid_engine.GridEngine,
         if not versions.switch_active(self.preferences, mat.mat_id, number):
             return False
         self.apply_refresh()    # the row's fields a version keeps, saved with its files
-        self._content_state[str(mat.mat_id)] = self._content_stat(
-            mat.mat_id)
-        self._drop_content_label_caches(mat.mat_id)
-        self._add_thumb_paths(row, base_changed=False)    # the archive's own picture, no fresh render
-        self._versions_changed(mat)
+        self.rebase_content(mat.mat_id)
+        self.content_updated(row, base_changed=False)    # the archive's own picture, no fresh render
+        self.versions_changed(mat)
         return True
 
     def delete_version(self, row: int, number: int) -> bool:
@@ -982,7 +979,7 @@ class AssetLibrary(grid_engine.GridEngine,
             return False
         if not versions.delete_version(self.preferences, self._assets[row].mat_id, number):
             return False
-        self._versions_changed(self._assets[row])
+        self.versions_changed(self._assets[row])
         return True
 
     def rename_version(self, row: int, number: int, name: str) -> bool:
@@ -992,10 +989,10 @@ class AssetLibrary(grid_engine.GridEngine,
         mat = self._assets[row]
         if not versions.rename_version(self.preferences, mat.mat_id, number, name):
             return False
-        self._versions_changed(mat)
+        self.versions_changed(mat)
         return True
 
-    def _versions_changed(self, asset) -> None:
+    def versions_changed(self, asset) -> None:
         """Drop the row's two ledger caches and repaint both version columns, wherever the row is now."""
         mat_id = str(asset.mat_id)
         self._version_count_cache.pop(mat_id, None)
@@ -1012,6 +1009,21 @@ class AssetLibrary(grid_engine.GridEngine,
                 self.preferences, mat_id, self.preferences.ext, self.DB_FILENAME))
         except (hostos.PathOutsideBase, TypeError, KeyError):    # Code and Colors own no `.mat`
             return None
+
+    def content_changed_on_disk(self, mat_id) -> bool:
+        """Whether `mat_id`'s .mat changed on disk since this session last read or wrote it."""
+        known = self._content_state.get(str(mat_id))
+        current = self._content_stat(mat_id)
+        return known is not None and current is not None and current != known
+
+    def rebase_content(self, mat_id) -> None:
+        """`mat_id`'s .mat as it is on disk now: the state `content_changed_on_disk` compares with."""
+        self._content_state[str(mat_id)] = self._content_stat(mat_id)
+
+    def content_updated(self, row: int, base_changed: bool = True) -> None:
+        """Row `row`'s files were rewritten: the labels read from them are dropped, its tile repainted."""
+        self._drop_content_label_caches(self._assets[row].mat_id)
+        self.repaint_tile(row, base_changed)
 
     def _remember_content_state(self) -> None:
         """Record each .mat's state for the stale-write check; clear the two per-id version caches."""
@@ -1064,12 +1076,13 @@ class MaterialLibrary(AssetLibrary):
         super().__init__(preferences)
         self._usd_cache = {}  # both derived by reading the saved files, so cached per material id
         self._shader_type_cache = {}
+        self.renders_connected = False    # set by actions/materials.connect, once per model
 
-    def _on_thumbnail_written(self, asset_id: str) -> None:
+    def thumbnail_written(self, asset_id: str) -> None:
         """A background render's PNG was written: repaint that one tile, wherever its row is now."""
         row = self.find_asset_row_by_id(asset_id)
         if row >= 0:
-            self._add_thumb_paths(row)
+            self.repaint_tile(row)
 
     def _drop_content_label_caches(self, mat_id=None) -> None:
         if not hasattr(self, "_usd_cache"):  # the base constructor reloads before this subclass's __init__ makes the caches

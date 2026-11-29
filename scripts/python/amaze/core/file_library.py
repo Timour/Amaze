@@ -307,7 +307,7 @@ class FileFiles(grid_engine.GridEngine,
             self._image_cache_key = key
         return self._image_cache
 
-    def _get_geo_cache(self):
+    def geo_cache(self):
         """Geo's size+shading+background-keyed cache, same prefix."""
         size = self.preferences.rendersize
         mode = self.preferences.geometry_shading_mode
@@ -388,7 +388,7 @@ class FileFiles(grid_engine.GridEngine,
         """One scan: images convert in the background, geometry renders blocking, other kinds cost nothing."""
         self.cancel_conversions("folder switch")
         image_cache = self._get_image_cache()
-        geo_cache = self._get_geo_cache()
+        geo_cache = self.geo_cache()
 
         self.beginResetModel()
         self._files = []
@@ -481,6 +481,17 @@ class FileFiles(grid_engine.GridEngine,
             self.hfs,
             self.preferences.texture_parallel_conversions,
         )
+
+    def mark_missing(self, key, full: str) -> None:
+        """Every row of `key` whose render made no image shown as missing, found by key, not row."""
+        for row in list(self._key_rows.get(key) or ()):
+            if 0 <= row < len(self._row_specs) and self._row_specs[row][0] == key:
+                self._row_specs[row] = (key, "missing", full)
+                self.row_changed(row, [QtCore.Qt.ItemDataRole.DecorationRole])
+
+    def converting(self) -> bool:
+        """Whether the image batch is still converting, so it still uses the progress bar."""
+        return bool(self._progress_keys)
 
     def _on_thumb_key_ready(self, key) -> None:
         """The engine loaded a key: repaint every row with that key."""
@@ -628,7 +639,7 @@ class FileFiles(grid_engine.GridEngine,
     def rerender_thumbnails(self, rows: list) -> None:
         """Force-regenerate thumbnails: images re-convert, geometry re-renders; hip and other rows skip."""
         image_cache = self._get_image_cache()
-        geo_cache = self._get_geo_cache()
+        geo_cache = self.geo_cache()
         geo_misses = []
         queued = set()
         for row in rows:
@@ -790,7 +801,7 @@ class FileFiles(grid_engine.GridEngine,
         if source == "convert" and thumbnails.engine.is_missing(key):    # no converter read it
             return shown(files, art=self.tile_face_art(row))
         if source in ("convert", "render"):    # made in the background: nothing until its file is
-            cache = self._image_cache if source == "convert" else self._get_geo_cache()
+            cache = self._image_cache if source == "convert" else self.geo_cache()
             made = None if cache is None or thumbnails.engine.is_pending(key) else cache.valid_path(payload)
             return shown(files + (((made, key, False),) if made else ()))
         if source == "os-icon" and self.preferences.system_file_icons:    # one per type, as Qt gives it

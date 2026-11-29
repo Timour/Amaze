@@ -87,21 +87,13 @@ def unwatch_scene(callback, *_destroyed) -> None:
         pass
 
 
-def _show_missing(model, key, full: str) -> None:
-    """Mark every row of a render that made no image as missing, found by key, not row number."""
-    for row in list(model._key_rows.get(key) or ()):
-        if 0 <= row < len(model._row_specs) and model._row_specs[row][0] == key:
-            model._row_specs[row] = (key, "missing", full)
-            model.row_changed(row, [QtCore.Qt.ItemDataRole.DecorationRole])
-
-
 def render_geo_misses(model, misses: list) -> None:
     """Render `model`'s missing geometry thumbnails: blocking, Esc stops it, each shown at once."""
     misses = [pair for pair in misses  # a CACHE file gets no thumbnail unless requested
               if not geo_library.is_cache(pair[1])]
     if not misses:
         return
-    cache = model._get_geo_cache()
+    cache = model.geo_cache()
     size = model.preferences.rendersize
     thumber = thumbs.ThumbNailRenderer(model.preferences)
     cache.ensure_dir()
@@ -154,7 +146,7 @@ def render_geo_misses(model, misses: list) -> None:
                 if not pictured:
                     operation.updateProgress(done / total)    # a render stopped by Esc has no image either; this raises
                     cache.remember_failure(full)
-                    _show_missing(model, ("geo", full, cache.cache_dir), full)
+                    model.mark_missing(("geo", full, cache.cache_dir), full)
                 done += 1
                 model.progress_changed.emit(done, total)
                 QtCore.QCoreApplication.processEvents(  # repaint only: user input is skipped, so the panel is not re-entered
@@ -167,7 +159,7 @@ def render_geo_misses(model, misses: list) -> None:
     finally:
         debug.event("file", "geo pass done", done=done, total=total,  # one record per pass, always
                     failed=len(failed), files=failed)
-        if not model._progress_keys:  # the image batch still uses the progress bar while it runs
+        if not model.converting():
             model.progress_changed.emit(0, 0)
         cache.save()
         try:

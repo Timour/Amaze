@@ -206,7 +206,7 @@ class GradientLibrary(library.AssetLibrary):
 
     def _tile_icon_saved(self, row: int, spec, stored: bool) -> bool:
         """No PNG is written for a palette; the row's paths are refreshed, as a Capture face reads a file."""
-        self._add_thumb_paths(row, base_changed=False)    # also repaints the tile
+        self.repaint_tile(row, base_changed=False)    # also repaints the tile
         return stored
 
     def rerender_tile_icons(self) -> int:

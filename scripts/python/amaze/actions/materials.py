@@ -15,9 +15,9 @@ from amaze.render.material_conversion import report as conversion_report
 
 def connect(model) -> None:
     """Repaint `model`'s tile when a background render is done: once per model, for every panel."""
-    if not getattr(model, "_renders_connected", False):
-        husk_job.jobs.thumbnailWritten.connect(model._on_thumbnail_written)    # a bound method
-        model._renders_connected = True
+    if not model.renders_connected:
+        husk_job.jobs.thumbnailWritten.connect(model.thumbnail_written)    # a bound method
+        model.renders_connected = True
 
 
 def add_asset(model, node: hou.Node, cats: str, tags: str, fav: bool,
@@ -63,19 +63,17 @@ class UpdateRefused(Exception):
 def update_asset_content(model, row: int, node: hou.Node) -> str:
     """Rewrite `row`'s files from `node`: its renderer, or "" when it was not saved; refusals raise."""
     from amaze.core import library_settings
-    if row < 0 or row >= len(model._assets):
+    if row < 0 or row >= len(model.assets):
         raise UpdateRefused(messages.UPDATE_REFUSED_GONE)
     if not model.takes_edits():    # the write gate, before any file: refused, nothing is written
         return ""
-    mat = model._assets[row]
+    mat = model.assets[row]
     if not library_settings.policy_readable(model.preferences):  # every caller is checked here
         debug.event("library", "overwrite refused - the library's "
                     "policy cannot be read", mat_id=str(mat.mat_id),
                     name=mat.name)
         raise UpdateRefused(messages.UPDATE_REFUSED_LIBRARY_UNREADABLE)
-    known = model._content_state.get(str(mat.mat_id))    # content files are not merged like the index: the last write would overwrite
-    current = model._content_stat(mat.mat_id)
-    if known is not None and current is not None and current != known:
+    if model.content_changed_on_disk(mat.mat_id):    # content files are not merged like the index: the last write would overwrite
         debug.event("library", "content update refused - the files "
                     "changed since this session read them",
                     mat_id=str(mat.mat_id), name=mat.name)
@@ -90,21 +88,19 @@ def update_asset_content(model, row: int, node: hou.Node) -> str:
     keeps_versions = library_settings.allow_overwrite(model.preferences)  # Preferences > Versions
     if keeps_versions:
         kept = versions.keep_base(model.preferences, mat.mat_id)  # the material as it was, unless a version holds it
-        model._versions_changed(mat)
+        model.versions_changed(mat)
         if not kept:
             debug.event("versions", "overwrite refused - the material as it was "
                         "could not be kept as a version", mat_id=str(mat.mat_id), name=mat.name)
             raise UpdateRefused(messages.UPDATE_REFUSED_NOT_KEPT)
     handler.save_node(node, mat.mat_id, True)  # its two checks already ran above
-    model._content_state[str(mat.mat_id)] = model._content_stat(  # our own write is the new baseline for this id
-        mat.mat_id)
+    model.rebase_content(mat.mat_id)  # our own write is the new baseline for this id
     mat.cop_net = handler.cop_info
     keep_textures(mat, handler.texture_inventory)    # the new content's references replace the old
     if renderer:
         mat.renderer = renderer
     mat.node_color = nodes.custom_node_color(node)
     mat.set_current_date()
-    model._drop_content_label_caches(mat.mat_id)  # the labels read from the saved files are stale now
     if not mat.cop_net:  # the updated network no longer references a COP net, so the old <id>_cop.mat is stale
         cop_path = model.asset_files(mat.mat_id).get("cop", "")
         if cop_path and os.path.exists(cop_path):
@@ -120,11 +116,11 @@ def update_asset_content(model, row: int, node: hou.Node) -> str:
                     file=cop_path,
                     error=str(exc),
                 )
-    model._add_thumb_paths(row)  # the engine discard inside is what makes the repaint fetch the freshly rendered PNG
+    model.content_updated(row)  # its labels are read again, the repaint fetches the new PNG
     model.save()    # the gate passed above: the row's change waits for the timer with the rest
     if keeps_versions:    # after the row and its companion are settled: the version keeps both
         versions.create_version(model.preferences, mat.mat_id)  # the new state, active
-        model._versions_changed(mat)
+        model.versions_changed(mat)
     nodes.stamp_asset_id(node, mat.mat_id)
     return renderer
 
@@ -140,9 +136,9 @@ def render_thumbnails(model, rows) -> str:
     if not rows:
         return ""
     said = thumbs.ThumbNailRenderer.render_assets(
-        model.preferences, [model._assets[row] for row in rows])
+        model.preferences, [model.assets[row] for row in rows])
     for row in rows:
-        model._add_thumb_paths(row)
+        model.repaint_tile(row)
     return said
 
 
@@ -155,7 +151,7 @@ def import_asset_to_scene(
     """Load `index` into the scene by `target`: (ok, reason, created). ▸p/material-import-entry"""
     importer = nodes.NodeHandler(model.preferences)
     ok, reason, created = importer.import_asset_to_scene(
-        model._assets[index.row()], target, context_node=context_node
+        model.assets[index.row()], target, context_node=context_node
     )
     for node in created:
         node.setCurrent(True, True)    # current and selected, as a node from the Tab menu is
@@ -176,7 +172,7 @@ def rebuilt_as(preferences, mat, target: str, report):
 
 def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True, report=None):
     """Convert this row to a `target` material, saved as a new row, same name: (ok, report)."""
-    mat = model._assets[index.row()]
+    mat = model.assets[index.row()]
     report = report if report is not None else conversion_report.ConversionReport(mat.name)
     reason = conversion_engine.why_not(mat.renderer, target)
     if reason:    # before the rebuild: a missing plugin makes it raise

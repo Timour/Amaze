@@ -29,7 +29,7 @@ def add_asset(model, node: hou.Node, cats: str, tags: str, fav: bool,
     if handler.after_commit:
         row = model.find_asset_row_by_id(new_mat.mat_id)
         if row >= 0:
-            model._add_thumb_paths(row)    # the thumbnail was rendered after the tile appeared
+            model.repaint_tile(row)    # the thumbnail was rendered after the tile appeared
     nodes.stamp_asset_id(node, new_mat.mat_id)
     return label
 
@@ -65,7 +65,7 @@ def render_thumbnail(model, row: int) -> None:
             "keeps the picture it had, and the saved network is "
             "unchanged." % exc)
     finally:
-        model._add_thumb_paths(row)
+        model.repaint_tile(row)
 
 
 def render_thumbnails(model, rows) -> None:

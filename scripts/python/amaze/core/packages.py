@@ -385,7 +385,7 @@ def _commit_assets(prefs, staged, summary, restore: bool = False) -> None:
             continue
         summary["replaced"] += len(going)
         for _model, asset, entry, _row, _written in items:
-            model._content_state[str(asset.mat_id)] = model._content_stat(asset.mat_id)    # saved now
+            model.rebase_content(asset.mat_id)    # saved now
             page = entry.get("note") or {}
             section = str(entry.get("section") or "")
             if page.get("items"):
