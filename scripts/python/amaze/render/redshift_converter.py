@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hou
 
-from amaze.core import debug, material, renderers, texstore
+from amaze.core import debug, renderers, texstore
 from amaze.helpers import wording
 from amaze.render import nodes
 from amaze.render.material_conversion import materialx, walker
@@ -25,9 +25,9 @@ def make_redshift_builder(parent: hou.Node, name: str) -> hou.Node:
     builder = parent.createNode(renderers.REDSHIFT.usd_builder)    # a classic one is refused by the LOP import
     builder.setName(wording.sanitize_usd_path(name), unique_name=True)
     for child in list(builder.children()):
-        if child.type().name() not in material.REDSHIFT_TERMINALS + ("suboutput",):    # the stock terminal and the suboutput it feeds are kept; the stock shader is removed
+        if child.type().name() not in nodes.REDSHIFT_TERMINALS + ("suboutput",):    # the stock terminal and the suboutput it feeds are kept; the stock shader is removed
             child.destroy()
-    if material.redshift_terminal(builder) is None:
+    if nodes.redshift_terminal(builder) is None:
         builder.createNode("redshift_usd_material")
     return builder
 
@@ -345,7 +345,7 @@ class RedshiftWriter(walker.Walker):
         return materialx.kind(node)
 
 
-CLASSIC_TERMINAL = material.REDSHIFT_TERMINALS[0]    # `redshift_material`, the OBJ-only output the upgrade does not keep
+CLASSIC_TERMINAL = nodes.REDSHIFT_TERMINALS[0]    # `redshift_material`, the OBJ-only output the upgrade does not keep
 
 
 def _bypass_dots(builder: hou.Node) -> None:
@@ -362,8 +362,8 @@ def upgrade_to_usd_builder(builder: hou.Node) -> hou.Node:
     if builder.type().name() != renderers.REDSHIFT.classic_container:
         return builder
     name = builder.name()
-    terminals = [c for c in builder.children()
-                 if c.type().name() in material.REDSHIFT_TERMINALS]    # a legacy container may hold the classic output, a USD one, or both
+    terminals = [node for node, _roles in nodes.terminals(builder)
+                 if node.type().name() in nodes.REDSHIFT_TERMINALS]    # a legacy container may hold the classic output, a USD one, or both
     feeds = {}    # USD terminal input -> (source node name, output index); the USD terminal's own take precedence
     for terminal in sorted(terminals, key=lambda t: t.type().name() == CLASSIC_TERMINAL, reverse=True):
         for conn in terminal.inputConnections():
@@ -371,8 +371,7 @@ def upgrade_to_usd_builder(builder: hou.Node) -> hou.Node:
                 continue
             feeds[conn.outputName().replace("Bump Map", "BumpMap")] = (
                 conn.inputNode().name(), conn.outputIndex())
-    movers = [c for c in builder.children()
-              if c.type().name() not in material.REDSHIFT_TERMINALS]
+    movers = [c for c in builder.children() if c not in terminals]
     fresh = make_redshift_builder(builder.parent(), name + "_usd")
     try:    # the container's colour and user data, which holds the row's id
         fresh.setColor(builder.color())
@@ -388,7 +387,7 @@ def upgrade_to_usd_builder(builder: hou.Node) -> hou.Node:
     _bypass_dots(builder)    # moveNodesTo takes nodes only, so a wire through a network dot would be lost with the old container
     if movers:
         hou.moveNodesTo(movers, fresh)
-    terminal = material.redshift_terminal(fresh)
+    terminal = nodes.redshift_terminal(fresh)
     for input_name, (source_name, index) in feeds.items():
         source = fresh.node(source_name)
         if source is None or terminal is None:

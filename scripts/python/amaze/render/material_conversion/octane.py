@@ -113,8 +113,7 @@ def report_ignored(container: hou.Node, report) -> None:
 def classic_into(parent: hou.Node, vopnet: hou.Node, name: str = "") -> hou.Node:
     """A classic `octane_vopnet` rebuilt inside `parent` into the container a LOP renders."""
     builder = parent.createNode(renderers.OCTANE.usd_builder, name or vopnet.name())    # wired at creation ▸r/octane-builder
-    terminal = next(c for c in builder.children()
-                    if c.type().name() == nodes.OCTANE_TERMINAL)
+    terminal, slot = nodes.terminal_slot(builder)    # its `octane_material`, surface on input 0
     stock = [c for c in builder.children()
              if c != terminal and c.type().name() not in SUBNET_IO]
     items = [item for item in vopnet.allItems()    # dots too, or wires through them break
@@ -125,7 +124,7 @@ def classic_into(parent: hou.Node, vopnet: hou.Node, name: str = "") -> hou.Node
     surface = next((c for c in (out.inputConnections() if out is not None else ())
                     if c.inputIndex() == 0), None)
     copy = copies.get(surface.inputNode().path()) if surface is not None else None
-    terminal.setInput(0, copy, surface.outputIndex() if copy is not None else 0)
+    terminal.setInput(slot, copy, surface.outputIndex() if copy is not None else 0)
     for child in stock:    # last: never leave the terminal wired to a deleted node
         child.destroy()
     return builder

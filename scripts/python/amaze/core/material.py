@@ -9,35 +9,9 @@ from typing import NamedTuple
 
 from amaze.core import guard, library_files, renderers
 
-REDSHIFT_TERMINALS = ("redshift_material", "redshift_usd_material")
-
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"    # the stored `date`, seconds always present
 
 CM_TO_SCENE_UNITS = 0.01    # a measured scattering radius is in cm, a scene in metres ▸r/rgl-values
-
-
-def redshift_terminal(container):
-    """The first Redshift terminal of either form among `container`'s children, or None."""
-    for child in container.children():
-        if child.type().name() in REDSHIFT_TERMINALS:
-            return child
-    return None
-
-
-TERMINAL_INPUTS = {
-    "surface": ("Surface",),
-    "displacement": ("Displacement",),
-    "bump": ("Bump Map", "BumpMap"),
-}
-
-
-def terminal_input(named_inputs: dict, role: str):
-    """The node wired into a Redshift terminal's `role` input, or None; KeyError on an unknown role."""
-    for spelling in TERMINAL_INPUTS[role]:
-        wired = named_inputs.get(spelling)
-        if wired is not None:
-            return wired
-    return None
 
 
 def is_safe_asset_id(raw) -> bool:

@@ -39,8 +39,14 @@ def make_karma_builder(parent: hou.Node, name: str) -> hou.Node:
     return builder
 
 
+REDSHIFT_TERMINALS = ("redshift_material", "redshift_usd_material")
+TERMINAL_INPUTS = {    # a Redshift terminal's input spellings per role
+    "surface": ("Surface",),
+    "displacement": ("Displacement",),
+    "bump": ("Bump Map", "BumpMap"),
+}
 OCTANE_TERMINAL = "octane_material"    # Octane's Solaris builder's terminal, its surface on input 0
-TERMINAL_SHAPES = (material.REDSHIFT_TERMINALS, (OCTANE_TERMINAL,), ("subnetconnector",),
+TERMINAL_SHAPES = (REDSHIFT_TERMINALS, (OCTANE_TERMINAL,), ("subnetconnector",),
                    ("collect",), ("suboutput",))    # in precedence: a builder may hold several
 
 
@@ -53,9 +59,9 @@ def _shader_for(source, renders) -> bool:
 def _terminal_roles(node, renders=None) -> dict:
     """{role: input index} a terminal-shaped node takes, for `renders` if named; {} for others."""
     kind = node.type().name()
-    if kind in material.REDSHIFT_TERMINALS:
+    if kind in REDSHIFT_TERMINALS:
         names = node.inputNames()
-        return {role: names.index(spelling) for role, spellings in material.TERMINAL_INPUTS.items()
+        return {role: names.index(spelling) for role, spellings in TERMINAL_INPUTS.items()
                 for spelling in spellings if spelling in names}
     if kind == OCTANE_TERMINAL:
         return {"surface": 0}
@@ -80,6 +86,12 @@ def terminals(container, renders=None) -> list:
         if found:
             return found
     return []
+
+
+def redshift_terminal(container):
+    """The first Redshift terminal of either form among `container`'s children, or None."""
+    return next((node for node, _roles in terminals(container)
+                 if node.type().name() in REDSHIFT_TERMINALS), None)
 
 
 def terminal_slot(container, role: str = "surface", renders=None):
