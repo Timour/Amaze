@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.25
+
+- Menus and drop-down lists are their right size at every UI scale, and a click just beside or below one now closes it.
+- A menu opens at once, without a fade.
+- Hold the right button to open a menu, move onto a row and let go to pick it. Let go off the menu to close it.
+- A menu that does not fit below or right of the pointer opens above or left of it.
+
 ## 2.0.24
 
 - The search box in the pane's toolbar is Houdini's own search field.
