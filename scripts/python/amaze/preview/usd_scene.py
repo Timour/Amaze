@@ -62,6 +62,7 @@ def _octane_settings(net, preferences) -> tuple:
     settings.parm("xn__octaneglobalParmEnvironment_1kbg").set("NONE")    # the stage's own lights
     settings.parm(OCTANE_PATH_TRACING_CAP).set(preferences.octane_rendersamples)
     settings.parm("xn__octaneglobalociocolorspace_fjbg").set("ACEScg")    # as Karma's EXR
+    settings.parm("disableMotionBlur").set(1)    # a still picture, as Karma's `enablemblur` 0
 
     rop = net.createNode("usdrender_rop")
     rop.parm("renderer").set("HdOctaneRendererPlugin")
@@ -82,6 +83,8 @@ def _redshift_settings(net, preferences) -> tuple:
         settings.parm(name).set(preferences.rendersize)
     settings.parm("redshiftglobalEnableAutomaticSampling").set(0)    # on, it writes no samples ▸r/render-in-session
     settings.parm("redshiftglobalUnifiedMaxSamples").set(preferences.rendersamples)
+    settings.parm("rs_rendersettings_instantaneousShutter").set(1)    # Disable Motion Blur: a still
+    settings.parm("redshiftglobalBlockSize").set("3")    # 512: one bucket up to 512 px, not four of 128
 
     rop = net.createNode("usdrender_rop")
     rop.parm("renderer").set("HdRedshiftRendererPlugin")
