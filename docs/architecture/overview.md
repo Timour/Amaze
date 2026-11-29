@@ -713,6 +713,12 @@ panels on one library share each asset tab's order, because they share its
 model (§5, the one model set); the File tab's order is each panel's, as its
 Files Model is. It is in `core/grid_engine.py`.
 
+The engine also writes each row's heart and tile icon, once for every model:
+`toggle_favs`, `tile_icon`, `set_tile_icons` and `rerender_tile_icons` store them in
+the model's `DB_FILENAME` under `tile_key(row)`, the asset id or a File row's file key.
+A model only says how its tiles repaint after an icon is written (`_tile_icons_saved`),
+and an asset model gates the write with `takes_edits`.
+
 ---
 
 ## 5. Models & storage

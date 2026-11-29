@@ -85,8 +85,6 @@ class AssetLibrary(grid_engine.GridEngine,
     CropRole = QtCore.Qt.ItemDataRole.UserRole + 12  # 268 - a capture is viewport-shaped, so it fills the tile
     CategoryLabelRole = QtCore.Qt.ItemDataRole.UserRole + 13  # 269: the Category column, its name
 
-    DB_FILENAME = ""  # the json file in the library dir backing this model; every subclass names its own
-
     def __init__(self, preferences: prefs.Prefs) -> None:
         super().__init__()
         self.preferences = preferences  # required, and shared with the panel ▸p/delete-both-duplicates
@@ -373,13 +371,6 @@ class AssetLibrary(grid_engine.GridEngine,
         self._edited(asset, save)
         return True
 
-    def tile_icon(self, row: int) -> dict:
-        """This row's chosen icon, {} when it shows its picture; the database keys it by asset id."""
-        if 0 <= row < len(self._assets):
-            return tile_icons.override_for(
-                self.preferences, str(self._assets[row].mat_id), self.DB_FILENAME)
-        return {}
-
     def _edited(self, asset, save: bool) -> None:
         """Save and repaint one edited record now, or with `save` False leave it to `commit_tile_edits`."""
         if save:
@@ -405,41 +396,10 @@ class AssetLibrary(grid_engine.GridEngine,
             return ""
         return str(self._assets[row].mat_id)
 
-    def set_tile_icon(self, index, spec, save: bool = True) -> bool:
-        """One asset's icon ({} clears); False when not written. `save` is unused: no record changes."""
-        row = index.row() if hasattr(index, "row") else int(index)
-        if not 0 <= row < len(self._assets):
-            return False
-        return self.set_tile_icons([row], spec) == 0
-
-    def set_tile_icons(self, rows, spec) -> int:
-        """Give every row in `rows` the icon `spec` in one store write; returns how many failed."""
-        valid = [row for row in rows if 0 <= row < len(self._assets)]
-        if not valid or not library_db.takes_change(self, tell=True):
-            return len(rows)
-        chosen = {row: tile_icons.choice_for(self, row, spec) for row in valid}
-        held = tile_icons.set_overrides(  # icons are stored only in the database, so a clear here deletes the icon
-            self.preferences,
-            {str(self._assets[row].mat_id): choice
-             for row, choice in chosen.items()}, self.DB_FILENAME)
-        failed = len(rows) - len(valid)
-        for row in valid:
-            stored = held[str(self._assets[row].mat_id)]
-            if not self._tile_icon_saved(row, chosen[row], stored):
-                failed += 1
-        return failed
-
-    def _tile_icon_saved(self, row: int, spec, stored: bool) -> bool:
-        """After the store write: refresh the tile; a custom icon is composed for display, no file."""
-        self.repaint_tile(row, base_changed=False)
-        return stored
-
-    def commit_tile_icons(self, rows=None) -> None:
-        """Nothing to commit: `set_tile_icons` wrote the icon store, and no record field changed."""
-
-    def rerender_tile_icons(self) -> int:
-        """Recompose every icon in this library, for when the look changed rather than the choice."""
-        return tile_icons.repaint_custom(self)    # composed in memory: a repaint is the whole update
+    def _tile_icons_saved(self, rows) -> None:
+        """After the icon store write: each row's picture paths are refreshed and its tile repainted."""
+        for row in rows:
+            self.repaint_tile(row, base_changed=False)
 
     def tile_picture(self, row: int, face: str = "") -> grid_engine.Picture:
         """Its custom or generic file icon; else its render or capture, then what it paints of itself."""
@@ -1038,29 +998,6 @@ class AssetLibrary(grid_engine.GridEngine,
             if str(asset.mat_id) not in have:
                 self._version_count_cache[str(asset.mat_id)] = 0
                 self._active_version_cache[str(asset.mat_id)] = ""
-
-    def toggle_fav(self, row: int) -> None:
-        """Flip this row's star in the owner's favourites store; no user or bad row writes nothing."""
-        self.toggle_favs([row])
-
-    def toggle_favs(self, rows) -> None:
-        """Flip the star on every row in `rows` in ONE store write; rows outside the model are skipped."""
-        rows = [row for row in rows if 0 <= row < self.rowCount()]
-        if not rows or not self.takes_edits():
-            return
-        wanted = {}
-        flipped = []
-        for row in rows:
-            mat_id = self._assets[row].mat_id
-            current = wanted[mat_id] if mat_id in wanted else \
-                locations.is_favourite(self.preferences, mat_id, self.DB_FILENAME)
-            wanted[mat_id] = not current
-            flipped.append(row)
-        if not wanted:
-            return
-        locations.set_favourites(self.preferences, wanted, self.DB_FILENAME)
-        for row in flipped:
-            self.row_changed(row, [self.FavoriteRole])
 
 
 class MaterialLibrary(AssetLibrary):

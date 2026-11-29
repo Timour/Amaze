@@ -204,15 +204,6 @@ class GradientLibrary(library.AssetLibrary):
             messages.PALETTE_NOT_DELETED % (asset.name or "That palette"),
             key="colors-delete-refused")
 
-    def _tile_icon_saved(self, row: int, spec, stored: bool) -> bool:
-        """No PNG is written for a palette; the row's paths are refreshed, as a Capture face reads a file."""
-        self.repaint_tile(row, base_changed=False)    # also repaints the tile
-        return stored
-
-    def rerender_tile_icons(self) -> int:
-        """Repaint every palette showing an icon; AssetLibrary's would write PNGs a palette never has."""
-        return tile_icons.repaint_custom(self)
-
     @staticmethod
     def _is_banded(colors: list, ramp: dict) -> bool:
         """True when the palette paints as bands: every basis Constant, or no ramp yet."""

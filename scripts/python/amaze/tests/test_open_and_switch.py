@@ -315,7 +315,7 @@ class TwoPanelsTest(_Pane):
         shown, painted = theirs.row_for_path(path), set()
         theirs.dataChanged.connect(lambda first, last, roles=(): painted.update(
             roles if first.row() <= shown <= last.row() else ()))
-        mine.toggle_favorites([mine.row_for_path(path)])
+        mine.toggle_favs([mine.row_for_path(path)])
         mine.set_tile_icons([mine.row_for_path(path)], {"face": "generic"})
         self.assertEqual(({theirs.FavoriteRole, QtCore.Qt.ItemDataRole.DecorationRole}, True), (
             painted & {theirs.FavoriteRole, QtCore.Qt.ItemDataRole.DecorationRole},

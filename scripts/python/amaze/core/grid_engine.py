@@ -9,7 +9,7 @@ import os
 
 from PySide6 import QtCore, QtGui
 
-from amaze.core import debug, grid_columns, thumbnails, tile_icons
+from amaze.core import debug, grid_columns, locations, thumbnails, tile_icons
 
 DISPLAY = QtCore.Qt.ItemDataRole.DisplayRole
 DECORATION = QtCore.Qt.ItemDataRole.DecorationRole
@@ -78,6 +78,8 @@ class GridEngine:
     GRID_ROWS: tuple = ()    #: names of the lists kept one entry per row; a sort moves them all
 
     TILE_FIELDS: tuple = ()    #: the record fields the tile dialog edits here, from name, tags and category
+
+    DB_FILENAME = ""    #: the database backing this model: its rows' hearts and tile icons, by tile key
 
     TileSubtitleRole = QtCore.Qt.ItemDataRole.UserRole + 14    #: the tile's second line; 269 is Category
     PictureRole = QtCore.Qt.ItemDataRole.UserRole + 15    #: `picture_for_view`
@@ -173,6 +175,62 @@ class GridEngine:
         """What the library stores for `rows` changed, shown in `roles`: every view repaints them."""
         for row in rows:
             self.row_changed(row, roles)
+
+    def takes_edits(self) -> bool:
+        """Whether a heart or a tile icon can be written now; AssetLibrary asks its database."""
+        return True
+
+    def _keyed(self, rows) -> list:
+        """(row, tile key) for each row in `rows` that has one; the key a heart and an icon are kept by."""
+        return [(row, key) for row, key in ((row, self.tile_key(row)) for row in rows) if key]
+
+    def toggle_fav(self, row: int) -> None:
+        self.toggle_favs([row])
+
+    def toggle_favs(self, rows) -> None:
+        """Flip the heart on every row in `rows` in ONE store write of `DB_FILENAME`, by tile key."""
+        keyed = self._keyed(rows)
+        if not keyed or not self.takes_edits():
+            return
+        wanted = {}
+        for _row, key in keyed:
+            current = wanted[key] if key in wanted else \
+                locations.is_favourite(self.preferences, key, self.DB_FILENAME)
+            wanted[key] = not current
+        locations.set_favourites(self.preferences, wanted, self.DB_FILENAME)
+        self.stored_changed([row for row, _key in keyed], [self.FavoriteRole])
+
+    def tile_icon(self, row: int) -> dict:
+        """This row's chosen icon, {} when it shows its picture; stored by its tile key."""
+        key = self.tile_key(row)
+        return tile_icons.override_for(self.preferences, key, self.DB_FILENAME) if key else {}
+
+    def set_tile_icon(self, index, spec, save: bool = True) -> bool:
+        """One row's icon ({} clears); False when not written. `save` is unused: no record changes."""
+        row = index.row() if hasattr(index, "row") else int(index)
+        return self.set_tile_icons([row], spec) == 0
+
+    def set_tile_icons(self, rows, spec) -> int:
+        """Give every row in `rows` the icon `spec` in ONE store write; how many were not written."""
+        keyed = self._keyed(rows)
+        if not keyed or not self.takes_edits():
+            return len(rows)
+        held = tile_icons.set_overrides(  # the database holds the only copy, so a clear deletes the icon
+            self.preferences, {key: tile_icons.choice_for(self, row, spec) for row, key in keyed},
+            self.DB_FILENAME)
+        self._tile_icons_saved([row for row, _key in keyed])
+        return len(rows) - sum(1 for _row, key in keyed if held[key])
+
+    def _tile_icons_saved(self, rows) -> None:
+        """After the icon store write: these tiles repaint; an icon is composed in memory, no file."""
+        self.stored_changed(rows, [DECORATION])
+
+    def commit_tile_icons(self, rows=None) -> None:
+        """Nothing to commit: `set_tile_icons` wrote the icon store, and no record field changed."""
+
+    def rerender_tile_icons(self) -> int:
+        """Repaint every row with a custom icon, for when the look changed rather than the choice."""
+        return tile_icons.repaint_custom(self)    # composed in memory: a repaint is the whole update
 
     def user_changed(self) -> None:
         """Another user is current: every row's star read again, across every column."""

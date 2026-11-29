@@ -254,6 +254,7 @@ class FileFiles(grid_engine.GridEngine,
         "comments": "NotesRole",
     }
     GRID_ROWS = ("_files", "_kinds", "_row_specs")
+    DB_FILENAME = locations.FILES    # hearts and tile icons, keyed by `file_key`
 
     FormatRole = QtCore.Qt.ItemDataRole.UserRole + 1
     PathRole = QtCore.Qt.ItemDataRole.UserRole + 2
@@ -616,26 +617,6 @@ class FileFiles(grid_engine.GridEngine,
             return self._kinds[row]
         return ""
 
-    def toggle_favorite(self, row: int) -> None:
-        self.toggle_favorites([row])
-
-    def toggle_favorites(self, rows) -> None:
-        """Flip the star on every row in `rows` in ONE store write, each keyed by its one file identity."""
-        wanted = {}
-        flipped = []
-        for row in rows:
-            key = self.file_key(row)
-            if not key:
-                continue
-            current = wanted[key] if key in wanted else \
-                locations.is_favourite(self.preferences, key)
-            wanted[key] = not current
-            flipped.append(row)
-        if not wanted:
-            return
-        locations.set_favourites(self.preferences, wanted)
-        self.stored_changed(flipped, [self.FavoriteRole])
-
     def rerender_thumbnails(self, rows: list) -> None:
         """Force-regenerate thumbnails: images re-convert, geometry re-renders; hip and other rows skip."""
         image_cache = self._get_image_cache()
@@ -698,10 +679,6 @@ class FileFiles(grid_engine.GridEngine,
             self._file_key_cache[full] = cached
         return cached
 
-    def tile_icon(self, row: int) -> dict:
-        key = self.file_key(row)
-        return tile_icons.override_for(self.preferences, key, locations.FILES) if key else {}
-
     def tile_key(self, row: int) -> str:
         """A file row is keyed by its path, the key its icon is stored under."""
         return self.file_key(row)
@@ -721,31 +698,6 @@ class FileFiles(grid_engine.GridEngine,
         """The one file a row is, for the read that adds up a selection's sizes."""
         path = self._full_path(row)
         return [path] if path else []
-
-    def set_tile_icon(self, index, spec, save: bool = True) -> bool:
-        row = index.row() if hasattr(index, "row") else int(index)
-        return self.set_tile_icons([row], spec) == 0
-
-    def set_tile_icons(self, rows, spec) -> int:
-        """Give every row in `rows` the icon `spec` in ONE store write; returns how many were not written."""
-        keyed = {}
-        for row in rows:
-            key = self.file_key(row)
-            if key:
-                keyed[row] = (key, tile_icons.choice_for(self, row, spec))
-        if not keyed:
-            return len(rows)
-        held = tile_icons.set_overrides(  # what was really written - a read-only library must not accept icons
-            self.preferences, dict(keyed.values()), locations.FILES)
-        self.stored_changed(list(keyed), [QtCore.Qt.ItemDataRole.DecorationRole])
-        return len(rows) - sum(1 for key, _spec in keyed.values() if held[key])
-
-    def commit_tile_icons(self, rows=None) -> None:
-        """Signature parity with the asset models; already persisted."""
-
-    def rerender_tile_icons(self) -> int:
-        """Repaint every file with a custom icon; icons are composed in memory, so nothing is written."""
-        return tile_icons.repaint_custom(self)
 
     def _kind(self, row: int) -> str:
         return self._kinds[row] if 0 <= row < len(self._kinds) else ""
