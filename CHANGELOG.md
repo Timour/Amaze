@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.24
+
+- The search box in the pane's toolbar is Houdini's own search field.
+- The Info pane writes file sizes the way the rest of Amaze does, such as `1.5 KB`.
+
 ## 2.0.23
 
 - A material's picture renders faster. Each render starts only the renderer it uses, not Karma, Octane and Redshift every time.
