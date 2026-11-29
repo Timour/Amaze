@@ -372,6 +372,16 @@ TITLE_EMPTY_SNIPPET = 'Empty snippet'
 
 TITLE_SAVE_TO = 'Save to %s'
 
+TITLE_ADD_COMMENT_PICTURE = 'Add a picture to this comment'
+TITLE_IMPORT_PACKAGE = 'Import Amaze Package'
+TITLE_EXPORT_PACKAGE = 'Export Amaze Package'
+TITLE_IMPORT_GALLERY = 'Import Gallery (.gal)'
+
+STATUS_LINE = 'Amaze: %s'    # every status line names its sender
+STATUS_GENERATED = 'Amaze: generated %s in %s'
+STATUS_BUILT_IN = 'Amaze: %s in %s'
+STATUS_COLOR_COPIED = 'Amaze: copied %s (%s)'
+
 
 BUTTONS_REPAIR_OR_OPEN_WITHOUT = ('Repair', 'Open Without Library')
 

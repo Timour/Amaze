@@ -105,9 +105,7 @@ class GradientSection(base.AssetSection):
                     name=color.get("name"), hex=hex_code)
         ui = getattr(hou, "ui", None)
         if ui is not None:
-            ui.setStatusMessage(
-                "Amaze: copied %s (%s)" % (hex_code, color.get("name", ""))
-            )
+            ui.setStatusMessage(messages.STATUS_COLOR_COPIED % (hex_code, color.get("name", "")))
 
     holder_node_type = "hmtlxrampc"  # the MaterialX colour ramp
 

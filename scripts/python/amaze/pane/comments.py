@@ -147,7 +147,7 @@ class Comments(side_pane.SidePane):
         if ui is None:
             return -1
         chosen = ui.selectFile(
-            title="Add a picture to this comment", pattern=PICTURE_PATTERN,
+            title=messages.TITLE_ADD_COMMENT_PICTURE, pattern=PICTURE_PATTERN,
             chooser_mode=hou.fileChooserMode.Read)    # NOT the ReadAndWrite default ▸r/select-file-write
         chosen = hou.text.expandString(chosen or "").strip()
         if not chosen:

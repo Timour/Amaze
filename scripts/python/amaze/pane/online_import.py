@@ -176,9 +176,6 @@ class OnlineImport:
                 details="\n".join(failures[:10]),
                 title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
         elif ui is not None and last is not None and stopped_after is None:
-            ui.setStatusMessage(
-                "Amaze: %s in %s" % (", ".join(built[:3]),
-                                     last.parent().path())
-            )
+            ui.setStatusMessage(messages.STATUS_BUILT_IN % (", ".join(built[:3]), last.parent().path()))
         if stopped_after is not None:
             debug.status(messages.ONLINE_IMPORT_STOPPED % (stopped_after, total))

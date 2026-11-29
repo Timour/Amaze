@@ -291,7 +291,7 @@ class Saving:
             return
         picked = ui.selectFile(
             start_directory=gallery_import.default_gallery_dir(),    # opens where Houdini keeps its galleries
-            title="Import Gallery (.gal)",
+            title=messages.TITLE_IMPORT_GALLERY,
             file_type=hou.fileType.Any,
             pattern="*.gal",
             chooser_mode=hou.fileChooserMode.Read,

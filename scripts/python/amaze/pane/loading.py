@@ -301,7 +301,4 @@ class Loading:
             finally:
                 staging.destroy()
         if builder is not None and ui is not None:
-            ui.setStatusMessage(
-                "Amaze: generated %s in %s"
-                % (builder.name(), destination.path())
-            )
+            ui.setStatusMessage(messages.STATUS_GENERATED % (builder.name(), destination.path()))

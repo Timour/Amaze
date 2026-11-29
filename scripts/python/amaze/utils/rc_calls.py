@@ -32,7 +32,7 @@ class HoudiniUI:
         if ui is None:
             raise AttributeError("no hou.ui in this session")
         ui.setStatusMessage(
-            "Amaze: %s" % text,
+            messages.STATUS_LINE % text,
             severity=hou.severityType.Message,  # type: ignore
         )
 

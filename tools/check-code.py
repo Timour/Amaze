@@ -67,7 +67,8 @@ UI_CALLS = {"displayMessage", "displayConfirmation", "displayCustomConfirmation"
             "readMultiInput", "selectFile", "selectFromList", "selectFromTree", "selectColor",
             "selectNode", "selectMultipleNodes", "setStatusMessage"}
 DIALOGS = {"displayMessage", "displayConfirmation", "displayCustomConfirmation",
-           "selectFromList", "readInput", "readMultiInput"}
+           "selectFromList", "readInput", "readMultiInput", "setStatusMessage"}
+FILE_DIALOGS = {"selectFile"}    # their title; the first argument is a folder
 TEXT_KEYWORDS = {"text", "help", "buttons", "title", "message", "details", "details_label",
                  "column_header"}
 INTERFACE = ("pane/", "sections/", "dialogs/", "utils/")
@@ -374,8 +375,9 @@ def text_literals(code) -> list:
                 continue
             name, owner = node.func.attr, ast.unparse(node.func.value)
             said = []
-            if name in DIALOGS:
-                said = node.args[:1] + [k.value for k in node.keywords if k.arg in TEXT_KEYWORDS]
+            if name in DIALOGS or name in FILE_DIALOGS:
+                said = node.args[:1 if name in DIALOGS else 0] + [
+                    k.value for k in node.keywords if k.arg in TEXT_KEYWORDS]
             elif owner == "debug" and name in ("alert", "refuse", "status", "note"):
                 said = node.args[:1] if name != "note" or interface else []
             elif owner.endswith("QMessageBox"):

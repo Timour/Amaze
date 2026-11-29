@@ -34,7 +34,7 @@ class PackageImport:
                                   title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
             return
         picked = ui.selectFile(
-            title="Import Amaze Package",
+            title=messages.TITLE_IMPORT_PACKAGE,
             file_type=hou.fileType.Any,
             pattern="*" + packages.SUFFIX,
             chooser_mode=hou.fileChooserMode.Read,
@@ -64,7 +64,7 @@ class PackageImport:
         if ui is None:
             return ""
         picked = ui.selectFile(
-            title="Export Amaze Package",
+            title=messages.TITLE_EXPORT_PACKAGE,
             file_type=hou.fileType.Any,
             pattern="*" + packages.SUFFIX,
             default_value="package" + packages.SUFFIX,
