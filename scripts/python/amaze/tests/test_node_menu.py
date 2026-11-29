@@ -61,8 +61,8 @@ class _Menu(unittest.TestCase):
 
     def material(self, name: str, parent=None):
         """A MaterialX material, its surface wired, in /mat or `parent`."""
-        return nodes.build_karma_material(parent or hou.node("/mat"), name, lambda builder:
-                                          builder.createNode("mtlxstandard_surface")).builder
+        return nodes.build_material(parent or hou.node("/mat"), name, nodes.make_karma_builder,
+                                    lambda builder: builder.createNode("mtlxstandard_surface")).builder
 
     def converter(self, outcome: str = "whole"):
         """The converter builds a real copy, then: whole, unwired, no shader, or raises."""

@@ -93,7 +93,7 @@ class MaterialXAPI(engine.RendererAPI):
         return True
 
     def build(self, parent, name, produce):
-        return nodes.build_karma_material(parent, name, produce)
+        return nodes.build_material(parent, name, nodes.make_karma_builder, produce)
 
     def for_writers(self, middle, report) -> None:
         """The middle step as every writer takes it: each measured metal a Standard Surface."""

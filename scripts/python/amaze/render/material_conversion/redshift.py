@@ -18,15 +18,13 @@ class RedshiftAPI(engine.RendererAPI):
             renderers.REDSHIFT.classic_container, renderers.REDSHIFT.usd_builder))
 
     def build(self, parent, name, produce):
-        return redshift_converter.build_redshift_material(parent, name, produce)
+        return nodes.build_material(parent, name, redshift_converter.make_redshift_builder, produce)
 
     def to_materialx(self, container, builder, report):
         return material_converter.convert_redshift_container(container, builder, report)
 
     def from_materialx(self, container, parent, name, report):
-        builder, shader, wired, report = redshift_converter.convert_karma_builder(
-            container, parent, name, report=report)
-        return engine.Converted(builder, shader, wired, report)
+        return redshift_converter.convert_karma_builder(container, parent, name, report=report)
 
     def for_solaris(self, container):
         return redshift_converter.upgrade_to_usd_builder(container)

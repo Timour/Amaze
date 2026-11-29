@@ -461,12 +461,13 @@ change of several files is being applied.
 
 ### 4d. The **Material Engine**
 
-The single function every Karma material is built through. The engine handles
-the container, the wiring, activation and verification; each input is an
+The single function every Karma and Redshift material is built through. The engine
+handles the container, the wiring, activation and verification; each input is an
 **Adapter** that only produces a shader network.
 
 - **File:** `render/nodes.py` · **Entry point:**
-  `build_karma_material(parent, name, produce)`
+  `build_material(parent, name, make, produce)`, returning `engine.Converted`;
+  `make` is `make_karma_builder` or `redshift_converter.make_redshift_builder`
 - **Adapter API:** `produce(builder) -> (shader, displacement)`
 - **Adapters:**
   - **MaterialX Translator** (`core/matx_translate.py`) — online `.mtlx`
@@ -478,7 +479,7 @@ the container, the wiring, activation and verification; each input is an
   - **Redshift Converter** (`render/material_converter.py`) — a Redshift
     material → equivalent Karma nodes.
   - **Karma → Redshift** (`render/redshift_converter.py`) — the reverse:
-    any Karma container → a Redshift builder (`build_redshift_material`
+    any Karma container → a Redshift builder (`make_redshift_builder`
     creates the container and its USD terminal), the online sources imported
     as Redshift through `matx_import`'s `renderer` switch.
   - **Values Adapter** (`matx_import._values_to_standard_surface`) —
@@ -1154,7 +1155,7 @@ core/library_conversion.py  the only code that knows format 3's files
 core/layout_conversion.py  the only code that knows the 2.0 layout: converts it to 3.0
 core/category_conversion.py  the only code that knows categories by name: gives them ids
 core/category_list.py     the category name rules: one per name, capitals aside; adding one by name
-render/nodes.py           MATERIAL ENGINE (build_karma_material) + save/import
+render/nodes.py           MATERIAL ENGINE (build_material) + save/import
 render/cop_nodes.py       the Node section's contexts and containers: which context
                           a network holds, which container to create, and
                           where saved nodes load inside a wrapper HDA

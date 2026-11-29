@@ -97,7 +97,7 @@ class SavingTest(unittest.TestCase):
             builder.createNode("mtlximage", "plate").parm("file").set("op:" + self.plate.path())
             return surface
         with hou.undos.disabler():
-            made = nodes.build_karma_material(hou.node("/mat"), name, produce).builder
+            made = nodes.build_material(hou.node("/mat"), name, nodes.make_karma_builder, produce).builder
         self.addCleanup(test_support.drop_node, made)
         return made
 

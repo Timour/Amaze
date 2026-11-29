@@ -3,7 +3,6 @@
 import json
 import os
 import re
-from typing import NamedTuple
 import hou
 
 
@@ -15,6 +14,7 @@ from amaze.prefs import prefs
 from amaze.core import debug
 from amaze.helpers import hostos, wording
 from amaze.render import cop_nodes
+from amaze.render.material_conversion import engine
 
 
 def make_karma_builder(parent: hou.Node, name: str) -> hou.Node:
@@ -577,14 +577,6 @@ def hda_fallbacks_needed(saved_items) -> bool:
     return False
 
 
-class KarmaMaterial(NamedTuple):
-    """Engine output read by NAME; `wired` False means it renders black."""
-
-    builder: object
-    shader: object
-    wired: bool
-
-
 def set_shader_value(shader, name: str, value, area: str) -> bool:
     """One plain value onto a shader parm, a list onto its tuple; None keeps the default. ▸r/hou-errors"""
     if value is None:
@@ -607,9 +599,9 @@ def set_shader_value(shader, name: str, value, area: str) -> bool:
     return True
 
 
-def build_karma_material(parent, name, produce):
-    """THE Karma engine: every input is a `produce(builder)` adapter."""
-    builder = make_karma_builder(parent, name)
+def build_material(parent, name, make, produce) -> engine.Converted:
+    """THE Material Engine: `make(parent, name)` makes the builder, `produce(builder)` its shader."""
+    builder = make(parent, name)
     result = produce(builder)
     if isinstance(result, tuple):
         shader, displacement = (result + (None,))[:2]
@@ -619,9 +611,9 @@ def build_karma_material(parent, name, produce):
     if shader is not None:
         wire_builder_output(builder, shader, displacement)
 
-    activated = activate_shader_inputs(builder)
+    activated = activate_shader_inputs(builder)    # none on a Redshift builder, measured 22.0.508
     if activated:
-        debug.event("karma", "activated shader inputs",
+        debug.event("material", "activated shader inputs",
                     material=name, count=activated)
 
     builder.layoutChildren()
@@ -629,13 +621,13 @@ def build_karma_material(parent, name, produce):
     wired = shader is None or surface_terminal_wired(builder)
     if not wired:
         debug.event(
-            "karma", "material has no wired surface terminal",
+            "material", "material has no wired surface terminal",
             material=name, builder=builder.path(),
             children=[c.type().name() for c in builder.children()],
         )
         debug.note("WARNING - '%s' has no wired surface terminal and "
             "will render black (see karma-material-builder.md)" % name)
-    return KarmaMaterial(builder, shader, wired)
+    return engine.Converted(builder, shader, wired)
 
 
 def ocio_set() -> bool:
@@ -1795,7 +1787,6 @@ class NodeHandler:
             root = (copy_network(sources, staging) if loose
                     else hou.copyNodesTo((node,), staging)[0])  # type: ignore
             if kind == renderer.classic_container:    # saved as the USD builder; the scene node stays
-                from amaze.render.material_conversion import engine    # late: its APIs import this module
                 root = engine.ready_for_solaris(root, renderer.key)
                 if root.type().name() != renderer.usd_builder:
                     raise hou.OperationFailed("it could not be rebuilt as %s" % renderer.usd_builder)

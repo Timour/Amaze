@@ -159,7 +159,7 @@ class OctaneAPI(engine.RendererAPI):
         return nodes.node_type_available(BUILDER_SHADER)
 
     def build(self, parent, name, produce):
-        made = nodes.build_karma_material(parent, name, produce)
+        made = nodes.build_material(parent, name, nodes.make_karma_builder, produce)
         mark(made.builder)
         return made
 

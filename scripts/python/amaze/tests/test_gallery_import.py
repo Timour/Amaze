@@ -155,7 +155,7 @@ class InThePaneTest(unittest.TestCase):
     def gallery(self, name) -> str:
         """A real .gal holding one Karma material, which a save takes; its path."""
         def karma(name):
-            return nodes.build_karma_material(hou.node("/mat"), name, lambda builder: (
+            return nodes.build_material(hou.node("/mat"), name, nodes.make_karma_builder, lambda builder: (
                 builder.createNode("mtlxstandard_surface", "surface"))).builder
         return GalleryImportTest.gallery(self, name, karma)
 

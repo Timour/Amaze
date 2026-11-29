@@ -538,8 +538,8 @@ class PicturesTest(_Library):
             spy.start()
             self.addCleanup(spy.stop)
         with hou.undos.disabler():
-            made = {"material": nodes.build_karma_material(hou.node("/mat"), "tp_brick", lambda b: (
-                        b.createNode("mtlxstandard_surface", "surface"))).builder,
+            made = {"material": nodes.build_material(hou.node("/mat"), "tp_brick", nodes.make_karma_builder,
+                                                     lambda b: b.createNode("mtlxstandard_surface", "surface")).builder,
                     "SOP": hou.node("/obj").createNode("geo", "tp_geo"),
                     "COP": hou.node("/obj").createNode("copnet", "tp_cops"),
                     "other": hou.node("/obj").createNode("subnet", "tp_other")}

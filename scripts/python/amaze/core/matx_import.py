@@ -267,8 +267,8 @@ def _staged_build(record, source, resolution, dest, progress,
         return
     scratch = hou.node("/obj").createNode("matnet")    # in the caller's undo, as nodes.py stages ▸r/undo-groups
     try:
-        builder, shader, wired = nodes_mod.build_karma_material(
-            scratch, name, produce)
+        builder, shader, wired, _report = nodes_mod.build_material(
+            scratch, name, nodes_mod.make_karma_builder, produce)
         if shader is None:
             yield None, note, "Could not build a shading network for " + name
             return

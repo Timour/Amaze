@@ -18,12 +18,12 @@ UNWIRED = ("the surface output is not wired, so this material renders black unti
 
 
 class Converted(NamedTuple):
-    """One conversion's result; `wired` False means it renders black."""
+    """A build's or conversion's result; `wired` False renders black; a build has no report."""
 
     builder: object
     shader: object
     wired: bool
-    report: ConversionReport
+    report: ConversionReport = None
 
 
 class RendererAPI:
@@ -35,8 +35,8 @@ class RendererAPI:
         """Whether this Houdini has the renderer's plugin loaded."""
         raise NotImplementedError
 
-    def build(self, parent, name, produce):
-        """This renderer's own engine: (builder, shader, wired) around `produce(builder)`."""
+    def build(self, parent, name, produce) -> Converted:
+        """This renderer's builder built by `nodes.build_material` around `produce(builder)`."""
         raise NotImplementedError
 
     def to_materialx(self, container, builder, report):
@@ -117,9 +117,8 @@ def convert(container, source, target, parent, name, report=None) -> Converted:
     reading, writing, intermediate = api(source), api(target), apis()[INTERMEDIATE]
 
     def read_into_materialx():
-        built = intermediate.build(parent, name, lambda builder: reading.to_materialx(
-            container, builder, report))
-        return Converted(built[0], built[1], built[2], report)
+        return intermediate.build(parent, name, lambda builder: reading.to_materialx(
+            container, builder, report))._replace(report=report)
 
     if writing is intermediate:
         return _said_unwired(read_into_materialx(), report)

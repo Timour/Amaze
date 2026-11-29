@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
-
 import hou
 
 from amaze.core import debug, material, renderers, texstore
@@ -22,14 +20,6 @@ GEOMETRY_TYPES = ("mtlxtexcoord", "mtlxtangent", "mtlxnormal", "mtlxposition")  
 SPLITTER = "redshift::RSColorSplitter"    # outR, outG, outB, outA: one output per channel
 
 
-class RedshiftMaterial(NamedTuple):
-    """Engine output read by NAME; `wired` False means it renders black."""
-
-    builder: object
-    shader: object
-    wired: bool
-
-
 def make_redshift_builder(parent: hou.Node, name: str) -> hou.Node:
     """An `rs_usd_material_builder` holding one `redshift_usd_material` terminal. ▸r/redshift-nodes"""
     builder = parent.createNode(renderers.REDSHIFT.usd_builder)    # a classic one is refused by the LOP import
@@ -42,33 +32,15 @@ def make_redshift_builder(parent: hou.Node, name: str) -> hou.Node:
     return builder
 
 
-def build_redshift_material(parent, name, produce) -> RedshiftMaterial:
-    """Redshift engine: `produce(builder)` returns (shader, displacement); this does the rest."""
-    builder = make_redshift_builder(parent, name)
-    result = produce(builder)
-    if isinstance(result, tuple):
-        shader, displacement = (result + (None,))[:2]
-    else:
-        shader, displacement = result, None
-    if shader is not None:
-        nodes.wire_builder_output(builder, shader, displacement)
-    builder.layoutChildren()
-    wired = shader is None or nodes.surface_terminal_wired(builder)
-    if not wired:
-        debug.event("redshift", "material has no wired surface terminal",
-                    material=name, builder=builder.path())
-    return RedshiftMaterial(builder, shader, wired)
-
-
 def convert_karma_builder(source: hou.Node, parent: hou.Node, name: str, report=None):
-    """A Karma container into a new Redshift builder under `parent`: (builder, shader, wired, report)."""
+    """A Karma container into a new Redshift builder under `parent`, as `engine.Converted`."""
     report = report if report is not None else ConversionReport(name)
 
     def produce(builder):
         return convert_karma_network(source, builder, report)
 
-    made = build_redshift_material(parent, name, produce)    # the engine reports an unwired copy
-    return made.builder, made.shader, made.wired, report
+    made = nodes.build_material(parent, name, make_redshift_builder, produce)    # the engine reports an unwired copy
+    return made._replace(report=report)
 
 
 def convert_karma_network(source: hou.Node, builder: hou.Node, report: ConversionReport):

@@ -423,8 +423,8 @@ def generate_random_material(parent: hou.Node, rng=None):
     rng = rng or random.Random()
     spec, provenance = random_spec_with_provenance(rng)
     name = spec_name(spec, rng)
-    builder, shader, wired = nodes.build_karma_material(
-        parent, name, spec_adapter(spec)
+    builder, shader, wired, _report = nodes.build_material(
+        parent, name, nodes.make_karma_builder, spec_adapter(spec)
     )
     if not wired:
         debug.event("generate", "generated material is not wired",    # the whole spec reproduces it
