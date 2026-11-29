@@ -10,13 +10,13 @@ Item {
 
     readonly property var drawn: SharedState.toolbar    // `amazetheme.drawn_toolbar`, by B01's names
 
-    signal menuAsked(var rows, Item under)    // a menu button's rows, for the pane to open below it
+    signal menuAsked(var rows, Item under)    // a menu button's rows as a function, for the pane to open below it
 
     implicitHeight: drawn.height
 
     component IconButton: ToolbarButton {    // a toolbar menu, "view" or "filter", opens below its button
         id: button
-        onMenuAsked: name => root.menuAsked(SharedState.toolbarMenu(name), button)
+        onMenuAsked: name => root.menuAsked(() => SharedState.toolbarMenu(name), button)
     }
 
     RowLayout {    // the whole row's height: B01 centres the buttons and the box in it

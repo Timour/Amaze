@@ -15,8 +15,8 @@ ToolButton {
     property color artColor: "transparent"
     property string tip: ""
     property string opens: ""    // the menu a press opens below it, by the name its owner gives it
-    property QtObject menu: null    // that menu while it is open; Qt clears it when the menu goes
-    property bool on: checked || menu !== null    // B01c's on state: a toggle on, a menu or window open
+    property QtObject menu: null    // the pane's menu once it has opened one; open below this button while `under` is it
+    property bool on: checked || (menu !== null && menu.visible && menu.under === button)    // B01c's on state: a toggle on, a menu or window open
     // a menu's window takes its button's release: a menu button stays held ▸r/qml-menu-press
     readonly property bool held: down && opens === ""
 

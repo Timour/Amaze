@@ -8,17 +8,10 @@ import "../shared"
 PaneRoot {
     id: root
 
-    function openMenu(rows, under, at) {    // every menu of the pane: below `under`, at screen point `at`, or the cursor
-        if (rows.length === 0)
-            return null
-        const menu = menuMaker.createObject(root)
-        if (under)
-            menu.showUnder(rows, under)
-        else if (at)
-            menu.showAt(rows, at)
-        else
-            menu.show(rows)
-        return menu
+    // every menu of the pane, below `under` or at screen point `at`; `rows` gives its rows once a menu still
+    // open has closed, so the engine holds one menu at a time. The menu, null when there were no rows
+    function openMenu(rows, under, at) {
+        return (under ? menu.showUnder(rows, under) : menu.showAt(rows, at)) ? menu : null
     }
     function onSidebar(x, y) {    // (x, y) in the pane's widget as a point in the sidebar, null off it
         if (!sidebarArea.visible)
@@ -44,7 +37,8 @@ PaneRoot {
         const side = root.onSidebar(x, y)
         if (side) {
             sidebar.forceActiveFocus(Qt.MouseFocusReason)
-            root.openMenu(SharedState.sidebarMenu(sidebar.indexAt(side.x, side.y)))
+            const index = sidebar.indexAt(side.x, side.y)
+            root.openMenu(() => SharedState.sidebarMenu(index), null, root.mapToGlobal(x, y))
             return
         }
         const shown = grid.active ? grid : list
@@ -55,21 +49,20 @@ PaneRoot {
         if (at.x < 0 || at.y < 0 || at.x > view.width || at.y > view.height)
             return    // outside the grid's area
         view.forceActiveFocus(Qt.MouseFocusReason)
-        root.openMenu(SharedState.tileMenu(view.rowAt(at.x, at.y)))
+        const row = view.rowAt(at.x, at.y)
+        root.openMenu(() => SharedState.tileMenu(row), null, root.mapToGlobal(x, y))
     }
-    Connections {    // a menu the engine opens itself, at the cursor; one that cannot open is closed at once
+    Connections {    // a menu the engine opens itself, at a screen point; one that cannot open is closed at once
         target: SharedState
-        function onMenuOffered(rows, at) {
-            if (!root.openMenu(rows, null, at))
+        function onMenuOffered(at) {
+            if (!root.openMenu(() => SharedState.offeredMenu(), null, at))
                 SharedState.menuClosed()
         }
     }
-    Component {
-        id: menuMaker
-        AmazeMenu {
-            onPicked: key => SharedState.pickMenu(key)
-            onFinished: SharedState.menuClosed()
-        }
+    AmazeMenu {    // the pane's one menu
+        id: menu
+        onPicked: key => SharedState.pickMenu(key)
+        onFinished: SharedState.menuClosed()
     }
 
     ColumnLayout {
@@ -221,6 +214,7 @@ PaneRoot {
                 CommentsPane {
                     anchors.fill: parent
                     visible: SharedState.commentsShown
+                    onMenuAsked: (rows, under) => under.menu = root.openMenu(rows, under)
                 }
             }
         }

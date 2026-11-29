@@ -200,7 +200,8 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     searchCleared = QtCore.Signal()    # the empty state's Clear Search: the QML empties its field
     keyStepped = QtCore.Signal(str, bool)    # a move by Houdini's hotkey: its name, and if Shift extends
     sidebarOpened = QtCore.Signal(QtCore.QModelIndex)    # the tree opens this folder and those above it
-    menuOffered = QtCore.Signal("QVariantList", QtCore.QPoint)    # the engine's menu at a screen point
+    menuOffered = QtCore.Signal(QtCore.QPoint)    # the engine has a menu at a screen point: `offeredMenu`
+    commentCursorMoved = QtCore.Signal(int)    # the Comments add menu's pick moved the text cursor here
     library_switching = QtCore.Signal()    # the engine's: every window this pane opened closes
 
     pane = None    # the engine, built by `start`
@@ -239,6 +240,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self._grid_anchor = QtCore.QPersistentModelIndex()    # where a Shift click's span starts
         self._menu = None    # the open menu's engine, which runs its picked row
         self._after_menu = None    # what the open menu puts back once it has closed, picked or not
+        self._offer = None    # the engine's menu waiting for the QML to open it: (choice, then)
         self.tile = drawn_tile()
         self.table = amazetheme.drawn_list()
         tabs = amazetheme.drawn_tabs()
@@ -294,6 +296,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         pane.info.another.connect(self.infoAnother)
         pane.info.picture_changed.connect(self._show_info_picture)
         pane.comments.changed.connect(self._show_comments)
+        pane.comments.cursor_moved.connect(self.commentCursorMoved)
         self._use_comment_document()
         self._show_tabs()
         self._show_settings()
@@ -492,14 +495,11 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         if self._comment_editor:
             self._comment_editor[1].toggle(block)
 
-    @QtCore.Slot(result="QVariantList")
-    def commentAddRows(self) -> list:
-        return self.pane.comments.add_rows()
-
-    @QtCore.Slot(str, int, result=int)
-    def addToComment(self, key: str, position: int) -> int:
-        """The add menu's pick at the text cursor: the new cursor position, -1 for none."""
-        return self.pane.comments.add(key, position)
+    @QtCore.Slot(int, result="QVariantList")
+    def commentMenu(self, position: int) -> list:
+        """The Comments add menu's rows, adding at text cursor `position`; `pickMenu` runs the one picked."""
+        self._menu = self.pane.comments.add_menu(position, host=self)
+        return self._menu.rows[0].get("rows", [])
 
     def _show_progress(self, visible: bool) -> None:
         self.progressShown = bool(visible)
@@ -675,6 +675,12 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self._menu = self.pane.toolbar_menus.menu(name, host=self)
         return self._menu.rows[0].get("rows", [])
 
+    @QtCore.Slot(QtCore.QPointF, result=QtCore.QRectF)
+    def screenArea(self, at: QtCore.QPointF) -> QtCore.QRectF:
+        """The usable part of the screen under screen point `at`, as Qt fits a menu window into it."""
+        screen = QtGui.QGuiApplication.screenAt(at.toPoint()) or QtGui.QGuiApplication.primaryScreen()
+        return QtCore.QRectF(screen.availableGeometry())
+
     @QtCore.Slot(float, float, float, float)
     def menuOpened(self, x: float, y: float, width: float, height: float) -> None:
         """A menu is on screen: its place in the pane and its size, in the debug log."""
@@ -690,10 +696,17 @@ class PaneState(qmlviews.SharedState, asks.Asks):
 
     def ask_drop_choice(self, labels: list, then, at) -> None:
         """A menu at `at`, not waited on: once it closes, `then` gets the place picked, or None."""
-        choice = menus.Choice(labels)
-        menu = choice.menu(host=self)
-        self._menu, self._after_menu = menu, lambda: then(choice.place)
-        self.menuOffered.emit(menu.rows[0].get("rows", []), at)    # a menu that cannot open closes at once
+        self._offer = (menus.Choice(labels), then)
+        self.menuOffered.emit(at)
+
+    @QtCore.Slot(result="QVariantList")
+    def offeredMenu(self) -> list:
+        """The rows of the menu `menuOffered` announced, once any open menu has closed; [] for none."""
+        if self._offer is None:
+            return []
+        (choice, then), self._offer = self._offer, None
+        self._menu, self._after_menu = choice.menu(host=self), lambda: then(choice.place)
+        return self._menu.rows[0].get("rows", [])
 
     def ask_name(self, title: str, default: str, then) -> None:
         """The Name window, not modal: `then` gets the name, "" for a cleared field, None for Cancel."""

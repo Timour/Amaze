@@ -134,9 +134,9 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                                             {"key": "a1", "text": "Convert", "enabled": True, "glyph": "copy_simple",
                                              "rows": [{"key": "a1.0", "text": "Octane", "enabled": True}]},
                                             {"key": "a2", "text": "Redshift", "enabled": True, "art": art}]),
-                                        QtCore.Q_ARG("QVariant", None), QtCore.Q_ARG("QVariant", None))
+                                        QtCore.Q_ARG("QVariant", None), QtCore.Q_ARG("QVariant", QtCore.QPointF(100, 100)))
         menu = next(o for o in root.findChildren(QtCore.QObject) if "AmazeMenu" in o.metaObject().className())
-        self.addCleanup(QtCore.QMetaObject.invokeMethod, menu, "close")    # the menu destroys itself on close
+        self.addCleanup(QtCore.QMetaObject.invokeMethod, menu, "close")
         made = menu.findChildren(QtQuick.QQuickItem) + menu.property("contentItem").findChildren(QtQuick.QQuickItem)
         text_x = {item.property("text"): item.findChild(QtQuick.QQuickItem, "words").x() for item in made
                   if "MenuRow" in item.metaObject().className() and item.property("text") != "Octane"}

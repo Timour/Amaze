@@ -10,6 +10,7 @@ SidePane {
 
     drawn: SharedState.comments    // N01's figures and the Comments pane's colours
     header: SharedState.commentsHeader
+    signal menuAsked(var rows, Item under)    // the add menu's rows as a function, for the pane to open below it
 
     function moveTo(at) {    // the engine's answer: the text cursor's new place, -1 for none
         if (at < 0)
@@ -38,19 +39,14 @@ SidePane {
         layer.enabled: false
         tip: SharedState.tips.addToComment
         opens: "add"
-        onMenuAsked: {
-            add.menu = adder.createObject(root)
-            add.menu.showUnder(SharedState.commentAddRows(), add)
-        }
+        onMenuAsked: root.menuAsked(() => SharedState.commentMenu(edit.cursorPosition), add)
     }
 
-    Component {
-        id: adder
-        AmazeMenu {
-            onPicked: key => {
-                if (root.moveTo(SharedState.addToComment(key, edit.cursorPosition)))
-                    edit.forceActiveFocus()
-            }
+    Connections {    // the add menu's pick, run by the engine
+        target: SharedState
+        function onCommentCursorMoved(at) {
+            if (root.moveTo(at))
+                edit.forceActiveFocus()
         }
     }
 

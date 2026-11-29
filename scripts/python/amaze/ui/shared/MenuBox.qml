@@ -79,57 +79,55 @@ T.ComboBox {
                : root.hovered ? Theme.button : Theme.fieldButton
     }
 
-    popup: Popup {    // Houdini's Popup, which scales as Houdini's windows do
+    // the list in its own window, scaled once as the menus are: its window, its drawing and the area
+    // that takes clicks are one size ▸r/menu-scale2-live
+    popup: T.Popup {
         id: list
 
-        readonly property real row: root.menuRow.implicitHeight * list._scale
+        readonly property real uiScale: SharedState?.uiScale || 1.0    // as Houdini's Popup reads it
+        readonly property real row: root.menuRow.implicitHeight * list.uiScale
 
         y: root.height
         popupType: Platforms.comboBoxType
-        implicitWidth: root.width * list._scale
+        implicitWidth: root.width * list.uiScale
         // no taller than the menu's window, as Qt's own drop-downs ▸r/qml-combobox-menu-and-the-screen
         implicitHeight: Math.min(root.count, Math.floor(root.Window.height / list.row)) * list.row
         margins: 0
         padding: 0
 
         contentItem: Item {
-            ListView {
-                id: rows
+            Item {    // the rows and their bar in design px, drawn at the UI scale
+                width: list.width / list.uiScale
+                height: list.height / list.uiScale
+                scale: list.uiScale
+                transformOrigin: Item.TopLeft
 
-                width: list.width / list._scale - (bar.visible ? bar.width : 0)    // rows end at the bar
-                height: list.height / list._scale    // the size before the popup's own scale
-                clip: true
-                interactive: false    // no drag scrolling, as Houdini's lists
-                model: list.visible ? root.delegateModel : null    // rows exist while the list is open
-                currentIndex: root.highlightedIndex
-                highlightMoveDuration: 0
-                ScrollBar.vertical: ScrollBar {
-                    id: bar
+                ListView {
+                    id: rows
 
-                    parent: rows.parent    // beside the rows
-                    x: rows.width
-                    height: rows.height
-                    visible: size < 1.0    // as `ScrollArea` shows its bars, for a bar with no ScrollView
-                }
-                WheelScroll {
-                    view: rows
+                    width: parent.width - (bar.visible ? bar.width : 0)    // rows end at the bar
+                    height: parent.height
+                    clip: true
+                    interactive: false    // no drag scrolling, as Houdini's lists
+                    model: list.visible ? root.delegateModel : null    // rows exist while the list is open
+                    currentIndex: root.highlightedIndex
+                    highlightMoveDuration: 0
+                    ScrollBar.vertical: ScrollBar {
+                        id: bar
+
+                        parent: rows.parent    // beside the rows
+                        x: rows.width
+                        height: rows.height
+                        visible: size < 1.0    // as `ScrollArea` shows its bars, for a bar with no ScrollView
+                    }
+                    WheelScroll {
+                        view: rows
+                    }
                 }
             }
         }
-        background: Rectangle {    // as Houdini's ComboBox draws its list
-            width: list.width / list._scale
-            height: list.height / list._scale
-            radius: 4
-            color: Theme.menuSurface
-            border.color: Theme.divider
-
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: 1
-                radius: 3
-                color: "transparent"
-                border.color: Qt.alpha(Theme.dimFg, 0.5)
-            }
+        background: MenuSurface {    // as Houdini's ComboBox draws its list
+            uiScale: list.uiScale
         }
     }
 

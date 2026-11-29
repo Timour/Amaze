@@ -6,7 +6,8 @@ from PySide6 import QtCore
 
 from amaze import amazetheme, messages
 from amaze.core import debug, grid_columns, notes
-from amaze.pane import side_pane
+from amaze.pane import menus, side_pane
+from amaze.sections import base
 
 SAVE_DELAY_MS = 600       # a crash loses a sentence at most, and typing is not a write per key
 
@@ -14,6 +15,7 @@ ADD_ITEMS = (    # the add menu's rows, in order: (key, text, glyph); a new item
     ("todo", "Bullet point", "check_circle"),
     ("image", "Image", "image"),
 )
+ADD_ENTRY = base.MenuEntry("Add", handler="menu_add", needs="always", children="add_choices")    # its rows: ADD_ITEMS
 PICTURE_PATTERN = "*.png *.jpg *.jpeg *.gif *.bmp *.tif *.tiff"
 
 
@@ -26,6 +28,7 @@ class Comments(side_pane.SidePane):
     """The Comments pane's subject and its saves; the pane holds it as `comments`."""
 
     NOTHING = (amazetheme.COMMENT_DIM_NAME, amazetheme.COMMENT_DIM_TYPE, True)    # N01B's dimmed page
+    cursor_moved = QtCore.Signal(int)    # an add menu pick's new text cursor position, -1 for none
 
     def __init__(self, pane) -> None:
         super().__init__(pane)    # a library switch clears it: the typing is saved to its own library first
@@ -35,6 +38,7 @@ class Comments(side_pane.SidePane):
         self._library = ""    # the library the page was read from, and so the one its saves write to
         self._typed_in = None    # the library and user of the typing waiting to be saved
         self._loading = False
+        self._add_at = -1    # the text cursor position the open add menu adds at
         self._save_timer = QtCore.QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(SAVE_DELAY_MS)
@@ -124,10 +128,16 @@ class Comments(side_pane.SidePane):
         if row is not None and row.isValid():
             row.model().stored_changed([row.row()], [row.model().NotesRole])
 
-    def add_rows(self) -> list:
-        """The add menu's rows, as `pane.menus.Menu` gives a menu's rows."""
-        return [{"key": key, "text": text, "glyph": glyph, "enabled": not self.dimmed()}
-                for key, text, glyph in ADD_ITEMS]
+    def add_menu(self, position: int, host=None) -> menus.Menu:
+        """The engine's add menu at text cursor `position`; its one row holds the items' rows."""
+        self._add_at = position
+        return menus.Menu(self, (ADD_ENTRY,), [], None, host=host)
+
+    def add_choices(self, indexes, current) -> list:
+        return [(text, key, base.Glyph(glyph), not self.dimmed()) for key, text, glyph in ADD_ITEMS]
+
+    def menu_add(self, indexes, current, key) -> None:
+        self.cursor_moved.emit(self.add(key, self._add_at))
 
     def add(self, key: str, position: int) -> int:
         """Run the add menu's row `key` at cursor `position`; the new cursor position, -1 for none."""
