@@ -12,7 +12,7 @@ import time
 from PySide6 import QtCore
 
 from amaze.core import conversion, debug, geo_library, scene_files, workers
-from amaze.helpers import hostos
+from amaze.helpers import hostos, wording
 
 KIND_IMAGE = "image"
 KIND_GEOMETRY = "geometry"
@@ -51,18 +51,6 @@ class Subject:
     request: Request | None = None
 
 
-def size_text(byte_count: int) -> str:
-    """A size as the pane writes it: "512 B", "840 KB", "12.4 MB", "1.3 GB"."""
-    count = max(int(byte_count), 0)
-    if count < 1024:
-        return "%d B" % count
-    if count < 1024 * 1024:
-        return "%d KB" % round(count / 1024)
-    if count < 1024 ** 3:
-        return "%.1f MB" % (count / 1024 ** 2)
-    return "%.1f GB" % (count / 1024 ** 3)
-
-
 def date_text(timestamp: float) -> str:
     """A time as the pane writes it, local time: "2021-08-10"."""
     return time.strftime("%Y-%m-%d", time.localtime(timestamp))
@@ -98,7 +86,7 @@ def file_rows(path: str) -> tuple:
         if created:
             before.append(("Created", date_text(created)))
         before.append(("Modified", date_text(info.st_mtime)))
-        before.append(("Size", size_text(info.st_size)))
+        before.append(("Size", wording.byte_size(info.st_size)))
     if ending:
         before.append(("Format", format_text(path)))
     return tuple(before), (("Folder", os.path.dirname(path)),)
@@ -381,7 +369,7 @@ def size_rows(paths, cancelled=None) -> list:
             seen = True
         except (OSError, ValueError):    # a missing file adds nothing; ValueError: a NUL in the path
             pass
-    return [("Size", size_text(total))] if seen else []
+    return [("Size", wording.byte_size(total))] if seen else []
 
 
 def _read_one(program: str, args: list, parse, hfs: str, cancelled) -> list:

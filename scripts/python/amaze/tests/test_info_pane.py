@@ -22,6 +22,7 @@ import OpenImageIO as oiio  # noqa: E402
 
 from amaze.core import code_library, conversion, cop_library, file_info, gradient_library  # noqa: E402
 from amaze.core import image_preview, library, library_files, material, texstore, versions  # noqa: E402
+from amaze.helpers import wording  # noqa: E402
 from amaze.sections import code as code_section, color as color_section  # noqa: E402
 from amaze.sections import material as material_section, node as node_section  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
@@ -245,7 +246,7 @@ class FactsTest(_Info):
             whole = sum(len(data) for data in every_file(folder).values())
             row = model_of.find_asset_row_by_id(mat_id) if model_of is model else node_row
             with self.subTest(section=model_of.DB_FILENAME):
-                self.assertIn(("Size", file_info.size_text(whole)),
+                self.assertIn(("Size", wording.byte_size(whole)),
                               chosen.info_subject(chosen.index(row)).before)
 
     def test_in22_a_material_shows_its_textures_and_the_largest(self):
@@ -299,12 +300,12 @@ class FactsTest(_Info):
                          palette.info_subject(palette.index(row)).before[1:])
 
     def test_in25_a_file_shows_its_name_dates_size_format_and_folder(self):
-        path = put(self.dir, "cache.bgeo.sc", b"g" * 2048)
+        path = put(self.dir, "cache.bgeo.sc", b"g" * 1536)
         before, after = file_info.file_rows(path)
         dated = [("Created", datetime.date.today().isoformat())] if hasattr(os.stat(path),
                                                                          "st_birthtime") else []
         self.assertEqual([("Name", "cache")] + dated + [
-            ("Modified", datetime.date.today().isoformat()), ("Size", "2 KB"),
+            ("Modified", datetime.date.today().isoformat()), ("Size", "1.5 KB"),
             ("Format", "BGEO.SC")], list(before))
         self.assertEqual((("Folder", self.dir),), after)
         self.assertEqual(((("Name", "gone"), ("Format", "PNG")), (("Folder", self.dir),)),
@@ -340,7 +341,7 @@ class FactsTest(_Info):
         self.assertEqual(("2 items selected", (("Items", "2"),)), (subject.name, subject.before))
         whole = sum(len(data) for mat_id in (METAL, BRICKS)
                     for data in every_file(self.folder_of(model, mat_id)).values())
-        self.assertEqual([("Size", file_info.size_text(whole))], file_info.read(subject.request))
+        self.assertEqual([("Size", wording.byte_size(whole))], file_info.read(subject.request))
 
 
 class PictureTest(_Info):
