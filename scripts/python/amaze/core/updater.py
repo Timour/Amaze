@@ -364,6 +364,19 @@ def install(found, into: str = "") -> None:
             shutil.rmtree(workspace, ignore_errors=True)
 
 
+def try_install(found) -> tuple:
+    """Install `found`: (True, the installed sentence), or (False, why it was not installed)."""
+    from amaze import messages
+    try:
+        install(found)
+    except OSError as exc:
+        return False, str(exc)    # the updater's own complete message
+    except Exception as exc:                                  # noqa: BLE001
+        debug.exception("update install", exc)
+        return False, messages.UPDATE_FAILED_UNEXPECTED % exc
+    return True, messages.UPDATE_INSTALLED % found.version
+
+
 def apply_update(staged: str, install: str, disk=None) -> None:
     """Put `staged`, with every add-on, where `install` is; the old one goes once the new one is in."""
     from amaze.core import guard

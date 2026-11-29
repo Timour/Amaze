@@ -924,15 +924,9 @@ class AmazePrefsState(mainprefs.PrefsState):
             return
         self._show_busy("Installing...")
         try:
-            updater.install(found)    # the SAME call the shelf tool makes
-        except OSError as exc:
-            self.versionLine = str(exc)    # the updater's own complete message
-        except Exception as exc:                              # noqa: BLE001
-            debug.exception("update install", exc)
-            self.versionLine = messages.UPDATE_FAILED_UNEXPECTED % exc
-        else:
-            self._last_update = None    # the offer is used: the next press queries the feed again
-            self.versionLine = messages.UPDATE_INSTALLED % found.version
+            ok, self.versionLine = updater.try_install(found)    # the SAME call the shelf tool makes
+            if ok:
+                self._last_update = None    # the offer is used: the next press queries the feed again
         finally:
             self._show_update_offer()
 

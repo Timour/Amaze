@@ -3,25 +3,15 @@
 import hou
 
 from amaze import messages
-from amaze.core import debug, updater
+from amaze.core import updater
 
 
 def install_and_report(found) -> bool:
     """Install `found` and show the result in a message; True once it is installed."""
-    try:
-        updater.install(found)
-    except OSError as exc:
-        hou.ui.displayMessage(str(exc),
-                              title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)    # already a complete message
-        return False
-    except Exception as exc:                                  # noqa: BLE001
-        debug.exception("update install", exc)
-        hou.ui.displayMessage(messages.UPDATE_FAILED_UNEXPECTED % exc,
-                              title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
-        return False
-    hou.ui.displayMessage(messages.UPDATE_INSTALLED % found.version,
-                          title=messages.TITLE_AMAZE, severity=hou.severityType.Message)
-    return True
+    ok, sentence = updater.try_install(found)
+    hou.ui.displayMessage(sentence, title=messages.TITLE_AMAZE,
+                          severity=hou.severityType.Message if ok else hou.severityType.Warning)
+    return ok
 
 
 def confirmed(found, library_dir: str) -> bool:
