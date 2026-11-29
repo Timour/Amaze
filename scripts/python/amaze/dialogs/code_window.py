@@ -23,6 +23,7 @@ class CodeState(dialog_window.DialogState):
     highlighter: str = ""    # Houdini's colours for the language the snippet opened with
     codeGround: str = ""    # Houdini's own code field ground, "" where no Houdini window gives one
     nameTip: str = tooltips.SAVE_NAME
+    words: dict = dialog_window.FORM_WORDS
     applyText: str = amazetheme.BTN_APPLY
 
     def __init__(self, question, **kwargs) -> None:

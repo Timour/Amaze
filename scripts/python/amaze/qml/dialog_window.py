@@ -4,10 +4,14 @@ import math
 
 from PySide6 import QtCore, QtQml
 
+from amaze import amazetheme
 from amaze.core import debug
 from hutil.qt.common import qmlviews    # Houdini's own QML windows' base ▸r/qml-widget-blackout
 
 _open: dict = {}    # the one open window of each kind, by its class
+FORM_WORDS = {"section": amazetheme.LABEL_SECTION, "name": amazetheme.LABEL_NAME,    # AssetForm's labels
+              "category": amazetheme.LABEL_CATEGORY, "language": amazetheme.LABEL_LANGUAGE,
+              "tags": amazetheme.LABEL_TAGS}
 
 
 def menu_rows(choices, current: str) -> tuple:

@@ -48,11 +48,10 @@ class CustomizeState(dialog_window.DialogState):
         chosen.setParent(self)    # Qt deletes it with the window
         self._pictures = 0    # the previews shown, which gives each its own url
         self.drawn = amazetheme.drawn_customize(FRAME)
-        self.words = {"name": amazetheme.LABEL_NAME, "category": amazetheme.LABEL_CATEGORY,
-                      "tags": amazetheme.LABEL_TAGS, "image": amazetheme.LABEL_ICON,
-                      "light": amazetheme.LABEL_LIGHT_ICON, "colour": amazetheme.LABEL_CUSTOM_COLOR,
-                      "search": amazetheme.PLACEHOLDER_SEARCH_ICONS, "apply": amazetheme.BTN_APPLY,
-                      "accept": amazetheme.BTN_ACCEPT}
+        self.words = dict(dialog_window.FORM_WORDS, image=amazetheme.LABEL_ICON,
+                          light=amazetheme.LABEL_LIGHT_ICON, colour=amazetheme.LABEL_CUSTOM_COLOR,
+                          search=amazetheme.PLACEHOLDER_SEARCH_ICONS, apply=amazetheme.BTN_APPLY,
+                          accept=amazetheme.BTN_ACCEPT)
         self.tips = {"name": tooltips.CUSTOMIZE_TILE_NAME, "category": tooltips.CUSTOMIZE_CATEGORY,
                      "tags": chosen.tags_tip, "image": tooltips.CUSTOMIZE_ICON,
                      "light": tooltips.CUSTOMIZE_LIGHT_ICON, "colour": tooltips.CUSTOMIZE_CUSTOM_COLOR}

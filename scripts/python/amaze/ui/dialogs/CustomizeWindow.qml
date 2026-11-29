@@ -20,13 +20,8 @@ DialogRoot {
     marginTop: drawn.top
     rowsGap: drawn.button_gap
     marginBottom: drawn.bottom
-    answer: ({name: nameField.text, tags: tagsField.text, category: categoryBox.currentValue ?? ""})
+    answer: ({name: form.name.text, tags: form.tags.text, category: form.category.currentValue ?? ""})
 
-    component FieldLabel: Text {    // a field's label, at the right of the frame's label column
-        Layout.preferredWidth: Math.max(implicitWidth, root.drawn.label_width)
-        horizontalAlignment: Text.AlignRight
-        color: Theme.label
-    }
     component Swatch: ColorChip {    // Houdini's colour chip as a button, as its Preferences' colour rows
         id: swatch
 
@@ -57,60 +52,24 @@ DialogRoot {
         height: parent.height
         spacing: 0
 
-        GridLayout {    // Name, Category and Tags; a row the selection has no field for is left out
+        AssetForm {    // Name, Category and Tags; a row the selection has no field for is left out
+            id: form
             Layout.fillWidth: true
-            columns: 2
             columnSpacing: root.drawn.label_gap
             rowSpacing: root.drawn.row_gap
-
-            FieldLabel {
-                text: SharedState.words.name
-                visible: nameField.visible
-            }
-            TextField {
-                id: nameField
-                Layout.fillWidth: true
-                visible: SharedState.question.hasName
-                enabled: SharedState.question.nameEnabled    // off for several tiles
-                text: SharedState.question.name
-                ToolTip.text: SharedState.tips.name
-                ToolTip.visible: SharedState.tipsShown && hovered
-                ToolTip.delay: Config.toolTipDelay
-                onEntered: root.accept()
-                onCanceled: root.reject()    // Esc in Houdini's field
-            }
-            FieldLabel {
-                text: SharedState.words.category
-                visible: categoryBox.visible
-            }
-            MenuBox {
-                id: categoryBox
-                Layout.fillWidth: true
-                visible: SharedState.question.hasCategory
-                model: SharedState.categories
-                textRole: "text"
-                valueRole: "value"
-                currentIndex: SharedState.categoryRow
-                onEntered: root.accept()
-                ToolTip.text: SharedState.tips.category
-                ToolTip.visible: SharedState.tipsShown && hovered
-                ToolTip.delay: Config.toolTipDelay
-            }
-            FieldLabel {
-                text: SharedState.words.tags
-                visible: tagsField.visible
-            }
-            TextField {
-                id: tagsField
-                Layout.fillWidth: true
-                visible: SharedState.question.hasTags
-                text: SharedState.question.tags
-                ToolTip.text: SharedState.tips.tags
-                ToolTip.visible: SharedState.tipsShown && hovered
-                ToolTip.delay: Config.toolTipDelay
-                onEntered: root.accept()
-                onCanceled: root.reject()
-            }
+            labelWidth: root.drawn.label_width    // the frame's label column
+            tips: SharedState.tips
+            name.visible: SharedState.question.hasName
+            name.enabled: SharedState.question.nameEnabled    // off for several tiles
+            name.text: SharedState.question.name
+            category.visible: SharedState.question.hasCategory
+            category.model: SharedState.categories
+            category.currentIndex: SharedState.categoryRow
+            language.visible: false
+            tags.visible: SharedState.question.hasTags
+            tags.text: SharedState.question.tags
+            onEntered: root.accept()
+            onCanceled: root.reject()
         }
         Item {    // the picture, and beside it the Image menu and a custom icon's colours, where the frame draws each
             Layout.fillWidth: true
@@ -246,6 +205,6 @@ DialogRoot {
         }
     }
 
-    Component.onCompleted: (nameField.visible && nameField.enabled ? nameField
-                            : categoryBox.visible ? categoryBox : faceBox).forceActiveFocus()    // the first live row
+    Component.onCompleted: (form.name.visible && form.name.enabled ? form.name
+                            : form.category.visible ? form.category : faceBox).forceActiveFocus()    // the first live row
 }

@@ -102,6 +102,8 @@ LABEL_ICON = "Image"                # the D02 menu choosing the tile's face
 FACE_LABELS = ("Image", "Generic Icon", "Custom Icon")    # its items, in `tile_icons.FACES` order
 LABEL_LIGHT_ICON = "Light Icons"    # the D02 toggle that replaced the Lines dropdown: OFF = dark lines, ON = light
 LABEL_NAME = "Name"
+LABEL_SECTION = "Section"
+LABEL_LANGUAGE = "Language"
 PLACEHOLDER_SEARCH_ICONS = "Search"     # D02 drew the count in it; it does not any more
 LABEL_NOT_CONNECTED = "not connected"    # D15: a listed library whose folder cannot be reached
 LABEL_LIBRARY_FORMAT = "Current Library Format: %s"    # ▸ P01, beside Check

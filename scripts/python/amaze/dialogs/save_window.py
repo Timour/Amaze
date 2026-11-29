@@ -23,6 +23,7 @@ class SaveState(dialog_window.DialogState):
     languageRow: int = 0
     languageOn: bool = False    # the picked section stores a language
     nameTip: str = tooltips.SAVE_NAME
+    words: dict = dialog_window.FORM_WORDS
 
     def __init__(self, question, **kwargs) -> None:
         super().__init__(question={"name": question.name or "", "nameEnabled": bool(question.name_enabled)},
