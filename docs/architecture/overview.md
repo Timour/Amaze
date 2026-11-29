@@ -191,7 +191,7 @@ can be left undeclared.
 | `resolve` | DRAG, finds its own target | `(index)` |
 | `click_on_node` | CLICK, the SELECTION | `(index, node)` |
 | `click_resolve` | CLICK, finds its own target | `(index)` |
-| `holder_node_type` | — | name of the node type the `on_space` method CREATES, where that is a constant, so the drag preview draws its shape from the same declaration the creating method reads |
+| `holder_node_type` | `(index, dest)` | the node type the `on_space` method CREATES in `dest`, `""` for none; `base.holder_node_type` reads it for the drag preview and for the creating method alike |
 | `context` | — | the `childTypeCategory` a network must have to accept this drop; empty for any network |
 
 `base.MenuEntry`, one row of a menu table:

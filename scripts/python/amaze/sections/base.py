@@ -27,7 +27,7 @@ FilterEntry = collections.namedtuple(    # `id` is what the remembered choice sa
 
 DropRule = collections.namedtuple(
     "DropRule",
-    "on_node on_space resolve click_on_node click_resolve "
+    "on_node on_space resolve click_on_node click_resolve "    # holder_node_type: a handler, on_space's node type
     "holder_node_type context native_drag "    # native_drag: a handler; DragSession switches to Qt's drag by it
     "on_viewer",    # a handler for a release over a scene viewer; the drag highlights the object or prim
     defaults=(None, None, None, None, None, "", "", None, None),
@@ -107,8 +107,6 @@ class Section:
     DROP = None           # one DropRule, or None for a section that never drags
     DROP_BY_KIND: dict = {}  # File declares per row KIND; non-empty takes precedence over DROP
 
-    holder_node_type = ""     # the node type a drop on empty network space creates, when constant
-    holder_node_type_method = ""  # names a method instead, where it is not
     search_hint = ""      # per-ARCHETYPE: the archetype decides what is MATCHED
     FILTER_CHOICES: tuple = ()  # FilterEntry rows after the everything-entry
     ALL_ID = "All"        # the everything-entry's id
@@ -719,3 +717,10 @@ def drop_rule(section, pane, index):
 def drop_handler(section, name):
     """The bound method a DropRule names, always the section's own; an unknown name raises."""
     return getattr(section, name)
+
+
+def holder_node_type(section, index, dest) -> str:
+    """The node type the row's on_space drop creates in `dest`, by its rule's handler; "" for none."""
+    rule = drop_rule(section, section.pane, index)
+    name = rule.holder_node_type if rule is not None else ""
+    return drop_handler(section, name)(index, dest) if name else ""

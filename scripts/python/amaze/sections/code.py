@@ -40,9 +40,8 @@ class CodeSection(base.AssetSection):
 
     DROP = base.DropRule(on_node="drop_code_at_release",    # to the node under the cursor; on empty space a holder node is created
                     on_space="create_code_node_in",
-                    click_on_node="drop_code_at_release")
-
-    holder_node_type_method = "code_holder_node_type"    # per language AND per network kind, so a method returns it
+                    click_on_node="drop_code_at_release",
+                    holder_node_type="code_holder_node_type")    # per language AND per network kind
 
     CODE_HOLDER_NODE_TYPES = {    # the node type created per language and network kind; an absent pair creates nothing
         "vex": {"Sop": "attribwrangle", "Lop": "attribwrangle",
@@ -61,8 +60,9 @@ class CodeSection(base.AssetSection):
             return None, None
         return row, model.assets[row]
 
-    def _holder_node_type_for(self, asset, dest) -> str:
-        """The node type `asset` becomes in `dest`, or "" where that network kind has none."""
+    def code_holder_node_type(self, index, dest) -> str:
+        """The node type the snippet at `index` becomes in `dest`, or "" where that network has none."""
+        asset = self._code_asset(index)[1]
         if asset is None or dest is None:
             return ""
         language = str(getattr(asset, "renderer", "") or "").lower()
@@ -73,15 +73,11 @@ class CodeSection(base.AssetSection):
         return self.CODE_HOLDER_NODE_TYPES.get(language, {}).get(
             category.name() if category is not None else "", "")
 
-    def code_holder_node_type(self, index, dest) -> str:
-        """WHICH node type a snippet becomes in `dest`: the drag preview shows this type."""
-        return self._holder_node_type_for(self._code_asset(index)[1], dest)
-
     def create_code_node_in(self, index, dest, position=None) -> bool:
         """A holder node for the snippet in `dest`, where that network kind has one, loaded with it."""
         from amaze.helpers import helpers
         _row, asset = self._code_asset(index)
-        type_name = self._holder_node_type_for(asset, dest)
+        type_name = base.holder_node_type(self, index, dest)
         if not type_name:
             return False
         name = wording.sanitize_usd_path(str(getattr(asset, "name", "") or "")) or "snippet"

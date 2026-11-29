@@ -49,7 +49,8 @@ class GradientSection(base.AssetSection):
 
     DROP = base.DropRule(on_node="apply_gradient_to_node",  # to a node with a ramp; on empty space a MaterialX ramp node, where supported
                     on_space="create_gradient_node_in",
-                    click_on_node="apply_gradient_to_node")
+                    click_on_node="apply_gradient_to_node",
+                    holder_node_type="gradient_holder_node_type")
 
     def apply_gradient_to_node(self, index: QtCore.QModelIndex, node: hou.Node) -> bool:
         """Apply the dropped gradient to the node under the cursor; False with no colour ramp."""
@@ -74,19 +75,20 @@ class GradientSection(base.AssetSection):
             return helpers.data_to_ramp(ramp)
         return helpers.build_stepped_ramp([c["hex"] for c in entry["colors"]])
 
+    @staticmethod
+    def gradient_holder_node_type(index, dest) -> str:
+        """The node type a palette dropped on empty network space becomes: the MaterialX colour ramp."""
+        return "hmtlxrampc"
+
     def create_gradient_node_in(self, index, dest, position=None) -> bool:
         """Create a MtlX colour ramp node holding the palette's recorded ramp."""
+        from amaze.helpers import helpers
         entry = self._entry_at(index)
         if entry is None:
             return False
-        return self._create_gradient_holder_node(entry, dest, position=position)
-
-    def _create_gradient_holder_node(self, entry, dest, position=None) -> bool:
-        """Node creation shared by the drop (an index) and the click actions (an entry)."""
-        from amaze.helpers import helpers
         name = wording.sanitize_usd_path(str(entry.get("name") or "")) or "gradient"
         return self.pane.drop_placement.create_holder_node(
-            dest, "hmtlxrampc", name, position, helpers.find_color_ramp_parm,
+            dest, base.holder_node_type(self, index, dest), name, position, helpers.find_color_ramp_parm,
             self._entry_ramp(entry), "Amaze Create Gradient Node")
 
     def _copy_gradient_swatch(self, color: dict) -> None:
@@ -106,8 +108,6 @@ class GradientSection(base.AssetSection):
         ui = getattr(hou, "ui", None)
         if ui is not None:
             ui.setStatusMessage(messages.STATUS_COLOR_COPIED % (hex_code, color.get("name", "")))
-
-    holder_node_type = "hmtlxrampc"  # the MaterialX colour ramp
 
     def accepts_category_drop(self, index, name: str) -> bool:
         return name in dict(self.pane.gradient_model.user_categories())    # no synthetic row

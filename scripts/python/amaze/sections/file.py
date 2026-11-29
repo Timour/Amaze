@@ -514,7 +514,7 @@ class FileSection(FolderSection):
             on_node="drop_file_path_on_node",
             on_space="create_image_node_in",
             click_on_node="drop_file_path_on_node",
-            holder_node_type="mtlximage",  # the drag preview shows THIS node type
+            holder_node_type="image_holder_node_type",    # the drag preview and the creation read it
             native_drag="file_path_drag"),
         locations.KIND_GEO: base.DropRule(
             on_node="drop_file_path_on_node",
@@ -620,6 +620,11 @@ class FileSection(FolderSection):
         mime_data.setText(self.pane.drop_placement.scene_path(path))
         return mime_data, QtCore.Qt.DropAction.CopyAction
 
+    @staticmethod
+    def image_holder_node_type(index, dest) -> str:
+        """The node type an image dropped on empty network space becomes."""
+        return "mtlximage"
+
     def create_image_node_in(self, index, dest, position=None) -> bool:
         """Create a mtlximage node set to the file's path, where the network can contain one."""
         from amaze.helpers import helpers
@@ -629,7 +634,7 @@ class FileSection(FolderSection):
             return False
         name = wording.sanitize_usd_path(os.path.splitext(os.path.basename(path))[0]) or "image"
         return pane.drop_placement.create_holder_node(
-            dest, "mtlximage", name, position, helpers.find_file_parm,
+            dest, base.holder_node_type(self, index, dest), name, position, helpers.find_file_parm,
             pane.drop_placement.scene_path(path), "Amaze Create Image Node")
 
     def click_copy_path(self, index) -> bool:

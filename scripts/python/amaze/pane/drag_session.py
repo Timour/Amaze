@@ -136,18 +136,12 @@ class DragSession:
         drag.setPixmap(self.marks.tag_picture(row.data(QtCore.Qt.ItemDataRole.DisplayRole) or ""))
         drag.exec(action)
 
-    def _preview_node_type(self, rule, dest, row) -> str:
+    def _preview_node_type(self, dest, row) -> str:
         """The node type an on_space drop would create in `dest`; `""` is none: a plain box."""
-        cls = sections.SECTION_INDEX.get(self.section)
-        name = rule.holder_node_type or getattr(cls, "holder_node_type", "")
-        handler = getattr(cls, "holder_node_type_method", "")
-        if not name and handler and row is not None:
-            try:
-                live = self.pane.sections.get(self.section)
-                name = section_base.drop_handler(live, handler)(row, dest)
-            except (AttributeError, hou.OperationFailed):
-                name = ""
-        return name or ""
+        try:
+            return section_base.holder_node_type(self.pane.sections.get(self.section), row, dest) or ""
+        except (AttributeError, hou.OperationFailed):
+            return ""
 
     def _update_viewer_hover(self, pane_tab, pane_type) -> None:
         """Per move, over a scene viewer, for a row whose rule takes a viewer: what it would drop on."""
@@ -181,7 +175,7 @@ class DragSession:
                 if not blocked:
                     if rule.on_space or rule.resolve:
                         target = dragengine.wire_under_cursor(pane_tab, spot)
-                    type_name = self._preview_node_type(rule, pane_tab.pwd(), row)
+                    type_name = self._preview_node_type(pane_tab.pwd(), row)
                 dragengine.set_ghost_tick_results(blocked, target, type_name)
                 dragengine.wire_highlight(pane_tab, target)
             blocked, target, type_name = dragengine.ghost_tick_results()
