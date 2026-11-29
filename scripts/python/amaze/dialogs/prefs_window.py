@@ -499,28 +499,14 @@ class AmazePrefsState(mainprefs.PrefsState):
                 if users.name_taken(self._prefs, name, library=folder if switching else ""):
                     self._show_name_taken(name)
                 return False
-        if switching and not self._switch_library(folder, uid):
+        if switching and (self._pane is None or not self._pane.library.switch_to(
+                folder, "" if uid.startswith(NEW_USER) else uid)):    # a user not made yet: none set
             return False
         library_db.flush()    # pending changes are saved as the user who made them
         users.set_current_user(self._prefs, uid)
         debug.event("prefs", "library and user applied", library=self._prefs.dir, user=uid)
         self._added = [known for known in self._added if not _same_folder(known, folder)]
         return True
-
-    def _switch_library(self, folder: str, uid: str) -> bool:
-        """Open `folder` with the picked user; both are put back when it does not open."""
-        before, before_dir = str(self._prefs.library_user or ""), self._prefs.dir
-        library_db.flush()    # the open library's pending changes, saved as the user who made them
-        if not uid.startswith(NEW_USER):
-            self._prefs.library_user = uid    # before the models switch, so they read this user's favourites
-        self._prefs.dir = folder
-        self._prefs.save()    # the models' switch re-reads settings.json
-        opened = self._pane is None or self._pane.library.open_library()
-        if not opened:    # with no library open the pane has nothing to put back
-            self._prefs.library_user = before
-            self._prefs.dir = before_dir
-            self._prefs.save()
-        return opened
 
     def _drop_library_pick(self) -> None:
         """The Active Library and Active User rows back to the open library, outside the undo steps."""

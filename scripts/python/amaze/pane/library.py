@@ -154,6 +154,21 @@ class Library(QtCore.QObject):
             return False
         return not library_actions.index_unreadable(folder) or self._repaired(folder)
 
+    def switch_to(self, folder: str, user: str = "") -> bool:
+        """Open `folder` as `user`, "" for this computer's; both are put back when it does not open."""
+        prefs = self.pane.prefs
+        before = (prefs.dir, str(prefs.library_user or ""))
+        library_db.flush()    # the open library's pending changes, saved as the user who made them
+        if user:
+            prefs.library_user = user    # before the models switch, so they read this user's favourites
+        prefs.dir = folder
+        prefs.save()    # the models' switch re-reads settings.json
+        if self.open_library():
+            return True
+        prefs.dir, prefs.library_user = before    # with no library open, `_stay_closed` put nothing back
+        prefs.save()
+        return False
+
     def open_library(self) -> bool:
         """Every library opening runs these steps in this order; False when it stays closed."""
         prefs = self.pane.prefs
