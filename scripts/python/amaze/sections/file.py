@@ -264,11 +264,6 @@ class FolderSection(base.Section):
         if folders is not None:
             folders.refresh_counts()
 
-    def toggle_favourite(self, indexes) -> None:
-        files, rows = self._model_and_rows(indexes)    # the model resolves each row to its path key
-        if files is not None:
-            files.toggle_favs(rows)
-
     takes_file_drops = True    # ▸r/cross-volume-move
     _last_move = ()    # (source, destination) per file of the last move, until it is undone
 

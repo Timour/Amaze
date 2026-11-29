@@ -398,7 +398,10 @@ class Section:
         """A sidebar colour changed: repaint the tiles that show it. Default: nothing."""
 
     def toggle_favourite(self, indexes) -> None:
-        """Toggle the favourite on each row in `indexes` (this section's proxy). Base: nothing."""
+        """Toggle the favourite on each row in `indexes` (this section's proxy), by its tile model."""
+        model, rows = self._model_and_rows(indexes)    # the model resolves each row to its key
+        if model is not None:
+            model.toggle_favs(rows)
 
     offers_preview_update = False  # False where a preview is DERIVED, not rendered
 
@@ -628,11 +631,6 @@ class AssetSection(Section):
             selection=self._p(self.selection_attr),
             categories=category,
         )
-
-    def toggle_favourite(self, indexes) -> None:
-        model, rows = self._model_and_rows(indexes)
-        if model is not None:
-            model.toggle_favs(rows)
 
     deletes_rows = True
 
