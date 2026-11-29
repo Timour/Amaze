@@ -186,7 +186,8 @@ def host_checks(code) -> list:
             if not isinstance(node, ast.Attribute):
                 continue
             owner = node.value.id if isinstance(node.value, ast.Name) else ""
-            if node.attr == "applicationVersion" and path != "helpers/hostver.py":
+            if node.attr in ("applicationVersion", "applicationVersionString") \
+                    and path != "helpers/hostver.py":
                 found.append("%s:%d reads the Houdini version" % (path, node.lineno))
             elif (owner, node.attr) in (("sys", "platform"), ("platform", "system")) \
                     and path != "helpers/hostos.py":

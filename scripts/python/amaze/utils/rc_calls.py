@@ -8,7 +8,7 @@ from PySide6 import QtGui
 from amaze import branding
 from amaze import messages
 from amaze.core import debug
-from amaze.helpers import helpers
+from amaze.helpers import helpers, hostver
 
 
 class HoudiniUI:
@@ -38,12 +38,12 @@ class HoudiniUI:
 
     @staticmethod
     def houdini_version() -> str:
-        return hou.applicationVersionString()
+        return hostver.houdini_version_string()
 
     @staticmethod
     def describe(info: dict) -> None:
         """The session header's Houdini, UI scales and renderer plugins, filled into `info`."""
-        info["houdini"] = hou.applicationVersionString()
+        info["houdini"] = hostver.houdini_version_string()
         info["product"] = hou.applicationName()
         try:
             info["ui_scale"] = float(getattr(hou, "ui", None).globalScaleFactor())

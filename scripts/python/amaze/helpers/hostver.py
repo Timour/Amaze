@@ -109,6 +109,11 @@ def houdini_version():
         return ()
 
 
+def houdini_version_string() -> str:
+    """Houdini's version as Houdini writes it, such as 22.0.508."""
+    return hou.applicationVersionString()
+
+
 def has_new_cops():
     """Whether this Houdini has the new COPs (copnet) with full OCIO."""
     return NEW_COPS.resolve(Env())

@@ -22,9 +22,9 @@ LIBRARY_POLICY_URL = "https://raw.githubusercontent.com/Timour/Amaze/%s/scripts/
 
 def bug_report_url() -> str:
     """The new-issue URL with this machine's three versions pre-filled in its `body` parameter."""
-    import hou
+    from amaze.helpers import hostver
     body = ("Amaze: %s\nHoudini: %s\nOS: %s\n\nWhat happened:\n"
-            % (branding.APP_VERSION, hou.applicationVersionString(),
+            % (branding.APP_VERSION, hostver.houdini_version_string(),
                platform.platform()))
     return NEW_ISSUE_URL + "?body=" + urllib.parse.quote(body, safe="")
 
