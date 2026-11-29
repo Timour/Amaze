@@ -104,6 +104,13 @@ fi
 # HOUDINI_USER_PREF_DIR is pointed at this run's folder, as it may name the user's.
 houdini_version="$(amaze_houdini_version "${HFS:-$(command -v hython || true)}")"
 user_prefs="$(amaze_houdini_user_prefs "$houdini_version")"
+if [ -n "$user_prefs" ] && amaze_is_windows; then user_prefs="$(cygpath -u "$user_prefs")"; fi
+# The user's houdini.env too, copied: Houdini reads it only from the preferences folder.
+if [ -n "$user_prefs" ] && [ -f "$user_prefs/houdini.env" ]; then
+    mkdir -p "$houdini_home/houdini$houdini_version"
+    cp "$user_prefs/houdini.env" "$houdini_home/houdini$houdini_version/houdini.env"
+    echo "suite: houdini.env read from $user_prefs"
+fi
 HOUDINI_USER_PREF_DIR="$houdini_home/houdini__HVER__"
 HOUDINI_TEMP_DIR="$houdini_home/temp"
 mkdir -p "$HOUDINI_TEMP_DIR"
