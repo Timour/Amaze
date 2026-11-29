@@ -2,23 +2,10 @@
 
 from PySide6 import QtCore
 
-from amaze import amazetheme
 from amaze.core import file_info, grid_columns, image_preview
+from amaze.pane import side_pane
 
 WIDER_READ_MS = 150    # a pane dragged wider reads its picture again this long after the last resize
-
-
-def subject_of(pane):
-    """What the info pane shows, or None: one selected row's, or several rows' together."""
-    context = pane.active_section()
-    if context is None or not context.takes_info:    # the context decides
-        return None
-    indexes = grid_columns.selected_rows(context.grid_selection_model())    # grid and list share it
-    if not indexes:
-        return None
-    if len(indexes) == 1:
-        return context.info_subject(indexes[0])
-    return context.info_subject_for(indexes)
 
 
 def picture_path(subject) -> str:
@@ -29,16 +16,14 @@ def picture_path(subject) -> str:
     return request.paths[0] if image_preview.can_read(request.paths[0]) else ""
 
 
-class Info(QtCore.QObject):
+class Info(side_pane.SidePane):
     """The info pane's subject, rows and picture, and their reads; the pane holds it as `info`."""
 
-    changed = QtCore.Signal()    # the header, the rows or the preview button changed
     another = QtCore.Signal()    # another selection is shown: its page starts at the top
     picture_changed = QtCore.Signal()    # `picture()` is another image, or None
 
     def __init__(self, pane, reader=None, pictures=None) -> None:
         super().__init__(pane)
-        self.pane = pane
         self._reader = reader if reader is not None else file_info.Reader(self)
         self._reader.ready.connect(self._on_ready)
         self._pictures = pictures if pictures is not None else image_preview.Reader(self)
@@ -47,27 +32,23 @@ class Info(QtCore.QObject):
         self._wider.setSingleShot(True)
         self._wider.setInterval(WIDER_READ_MS)
         self._wider.timeout.connect(self._ask_picture)
-        self._open = False    # the pane is shown: only then is a file read
         self._subject = None
-        self._header = (amazetheme.COMMENT_DIM_NAME, "", True)    # name, type, dimmed
         self._rows = ()
         self._picture_path = ""    # the image file the preview is for, "" for none
         self._picture = None
         self._width = 0    # the picture's room in screen pixels, 0 until the view gives it
-        self._followed = []    # the selections whose changes point the pane at the selection
-        pane.models_built.connect(self._follow_selections)
-        pane.context_shown.connect(self.refresh)
-        pane.library_switching.connect(self.clear)    # the switch selects nothing
 
-    def name(self) -> str:
-        return self._header[0]
-
-    def type(self) -> str:
-        return self._header[1]
-
-    def dimmed(self) -> bool:
-        """Nothing selected: the header's texts and icon are dimmed."""
-        return self._header[2]
+    def subject_of(self):
+        """What the info pane shows, or None: one selected row's, or several rows' together."""
+        context = self.pane.active_section()
+        if context is None or not context.takes_info:    # the context decides
+            return None
+        indexes = grid_columns.selected_rows(context.grid_selection_model())    # grid and list share it
+        if not indexes:
+            return None
+        if len(indexes) == 1:
+            return context.info_subject(indexes[0])
+        return context.info_subject_for(indexes)
 
     def rows(self) -> tuple:
         """The rows shown: the subject's before rows, a read's rows, then its after rows."""
@@ -94,33 +75,9 @@ class Info(QtCore.QObject):
         self.pane.prefs.info_preview_height = int(height)
         self.pane.prefs.save()
 
-    def is_open(self) -> bool:
-        return self._open
-
-    def set_open(self, on: bool) -> None:
-        """Opened, the pane is pointed at the selection; closed, every read stops."""
-        self._open = bool(on)
-        if self._open:
-            self.refresh()
-        else:
-            self.stop_reading()
-
-    def _follow_selections(self) -> None:
-        for section in self.pane.sections.values():
-            selection = section.grid_selection_model()
-            if selection is not None and selection not in self._followed:
-                self._followed.append(selection)
-                selection.selectionChanged.connect(self.refresh)
-
-    def refresh(self, *_args) -> None:
-        """Point the pane at the current selection; returns at once while it is closed."""
-        if not self._open:
-            return
-        subject = subject_of(self.pane)
-        if subject is None:
-            self.clear()
-        else:
-            self.set_subject(subject)
+    def closed(self) -> None:
+        """The pane was closed: every read stops."""
+        self.stop_reading()
 
     def set_subject(self, subject) -> None:
         """Show a `file_info.Subject`; its read is asked for only while the pane is open."""
@@ -195,7 +152,7 @@ class Info(QtCore.QObject):
     def clear(self) -> None:
         """Nothing selected: the dimmed header, no rows, and no read on its way."""
         self.stop_reading()
-        self._header = (amazetheme.COMMENT_DIM_NAME, "", True)
+        self._header = self.NOTHING
         self._rows = ()
         self.changed.emit()
 

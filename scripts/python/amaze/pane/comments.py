@@ -6,6 +6,7 @@ from PySide6 import QtCore
 
 from amaze import amazetheme, messages
 from amaze.core import debug, grid_columns, notes
+from amaze.pane import side_pane
 
 SAVE_DELAY_MS = 600       # a crash loses a sentence at most, and typing is not a write per key
 
@@ -16,58 +17,40 @@ ADD_ITEMS = (    # the add menu's rows, in order: (key, text, glyph); a new item
 PICTURE_PATTERN = "*.png *.jpg *.jpeg *.gif *.bmp *.tif *.tiff"
 
 
-def subject_of(pane):
-    """What the Comments pane shows, or None: the selected current row's, else the first selected."""
-    context = pane.active_section()
-    if context is None or not context.takes_comments:    # the context decides
-        return None
-    selection = context.grid_selection_model()    # grid and list share it, and its current row
-    index = grid_columns.selected_current_in(selection, selection)
-    return context.comment_subject(index) if index is not None else None
-
-
 def items_of(preferences, key: str) -> list:
     """The items of the comment `key` as the store holds them, each of a kind the editor shows."""
     return notes.normalise_items(notes.note_for(preferences, key).get("items"))
 
 
-class Comments(QtCore.QObject):
+class Comments(side_pane.SidePane):
     """The Comments pane's subject and its saves; the pane holds it as `comments`."""
 
-    changed = QtCore.Signal()    # the header changed: another subject, or nothing selected
+    NOTHING = (amazetheme.COMMENT_DIM_NAME, amazetheme.COMMENT_DIM_TYPE, True)    # N01B's dimmed page
 
     def __init__(self, pane) -> None:
-        super().__init__(pane)
-        self.pane = pane
+        super().__init__(pane)    # a library switch clears it: the typing is saved to its own library first
         self.document = None    # the shown view's `CommentDocument`
-        self._open = False    # the pane is shown: only then does it follow the selection
         self._key = None
         self._row = None    # the subject's row in its model, whose comment mark a save changes
         self._library = ""    # the library the page was read from, and so the one its saves write to
         self._typed_in = None    # the library and user of the typing waiting to be saved
         self._loading = False
-        self._header = (amazetheme.COMMENT_DIM_NAME, amazetheme.COMMENT_DIM_TYPE, True)    # name, type, dimmed
         self._save_timer = QtCore.QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(SAVE_DELAY_MS)
         self._save_timer.timeout.connect(self._save_now)
-        self._followed = []    # the selections whose changes point the pane at the selection
         app = QtCore.QCoreApplication.instance()
         if app is not None:    # Houdini quitting reaches no widget event of ours
             app.aboutToQuit.connect(self.flush)
-        pane.models_built.connect(self._follow_selections)
-        pane.context_shown.connect(self.refresh)
-        pane.library_switching.connect(self.clear)    # the typing is saved to its own library first
 
-    def name(self) -> str:
-        return self._header[0]
-
-    def type(self) -> str:
-        return self._header[1]
-
-    def dimmed(self) -> bool:
-        """Nothing selected: the header is dimmed and the page takes no typing."""
-        return self._header[2]
+    def subject_of(self):
+        """What the Comments pane shows, or None: the selected current row's, else the first selected."""
+        context = self.pane.active_section()
+        if context is None or not context.takes_comments:    # the context decides
+            return None
+        selection = context.grid_selection_model()    # grid and list share it, and its current row
+        index = grid_columns.selected_current_in(selection, selection)
+        return context.comment_subject(index) if index is not None else None
 
     def use_document(self, document) -> None:
         """The view's `CommentDocument`: the subject is loaded into it, and its edits are saved."""
@@ -75,33 +58,9 @@ class Comments(QtCore.QObject):
         document.document.contentsChanged.connect(self._edited)
         self._show()
 
-    def is_open(self) -> bool:
-        return self._open
-
-    def set_open(self, on: bool) -> None:
-        """Opened, the pane is pointed at the selection; closed, what was typed is saved at once."""
-        self._open = bool(on)
-        if self._open:
-            self.refresh()
-        else:
-            self.flush()
-
-    def _follow_selections(self) -> None:
-        for section in self.pane.sections.values():
-            selection = section.grid_selection_model()
-            if selection is not None and selection not in self._followed:
-                self._followed.append(selection)
-                selection.selectionChanged.connect(self.refresh)
-
-    def refresh(self, *_args) -> None:
-        """Point the pane at the current selection; returns at once while it is closed."""
-        if not self._open:
-            return
-        subject = subject_of(self.pane)
-        if subject is None:
-            self.clear()
-        else:
-            self.set_subject(subject)
+    def closed(self) -> None:
+        """The pane was closed: what was typed is saved at once."""
+        self.flush()
 
     def set_subject(self, subject) -> None:
         """Show a `sections.CommentSubject`, saving the previous one's typing first."""
@@ -120,7 +79,7 @@ class Comments(QtCore.QObject):
         """Nothing selected (N01B): the same page dimmed and empty, the typing saved first."""
         self.flush()
         self._key, self._library, self._row = None, "", None
-        self._header = (amazetheme.COMMENT_DIM_NAME, amazetheme.COMMENT_DIM_TYPE, True)
+        self._header = self.NOTHING
         self._show()
         self.changed.emit()
 

@@ -8,7 +8,8 @@ import "../shared"
 SidePane {
     id: root
 
-    readonly property var drawn: SharedState.comments    // N01's figures and the Comments pane's colours
+    drawn: SharedState.comments    // N01's figures and the Comments pane's colours
+    header: SharedState.commentsHeader
 
     function moveTo(at) {    // the engine's answer: the text cursor's new place, -1 for none
         if (at < 0)
@@ -21,14 +22,7 @@ SidePane {
     }
 
     color: root.drawn.page
-    band.drawn: root.drawn.band
-    band.color: root.drawn.ground
     band.icon: "icon_comments.svg"
-    band.iconColor: SharedState.commentsDimmed ? root.drawn.dim_icon : root.drawn.color
-    band.iconOpacity: SharedState.commentsDimmed ? root.drawn.dim_icon_opacity : 1
-    band.textOpacity: SharedState.commentsDimmed ? root.drawn.dim_text_opacity : 1
-    band.name: SharedState.commentsName
-    band.type: SharedState.commentsType
     buttons: ToolbarButton {    // the toolbar's own chip, shown while its menu is open
         id: add
         objectName: "commentsAdd"
@@ -37,9 +31,9 @@ SidePane {
         art: "icon_comments_add.svg"
         artSize: root.drawn.plus
         artAt: ({ x: root.drawn.plus_at, y: root.drawn.plus_at })
-        artColor: SharedState.commentsDimmed ? root.drawn.dim_add : "transparent"
+        artColor: root.dimmed ? root.drawn.dim_add : "transparent"
         hasMenu: true    // Houdini's own menu marker
-        enabled: !SharedState.commentsDimmed
+        enabled: !root.dimmed
         opacity: 1    // N01B dims the art alone
         layer.enabled: false
         tip: SharedState.tips.addToComment
@@ -80,8 +74,8 @@ SidePane {
                 padding: root.drawn.doc_margin
                 leftPadding: root.drawn.doc_margin    // pluto's is 2 more than its padding
                 color: root.drawn.text
-                enabled: !SharedState.commentsDimmed
-                placeholderText: SharedState.commentsDimmed ? "" : SharedState.words.writeComment
+                enabled: !root.dimmed
+                placeholderText: root.dimmed ? "" : SharedState.words.writeComment
                 Component.onCompleted: SharedState.useCommentEditor(edit)
                 Keys.onPressed: event => {    // the keys the engine owns; the rest are the editor's
                     if (event.matches(StandardKey.Paste))    // pasted text stays plain

@@ -5,6 +5,9 @@ import QtQuick.Layouts
 Rectangle {
     id: root
 
+    property var drawn: ({})    // the pane's figures and colours: its band, ground, colour and dimmed look
+    property var header: ({})    // the engine's header: name, type, dimmed
+    readonly property bool dimmed: root.header.dimmed    // nothing selected: the band is dimmed
     property alias band: band    // the header band: its icon, texts and figures
     property alias buttons: band.buttons    // the band's buttons
     default property alias content: body.data    // the body, filling the room under the band
@@ -17,6 +20,13 @@ Rectangle {
             id: band
             Layout.fillWidth: true
             Layout.preferredHeight: implicitHeight
+            drawn: root.drawn.band
+            color: root.drawn.ground
+            iconColor: root.dimmed ? root.drawn.dim_icon : root.drawn.color
+            iconOpacity: root.dimmed ? root.drawn.dim_icon_opacity : 1
+            textOpacity: root.dimmed ? root.drawn.dim_text_opacity : 1
+            name: root.header.name
+            type: root.header.type
         }
         Item {
             id: body

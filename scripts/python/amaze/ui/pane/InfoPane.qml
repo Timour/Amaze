@@ -9,17 +9,10 @@ import "../shared"
 SidePane {
     id: root
 
-    readonly property var drawn: SharedState.info    // N02's figures and the info pane's colours
-
+    drawn: SharedState.info    // N02's figures and the info pane's colours
+    header: SharedState.infoHeader
     color: Theme.viewSurface    // N02's page is its rows' own ground
-    band.drawn: root.drawn.band
-    band.color: root.drawn.ground
     band.icon: "icon_info.svg"
-    band.iconColor: SharedState.infoDimmed ? root.drawn.dim_icon : root.drawn.color
-    band.iconOpacity: SharedState.infoDimmed ? root.drawn.dim_icon_opacity : 1
-    band.textOpacity: SharedState.infoDimmed ? root.drawn.dim_text_opacity : 1
-    band.name: SharedState.infoName
-    band.type: SharedState.infoType
     buttons: ToolButton {    // only an image file has a picture to hide
         visible: SharedState.infoPreviewOffered
         Layout.alignment: Qt.AlignTop    // at N02's own top, which centring rounds away

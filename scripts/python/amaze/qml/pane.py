@@ -125,6 +125,14 @@ def drawn_tile() -> dict:
                 renderers=marks)
 
 
+def drawn_side_pane(drawn: dict, right_pad: str, **colours) -> dict:
+    """For `SidePane`: a side pane's figures and colours, its band's ending `right_pad` in."""
+    band = {key: drawn[key] for key in ("header", "pad", "gap", "icon")}
+    return dict(drawn, band=dict(band, right_pad=drawn[right_pad]), ground=amazetheme.SIDE_PANE_BAND_BG,
+                dim_icon=amazetheme.COMMENT_DIM_ICON_COLOR, dim_icon_opacity=amazetheme.COMMENT_DIM_ICON_OPACITY,
+                dim_text_opacity=amazetheme.COMMENT_DIM_TEXT_OPACITY, **colours)
+
+
 class PaneState(qmlviews.SharedState, asks.Asks):
     """The QML side of the pane's host: what the QML shows, fed by the engine, and the asks it answers."""
 
@@ -175,9 +183,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     sidePaneWidth: float = 0.0    # the Info and Comments panes' one width, in the pane's design px
     sidePaneLeast: float = amazetheme.SIDE_PANE_MIN_WIDTH
     infoShown: bool = False
-    infoName: str = ""
-    infoType: str = ""
-    infoDimmed: bool = True
+    infoHeader: dict = {"name": "", "type": "", "dimmed": True}    # the info engine's `header`
     infoRows: QtCore.QObject = None    # an `InfoRows`
     infoPreviewOffered: bool = False    # an image file: its picture can be hidden
     infoPreviewShown: bool = True
@@ -185,9 +191,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     infoPicture: str = ""    # the engine's picture as an `INFO_PICTURE` url, "" for none
     comments: dict = {}    # frame N01's figures and the Comments pane's colours
     commentsShown: bool = False
-    commentsName: str = ""    # its own subject: the selected current row, never several
-    commentsType: str = ""
-    commentsDimmed: bool = True
+    commentsHeader: dict = {"name": "", "type": "", "dimmed": True}    # the selected current row, never several
     commentGlyphs: list = []    # each to-do's glyph and click zone, in its document's px
 
     infoAnother = QtCore.Signal()    # another selection is shown: the info page starts at the top
@@ -252,22 +256,15 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.words = {"cancel": amazetheme.BTN_CANCEL, "search": "Search",
                       "writeComment": amazetheme.COMMENT_PLACEHOLDER}
         self.sidebar = amazetheme.drawn_sidebar()
-        band = dict(ground=amazetheme.SIDE_PANE_BAND_BG, dim_icon=amazetheme.COMMENT_DIM_ICON_COLOR,
-                    dim_icon_opacity=amazetheme.COMMENT_DIM_ICON_OPACITY,
-                    dim_text_opacity=amazetheme.COMMENT_DIM_TEXT_OPACITY)    # both side panes' header band
-        drawn = amazetheme.drawn_info()
-        self.info = dict(
-            drawn, band=dict({key: drawn[key] for key in ("header", "pad", "gap", "icon")},
-                             right_pad=drawn["preview_button_pad"]),
-            color=amazetheme.INFO_ICON_COLOR, least=amazetheme.INFO_PREVIEW_LEAST,
-            line=amazetheme.DRAG_LINE_COLOR, grab=amazetheme.DRAG_LINE_GRAB, **band)
-        drawn = amazetheme.drawn_comments()
-        self.comments = dict(
-            drawn, band=dict({key: drawn[key] for key in ("header", "pad", "gap", "icon")},
-                             right_pad=drawn["chip_pad"]),
-            color=amazetheme.COMMENT_ICON_COLOR, page=amazetheme.COMMENT_PAGE_BG,
-            text=amazetheme.COMMENT_TEXT_COLOR, open=amazetheme.COMMENT_OPEN_COLOR,
-            done=amazetheme.COMMENT_DONE_COLOR, dim_add=amazetheme.COMMENT_DIM_ADD_COLOR, **band)
+        self.info = drawn_side_pane(
+            amazetheme.drawn_info(), "preview_button_pad", color=amazetheme.INFO_ICON_COLOR,
+            least=amazetheme.INFO_PREVIEW_LEAST, line=amazetheme.DRAG_LINE_COLOR,
+            grab=amazetheme.DRAG_LINE_GRAB)
+        self.comments = drawn_side_pane(
+            amazetheme.drawn_comments(), "chip_pad", color=amazetheme.COMMENT_ICON_COLOR,
+            page=amazetheme.COMMENT_PAGE_BG, text=amazetheme.COMMENT_TEXT_COLOR,
+            open=amazetheme.COMMENT_OPEN_COLOR, done=amazetheme.COMMENT_DONE_COLOR,
+            dim_add=amazetheme.COMMENT_DIM_ADD_COLOR)
         self.infoRows = InfoRows(self)
         self._on_screen = False    # the view is shown: only then are the side panes open
         self._pictures = 0    # the info pictures shown, which gives each its own url
@@ -426,7 +423,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     def _show_info(self) -> None:
         """The info engine's header, rows and preview button."""
         info = self.pane.info
-        self.infoName, self.infoType, self.infoDimmed = info.name(), info.type(), info.dimmed()
+        self.infoHeader = info.header()
         self.infoPreviewOffered, self.infoPreviewShown = info.preview_offered(), info.preview_shown()
         rows = [{"label": str(label), "value": str(value)} for label, value in info.rows()]
         if rows != self.infoRows.rows:
@@ -449,9 +446,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
 
     def _show_comments(self) -> None:
         """The Comments engine's header."""
-        comments = self.pane.comments
-        self.commentsName, self.commentsType = comments.name(), comments.type()
-        self.commentsDimmed = comments.dimmed()
+        self.commentsHeader = self.pane.comments.header()
 
     def _show_glyphs(self, *_args) -> None:
         """Each to-do's glyph where its block is laid out now; the QML redraws only on a change."""
