@@ -6,6 +6,7 @@ from PySide6 import QtCore, QtSvg
 
 import amaze
 from amaze import amazetheme
+from amaze.core import debug
 from amaze.pane import asks
 from amaze.sections import base
 
@@ -80,6 +81,7 @@ class Menu:
         self._current = QtCore.QPersistentModelIndex(current) if current is not None else None
         self.runs = {}    # row key: (handler, payload)
         self.rows = self._rows(entries, indexes, current, "")
+        debug.ledger("menu", "rows built", section=type(context).__name__, rows=len(self.rows))
 
     def _rows(self, entries, indexes, current, prefix) -> list:
         """The table's rows as dicts: key, text, enabled, and separator, checked, rows, glyph or chip."""

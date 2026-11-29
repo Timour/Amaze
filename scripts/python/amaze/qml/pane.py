@@ -663,6 +663,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     @debug.guarded("PaneState.menuClosed")
     def menuClosed(self) -> None:
         """The open menu closed, after its pick if any: what it moved is put back."""
+        debug.ledger("menu", "closed")
         after, self._after_menu = self._after_menu, None
         self._menu = None
         if after is not None:
@@ -674,9 +675,15 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self._menu = self.pane.toolbar_menus.menu(name, host=self)
         return self._menu.rows[0].get("rows", [])
 
+    @QtCore.Slot(float, float, float, float)
+    def menuOpened(self, x: float, y: float, width: float, height: float) -> None:
+        """A menu is on screen: its place in the pane and its size, in the debug log."""
+        debug.ledger("menu", "opened", x=round(x), y=round(y), width=round(width), height=round(height))
+
     @QtCore.Slot(str)
     def pickMenu(self, key: str) -> None:
         """The picked row of the open menu: the engine runs it on the rows still there."""
+        debug.ledger("menu", "picked", key=key)
         menu, self._menu = self._menu, None
         if menu is not None:
             menu.run(key)
@@ -955,6 +962,7 @@ class PaneView(qmlviews.BaseQmlWidget):
 
     def _context_menu(self, at) -> None:
         """The pane's menu for whatever is under `at`, as the QML finds it."""
+        debug.ledger("menu", "right-click", x=at.x(), y=at.y())
         QtCore.QMetaObject.invokeMethod(self.rootObject(), "menuAt", QtCore.Qt.ConnectionType.DirectConnection,
                                         QtCore.Q_ARG("QVariant", at.x()), QtCore.Q_ARG("QVariant", at.y()))
 

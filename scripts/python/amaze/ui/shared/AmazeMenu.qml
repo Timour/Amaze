@@ -66,6 +66,8 @@ Menu {
         root.layOut(menu)
     }
 
+    onOpened: SharedState.menuOpened(root.x, root.y, root.width, root.height)    // the debug log's record
+
     onClosed: {    // the row runs after the menu is gone, so a window it opens is not under a closing menu
         if (root.chosen !== "")
             root.picked(root.chosen)
