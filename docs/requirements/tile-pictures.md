@@ -35,3 +35,4 @@ levels and the rules for tests are in the [README](README.md).
 - TP-29 Wrong output: A file's generated preview (geometry, image) is kept in the user's cache, never in the library; a file that cannot be read is not tried again until it changes or the user asks Render Image.
 - TP-30 Wrong output: A colour's picture runs top to bottom, the first colour at the top, for every interpolation.
 - TP-31 Wrong output: A geometry file's picture shows the whole geometry in the middle of the picture, filling it but for a narrow margin.
+- TP-32 Wrong output: No render shares Redshift's cache and log folder with the open Houdini: every husk, whatever its renderer, keeps them in Amaze's own folder.

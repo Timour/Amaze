@@ -773,6 +773,13 @@ class PicturesTest(_Library):
         self.assertTrue(abs(middle[0] - 47.5) <= 2 and abs(middle[1] - 47.5) <= 2 and span >= 80,
                         "the cube sits at %s, %d pixels across, in a 96 pixel picture" % (middle, span))
 
+    def test_tp32_no_husk_shares_redshifts_folder_with_the_open_houdini(self):
+        for renderer in ("Karma", "Octane", "Redshift"):
+            job = husk_job.HuskJob(dict(batch(), renderer=renderer), self.dir, [])
+            with mock.patch.dict(os.environ, {"REDSHIFT_LOCALDATAPATH": self.dir}):    # the open Houdini's
+                self.assertEqual(husk_job.local_data_path("Redshift"),
+                                 job.environment().get("REDSHIFT_LOCALDATAPATH"), renderer)
+
 
 if __name__ == "__main__":
     unittest.main()

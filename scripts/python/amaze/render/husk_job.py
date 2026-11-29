@@ -17,7 +17,7 @@ DELEGATES ={"Karma": "BRAY_HdKarma", "Octane": "HdOctaneRendererPlugin",
 RESTART_EVERY = {"Octane": 1}    # Octane keeps frame 1's material unless restarted
 KILL_AFTER = 5.0    # seconds a husk may outlive its terminate ▸r/redshift-thumbnail-paths
 STALL_SECONDS = 600    # silent this long, a husk is killed; finished tiles are kept ▸r/redshift-thumbnail-stall
-LOCAL_DATA = {"Redshift": "REDSHIFT_LOCALDATAPATH"}    # a renderer whose husk keeps its own cache and log
+LOCAL_DATA = {"Redshift": "REDSHIFT_LOCALDATAPATH"}    # a renderer's cache and log, Amaze's own in every husk
 PROGRESS = "ALF_PROGRESS"
 DONE = "AMAZE_FRAME_DONE"
 LOG = "husk.log"    # husk's output: whole once husk exits, whatever its children hold open
@@ -103,9 +103,8 @@ class HuskJob(QtCore.QObject):
         """Houdini's own, read live as its USD Render ROP passes it ▸r/husk-foreign-shader-plugins"""
         live = QtCore.QProcessEnvironment.systemEnvironment()    # os.environ misses what Houdini set later
         env = {key: live.value(key) for key in live.keys()}
-        variable = LOCAL_DATA.get(self.renderer)
-        if variable:
-            env[variable] = local_data_path(self.renderer)    # separate from the session's own
+        for renderer, variable in LOCAL_DATA.items():    # its plugin starts in every husk ▸r/render-in-session
+            env[variable] = local_data_path(renderer)    # separate from the session's own
         return env
 
     def _write_scripts(self) -> None:
