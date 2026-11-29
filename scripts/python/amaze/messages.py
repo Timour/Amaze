@@ -377,6 +377,10 @@ TITLE_IMPORT_PACKAGE = 'Import Amaze Package'
 TITLE_EXPORT_PACKAGE = 'Export Amaze Package'
 TITLE_IMPORT_GALLERY = 'Import Gallery (.gal)'
 
+DELETE_ONE = 'Delete %s? %s deleted permanently. %s not affected.'    # a section's DeleteWords fill it
+DELETE_MANY = 'Delete %d %s? %s deleted permanently. %s not affected.'
+DELETE_ROW_NAMED = '"%s"'    # the row a delete prompt names
+
 STATUS_LINE = 'Amaze: %s'    # every status line names its sender
 STATUS_GENERATED = 'Amaze: generated %s in %s'
 STATUS_BUILT_IN = 'Amaze: %s in %s'

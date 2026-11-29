@@ -12,15 +12,9 @@ from amaze.sections import base
 
 
 class CopSection(base.AssetSection):
-    @staticmethod
-    def delete_prompt(count: int, name: str = "") -> str:
-        if count == 1:
-            return ("Delete this node asset? Its saved files and "
-                    "thumbnail are deleted permanently. Networks already built in "
-                    "a scene are not affected.")
-        return ("Delete %d node assets? Their saved files and "
-                "thumbnails are deleted permanently. Networks already built in a "
-                "scene are not affected." % count)
+    delete_words = base.DeleteWords(
+        "this node asset", "node assets", "Its saved files and thumbnail are",
+        "Their saved files and thumbnails are", "Networks already built in a scene are")
 
     key = "cop"
     label = section_list.label(key)

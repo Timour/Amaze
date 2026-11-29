@@ -385,6 +385,10 @@ class PaletteInterpolationTest(_Edits):
         self.assertEqual((1, dict(ramp, bases=["CatmullRom"] * 3), colors),
                          (saves.call_count, stored["ramp"], stored["colors"]))
         self.assertEqual(["CatmullRom"], menu()[2])
+        self.assertEqual(('Delete "Dusk"? The gradient is deleted permanently. Ramps already applied to a node '
+                          'are not affected.', 'Delete 2 gradients? They are deleted permanently. Ramps already '
+                          'applied to a node are not affected.'),
+                         (section.delete_prompt(1, "Dusk"), section.delete_prompt(2)), "the tile menu's Delete")
 
 
 def _key(window, key, text="") -> None:

@@ -17,13 +17,8 @@ class CodeSection(base.AssetSection):
 
     offers_preview_update = False    # no Update Render: the preview key is content-addressed, so an edit redraws it
 
-    @staticmethod
-    def delete_prompt(count: int, name: str = "") -> str:
-        if count == 1:
-            return ("Delete this snippet? It is deleted permanently. Code "
-                    "already applied to a node is not affected.")
-        return ("Delete %d snippets? They are deleted permanently. Code already "
-                "applied to a node is not affected." % count)
+    delete_words = base.DeleteWords(
+        "this snippet", "snippets", "It is", "They are", "Code already applied to a node is")
 
     key = "code"
     label = section_list.label(key)

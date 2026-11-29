@@ -14,14 +14,9 @@ from amaze.sections import base
 class GradientSection(base.AssetSection):
     """Colors, an AssetSection; its own parts are the ramp actions, swatch menu and size filter."""
 
-    @staticmethod
-    def delete_prompt(count: int, name: str = "") -> str:
-        if count == 1:    # the only section whose prompt names the item
-            return ('Delete "%s"? The gradient is deleted permanently. Ramps '
-                    "already applied to a node are not affected."
-                    % (name or "this palette"))
-        return ("Delete %d gradients? They are deleted permanently. Ramps already "
-                "applied to a node are not affected." % count)
+    delete_words = base.DeleteWords(    # the only section whose prompt names the item
+        "this palette", "gradients", "The gradient is", "They are",
+        "Ramps already applied to a node are", named=True)
 
     key = "gradient"
     label = section_list.label(key)

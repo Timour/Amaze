@@ -149,7 +149,7 @@ Plus one *view mode*, not a section:
 | `toggle_favourite(indexes)` | Favorite, on the **Grid** selection |
 | `update_preview(indexes)` | Update Render — offered only where `offers_preview_update` is True, i.e. where a preview is RENDERED rather than derived from the row's own content |
 | `delete_rows(indexes)` | Delete, highest row first — offered only where `deletes_rows` is True (File has no Delete: its rows are files on disk) |
-| `delete_prompt(count, name)` | what deleting costs, in this section's words — the wording lives in the UI text register |
+| `delete_prompt(count, name)` | what deleting costs: `messages.DELETE_ONE` or `DELETE_MANY`, filled with the section's `delete_words` (a `base.DeleteWords`) |
 | `sidebar_key(index)` | what a **Sidebar** row is keyed by, read from the row's `category.SIDEBAR_KEY_ROLE` — a category's id, the folder a File row shows, an online category, `""` on All; File reads a registered location through `location_key(index)` |
 | `sidebar_colour(name)` / `set_sidebar_colour(name, colour)` | read and write that row's colour — one implementation, which asks the section's sidebar list (`color_of`, `set_color`); each list keeps it in its own store (a category's in the section's database, a File location's in its location record), and `repaint_grid_colours()` repaints the tiles after a change |
 | `takes_file_drops` + `accepts_file_drop` / `drop_folder` / `move_files_to` / `can_undo_move` / `menu_undo_move` | a **Grid** tile released on a **Sidebar** folder moves the selected files there on disk (File only; `core/file_moves.py`), and Undo Move puts the last move back |

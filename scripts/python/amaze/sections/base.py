@@ -41,6 +41,10 @@ MenuEntry = collections.namedtuple(    # opens: the asks.Asks window the row ope
 )    # glyph: the row's Phosphor glyph by name; chip_glyph: its colour rows' glyph, "" a square
 
 
+DeleteWords = collections.namedtuple(    # a section's words in messages.DELETE_ONE and DELETE_MANY
+    "DeleteWords", "one many gone_one gone_many kept named", defaults=(False,))    # named: quotes the row
+
+
 class Glyph(str):
     """A submenu row's or a FilterEntry's icon as a Phosphor glyph name, not an SVG in ui/."""
 
@@ -332,11 +336,17 @@ class Section:
         self.pane.loading.click_on_row(self, current)    # `click_on_row`, the same call as a double-click
 
     deletes_rows = False  # False for File: its rows are files it only browses
+    delete_words = None    # a DeleteWords, where `deletes_rows`
 
-    @staticmethod
-    def delete_prompt(count: int, name: str = "") -> str:
-        """The delete prompt for `count` rows in this section's terms; `name` is one row's display name."""
-        return ""
+    def delete_prompt(self, count: int, name: str = "") -> str:
+        """The delete prompt for `count` rows in this section's words; `name` is one row's display name."""
+        words = self.delete_words
+        if words is None:
+            return ""
+        if count != 1:
+            return messages.DELETE_MANY % (count, words.many, words.gone_many, words.kept)
+        one = messages.DELETE_ROW_NAMED % (name or words.one) if words.named else words.one
+        return messages.DELETE_ONE % (one, words.gone_one, words.kept)
 
     def delete_rows(self, indexes) -> None:
         """Remove these source rows, highest first; never wrap in layoutAboutToBeChanged/layoutChanged."""

@@ -17,15 +17,9 @@ class MaterialSection(base.AssetSection):
     kind_filter_label, kind_filter_glyph = "Materials", base.Glyph("sphere")
     empty_noun = "material"
 
-    @staticmethod
-    def delete_prompt(count: int, name: str = "") -> str:
-        if count == 1:
-            return ("Delete this material? Its saved files and "
-                    "thumbnails are deleted permanently. Materials already used in "
-                    "a scene are not affected.")
-        return ("Delete %d materials? Their saved files and thumbnails "
-                "are deleted permanently. Materials already used in a scene are "
-                "not affected." % count)
+    delete_words = base.DeleteWords(
+        "this material", "materials", "Its saved files and thumbnails are",
+        "Their saved files and thumbnails are", "Materials already used in a scene are")
 
     GRID_MENU = (    # Import is the double-click: into the network the editor shows
         base.MenuEntry("Import", handler="menu_import", glyph="upload_simple"),
