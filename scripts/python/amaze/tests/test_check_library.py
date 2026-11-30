@@ -402,16 +402,18 @@ class WhatTheReportSaysTest(_Library):
     def test_cl31_a_restore_or_a_rebuild_keeps_each_asset_in_its_records_category(self):
         put(self.dir, "materials/Steel__A4/A4.mat", b"nodes")    # saved after the backup, in Metal
         put(self.dir, "materials/Steel__A4/A4.json", record("Steel", METAL))
+        put(self.dir, "materials/Hinge__A5/A5.mat", b"nodes")    # in a Rigs that was deleted
+        put(self.dir, "materials/Hinge__A5/A5.json", record("Hinge", ("c-rigs-deleted", "Rigs")))
         put(self.dir, "%s/%s.2026-11-01_090000.bak" % (guard.BACKUP_DIR, MATERIALS),
             {"assets": {"A1": {"name": "Brick", "categories": [WALLS[0]]}},
-             "categories": listed(WALLS)})
+             "categories": listed(WALLS, RIGS)})
         check_library.restore(self.dir, MATERIALS, "%s.2026-11-01_090000.bak" % MATERIALS, USER)
-        self.assertEqual({"A1": ["Walls"], "A3": [], "U1": ["Wood, Oak"], "A4": ["Metal"]},
-                         self.named())
+        self.assertEqual({"A1": ["Walls"], "A3": [], "U1": ["Wood, Oak"], "A4": ["Metal"],
+                          "A5": ["Recovered"]}, self.named(), "joined the other Rigs by its name")
         put(self.dir, MATERIALS, b"{ not a database")
         check_library.rebuild(self.dir, MATERIALS, USER)
         self.assertEqual({"A1": ["Walls"], "A3": [], "U1": ["Wood, Oak"], "A4": ["Metal"],
-                          "U2": ["Recovered"]}, self.named())
+                          "A5": ["Rigs"], "U2": ["Recovered"]}, self.named())
 
     def test_cl32_a_row_whose_category_is_not_listed_counts_as_none_and_fix_files_it(self):
         document = guard.Guard(self.dir).read(MATERIALS).document

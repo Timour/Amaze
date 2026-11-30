@@ -444,9 +444,17 @@ def _with_rows(reading, rows: dict, wanted: dict) -> dict:
     document = dict(reading.document or {})
     table, rows = dict(document.get("categories") or {}), dict(rows)
     for asset_id, named in wanted.items():
-        keys = [category_list.place(table, name, key) or key for key, name in named]
+        keys = [_category_key(table, key, name) for key, name in named]
         rows[asset_id] = dict(rows[asset_id], categories=[key for key in keys if key])
     return dict(document, assets=rows, categories=table)
+
+
+def _category_key(table: dict, key: str, name: str) -> str:
+    """A record's category: its own id, made again, or Recovered when another has its name."""
+    placed = category_list.place(table, name, key)
+    if placed or not (key and name):
+        return placed or key    # a record that names no category keeps its id, which Fix files
+    return category_list.place(table, RECOVERED)
 
 
 def _row_of(asset_id: str, record, names: dict) -> tuple:

@@ -63,7 +63,7 @@ def _order(entry: dict) -> int:
 
 
 def place(table: dict, name, key: str = "") -> str:
-    """The key of category `name` in `table`; added, under `key` or a new one, when it has none."""
+    """Category `key` in `table`, else added under it; with no key, the one named `name`, else new."""
     name = str(name or "").strip()
     if key in table:
         return key
@@ -73,7 +73,7 @@ def place(table: dict, name, key: str = "") -> str:
     listed = sorted(entries, key=lambda held: (_order(entries[held]), held))
     found = key_named({held: entries[held].get("name") for held in listed}, name)
     if found:
-        return found
+        return "" if key else found    # a gone id never joins the category that has its name now
     key = key or new_key()
     last = max([_order(entry) for entry in entries.values()] + [-1])
     table[key] = {"name": name, "order": last + 1}
