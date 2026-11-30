@@ -182,9 +182,9 @@ class LocationsTest(_Folders):
         self.prefs.set_file_folder_name(a, "Shots")
         self.prefs.set_file_folder_color(a, "#123456")
         self.assertEqual(([a, b], "Shots", "#123456"), (self.prefs.file_folders, self.prefs.file_folder_names.get(
-            a), self.prefs.file_folder_colors.get(a)))
+            a), self.prefs._field_table("color").get(a)))
         self.assertEqual(([b, a], {}, {}), (second.file_folders, second.file_folder_names,
-                                            second.file_folder_colors))
+                                            second._field_table("color")))
         ident = locations.file_ident(self.prefs, self.at("a", "notes.txt"))
         self.assertTrue(notes.set_note(self.prefs, notes.note_key("file", ident),
                                        [{"t": "text", "text": "the first user's"}]))
@@ -198,7 +198,7 @@ class LocationsTest(_Folders):
             sidebar.add_folder(self.key(path))
         a = self.key(self.a)
         self.prefs.set_file_folder_name(a, "Shots")
-        self.prefs.add_file_favorite(a + "notes.txt")
+        self.assertTrue(locations.set_favourite(self.prefs, a + "notes.txt", True))
         lid = locations.location_id(self.prefs, a)
         self.assertEqual(folders.ALREADY_A_LOCATION, sidebar.relocate_folder(sidebar.row_of(a), self.b))
         self.assertEqual(1, sidebar.relocate_folder(sidebar.row_of(a), self.c))

@@ -262,12 +262,6 @@ def open_bundle(path: str):
         raise PackageError("cannot read %s: %s" % (path, exc)) from None
 
 
-def read_manifest(path: str) -> dict:
-    """The package's manifest, opening the file once."""
-    with open_bundle(path) as bundle:
-        return manifest_from(bundle, path)
-
-
 def import_package(models, categories, prefs, path: str, restore: bool = False) -> dict:
     """Import a package with new ids, `restore` replacing curated presets; PackageError if incomplete."""
     with open_bundle(path) as bundle:    # one open file for the manifest, the check and the import

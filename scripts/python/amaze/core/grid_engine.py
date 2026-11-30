@@ -184,9 +184,6 @@ class GridEngine:
         """(row, tile key) for each row in `rows` that has one; the key a heart and an icon are kept by."""
         return [(row, key) for row, key in ((row, self.tile_key(row)) for row in rows) if key]
 
-    def toggle_fav(self, row: int) -> None:
-        self.toggle_favs([row])
-
     def toggle_favs(self, rows) -> None:
         """Flip the heart on every row in `rows` in ONE store write of `DB_FILENAME`, by tile key."""
         keyed = self._keyed(rows)
@@ -204,11 +201,6 @@ class GridEngine:
         """This row's chosen icon, {} when it shows its picture; stored by its tile key."""
         key = self.tile_key(row)
         return tile_icons.override_for(self.preferences, key, self.DB_FILENAME) if key else {}
-
-    def set_tile_icon(self, index, spec, save: bool = True) -> bool:
-        """One row's icon ({} clears); False when not written. `save` is unused: no record changes."""
-        row = index.row() if hasattr(index, "row") else int(index)
-        return self.set_tile_icons([row], spec) == 0
 
     def set_tile_icons(self, rows, spec) -> int:
         """Give every row in `rows` the icon `spec` in ONE store write; how many were not written."""

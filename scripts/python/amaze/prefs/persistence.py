@@ -166,14 +166,6 @@ class _Persistence:
             store.reread()
         return store
 
-    @property
-    def _load_failed(self) -> bool:
-        """True while the store is unwritable; computed, so a repaired settings.json saves again."""
-        try:
-            return not self._settings_store().writable
-        except (ValueError, AttributeError):
-            return False  # a Prefs without a configuration path has no store, so it never counts as failed
-
     def save(self) -> None:
         """Sanitize and save the preferences as json; skipped if the store could not read it."""
         store = self._settings_store()

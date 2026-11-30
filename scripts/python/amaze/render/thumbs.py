@@ -65,12 +65,8 @@ def usd_renderer(mat) -> str:
 
 
 class ThumbNailRenderer:
-    def __init__(
-        self, preferences: prefs.Prefs, mat: material.Material | None = None
-    ) -> None:
-        self._mat = mat
+    def __init__(self, preferences: prefs.Prefs) -> None:
         self._preferences = preferences  # the caller's own Prefs, not reloaded here
-        self._builder = None
 
     def _user(self) -> str:
         """The library's selected user, whom every picture this renderer writes is by."""
@@ -163,10 +159,6 @@ class ThumbNailRenderer:
                 for handler in handlers:
                     handler.cleanup()    # the stage is written: husk reads the file, not these
         return refused
-
-    def create_thumbnail(self) -> str:
-        """Render this material's thumbnail in the background, a batch of one: why not, or empty."""
-        return ThumbNailRenderer.render_assets(self._preferences, [self._mat])
 
     def create_thumb(self, renderer: str, node, asset_id: str) -> bool:
         """One material's thumbnail in its `renderer`'s stage, in the background: a batch of one."""

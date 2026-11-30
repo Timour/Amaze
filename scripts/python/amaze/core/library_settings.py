@@ -109,14 +109,6 @@ def set_allow_overwrite(preferences, allowed: bool) -> bool:
     return bool(library_db.save(preferences, library_files.MASTER))
 
 
-def value_of(preferences, key: str, default=None):
-    """One shared setting, or `default` when the library has no value for it."""
-    entry = _master(preferences).get(SETTINGS, str(key))
-    if not isinstance(entry, dict) or "value" not in entry:
-        return default
-    return entry["value"]
-
-
 def set_values(preferences, mapping: dict) -> bool:
     """Write many shared settings as one change; TypeError for a value that is not a scalar."""
     held = _master(preferences)
@@ -130,10 +122,6 @@ def set_values(preferences, mapping: dict) -> bool:
             held.put(SETTINGS, str(key), {"value": value})
     saved = library_db.save(preferences, library_files.MASTER)
     return bool(saved)
-
-
-def set_value(preferences, key: str, value) -> bool:
-    return set_values(preferences, {key: value})
 
 
 def takes_writes(preferences) -> bool:

@@ -68,11 +68,6 @@ def ready(preferences) -> bool:
     return held.writable and bool(held.user())
 
 
-def showing_last_known(preferences) -> bool:
-    """Whether the Files section cannot read the library right now."""
-    return not ready(preferences)
-
-
 def generation() -> int:
     """A number that increases whenever any location record changes."""
     return _generation
@@ -159,11 +154,6 @@ def innermost(bases, path: str) -> str:
         if (key == root or key.startswith(root + "/")) and len(root) > length:
             best, length = base, len(root)
     return best
-
-
-def owner_of(preferences, path: str) -> str:
-    """The registered location a folder belongs to - the innermost when they nest - or empty."""
-    return innermost(registered_paths(preferences), path)
 
 
 def file_ident(preferences, full_path: str) -> str:

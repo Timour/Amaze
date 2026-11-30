@@ -89,18 +89,6 @@ def unreadable(path: str) -> str:
     return _load(path)[1]
 
 
-def write_section(path: str, section: str, data: dict, user: str = "") -> None:
-    """Replace one section and keep the other, through the guard; OSError propagates."""
-    with LOCK:
-        why = unreadable(path)
-        if why:    # an unreadable record is never overwritten
-            raise OSError("%s does not read (%s), so it was not written" % (path, why))
-        held = guard_for(path)
-        change = held.change(user)
-        put_sections(change, held, path, {section: data})
-        change.commit()
-
-
 TAKE, RECORD = "take", "record"    # a staged file: (TAKE, target, written) or (RECORD, path, sections)
 
 

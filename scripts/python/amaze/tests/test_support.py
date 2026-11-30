@@ -588,9 +588,18 @@ def set_library_version(library, version: int) -> None:
 
 
 def write_section(path: str, section: str, data: dict) -> None:
-    """`asset_record.write_section` as the fixture user: no write happens without a user."""
+    """One section of an asset record replaced as the fixture user, through the guard."""
     from amaze.core import asset_record
-    asset_record.write_section(path, section, data, FIXTURE_USER)
+    held = asset_record.guard_for(path)
+    change = held.change(FIXTURE_USER)
+    asset_record.put_sections(change, held, path, {section: data})
+    change.commit()
+
+
+def file_row(files, path: str) -> int:
+    """The row of a Files list that is the file at `path`; -1 when it is not listed."""
+    wanted = [hostos.canonical_path_key(path)]
+    return next((row for row in range(files.rowCount()) if files.info_paths(row) == wanted), -1)
 
 
 def with_fixture_location(library, folder) -> None:

@@ -23,7 +23,7 @@ class _Models(unittest.TestCase):
         test_support.reset_database_singletons()
         self.addCleanup(test_support.reset_database_singletons)
         self.prefs = test_support.fixture_prefs(self)
-        self.models = model_registry.models_for(self.prefs)
+        self.models = model_registry.shared(self.prefs).models
         self.model, self.sidebar = self.models["material_model"], self.models["category_model"]
 
     def key(self, name: str) -> str:

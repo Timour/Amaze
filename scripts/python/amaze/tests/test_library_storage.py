@@ -926,7 +926,7 @@ class ThroughThePreferencesTest(_Settings):
         self.assertEqual({"rendersize": 512, "geometry_bg": "grey"},
                          library_settings.all_values(self.prefs))
         library_settings.clear(self.prefs, ["rendersize"])
-        self.assertEqual("absent", library_settings.value_of(self.prefs, "rendersize", "absent"))
+        self.assertEqual({"geometry_bg": "grey"}, library_settings.all_values(self.prefs))
         with self.assertRaises(TypeError):
             library_settings.set_values(self.prefs, {"bad": [1, 2]})
 

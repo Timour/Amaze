@@ -427,11 +427,3 @@ def put_back(change, held, networks: list) -> int:
             ledger["highest"] = _highest(ledger)
             _put_ledger(change, held, os.path.join(folder, library_files.LEDGER), ledger, raw)
     return added
-
-
-def version_file(preferences, mat_id: str, number: int) -> str:
-    """Version `number`'s network file; empty when it has no row or the file is missing."""
-    if _row_for(read_ledger(preferences, mat_id), number) is None:
-        return ""
-    path = _archive_paths(preferences, mat_id, number)[".mat"]
-    return path if os.path.exists(path) else ""

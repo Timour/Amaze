@@ -282,7 +282,7 @@ class PicturesTest(_Library):
         box.setSelected(True, clear_all_selected=True)
         scene = {node.path(): node.sessionId() for node in hou.node("/").allSubChildren()}
         hou.undos.clear()
-        for render in (thumbs.ThumbNailRenderer(prefs, material).create_thumbnail,
+        for render in (lambda: thumbs.ThumbNailRenderer.render_assets(prefs, [material]),
                        lambda: thumbs.ThumbNailRenderer(prefs).create_thumb_sop(str(sop.mat_id))):
             self.assertIsNot(False, render(), "premise: the SOP did not render")
             self.assertEqual(scene, {node.path(): node.sessionId()
@@ -603,7 +603,7 @@ class PicturesTest(_Library):
             key.encode()).hexdigest() + ".png")), hostos.comparable_path(taken))
         grid = file_library.FileFiles(self.prefs)
         grid.set_folder(shots)
-        self.assertEqual(taken, grid.capture_path(grid.row_for_path(scene)), "the tile reads another")
+        self.assertEqual(taken, grid.capture_path(test_support.file_row(grid, scene)), "the tile reads another")
         elsewhere = test_support.scratch_dir("amaze_shots_")    # the same folder on another computer
         self.addCleanup(shutil.rmtree, elsewhere, True)
         os.rmdir(elsewhere)
@@ -640,8 +640,8 @@ class PicturesTest(_Library):
         self.addCleanup(test_support.reset_database_singletons)
         prefs = test_support.fixture_prefs(self)
         self.addCleanup(model_registry.release, prefs)
-        model = model_registry.models_for(prefs)["material_model"]
-        self.assertIs(model, model_registry.models_for(prefs)["material_model"],
+        model = model_registry.shared(prefs).models["material_model"]
+        self.assertIs(model, model_registry.shared(prefs).models["material_model"],
                       "a second panel has a model of its own, which no new picture reaches")
         painted, shown = [], model._thumb_key(0)
         model.dataChanged.connect(lambda first, last, roles=(): painted.append(first.row()))
@@ -688,7 +688,7 @@ class PicturesTest(_Library):
         self.addCleanup(test_support.reset_database_singletons)
         prefs = test_support.fixture_prefs(self)
         self.addCleanup(model_registry.release, prefs)
-        model = model_registry.models_for(prefs)["material_model"]
+        model = model_registry.shared(prefs).models["material_model"]
         touched = []
 
         def counted(real):

@@ -262,10 +262,6 @@ class ThumbnailCache:
             return True
         return session == (st.st_mtime, st.st_size)
 
-    def reconcile(self, folder: str, current_names: list) -> None:
-        """Drop this folder's cache entries whose source file is gone or changed."""
-        self.reconcile_many({folder: current_names})
-
     def reconcile_many(self, by_folder: dict, stat=None) -> None:
         """Reconcile several directories in one pass over the manifest, with one flush."""
         wanted = {}  # both sides through canonical_path_key

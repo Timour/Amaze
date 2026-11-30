@@ -125,10 +125,6 @@ def update_asset_content(model, row: int, node: hou.Node) -> str:
     return renderer
 
 
-def render_thumbnail(model, row: int) -> None:
-    render_thumbnails(model, [row])  # a batch of one, through the same code
-
-
 def render_thumbnails(model, rows) -> str:
     """Re-render `rows`, each renderer's in ONE husk: the text to show, empty for none. ▸r/husk-startup"""
     from amaze.render import thumbs

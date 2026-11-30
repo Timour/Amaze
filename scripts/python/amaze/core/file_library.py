@@ -576,9 +576,6 @@ class FileFiles(grid_engine.GridEngine,
         key = self.file_key(row) if 0 <= row < len(self._files) else ""
         return captures.file_path(self.preferences, key) if key else ""
 
-    def has_capture(self, row: int) -> bool:
-        return captures.exists(self.capture_path(row))
-
     def capture_image(self, row: int):
         """The row's capture, read now for the Customize preview; None where there is none."""
         path = self.capture_path(row)
@@ -598,13 +595,6 @@ class FileFiles(grid_engine.GridEngine,
     def stored_changed(self, rows, roles) -> None:
         """What the library stores for `rows` changed: every pane's list of these files repaints."""
         captures.signal_tiles_changed([self.file_key(row) for row in rows], roles)
-
-    def row_for_path(self, path: str) -> int:
-        wanted = hostos.canonical_path_key(path or "")
-        for row in range(len(self._files)):
-            if self._full_path(row) == wanted:
-                return row
-        return -1
 
     def _full_path(self, row: int):
         if 0 <= row < len(self._files):

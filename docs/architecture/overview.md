@@ -109,7 +109,7 @@ Plus one *view mode*, not a section:
   icon. Per-location recursion, custom names and the remove-time cache
   cleanup are implemented in `FileFolders`. A subfolder row browses its own path
   (`BrowseRole`) by the rules of the location it is in
-  (`locations.owner_of`, the innermost when locations nest), and has
+  (`FolderTreeModel.top_of`, the innermost when locations nest), and has
   no `PathRole`, so every location action skips it. The `$HIP` row is
   one more top row of the same model, fixed at row 1 before the
   registered locations (`FolderTreeModel.set_scene_folder`, no record on
@@ -1057,7 +1057,7 @@ left alone; an unknown file moves only once Fix All has named it.
   `USD Octane`.
 - **Octane's own builder** — what Octane 2026.6's Create Material makes:
   a plain `subnet` carrying the user data `octane_material_builder = "1"`,
-  which is how Amaze recognises it (`nodes.is_octane_builder`). It works
+  which is how Amaze recognises it (`nodes.is_marked_builder`). It works
   in both /mat and LOPs like a Karma builder and saves WHOLE like one, so
   the marker is restored on import; its tile shows `Octane`, no `USD`.
 

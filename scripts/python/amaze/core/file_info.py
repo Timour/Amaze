@@ -185,11 +185,6 @@ def largest_row(sizes) -> list:
     return [("Largest Texture", "%d x %d" % max(sizes, key=lambda size: size[0] * size[1]))]
 
 
-def parse_largest(text: str) -> list:
-    """The `Largest Texture` row of several files' `iinfo` output; [] for none."""
-    return largest_row(parse_sizes(text))
-
-
 MIP_LEVEL_LIMIT = 64    # the most MIP levels counted in one picture
 _FLOAT_FORMATS = ("half", "float", "double")    # OpenImageIO's names for its float pixel types
 

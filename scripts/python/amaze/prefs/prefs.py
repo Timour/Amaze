@@ -236,14 +236,6 @@ class Prefs(_Persistence):
         """The settings.json copy, verbatim; only `locations` reads it."""
         return self._file_folders
 
-    @property
-    def last_known_favourites(self) -> list[str]:
-        return self._file_favorites
-
-    @property
-    def last_known_records(self) -> dict:
-        return self._file_location_records
-
     def keep_last_known(self, records, order, favourites) -> None:
         """Refresh the settings.json copy from the library and persist; a None leaves that copy as it was."""
         if records is not None:
@@ -287,14 +279,6 @@ class Prefs(_Persistence):
         from amaze.core import locations
         return locations.favourite_paths(self)
 
-    def add_file_favorite(self, path: str) -> None:
-        from amaze.core import locations
-        locations.set_favourite(self, path, True)  # the counterpart of remove_file_favorite
-
-    def remove_file_favorite(self, path: str) -> None:
-        from amaze.core import locations
-        locations.set_favourite(self, path, False)
-
     @property
     def last_file_folder(self) -> str:
         return self._last_file_folder
@@ -310,10 +294,6 @@ class Prefs(_Persistence):
     def set_file_folder_name(self, path: str, name: str) -> None:
         """Custom display name for a location; empty clears it back to the default, the folder's name."""
         self._set_location_field(path, "name", str(name or "").strip())
-
-    @property
-    def file_folder_colors(self) -> dict:
-        return self._field_table("color")
 
     def set_file_folder_color(self, path: str, color: str) -> None:
         """Colour one location, or clear it with an empty colour - the File section's Label ▸."""

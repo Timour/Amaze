@@ -81,8 +81,8 @@ class SwitchTest(_Pane):
         model, categories = self.pane.material_model, self.pane.category_model
         model.set_tile_name(1, "renamed after the switch")
         categories.set_color(categories._categories[0], "#123456")
-        model.set_tile_icon(2, {"face": "generic"})
-        model.toggle_fav(3)
+        model.set_tile_icons([2], {"face": "generic"})
+        model.toggle_favs([3])
         model.remove_rows([4])
 
     def test_sw01_after_a_switch_every_write_goes_to_the_library_now_open(self):
@@ -311,11 +311,11 @@ class TwoPanelsTest(_Pane):
     def test_sw28_a_heart_or_icon_set_in_one_panel_shows_in_every_panel_at_once(self):
         path = self.show_files() + "ramp.png"
         mine, theirs = self.pane.file_files_model, self.beside.file_files_model
-        shown, painted = theirs.row_for_path(path), set()
+        shown, painted = test_support.file_row(theirs, path), set()
         theirs.dataChanged.connect(lambda first, last, roles=(): painted.update(
             roles if first.row() <= shown <= last.row() else ()))
-        mine.toggle_favs([mine.row_for_path(path)])
-        mine.set_tile_icons([mine.row_for_path(path)], {"face": "generic"})
+        mine.toggle_favs([test_support.file_row(mine, path)])
+        mine.set_tile_icons([test_support.file_row(mine, path)], {"face": "generic"})
         self.assertEqual(({theirs.FavoriteRole, QtCore.Qt.ItemDataRole.DecorationRole}, True), (
             painted & {theirs.FavoriteRole, QtCore.Qt.ItemDataRole.DecorationRole},
             theirs.index(shown, 0).data(theirs.FavoriteRole)), "the other panel was not repainted")
@@ -406,15 +406,15 @@ class OpenTest(_Pane):
         self.assertEqual(1, switch.call_count, "Apply switched more than once")
 
     def test_sw24_panels_on_one_library_share_one_set_of_rows(self):
-        mine = model_registry.models_for(self.pane.prefs)
+        mine = model_registry.shared(self.pane.prefs).models
         later = prefs_mod.Prefs()
         later.path, later.dir = self.pane.prefs.path, self.first
-        self.assertIs(mine["material_model"], model_registry.models_for(later)["material_model"])
+        self.assertIs(mine["material_model"], model_registry.shared(later).models["material_model"])
         other, _made = self.library("Sage")
         self.assertTrue(self.apply(other, "Sage"))
         joined = prefs_mod.Prefs()
         joined.path, joined.dir = self.pane.prefs.path, other
-        self.assertIs(self.pane.material_model, model_registry.models_for(joined)["material_model"],
+        self.assertIs(self.pane.material_model, model_registry.shared(joined).models["material_model"],
                       "a panel opened after a switch got a second set of rows")
         third, made = self.library("Sage")
         settings = os.path.join(self.pane.prefs.path, "settings.json")

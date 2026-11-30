@@ -339,12 +339,6 @@ class FolderTreeModel(sidebar_model.SidebarModel):
             found = self._records[path] = locations.record(self.preferences, path)
         return found
 
-    def location_of(self, path: str) -> str:
-        """The innermost registered location a folder is in, else the folder itself."""
-        if not path:
-            return path    # no folder, no location
-        return locations.innermost(self._folders(), path) or path
-
     def top_of(self, path: str) -> str:
         """The innermost top row's folder a folder is in, the scene's included, else the folder itself."""
         if not path:

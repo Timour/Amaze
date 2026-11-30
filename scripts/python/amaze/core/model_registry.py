@@ -61,11 +61,6 @@ def shared(preferences) -> SharedModels:
     return found
 
 
-def models_for(preferences) -> dict:
-    """`{attribute: model}` of this library's set."""
-    return shared(preferences).models
-
-
 def registered(preferences):
     """The set open on the library `preferences` names, or None."""
     return _models.get(library_db.key_of(preferences))

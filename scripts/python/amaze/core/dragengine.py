@@ -721,30 +721,3 @@ def stock_lop():
                             "were not loaded")
         return None
     return _load_stock_lop()
-
-
-def _first_child_where(network, matches, connected_to=None):
-    """The first child of `network` that `matches`, or None; `connected_to` limits to its chain."""
-    try:
-        children = network.children()
-    except AttributeError:
-        return None
-    allowed = None
-    if connected_to is not None:
-        try:
-            allowed = set(connected_to.inputAncestors(
-                follow_subnets=True,
-                include_ref_inputs=True,
-                only_used_inputs=True,
-            )) | {connected_to}
-        except (AttributeError, hou.Error):
-            allowed = None
-    for child in children:
-        if allowed is not None and child not in allowed:
-            continue
-        try:
-            if matches(child):
-                return child
-        except AttributeError:
-            continue
-    return None

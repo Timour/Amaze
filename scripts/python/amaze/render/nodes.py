@@ -213,11 +213,6 @@ def is_marked_builder(node, renderer) -> bool:
         return False
 
 
-def is_octane_builder(node) -> bool:
-    """Octane's own builder, a plain subnet with Octane's marker. ▸r/octane-builder"""
-    return is_marked_builder(node, renderers.OCTANE)
-
-
 def _holds_materialx(node) -> bool:
     """Whether a MaterialX node is inside `node`, breadth first, stopping at the first one."""
     queue = list(node.children())

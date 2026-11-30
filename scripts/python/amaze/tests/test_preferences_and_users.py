@@ -251,7 +251,7 @@ class UsersTest(_Settings):
         p, (anna,) = self.library("Anna")
         self.assertEqual("", users.create(p, "  aNNa "), "a second Anna was made")
         erik = users.create(p, "Erik")
-        self.assertTrue(users.uid_shaped(erik))
+        self.assertRegex(erik, "^[0-9a-f]{32}$")
         library_db.document(p, library_files.MATERIALS).put_mine(STARS, "A1", True)
         library_db.flush(p)
         self.assertFalse(users.rename(p, erik, "ANNA"), "a rename took another user's name")

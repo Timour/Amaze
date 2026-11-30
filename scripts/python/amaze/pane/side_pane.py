@@ -30,9 +30,6 @@ class SidePane(QtCore.QObject):
         """Nothing selected: the header's texts and icon are dimmed."""
         return self._header[2]
 
-    def is_open(self) -> bool:
-        return self._open
-
     def set_open(self, on: bool) -> None:
         """Opened, the pane is pointed at the selection; closed, `closed` runs."""
         self._open = bool(on)

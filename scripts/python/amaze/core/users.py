@@ -15,12 +15,6 @@ MINT = "mint"            # ...the library has no users yet...
 ASK = "ask"              # ...or it has users and `library_user` is none of them
 
 
-def uid_shaped(value: str) -> bool:
-    """Is this a generated UID, the 32-hex `uuid4().hex` form?"""
-    value = str(value or "")
-    return len(value) == 32 and all(c in "0123456789abcdef" for c in value)
-
-
 def _master(preferences, library: str = ""):
     if library:
         other = types.SimpleNamespace(

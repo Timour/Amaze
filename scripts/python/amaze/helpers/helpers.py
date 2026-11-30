@@ -41,19 +41,6 @@ def node_pattern_match(pattern: str, name: str) -> bool:
         return bool(hou.patternMatch(pattern, name))
 
 
-def node_errors(node) -> dict:
-    """Houdini's own cook errors and warnings for a node, as {"errors", "warnings"}; {} for None."""
-    if node is None:
-        return {}
-    out = {}
-    for label, call in (("errors", "errors"), ("warnings", "warnings")):
-        try:
-            out[label] = list(getattr(node, call)())
-        except Exception:
-            pass
-    return out
-
-
 def find_file_parm(node: hou.Node) -> hou.Parm | None:
     """The node's first FileReference string parm in definition order, or None; any node type."""
     return _first_parm_where(

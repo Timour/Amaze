@@ -110,7 +110,7 @@ class _Convert(unittest.TestCase):
         picture.fill(QtGui.QColor("#a0522d"))
         self.assertTrue(picture.save(self.texture))
         self.source = self.saved()
-        self.model.toggle_fav(self.row(self.source))
+        self.model.toggle_favs([self.row(self.source)])
         notes.set_note(self.prefs, self.note_key(self.source), [{"t": "text", "text": "keep"}])
         library_db.flush(self.prefs)
 
