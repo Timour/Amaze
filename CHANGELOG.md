@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.31
+
+- Paste Folder on the folder that was copied puts a copy inside it, made from what the folder held before the paste.
+- A File sidebar row's count includes its subfolders, so a folder of five folders reads (5).
+
 ## 2.0.30
 
 - The File sidebar has no All row. `$HIP` is its first row, for a scene not saved yet too, and its name is orange while another row is selected.
