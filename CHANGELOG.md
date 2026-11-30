@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.26
+
+- Import Package refuses a package made by an Amaze older than 2.0.6 and names the file.
+- A COP network's picture renders from the output node its save recorded. When that node is gone, the tile keeps its icon.
+- Check Library puts a recovered material whose category was deleted in Recovered.
+
 ## 2.0.25
 
 - Menus and drop-down lists are their right size at every UI scale, and a click just beside or below one now closes it.
