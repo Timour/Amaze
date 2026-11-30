@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.30
+
+- The File sidebar has no All row. `$HIP` is its first row, for a scene not saved yet too, and its name is orange while another row is selected.
+- Fixes the File sidebar's right-click menu not opening below the last row.
+
 ## 2.0.29
 
 - The File sidebar's right-click menu has Copy Folder and Paste Folder. A pasted folder comes with everything in it. When a folder of that name is already there, the two are merged.
