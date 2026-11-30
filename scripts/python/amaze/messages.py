@@ -55,6 +55,7 @@ PACKAGE_EXPORT_EMPTY = "Nothing to export. This category is empty."
 PACKAGE_NOT_SAVED = "The package could not be saved: %s"
 PACKAGE_TEXTURES_NOT_FOUND = "These textures were not found and are not in the package: %s."
 PACKAGE_NOT_READABLE ='"%s" is not a package Amaze can read.'
+PACKAGE_TOO_OLD = '"%s" was made by an Amaze older than 2.0.6, and this Amaze imports packages from 2.0.6 on.'
 PACKAGE_TOO_LARGE = "This package unpacks to %s, more than the %s Amaze imports at once."
 DOWNLOAD_TOO_LARGE = "This download is larger than the %s Amaze imports at once."
 DOWNLOAD_TEXTURES_MISSING = "These textures for %s were not downloaded and could not be matched, so their inputs render black: %s. The rest of the material came through."

@@ -422,9 +422,9 @@ change of several files is being applied.
   merges two users' changes per entry and per field.
 - **`core/library_db.py`** keeps one `Library` per open library and
   keeps a pending save until the panel's timer writes it.
-- **`core/library_conversion.py`** is the only code that knows format 3's
-  files: Package Import uses it to read an old package's builder. A format 3
-  file left in a library is an unknown file to Check Library.
+- **No code knows format 3's files**: a format 3 file left in a library is an
+  unknown file to Check Library, and Package Import refuses a package older than
+  format 5, the first one Amaze 2.0.6 wrote.
 - **A category is an id, its name one field**: a section's `categories` holds
   id → `{name, order, color}`, and each row's `categories` lists ids, so a
   rename writes one name. An asset's `<id>.json` keeps its categories' names
@@ -871,12 +871,9 @@ folder's modified time only tells of another program's change, because two chang
 clock tick leave it as it was; a database read from another session drops the listings.
 
 **Format 3 wrote two more**, `.interface` (Python from `asCode()`) and
-`.builder.json`, and kept the metadata in `.stamp.json`. Only
-`core/library_conversion.py` reads them, from a package in an older
-format; such files left in a library are unknown files to Check Library.
-The `.interface` is READ for its first `createNode("<type>"` there, never
-executed. Nothing else reads an old format, and a test searches the code to
-keep it so.
+`.builder.json`, and kept the metadata in `.stamp.json`. Nothing reads them:
+such files left in a library are unknown files to Check Library, and a
+package old enough to hold them is refused.
 
 Executing `.interface` is what the builder data replaced. `asCode()` output is
 Python whose only documented contract is that it RUNS, so importing a
@@ -1157,7 +1154,6 @@ core/conversion.py        CONVERSION ENGINE (file -> QImage, verified)
 core/guard.py             DATABASE ENGINE: the only module that reads and writes a library's files
 core/documents.py         each database as keyed sections, the merge
 core/library_db.py        one Library per open library, the save timer
-core/library_conversion.py  the only code that knows format 3's files
 core/layout_conversion.py  the only code that knows the 2.0 layout: converts it to 3.0
 core/category_conversion.py  the only code that knows categories by name: gives them ids
 core/category_list.py     the category name rules: one per name, capitals aside; adding one by name
@@ -1297,10 +1293,6 @@ core/asset_files.py       the files one asset owns, by kind - the one
                           model and the version store
 core/asset_record.py      the only module that reads and writes `<id>.json`: its
                           `metadata` and `builder`, a section at a time
-core/library_conversion.py  the ONLY module that knows format 3's files
-                          (`mat/`, `.interface`, `.builder.json`,
-                          `.stamp.json`, `img/<id>.png`, captures): an old
-                          package's builder for Package Import
 core/versions.py          the version store of materials - the
                           base is always the ACTIVE version's, each
                           version also has an archived copy, and

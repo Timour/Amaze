@@ -6,11 +6,12 @@ import shutil
 import zipfile
 
 from amaze import branding, messages
-from amaze.core import asset_record, debug, library_conversion, library_files, material, notes
+from amaze.core import asset_record, debug, library_files, material, notes
 from amaze.core import texstore
 from amaze.helpers import hostos, wording
 
 FORMAT = 5    # the newest this build reads, and what it writes for assets; 5: `$AMAZEASSET/` textures
+OLDEST_FORMAT = 5    # the oldest an import reads: 1.x and 2.0.0 to 2.0.5 wrote assets as 1 or 2
 SUFFIX = ".amazepkg"
 MANIFEST = "package.json"
 RECORD_KIND = "json"    # `<id>.json` holding the builder alone: the row is stored in the manifest
@@ -269,6 +270,8 @@ def import_package(models, categories, prefs, path: str, restore: bool = False) 
         if manifest.get("kind"):
             raise PackageError("%s is an add-on, not library assets"
                                % os.path.basename(path))
+        if manifest["format"] < OLDEST_FORMAT:
+            raise PackageError(messages.PACKAGE_TOO_OLD % os.path.basename(path))
         problems = _verify(bundle, manifest)
         if problems:
             raise PackageError("%s is not whole: %s"
@@ -416,26 +419,21 @@ def _import_asset(models, categories, prefs, bundle, entry, summary):
            if model.DB_FILENAME in library_files.ASSET_SECTIONS or entry.get("files") or pictures
            else "")
     targets = model.asset_files(asset.mat_id)
-    held = {}    # the builder's members, read into `<id>.json` rather than written as files
+    record = b""    # the builder's member, read into `<id>.json` rather than written as a file
     written = []    # (asset_record.TAKE, target, scratch) and the record: committed with the row
     try:
         for kind, arcname in (entry.get("files") or {}).items():
-            if kind == RECORD_KIND or kind in library_conversion.OLD_MEMBER_KINDS:
-                held[kind] = _small_member(bundle, arcname)
+            if kind == RECORD_KIND:
+                record = _small_member(bundle, arcname)
                 continue
             target = targets.get(kind)
-            if not target or kind in DERIVED:
+            if not target:
                 continue
             written.append(_staged_member(bundle, arcname, target))
-        textures = entry.get("textures") or {}
-        first = min((texstore.old_store_parts(token)[0] for token in textures
-                     if texstore.old_store_parts(token)), default="")    # a 2.0 package's first folder
-        for token, arcname in textures.items():
-            old = texstore.old_store_parts(token)
-            if not own or not (old or str(token).startswith(texstore.OWN_PREFIX)):
+        for token, arcname in (entry.get("textures") or {}).items():
+            if not own or not str(token).startswith(texstore.OWN_PREFIX):
                 raise PackageError("not a texture of the material's own: %r" % token)
-            target = (texstore.old_store_target(own, old[0], old[1:], old[0] == first) if old
-                      else texstore.resolve(str(token), prefs, own))
+            target = texstore.resolve(str(token), prefs, own)
             hostos.contained_join(own, os.path.relpath(target, own))    # PathOutsideBase on `..`: refused
             written.append(_staged_member(bundle, arcname, target))
         for src, arcname in pictures.items():
@@ -444,7 +442,7 @@ def _import_asset(models, categories, prefs, bundle, entry, summary):
                 raise PackageError("not a picture of the asset's own comments: %r" % src)
             written.append(_staged_member(bundle, arcname, hostos.contained_join(
                 own, library_files.COMMENT_FOLDER, name)))
-        written.extend(_staged_builder(model, asset.mat_id, held))
+        written.extend(_staged_builder(model, asset.mat_id, record))
     except BaseException:
         asset_record.discard(written)
         material.release_asset_dir(prefs, model.DB_FILENAME, asset.mat_id)
@@ -473,11 +471,17 @@ def _small_member(bundle, member) -> bytes:
     return raw
 
 
-def _staged_builder(model, mat_id, held: dict) -> list:
-    """The asset's `<id>.json`, with the builder a package holds; old formats via library_conversion."""
+def _staged_builder(model, mat_id, record: bytes) -> list:
+    """The asset's `<id>.json`, with the builder the package's `<id>.json` member holds."""
     if model.DB_FILENAME not in library_files.ASSET_SECTIONS:
         return []
-    builder = library_conversion.builder_from_members(held) if held else {}
+    try:
+        document = json.loads(record.decode("utf-8-sig")) if record else {}
+    except ValueError as exc:
+        debug.event("packages", "builder member unreadable", error=str(exc))
+        document = {}
+    builder = asset_record.builder_section(document.get(asset_record.BUILDER)) \
+        if isinstance(document, dict) else {}
     sections = {asset_record.BUILDER: builder} if builder else {}
     return [(asset_record.RECORD, asset_record.path_for(
         model.preferences, mat_id, model.DB_FILENAME), sections)]

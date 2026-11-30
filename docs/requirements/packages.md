@@ -2,7 +2,7 @@
 
 What exporting and importing a `.amazepkg` package must do. The engine is `core/packages.py`, with
 its callers in `pane/package_import.py`, `sections/base.py` and `sections/file.py`, and the parts it
-uses: `core/texstore.py`, `core/asset_record.py`, and `core/library_conversion.py` for old packages.
+uses: `core/texstore.py` and `core/asset_record.py`.
 Amaze's own packages are built by `tools/build-default-packages.py`. Add-ons share the container but
 are their own engine, with their own [list](add-ons.md). The levels and the rules for tests are in
 the [README](README.md).
@@ -27,7 +27,7 @@ the [README](README.md).
 - PK-21 Wrong output: An export that cannot find a texture its record lists names it to the user.
 - PK-22 Wrong output: An imported asset gets a new id, no favorite, and every other field of its row, even ones this Amaze does not know. Its folder is `<name>__<new id>`, and its network finds every texture in it.
 - PK-23 Wrong output: An imported asset keeps its comments under its new id, with the pictures pasted into them.
-- PK-24 Wrong output: A package from an older Amaze imports the same way: a 2.0 texture path is placed where LS-38 reads it, and an old builder becomes the record's builder. The picture its tile showed stays in the package.
+- PK-24 Wrong output: Import Package refuses a package made by an Amaze older than 2.0.6, with the reason, and changes nothing.
 - PK-25 Wrong output: A plain file goes into `<library>/import/`, numbered when the name is taken, and the Import location shows in the File sidebar, keeping a name the user gave it.
 - PK-26 Wrong output: An asset that fails is refused alone; the others still import.
 - PK-27 Wrong output: After an import the user is told how many assets and files arrived, why each refused one was refused, and which comments could not be written.
