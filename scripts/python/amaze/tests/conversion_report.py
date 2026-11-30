@@ -43,9 +43,6 @@ class _Prefs:
     def __init__(self, library_dir):
         self.dir = library_dir
         self.asset_dir = "mat/"
-        self.img_dir = "img/"
-        self.ext = ".mat"
-        self.img_ext = ".png"
         self.render_on_import = 0
         self.rendersize = 256
         self.thumbsize = 128

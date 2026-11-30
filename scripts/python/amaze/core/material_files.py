@@ -56,7 +56,7 @@ def get_shader_type_label(preferences, mat: material.Material) -> str:
     if not table:
         return ""
     mat_path = material.payload_path(
-        preferences, mat.mat_id, preferences.ext, library_files.MATERIALS)
+        preferences, mat.mat_id, library_files.NETWORK_SUFFIX, library_files.MATERIALS)
     try:
         with open(mat_path, "rb") as fh:
             data = fh.read()

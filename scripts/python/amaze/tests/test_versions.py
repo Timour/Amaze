@@ -428,7 +428,8 @@ class SavedOverTest(unittest.TestCase):
         self.assertTrue(self.save_over())
         self.assertEqual((2, 2), self.count())
         self.assertEqual((old, read(self.mat)), tuple(read(os.path.join(versions.versions_dir(
-            self.prefs, GOLD), versions.file_stem(GOLD, number) + ".mat")) for number in (1, 2)))
+            self.prefs, GOLD), versions.file_stem(GOLD, number) + library_files.NETWORK_SUFFIX))
+            for number in (1, 2)))
         self.node.createNode("null", "added")
         self.assertTrue(self.save_over())
         self.assertEqual((3, 3), self.count())

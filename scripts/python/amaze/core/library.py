@@ -962,7 +962,7 @@ class AssetLibrary(grid_engine.GridEngine,
             return None
         try:
             return hostos.disk_state(material.payload_path(
-                self.preferences, mat_id, self.preferences.ext, self.DB_FILENAME))
+                self.preferences, mat_id, library_files.NETWORK_SUFFIX, self.DB_FILENAME))
         except (hostos.PathOutsideBase, TypeError, KeyError):    # Code and Colors own no `.mat`
             return None
 

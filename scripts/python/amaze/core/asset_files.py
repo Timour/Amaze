@@ -19,8 +19,8 @@ def asset_files_for(preferences, mat_id: str, section: str) -> dict:
         return material.payload_path(preferences, mat_id, suffix, section)
 
     found.update({
-        "mat": owned(preferences.ext),
+        "mat": owned(library_files.NETWORK_SUFFIX),
         "json": owned(material.RECORD_SUFFIX),
-        "cop": owned("_cop" + preferences.ext),
+        "cop": owned(library_files.COMPANION_TAIL + library_files.NETWORK_SUFFIX),
     })
     return found

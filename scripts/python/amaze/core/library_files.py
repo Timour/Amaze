@@ -36,10 +36,12 @@ DATABASE_FOLDERS = dict(SECTION_FOLDERS, **{FILES: FILES_FOLDER})    # every dat
 IMPORT_FOLDER = "import"    # where Package Import writes plain files: a File location, its contents the user's
 LEDGER = "versions.json"
 
+NETWORK_SUFFIX = ".mat"    # `<id>.mat`: the asset's saved network, the one name Amaze reads it by
 RECORD_SUFFIX = ".json"    # `<id>.json`: metadata and builder, `core/asset_record.py`
 PICTURE_SUFFIX = ".png"    # `<id>.png`: the asset's one picture, rendered or captured
 COMPANION_TAIL = "_cop"    # `<id>_cop.mat`, a material's companion COP network
-VERSION_SUFFIXES = (".mat", RECORD_SUFFIX, PICTURE_SUFFIX, COMPANION_TAIL + ".mat")    # `<id>_<n>`
+VERSION_SUFFIXES = (NETWORK_SUFFIX, RECORD_SUFFIX, PICTURE_SUFFIX,
+                    COMPANION_TAIL + NETWORK_SUFFIX)    # `<id>_<n>`
 
 SCRATCH_TAILS = (".writing", ".capturing", ".tmp", ".temp", ".new", ".part",    # a write by Amaze that stopped partway
                  ".partial", ".lock", ".swp", "~", ".repairing", ".rollback")
@@ -167,11 +169,11 @@ def _in_asset_folder(rest: list, owner: str):
 
 
 def _asset_file(name: str):
-    if name[: -len(".mat")].endswith(COMPANION_TAIL):
-        found = asset_id(name, (".mat",), COMPANION_TAIL)
+    if name[: -len(NETWORK_SUFFIX)].endswith(COMPANION_TAIL):
+        found = asset_id(name, (NETWORK_SUFFIX,), COMPANION_TAIL)
         if found:
             return COMPANION, found
-    for suffix, kind in ((".mat", ASSET), (RECORD_SUFFIX, RECORD), (PICTURE_SUFFIX, RENDER)):
+    for suffix, kind in ((NETWORK_SUFFIX, ASSET), (RECORD_SUFFIX, RECORD), (PICTURE_SUFFIX, RENDER)):
         found = asset_id(name, (suffix,))
         if found:
             return kind, found

@@ -102,7 +102,7 @@ POINTERS = (  # settings.json's own scalars as (stored key, setter, decode)
 )
 
 SHARED_KEYS = {  # stored in the library's shared settings: stored key -> (property or None, attr, default)
-    "extension": (None, "_ext", ".mat"),
+    "extension": (None, "_ext", ".mat"),    # these three are kept for an older Amaze; no path reads them
     "img_extension": (None, "_img_ext", ".png"),
     "img_dir": (None, "_img_dir", IMG_SUBDIR),
     "rendersize": ("rendersize", "_rendersize", 256),

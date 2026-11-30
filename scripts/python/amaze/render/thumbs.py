@@ -4,7 +4,7 @@ import shutil
 import tempfile
 import hou
 
-from amaze.core import debug, guard, library_db
+from amaze.core import debug, guard, library_db, library_files
 from amaze.core import material
 from amaze.core import renderers
 import amaze
@@ -356,7 +356,7 @@ class ThumbNailRenderer:
         """Thumbnail for a saved SOP asset, from the archive; False means no thumbnail, not a failure."""
         out_path = tile_icons.thumbnail_path(self._preferences, asset_id, nodes.NODES)
         file_name = material.payload_path(
-            self._preferences, str(asset_id), self._preferences.ext, nodes.NODES)
+            self._preferences, str(asset_id), library_files.NETWORK_SUFFIX, nodes.NODES)
         if not os.path.exists(file_name):
             debug.note("SOP thumbnail - asset file missing")
             return False
@@ -414,7 +414,7 @@ class ThumbNailRenderer:
         """Thumbnail for a COP asset: its own output image; False means no thumbnail, not a failure."""
         out_path = tile_icons.thumbnail_path(self._preferences, asset_id, nodes.NODES)
         file_name = material.payload_path(
-            self._preferences, str(asset_id), self._preferences.ext, nodes.NODES)
+            self._preferences, str(asset_id), library_files.NETWORK_SUFFIX, nodes.NODES)
         temp = None
         try:
             temp = hou.node("/obj").createNode("copnet")

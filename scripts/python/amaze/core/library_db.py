@@ -212,7 +212,7 @@ def _record(change, held, own: str, asset_id: str, row: dict) -> bool:
     """The row's sections into its `<id>.json`; False with no files of its own, or unreadable."""
     from amaze.core import asset_record
     path = os.path.join(own, asset_id + library_files.RECORD_SUFFIX)
-    if not os.path.exists(path) and not os.path.exists(os.path.join(own, asset_id + ".mat")):
+    if not os.path.exists(path) and not os.path.exists(os.path.join(own, asset_id + library_files.NETWORK_SUFFIX)):
         return False    # no files of its own: nothing to rebuild a lost database from
     if asset_record.unreadable(path):
         return False

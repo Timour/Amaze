@@ -157,7 +157,8 @@ def _assets(findings: dict, section: str, rows: dict, listed: set, listing: dict
         if not library_files.is_safe_id(asset_id):
             continue
         here = listing.get(top + "/" + folders[asset_id], {}) if asset_id in folders else {}
-        if asset_id + ".mat" not in here or asset_id + library_files.RECORD_SUFFIX not in here:
+        if (asset_id + library_files.NETWORK_SUFFIX not in here
+                or asset_id + library_files.RECORD_SUFFIX not in here):
             missing.append(named)
     findings["missing_files"][section] = missing
     findings["no_category"][section] = loose
@@ -201,7 +202,7 @@ def _versions_unlisted(library_dir: str, listing: dict) -> tuple:
             if kind == library_files.VERSION and number not in numbers:
                 files.setdefault(number, []).append(name)
         for number, found in sorted(files.items()):
-            network = versions.file_stem(owner, number) + ".mat"
+            network = versions.file_stem(owner, number) + library_files.NETWORK_SUFFIX
             if network in found and _readable_version(os.path.join(library_dir, *parts), network):
                 unlisted.append("%s/%s" % (folder, network))
             else:
@@ -213,7 +214,7 @@ def _readable_version(folder: str, network: str) -> bool:
     """Whether a version can be put back: its network holds bytes and its record, if any, reads."""
     try:
         return os.path.getsize(os.path.join(folder, network)) > 0 and not asset_record.unreadable(
-            os.path.join(folder, network[:-len(".mat")] + library_files.RECORD_SUFFIX))
+            os.path.join(folder, network[:-len(library_files.NETWORK_SUFFIX)] + library_files.RECORD_SUFFIX))
     except OSError:
         return False
 

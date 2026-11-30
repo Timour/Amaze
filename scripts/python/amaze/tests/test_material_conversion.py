@@ -212,7 +212,7 @@ class ConvertTest(_Convert):
         copy, = added
         self.assertNotIn(copy.mat_id, folders)
         self.assertNotIn(self.folder(copy), folders.values())
-        self.assertTrue(os.path.isfile(os.path.join(self.folder(copy), copy.mat_id + self.prefs.ext)))
+        self.assertTrue(os.path.isfile(os.path.join(self.folder(copy), copy.mat_id + library_files.NETWORK_SUFFIX)))
         self.assertEqual(others, {mat_id: every_file(folders[mat_id]) for mat_id in others})
 
     def test_mc11_converting_leaves_the_scene_and_its_undo_list_as_they_were(self):

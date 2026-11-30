@@ -263,6 +263,7 @@ def activate_shader_inputs(builder) -> int:
 
 
 MATERIALS, NODES = library_files.MATERIALS, library_files.NODES    # the two sections this module saves
+COMPANION_SUFFIX = library_files.COMPANION_TAIL + library_files.NETWORK_SUFFIX    # `<id>_cop.mat`
 
 
 def ensure_asset_folder(preferences, path: str) -> None:
@@ -839,7 +840,7 @@ class NodeHandler:
                         "be inside your library" % mat.name))
         try:
             return (material.payload_path(
-                self._preferences, mat.mat_id, self._preferences.ext, section), "")
+                self._preferences, mat.mat_id, library_files.NETWORK_SUFFIX, section), "")
         except hostos.PathOutsideBase:
             debug.event("import", "refused escaping asset path",
                         material=mat.name, mat_id=str(mat.mat_id)[:120])
@@ -1203,7 +1204,7 @@ class NodeHandler:
     def load_items_file(self, mat: material.Material) -> None:
         """Load the .mat into the builder and move the builder, never its children, into place."""
         file_name = material.payload_path(
-            self._preferences, mat.mat_id, self._preferences.ext, MATERIALS)
+            self._preferences, mat.mat_id, library_files.NETWORK_SUFFIX, MATERIALS)
 
         problem = load_items_strict(self._builder_node, file_name)  # names an unreadable file; it raises no OSError
         from amaze.helpers import helpers
@@ -1225,7 +1226,7 @@ class NodeHandler:
     def _load_into_holder(self, mat: material.Material) -> list:
         """Load the .mat into the holder `_builder_node`: the nodes it added, textures resolved."""
         file_name = material.payload_path(
-            self._preferences, mat.mat_id, self._preferences.ext, MATERIALS)
+            self._preferences, mat.mat_id, library_files.NETWORK_SUFFIX, MATERIALS)
         pre_existing = set(self._builder_node.children())
         problem = load_items_strict(self._builder_node, file_name)
         if problem:
@@ -1376,7 +1377,7 @@ class NodeHandler:
                 containers.append(container)
 
         file_name = material.payload_path(
-            self._preferences, asset_id, "_cop" + self._preferences.ext, MATERIALS)
+            self._preferences, asset_id, COMPANION_SUFFIX, MATERIALS)
 
         with hou.undos.disabler():
             staging_parent = hou.node("/obj").createNode("subnet")
@@ -1497,7 +1498,7 @@ class NodeHandler:
         if not info or not info.get("name"):
             return
         file_name = material.payload_path(      # the same call the writer uses
-            self._preferences, mat.mat_id, "_cop" + self._preferences.ext, MATERIALS)
+            self._preferences, mat.mat_id, COMPANION_SUFFIX, MATERIALS)
         if not os.path.exists(file_name):
             debug.note("COP companion file missing for " + mat.name + " - skipped")
             return
@@ -1559,7 +1560,7 @@ class NodeHandler:
             if not node.children():
                 raise SaveRefused(messages.NETWORK_EMPTY_NOTHING_TO_SAVE)
         file_name = material.payload_path(
-            self._preferences, str(asset_id), self._preferences.ext, NODES)
+            self._preferences, str(asset_id), library_files.NETWORK_SUFFIX, NODES)
         saved_items = items if items is not None else net.allItems()
         self.save_asset_pair(
             file_name,
@@ -1772,7 +1773,7 @@ class NodeHandler:
                     if n.type().name() not in CONNECTORS]
                    if loose else [node])    # kept as a list: the thumbnail stage reads it as one
         file_name = material.payload_path(
-            self._preferences, asset_id, self._preferences.ext, MATERIALS)
+            self._preferences, asset_id, library_files.NETWORK_SUFFIX, MATERIALS)
         path_map = self.prepare_cop_companion(tuple(sources), asset_id, node.name())
         with hou.undos.disabler():
             staging = hou.node("/obj").createNode("matnet")

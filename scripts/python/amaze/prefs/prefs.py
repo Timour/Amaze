@@ -190,18 +190,6 @@ class Prefs(_Persistence):
         self._render_on_import = 1 if int(val) else 0
 
     @property
-    def img_dir(self) -> str:
-        return self._img_dir
-
-    @property
-    def img_ext(self) -> str:
-        return self._img_ext
-
-    @property
-    def ext(self) -> str:
-        return self._ext
-
-    @property
     def matx_resolution(self) -> str:
         """Preferred texture resolution for online MaterialX downloads; see `matx_sources.pick_resolution`."""
         return self._matx_resolution

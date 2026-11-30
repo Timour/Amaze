@@ -11,7 +11,7 @@ from amaze.core import asset_files, asset_record, debug, guard, library_files, m
 from amaze.core.material import RECORD_SUFFIX
 from amaze.helpers import hostos
 
-_KINDS = tuple((suffix, suffix == ".mat")    # the kinds a version archives; only .mat is required
+_KINDS = tuple((suffix, suffix == library_files.NETWORK_SUFFIX)    # what a version archives; only .mat is required
                for suffix in library_files.VERSION_SUFFIXES)
 
 SOURCE_KINDS = dict(zip(("mat", "json", "thumbnail", "cop"),    # `asset_files()` kind -> suffix
@@ -260,7 +260,8 @@ def keep_base(preferences, mat_id: str, base_paths: dict = None, name: str = "")
     if ledger.get("unreadable"):
         return False
     base = base_paths or _base_paths(preferences, mat_id)
-    if not os.path.isfile(base.get(".mat") or "") or _base_is_archived(preferences, mat_id, ledger, base):
+    if not os.path.isfile(base.get(library_files.NETWORK_SUFFIX) or "") or _base_is_archived(
+            preferences, mat_id, ledger, base):
         return True    # no network on disk is nothing to lose; an archived one is kept already
     return bool(create_version(preferences, mat_id, name, base))
 
@@ -415,7 +416,8 @@ def put_back(change, held, networks: list) -> int:
         rows = len(ledger["versions"])
         listed = {int(row.get("n", 0)) for row in ledger["versions"]}
         for path in sorted(paths):
-            number = library_files.version_number(os.path.basename(path), owner, (".mat",))
+            number = library_files.version_number(os.path.basename(path), owner,
+                                                  (library_files.NETWORK_SUFFIX,))
             if number is None or number in listed or not os.path.isfile(path):
                 continue    # listed meanwhile, or gone
             date = time.strftime(DATE, time.localtime(os.path.getmtime(path)))

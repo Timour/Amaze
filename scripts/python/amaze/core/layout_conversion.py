@@ -6,8 +6,8 @@ import shutil
 from amaze.core import asset_record, debug, guard, library_files, library_policy
 from amaze.core import library_settings, material, notes, texstore
 
-KINDS = (".mat", library_files.RECORD_SUFFIX, library_files.PICTURE_SUFFIX,
-         library_files.COMPANION_TAIL + ".mat")    # a 2.0 asset's files, `<id><kind>` side by side
+KINDS = (library_files.NETWORK_SUFFIX, library_files.RECORD_SUFFIX, library_files.PICTURE_SUFFIX,
+         library_files.COMPANION_TAIL + library_files.NETWORK_SUFFIX)    # a 2.0 asset's files, side by side
 
 
 def needs_conversion(library_dir: str) -> bool:
