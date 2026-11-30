@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.28
+
+- Fixes a temporary folder left behind on Windows after a picture render, when a program the renderer started was still running.
+
 ## 2.0.27
 
 - A right-click menu opens when the button is let go, as Houdini's own menus do. It stays open until you pick a row, press Escape or click elsewhere.
