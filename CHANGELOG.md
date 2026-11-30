@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.29
+
+- The File sidebar's right-click menu has Copy Folder and Paste Folder. A pasted folder comes with everything in it. When a folder of that name is already there, the two are merged.
+- In the same menu, Rename opens its window directly, and Set to Default is a row of its own.
+
 ## 2.0.28
 
 - Fixes a temporary folder left behind on Windows after a picture render, when a program the renderer started was still running.
