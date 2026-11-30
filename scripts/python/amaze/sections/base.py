@@ -118,24 +118,15 @@ class Section:
 
     def __init__(self, pane) -> None:
         self.pane = pane
-        self._sidebar_followed = None    # the sidebar list whose row changes this section follows
-        sidebar = self._p(self.sidebar_attr)
-        if sidebar is None:
-            return
-        self._reselect_timer = QtCore.QTimer(pane)    # restarted by every signal, so it fires once per event loop pass
-        self._reselect_timer.setSingleShot(True)
-        self._reselect_timer.setInterval(0)
-        self._reselect_timer.timeout.connect(self._reselect_sidebar_row_if_shown)
+        self._sidebar_followed = None    # the sidebar list this section follows
         self.follow_models()
 
     def follow_models(self) -> bool:
-        """Follow the sidebar list's rows, at build and once the pane shows another set; True if new."""
+        """Take the sidebar list, at build and once the pane shows another set; True if new."""
         sidebar = self._p(self.sidebar_attr)
         if sidebar is None or sidebar is self._sidebar_followed:
             return False
         self._sidebar_followed = sidebar
-        for name in ("modelReset", "layoutChanged", "rowsRemoved"):
-            self.follow(sidebar, name, self._sidebar_rows_changed)
         return True
 
     def follow(self, sender, name: str, slot) -> None:
@@ -288,15 +279,6 @@ class Section:
             self.select_sidebar_key(key)
             return
         self.pane.sidebar.highlight(target)
-
-    def _sidebar_rows_changed(self, *_args) -> None:
-        """Sidebar rows reset, moved or removed, maybe by another pane: queue `reselect_sidebar_row`."""
-        self._reselect_timer.start()
-
-    def _reselect_sidebar_row_if_shown(self) -> None:
-        """Run `reselect_sidebar_row` only while this section is shown."""
-        if self.pane.active_section() is self:
-            self.reselect_sidebar_row()
 
     def reselect_after_removal(self, removed) -> None:
         """Rows in `removed` left the sidebar: reselect the grid's row in both, or All if gone."""
