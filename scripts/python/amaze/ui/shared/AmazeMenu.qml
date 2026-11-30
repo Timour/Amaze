@@ -8,36 +8,39 @@ MenuFrame {
 
     delegate: entry    // a submenu's row is one of ours too
 
-    property Item under: null    // the button the menu is open below, null for a menu at a point
+    property Item under: null    // the button the menu is open below, null for a menu at the pointer
+    property point asked: Qt.point(0, 0)    // the screen point the menu was asked for, for the debug log
     property string chosen: ""    // the picked row's key, handed on once the menu has closed
     signal picked(string key)
     signal finished()    // every close, after `picked`, a row picked or not
 
-    // `rows` is a list, or a function giving it: called once a menu still open has closed and handed on
-    function showAt(rows, at) {    // at screen point `at`; false when there are no rows
-        return root.present(rows, null, () => root.place(at, at.y))
+    // `rows` is a list, or a function giving it: called once a menu still open has closed and handed on.
+    // At the pointer: opened after the button's release, as Qt opens a context menu ▸r/qt-menu-guidance
+    function showAt(rows, at) {    // `at`: the screen point it was asked at; false when there are no rows
+        return root.present(rows, null, at, () => root.popup())
     }
 
     function showUnder(rows, item) {    // below `item`, left edges lined up; false when there are no rows
-        return root.present(rows, item, () => root.place(item.mapToGlobal(0, item.height), item.mapToGlobal(0, 0).y - 1))
+        const at = item.mapToGlobal(0, item.height)
+        return root.present(rows, item, at, () => root.placeUnder(at, item.mapToGlobal(0, 0).y - 1))
     }
 
-    function present(rows, item, open) {
+    function present(rows, item, at, open) {
         root.close()    // at once, with no exit transition: its pick and `finished` come first
         const list = typeof rows === "function" ? rows() : rows
         if (list.length === 0)
             return false
         root.under = item
-        root.closesOnRelease = item === null    // a button's own release is off the menu below it
+        root.asked = at
         root.empty(root)
         root.add(root, list)
         open()
         return true
     }
 
-    // below and right of `at`; where it does not fit, above `top` or left of `at`, as Qt's widget menus
-    // open: Qt slides a menu that does not fit under the pointer, where the click's release picks a row
-    function place(at, top) {
+    // a button's menu opens on the press, so its release is still to come: below the button, or above it
+    // where it does not fit, so the menu never lies over the button the release lands on
+    function placeUnder(at, top) {
         const area = SharedState.screenArea(at)
         const x = at.x + root.implicitWidth <= area.x + area.width ? at.x : at.x - root.implicitWidth + 1
         const y = at.y + root.implicitHeight <= area.y + area.height ? at.y : top - root.implicitHeight + 1
@@ -60,10 +63,12 @@ MenuFrame {
         return row.chip ? PhosphorGlyphs.square : ""
     }
 
-    function add(menu, rows) {    // rows as `pane.menus.Menu` gives them, a submenu's in `rows`
+    // rows as `pane.menus.Menu` gives them, a submenu's in `rows`. Each row is made whole, then added:
+    // Qt 6.8.3 takes an item made inside the list before it is complete and reads its text padding unset
+    function add(menu, rows) {
         for (const row of rows) {
             if (row.separator) {
-                divider.createObject(menu.contentItem)    // Qt makes a row of each item its list is given
+                menu.addItem(divider.createObject(menu))
             } else if (row.rows !== undefined) {
                 const sub = submenu.createObject(menu, { title: row.text })
                 root.add(sub, row.rows)
@@ -73,17 +78,18 @@ MenuFrame {
                 opener.symbol = root.rowSymbol(row)
             } else {
                 // `checked` alone draws the mark: Houdini's MenuItem cannot set checkable in a window menu
-                const item = entry.createObject(menu.contentItem, { key: row.key, text: row.text, enabled: row.enabled,
-                                                                    checked: row.checked === true,
-                                                                    symbol: root.rowSymbol(row), art: row.art || null })
+                const item = entry.createObject(menu, { key: row.key, text: row.text, enabled: row.enabled,
+                                                        checked: row.checked === true,
+                                                        symbol: root.rowSymbol(row), art: row.art || null })
                 if (row.chip)
                     item.symbolColor = row.chip
+                menu.addItem(item)
             }
         }
         menu.contentItem.forceLayout()    // the rows' heights now: Qt places the menu at its full height
     }
 
-    onOpened: SharedState.menuOpened(root.x, root.y, root.width, root.height)    // the debug log's record
+    onOpened: SharedState.menuOpened(root.asked.x, root.asked.y, root.width, root.height)    // the debug log
 
     onClosed: {    // the row runs after the menu is gone, so a window it opens is not under a closing menu
         const key = root.chosen

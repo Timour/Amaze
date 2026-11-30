@@ -701,7 +701,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
 
     @QtCore.Slot(float, float, float, float)
     def menuOpened(self, x: float, y: float, width: float, height: float) -> None:
-        """A menu is on screen: its place in the pane and its size, in the debug log."""
+        """A menu is on screen: the screen point it was asked for and its size, in the debug log."""
         debug.ledger("menu", "opened", x=round(x), y=round(y), width=round(width), height=round(height))
 
     @QtCore.Slot(str)
@@ -982,13 +982,13 @@ class PaneView(qmlviews.BaseQmlWidget):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         hotkeys.watch(self)    # Amaze's hotkey context is active for this pane
-        # Qt's context menu request: answered here, never passed up to Houdini
-        self.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
-        self.customContextMenuRequested.connect(self._context_menu)
+        # no context menu request, none passed up to Houdini: every right press and release comes here
+        self.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.PreventContextMenu)
         self.drag = self.sharedState().drag = drag_session.DragSession(self, ui_helpers.DragMarks())
         self.reorder = self.sharedState().reorder = SidebarReorder(self)
         self.sharedState().after_paint = AfterPaint(self)
         self._drag_held = False    # a drag's left button is still down: another button goes nowhere
+        self._right_down = False    # the pane took a right press: its release opens the menu
         self._node_drag = False    # Qt's drag over the pane carries scene nodes: the pane saves them
 
     def _context_menu(self, at) -> None:
@@ -1057,6 +1057,7 @@ class PaneView(qmlviews.BaseQmlWidget):
             event.accept()
             return
         self._drag_held = False    # a left press: no drag's button is down any more
+        self._right_down = event.button() == QtCore.Qt.MouseButton.RightButton
         super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event) -> None:
@@ -1078,9 +1079,10 @@ class PaneView(qmlviews.BaseQmlWidget):
 
     @debug.guarded("PaneView.mouseReleaseEvent")
     def mouseReleaseEvent(self, event) -> None:
-        """The left release drops a running drag; another button's ends it and makes nothing."""
+        """The left release drops a running drag; the right one opens the menu, as Houdini's open."""
         gesture = self._gesture()
         if self._drag_held and event.button() != QtCore.Qt.MouseButton.LeftButton:
+            self._right_down = False
             if gesture is not None:
                 gesture.cancel(miss=True)
             event.accept()
@@ -1090,6 +1092,9 @@ class PaneView(qmlviews.BaseQmlWidget):
         super().mouseReleaseEvent(event)    # the QML's press ends first: the drop may open a menu
         if gesture is not None:
             gesture.release()
+        if event.button() == QtCore.Qt.MouseButton.RightButton and self._right_down:
+            self._right_down = False    # a release with no press here: the press closed a menu
+            self._context_menu(event.position().toPoint())
 
     def dragEnterEvent(self, event) -> None:
         """Nodes dragged in from a network editor are the pane's to save; any other drag goes to Qt."""

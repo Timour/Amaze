@@ -14,18 +14,14 @@ T.Menu {
             w = Math.max(root.itemAt(i).implicitWidth, w)
         return w
     }
-    property bool closesOnRelease: true    // a release off the menu closes it: a held right-click let go
-
-    // in window px: 200 x 20 is Houdini's least menu; 1 px of frame round the rows, so the corner Qt
-    // opens at the pointer is frame and a click's own release there picks no row
+    // in window px: 200 x 20 is Houdini's least menu, with 1 px of frame round the rows; Qt's own close
+    // policy, Escape or a press outside ▸r/qt-menu-guidance
     implicitWidth: Math.max(200, rowsWidth) * uiScale + leftPadding + rightPadding
     implicitHeight: Math.max(20, list.contentHeight) * uiScale + topPadding + bottomPadding
     padding: 1
     margins: 0
     overlap: 3
     popupType: T.Popup.Window    // its own window, as Houdini's (Platforms.comboBoxType)
-    closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
-                 | (closesOnRelease ? T.Popup.CloseOnReleaseOutside : 0)
 
     delegate: MenuItem {}
 

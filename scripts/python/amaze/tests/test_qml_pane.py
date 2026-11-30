@@ -143,6 +143,22 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertEqual(dict.fromkeys(("Import", "Convert", "Redshift"), text_x.get("Redshift")), text_x,
                          "a glyph row's text, or a submenu row's, does not start where an art row's does")
 
+        taken_unmade = []    # Qt 6.8.3 reads a row's text padding as it takes it: a row taken half made aborts
+
+        def taken():
+            listed = menu.property("contentItem").findChildren(QtQuick.QQuickItem)
+            taken_unmade.extend(item for item in listed
+                                if "MenuRow" in item.metaObject().className() and not item.property("text"))
+        QtCore.QObject.connect(menu, QtCore.SIGNAL("countChanged()"), taken)
+        QtCore.QMetaObject.invokeMethod(root, "openMenu", QtCore.Qt.ConnectionType.DirectConnection,
+                                        QtCore.Q_ARG("QVariant", [{"key": "b%d" % n, "text": "Row %d" % n,
+                                                                   "enabled": True} for n in range(4)]
+                                                     + [{"separator": True}, {"key": "b4", "text": "Last",
+                                                                              "enabled": True}]),
+                                        QtCore.Q_ARG("QVariant", None), QtCore.Q_ARG("QVariant", QtCore.QPointF(100, 100)))
+        QtCore.QObject.disconnect(menu, QtCore.SIGNAL("countChanged()"), taken)
+        self.assertEqual(0, len(taken_unmade), "the menu took a row before its text was set")
+
 
 if __name__ == "__main__":
     unittest.main()
