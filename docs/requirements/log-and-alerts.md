@@ -14,7 +14,7 @@ are in the [README](README.md).
 
 ## Wrong output
 
-- LG-20 Wrong output: An uncaught error in Amaze is recorded with Debug Mode on or off, and Houdini's own handling still runs; with Debug Mode off nothing else is written.
+- LG-20 Wrong output: An uncaught error in Amaze is recorded with Debug Mode on or off, and Houdini's own handling still runs; with Debug Mode off the only other lines written are a session's start line and, when the pane opens, the settings.
 - LG-21 Wrong output: A repeated failure's count is exact, from any number of threads, and its total is written when it goes quiet or Houdini quits.
 - LG-22 Wrong output: Each alert shows once per session, however often its condition comes back; it is logged every time.
 - LG-23 Wrong output: A failed action is said on the status line; damage to the library opens a dialog, never inside a mouse release.

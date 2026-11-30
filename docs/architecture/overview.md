@@ -547,9 +547,10 @@ Structured session logging, JSON Lines. **Two tiers:**
 - **Crash recorder — always on, only a real crash.** An *uncaught*
   exception (via the hook `install()` sets at panel construction) is
   written *even with Debug Mode off* — carrying the environment header
-  (Houdini version, renderer plugins loaded). Nothing else is always-on.
-  A quiet session writes nothing; a crash starts the log.
-- **The settings snapshot — also always on.** `prefs_snapshot()` writes
+  (Houdini version, renderer plugins loaded).
+- **The settings snapshot — also always on.** The pane calls it as it
+  opens, so a session with Debug Mode off holds the session's start line
+  and the settings, and nothing more until a crash. `prefs_snapshot()` writes
   with Debug Mode OFF, deliberately: it is the recovery file the
   unreadable-settings dialog names for the user, and the session that
   needs it is exactly the one nobody had Debug Mode on for. Making it depend
