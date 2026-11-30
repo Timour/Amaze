@@ -164,11 +164,6 @@ class ThumbNailRenderer:
         """One material's thumbnail in its `renderer`'s stage, in the background: a batch of one."""
         return self.render_batch(self._preferences, renderer, [(asset_id, node)])
 
-    @staticmethod
-    def _pick_cop_thumb_source(temp: hou.Node) -> hou.Node | None:
-        """Fallback picker for assets saved without a recorded source-node name."""
-        return helpers.pick_cop_display_child(temp)
-
     @_leaves_no_trace
     def create_thumb_geo_file(
         self, file_path: str, out_path: str, size: int
@@ -425,17 +420,10 @@ class ThumbNailRenderer:
             temp = hou.node("/obj").createNode("copnet")
             temp.loadItemsFromFile(file_name, ignore_load_warnings=True)
 
-            out = None
-            if source_name:  # the name recorded at save time is tried before the fallback picker
-                out = temp.node(source_name)
-                if out is None:
-                    debug.note("COP thumbnail - recorded source node '"
-                        + source_name
-                        + "' not found in the loaded copy, falling back")
+            out = temp.node(source_name) if source_name else None    # the node the save recorded, by name
             if out is None:
-                out = self._pick_cop_thumb_source(temp)  # the heuristic chain, fallback only, for assets saved before the source name was recorded
-            if out is None:
-                debug.note("COP thumbnail - network is empty, skipped")
+                debug.note("COP thumbnail - the recorded output node '%s' is not in the saved "
+                           "network, so the tile keeps its icon" % source_name)
                 return False
 
             rop = temp.createNode("rop_image")

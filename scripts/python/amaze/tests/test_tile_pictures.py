@@ -499,6 +499,12 @@ class PicturesTest(_Library):
         centre = cop.pixelColor(cop.width() // 2, cop.height() // 2)
         self.assertEqual((255, True, 0), (centre.red(), 64 < centre.green() < 224, centre.blue()),
                          "not the network's own orange")
+        orange_png, cop_id = self.shown(pictures["COP"]), made["COP"].userData("assetlib_id")
+        for recorded in ("not_in_the_network", ""):    # the saved output node, by its recorded name
+            with self.subTest(recorded=recorded):
+                self.assertFalse(thumbs.ThumbNailRenderer(prefs).create_thumb_cop(cop_id, recorded),
+                                 "another node of the network was rendered")
+                self.assertEqual(orange_png, self.shown(pictures["COP"]), "the picture was replaced")
         model, sizes, batch_of = library.MaterialLibrary(prefs), [], preview.write_batch
         viewer = {"display": "sRGB", "view": "Raw"}
 

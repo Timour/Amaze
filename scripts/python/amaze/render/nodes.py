@@ -368,7 +368,7 @@ def apply_builder(node, data: dict) -> None:
                 parm.set(spec["str"])
             else:
                 parm.set(spec["val"])
-        except (hou.Error, TypeError, ValueError) as exc:
+        except (hou.Error, TypeError, ValueError, KeyError, AttributeError) as exc:    # a value it cannot set
             debug.event("import", "builder parm could not be restored",
                         node=node.path(), parm=name, error=str(exc))
 
