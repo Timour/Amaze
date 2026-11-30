@@ -376,10 +376,6 @@ def favourite_paths(preferences) -> list:
     return out
 
 
-def set_favourite(preferences, key, on: bool, database: str = FILES) -> bool:
-    return set_favourites(preferences, {key: on}, database)
-
-
 def set_favourites(preferences, wanted: dict, database: str = FILES) -> bool:
     """Star or unstar every `{key: on}` as ONE change of this user's stars; a later key overrides."""
     if not library_db.accepts(preferences, database):

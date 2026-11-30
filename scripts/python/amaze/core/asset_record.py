@@ -78,12 +78,6 @@ def put_sections(change, held, path: str, sections: dict) -> bool:
     return True
 
 
-def guard_for(path: str):
-    """The guard of the library holding an `<id>.json`, in `<library>/<section>/`."""
-    from amaze.core import guard
-    return guard.Guard(library_files.library_of_file(path))
-
-
 def unreadable(path: str) -> str:
     """Why an existing record cannot be read; `""` when it reads or is absent."""
     return _load(path)[1]

@@ -39,23 +39,10 @@ SECTION_TILE_LABELS = {"gradient": "Color", "cop": "Node",
 
 CATALOGUE_NAME = "matx_catalogue_v3.json"    # the on-disk catalogue; _v3 is the record shape; its path resolves per call
 
-_LEGACY_CATALOGUE_NAMES = ["matx_catalogue.json",
-                           "matx_catalogue_v2.json"]    # older-shape filenames, removed when the model is created
-
 
 def catalogue_cache() -> str:
     """Where the on-disk catalogue is right now."""
     return os.path.join(hostos.cache_root(), CATALOGUE_NAME)
-
-
-def _purge_legacy_caches():
-    for name in _LEGACY_CATALOGUE_NAMES:
-        path = os.path.join(hostos.cache_root(), name)
-        try:
-            if os.path.exists(path):
-                os.remove(path)
-        except OSError:
-            pass
 
 
 CATALOGUE_CAP = 4000    # records requested from each source; none has more today ▸r/matx-source-quirks
@@ -173,7 +160,6 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
 
     def __init__(self, parent=None, preferences=None):
         super().__init__(parent)
-        _purge_legacy_caches()
         self.preferences = preferences
         self._sources = matx_sources.all_sources()
         self._source = self._sources[0]

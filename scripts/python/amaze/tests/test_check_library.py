@@ -282,8 +282,8 @@ class NothingIsLostTest(_Library):
         here = os.path.join(self.dir, "import")
         self.assertTrue(locations.register(prefs, here))
         gone = hostos.canonical_path_key(os.path.join(here, "gone.png"))    # as the library keeps a path
-        self.assertTrue(locations.set_favourite(prefs, gone, True))
-        self.assertTrue(locations.set_favourite(prefs, "A1", True, MATERIALS))
+        self.assertTrue(locations.set_favourites(prefs, {gone: True}))
+        self.assertTrue(locations.set_favourites(prefs, {"A1": True}, MATERIALS))
         self.assertEqual([gone], check_library.survey(self.dir, prefs)["favorites_gone"])
         check_library.fix_safe(self.dir, prefs, check_library.survey(self.dir, prefs), USER)
         self.assertEqual((False, True), (locations.is_favourite(prefs, gone),
@@ -297,7 +297,7 @@ class NothingIsLostTest(_Library):
         for path in (folder, drive):
             self.assertTrue(locations.register(prefs, path))
         lid = locations.location_id(prefs, folder)
-        self.assertTrue(locations.set_favourite(prefs, os.path.join(folder, "a.png"), True))
+        self.assertTrue(locations.set_favourites(prefs, {os.path.join(folder, "a.png"): True}))
         shutil.rmtree(folder)
         real = check_library.hostos.volume_unreachable
         with mock.patch.object(check_library.hostos, "volume_unreachable",
@@ -343,7 +343,7 @@ class WhatTheReportSaysTest(_Library):
         os.makedirs(gone)
         for path in (gone, kept):
             self.assertTrue(locations.register(prefs, path))
-        self.assertTrue(locations.set_favourite(prefs, os.path.join(kept, "lost.png"), True))
+        self.assertTrue(locations.set_favourites(prefs, {os.path.join(kept, "lost.png"): True}))
         shutil.rmtree(gone)
         put(self.dir, "%s/2026-11-20/materials/old.png" % guard.TRASH_DIR, b"trashed")
         found = check_library.survey(self.dir, prefs)

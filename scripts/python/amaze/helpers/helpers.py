@@ -9,7 +9,6 @@ import hou
 from amaze import messages
 from amaze.helpers import hostos
 
-PATH_STYLES = ("absolute", "hip", "job", "home")  # Write Paths As: one variable or absolute; home by default
 _STYLE_VARS = {"hip": "$HIP", "job": "$JOB", "home": "$HOME"}
 _selection_block_depth = 0    # open preserving_selection_and_current blocks; only the outermost defers a restore
 _RETRY_MS = 100

@@ -589,8 +589,8 @@ def set_library_version(library, version: int) -> None:
 
 def write_section(path: str, section: str, data: dict) -> None:
     """One section of an asset record replaced as the fixture user, through the guard."""
-    from amaze.core import asset_record
-    held = asset_record.guard_for(path)
+    from amaze.core import asset_record, guard, library_files
+    held = guard.Guard(library_files.library_of_file(path))
     change = held.change(FIXTURE_USER)
     asset_record.put_sections(change, held, path, {section: data})
     change.commit()

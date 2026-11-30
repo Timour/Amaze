@@ -148,7 +148,7 @@ class WhatAMoveDoesTest(_Folders):
         library_db.save(prefs, locations.FILES)
         for user in (other, test_support.FIXTURE_USER):
             prefs.library_user = user
-            self.assertTrue(locations.set_favourite(prefs, self.plate, True))
+            self.assertTrue(locations.set_favourites(prefs, {self.plate: True}))
         test_support.write_text(captures.file_path(prefs, old), "picture")
 
         def data(path):

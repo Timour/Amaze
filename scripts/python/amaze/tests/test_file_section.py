@@ -198,7 +198,7 @@ class LocationsTest(_Folders):
             sidebar.add_folder(self.key(path))
         a = self.key(self.a)
         self.prefs.set_file_folder_name(a, "Shots")
-        self.assertTrue(locations.set_favourite(self.prefs, a + "notes.txt", True))
+        self.assertTrue(locations.set_favourites(self.prefs, {a + "notes.txt": True}))
         lid = locations.location_id(self.prefs, a)
         self.assertEqual(folders.ALREADY_A_LOCATION, sidebar.relocate_folder(sidebar.row_of(a), self.b))
         self.assertEqual(1, sidebar.relocate_folder(sidebar.row_of(a), self.c))
