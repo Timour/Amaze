@@ -90,7 +90,7 @@ class TheUsersFilesAreSafeTest(_Folders):
             self.assertTrue(sidebar.add_folder(self.key(path)))
         grid.set_folder(self.a)
         grid.set_folder(self.b)
-        self.assertEqual(5, sum(_counts(sidebar)), "premise: the locations were not counted")
+        self.assertEqual(6, sum(_counts(sidebar)), "premise: the locations were not counted")    # a: 4 + sub
         self.prefs.set_file_folder_name(self.key(self.a), "Shots")
         sidebar.sort_folders()
         sidebar.commit_order()

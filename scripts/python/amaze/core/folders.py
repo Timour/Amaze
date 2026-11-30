@@ -16,7 +16,7 @@ def name_order(names) -> list:
 
 
 def scan_folder(path: str, matches, stopped=lambda: False):
-    """(files the sidebar counts, visible subfolder names, whether it opened), None once `stopped()`."""
+    """(its files and subfolders counted, visible subfolder names, whether it opened); None if stopped."""
     count, subfolders = 0, []
     try:
         with os.scandir(path) as entries:    # one read: the files to count, the folders to unfold
@@ -31,7 +31,7 @@ def scan_folder(path: str, matches, stopped=lambda: False):
                     count += 1
     except OSError:
         return 0, [], False
-    return count, name_order(subfolders), True
+    return count + len(subfolders), name_order(subfolders), True    # a folder of 5 folders reads (5)
 
 
 class _CountWorker(QtCore.QThread):
