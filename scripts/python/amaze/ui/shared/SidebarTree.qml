@@ -99,7 +99,7 @@ TreeView {
             mirrored: entry.mirrored
             text: entry.counted ? `${entry.model.display} (${entry.count})` : entry.model.display
             font: entry.font
-            color: entry.background.fg
+            color: !entry.lit && entry.model.nameColour ? entry.model.nameColour : entry.background.fg    // G02b's $HIP
         }
 
         DragOut {    // a row dragged between rows moves; dropped on a row it does nothing

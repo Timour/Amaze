@@ -11,8 +11,10 @@ SIDEBAR_COUNT_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 40  # the ONLY decla
 SIDEBAR_COLOR_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 41  # a category's colour, for the sidebar's left-edge bar
 SIDEBAR_KEY_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 42  # a sidebar row's stored identity, "" on All; `index_of` takes it
 SIDEBAR_UNREACHABLE_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 43  # True on a folder its last read could not open
+SIDEBAR_NAME_COLOR_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 44  # a row's own name colour while not selected
 ROLE_NAMES = {SIDEBAR_COUNT_ROLE: b"count", SIDEBAR_COLOR_ROLE: b"colour",    # the names QML reads them by
-              SIDEBAR_KEY_ROLE: b"key", SIDEBAR_UNREACHABLE_ROLE: b"unreachable"}
+              SIDEBAR_KEY_ROLE: b"key", SIDEBAR_UNREACHABLE_ROLE: b"unreachable",
+              SIDEBAR_NAME_COLOR_ROLE: b"nameColour"}
 
 ROW_ROLES = frozenset((int(QtCore.Qt.ItemDataRole.DisplayRole), SIDEBAR_COUNT_ROLE,
                        SIDEBAR_COLOR_ROLE, SIDEBAR_KEY_ROLE))    # every role a category row answers

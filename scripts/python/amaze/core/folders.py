@@ -1,10 +1,11 @@
-"""Locations under All, each unfolding to its subfolders, read on a worker. ▸p/folder-sidebar"""
+"""The scene's folder and the locations, each unfolding to its subfolders. ▸p/folder-sidebar"""
 
 import functools
 import os
 
 from PySide6 import QtCore
 
+from amaze import amazetheme
 from amaze.core import category, debug, locations, sidebar_model, workers
 from amaze.helpers import hostos
 
@@ -94,18 +95,19 @@ _SCENE = -1    # the fixed scene row's parent id: its node is never a registered
 
 
 class FolderTreeModel(sidebar_model.SidebarModel):
-    """Locations under a synthetic All, each with the subfolders its last read found."""
+    """The scene's folder, then the locations, each with the subfolders its last read found."""
 
-    PathRole = QtCore.Qt.ItemDataRole.UserRole    # a REGISTERED location's path; None on All and subfolders
-    BrowseRole = QtCore.Qt.ItemDataRole.UserRole + 1    # the folder a row shows; None on All
-    ALL_LABEL = "All"
+    has_all = False    # every row is a folder; the files of several are never shown together
+    PathRole = QtCore.Qt.ItemDataRole.UserRole    # a REGISTERED location's path; None on the others
+    BrowseRole = QtCore.Qt.ItemDataRole.UserRole + 1    # the folder a row shows
     SCENE_LABEL = "$HIP"    # the fixed scene row's label, and the token saved as the last folder for it
     scene_folder_changed = QtCore.Signal(str, str)    # (old, new) once the scene row shows another folder
     scene_folder_left = QtCore.Signal(str)    # (old) once the scene row is gone: the scene has no file
     COUNT_ROLE = category.SIDEBAR_COUNT_ROLE    # the ONE definition, shared by every sidebar model
     ROW_ROLES = frozenset((int(QtCore.Qt.ItemDataRole.DisplayRole), int(QtCore.Qt.ItemDataRole.ToolTipRole),
                            int(PathRole), int(BrowseRole), COUNT_ROLE, category.SIDEBAR_COLOR_ROLE,
-                           category.SIDEBAR_KEY_ROLE, category.SIDEBAR_UNREACHABLE_ROLE))    # every role a row answers
+                           category.SIDEBAR_KEY_ROLE, category.SIDEBAR_UNREACHABLE_ROLE,
+                           category.SIDEBAR_NAME_COLOR_ROLE))    # every role a row answers
     unfolds = True    # its rows reserve space for an expand arrow ▸r/tree-views
 
     def flags(self, index):
@@ -170,7 +172,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         return [self._scene] if self._scene else []
 
     def top_keys(self) -> list:
-        """The top rows after All, in view order: the fixed row, then every registered location."""
+        """The top rows in view order: the scene row, then every registered location."""
         return self._fixed() + self._folders()
 
     def top_parent_id(self, row: int):
@@ -191,18 +193,18 @@ class FolderTreeModel(sidebar_model.SidebarModel):
 
     def _offset(self) -> int:
         """The view row the registered locations start at."""
-        return 1 + len(self._fixed())
+        return self.first_top + len(self._fixed())
 
     def scene_row(self):
         """The fixed scene row's view row, None while no scene folder is set."""
-        return 1 if self._scene else None
+        return self.first_top if self._scene else None
 
     def is_scene_row(self, index) -> bool:
         node = self._nodes.get(index.internalId()) if index is not None and index.isValid() else None
         return node is not None and node[0] == _SCENE
 
     def registered_at(self, row) -> str:
-        """The registered location at a top view row; "" for All, the fixed row or no row."""
+        """The registered location at a top view row; "" for the scene row or no row."""
         folders = self._folders()
         at = row - self._offset()
         return folders[at] if 0 <= at < len(folders) else ""
@@ -213,23 +215,23 @@ class FolderTreeModel(sidebar_model.SidebarModel):
             path = hostos.canonical_path_key(path)    # CANONICAL FIRST, then the trailing slash
             if not path.endswith("/"):
                 path += "/"
-        old = self._scene
+        old, row = self._scene, self.first_top
         if path == old:
             return False
         if not old:
-            self.beginInsertRows(_ROOT, 1, 1)
+            self.beginInsertRows(_ROOT, row, row)
             self._scene = path
             self.endInsertRows()
             return True
         if not path:
-            self.beginRemoveRows(_ROOT, 1, 1)
+            self.beginRemoveRows(_ROOT, row, row)
             self._scene = ""
             self._forget_row(self._node_ids.get((_SCENE, old)))
             self.endRemoveRows()
             self._out_of_date((old,), keep=False)
             self.scene_folder_left.emit(old)
             return True
-        self._replace_top_row_folder(1, _SCENE, old, path, lambda: setattr(self, "_scene", path))
+        self._replace_top_row_folder(row, _SCENE, old, path, lambda: setattr(self, "_scene", path))
         self.scene_folder_changed.emit(old, path)
         return True
 
@@ -263,7 +265,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
             return
         at = next((i for i, (old, new) in enumerate(zip(before, after))
                    if old != new), min(len(before), len(after)))
-        row = at + self._offset()    # All and the fixed row sit above the locations
+        row = at + self._offset()    # the scene row sits above the locations
         if len(after) == len(before) + 1 \
                 and after[:at] + after[at + 1:] == before:
             self.beginInsertRows(_ROOT, row, row)
@@ -420,7 +422,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         rows += [index for index in (self._index_for(row_id) for path in sorted(paths)    # a folder on two top rows
                                      for row_id in sorted(self._by_key.get(path, ())))
                  if index.isValid() and index not in rows]
-        for index in rows + [self.index(0, 0)]:    # each row, then All, whose total changed
+        for index in rows:
             self.dataChanged.emit(index, index, [self.COUNT_ROLE, category.SIDEBAR_UNREACHABLE_ROLE])
 
     def _walk_ended(self, worker) -> None:
@@ -444,7 +446,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         return folder.rstrip("/") + "/" + name
 
     def index_of(self, path) -> QtCore.QModelIndex:
-        """The row showing `path`, with or without its trailing slash: All for "", a top row first."""
+        """The row showing `path`, with or without its trailing slash, a top row first."""
         if not path:
             return super().index_of("")
         key = str(path).rstrip("/")
@@ -455,20 +457,13 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         if role not in self.ROW_ROLES:
             return None    # the style asks for six more roles per row on every repaint
         if role == category.SIDEBAR_KEY_ROLE:
-            return super().data(index, role)    # the folder the row shows, as BrowseRole; "" on All
+            return super().data(index, role)    # the folder the row shows, as BrowseRole
         if not index.isValid():
             return None
         node = self._nodes.get(index.internalId())
         if node is None:
             return None
         parent_id, path = node
-        if path is None:
-            if role == QtCore.Qt.ItemDataRole.DisplayRole:    # All has no real path ▸p/folder-sidebar
-                return self.ALL_LABEL
-            if role == self.COUNT_ROLE:
-                counts = [self._folder_count(p) for p in self._folders()]    # requests counts, walks nothing here
-                return None if None in counts else sum(counts)    # no partial total ▸p/folder-sidebar
-            return None
         if role == self.COUNT_ROLE:
             return self._folder_count(path)
         if role == category.SIDEBAR_UNREACHABLE_ROLE:
@@ -496,13 +491,15 @@ class FolderTreeModel(sidebar_model.SidebarModel):
             return path
         if role == category.SIDEBAR_COLOR_ROLE:
             return ""
+        if role == category.SIDEBAR_NAME_COLOR_ROLE:
+            return amazetheme.SCENE_ROW_COLOR
         return None
 
     def row_of(self, path: str):
-        """The first TOP row showing this folder, the scene's first, or None; All's +1 is added HERE."""
+        """The first TOP row showing this folder, the scene's first, or None."""
         tops = self.top_keys()
         if path in tops:
-            return tops.index(path) + 1
+            return tops.index(path) + self.first_top
         return None
 
     def color_of(self, path: str) -> str:
@@ -546,7 +543,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         return path not in after
 
     def movable(self, index) -> bool:
-        """Whether a row may be dragged: a registered location, never All, the scene row or a subfolder."""
+        """Whether a row may be dragged: a registered location, never the scene row or a subfolder."""
         if index is None or not index.isValid() or index.parent().isValid():
             return False    # a subfolder moves with its location, never alone
         return self._offset() <= index.row() < self.rowCount()
@@ -567,7 +564,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         if not self.move_folder_method:
             return False
         folders = self._folders()
-        first = self._offset()    # nothing moves onto or above All and the scene row
+        first = self._offset()    # nothing moves onto or above the scene row
         last = first + len(folders) - 1
         if not (first <= from_row <= last and first <= to_row <= last):
             return False
@@ -642,8 +639,6 @@ class FolderTreeModel(sidebar_model.SidebarModel):
             self._rows_key = None
             self._records_key = None
         self._replace_top_row_folder(row, None, old_path, new_path, write)
-        index = self.index(0, 0)
-        self.dataChanged.emit(index, index)    # All's total changed
         return rewritten
 
     def _replace_top_row_folder(self, row: int, parent_id, old_path: str, new_path: str, write) -> None:

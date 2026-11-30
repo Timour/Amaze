@@ -76,20 +76,29 @@ class RowMoves:
 
 
 class SidebarModel(RowMoves, QtCore.QAbstractItemModel):
-    """All on row 0, then the top rows, each with the rows under it; a row's id is kept by its key."""
+    """All on row 0 where `has_all`, then the top rows and the rows under each; ids kept by key."""
 
     unfolds = False    # True where rows may hold rows under them; the view then draws arrows ▸r/tree-views
+    has_all = True    # row 0 is All, keyed ""; a list without it starts with its first top row
 
     def __init__(self, parent: QtCore.QObject | None = None) -> None:
         super().__init__(parent)
-        self._nodes: dict = {0: (None, None)}    # row id -> (parent row id, key); 0 is All
+        self._nodes: dict = self._fresh_nodes()    # row id -> (parent row id, key); 0 is All
         self._node_ids: dict = {}    # (parent row id, key) -> row id
         self._by_key: dict = {}    # key -> the ids of every row showing it
         self._kids: dict = {}    # row id -> its child keys in order, once requested
         self._next_id = 0
 
+    @property
+    def first_top(self) -> int:
+        """The view row of the first top row: 1 below All, 0 in a list without it."""
+        return 1 if self.has_all else 0
+
+    def _fresh_nodes(self) -> dict:
+        return {0: (None, None)} if self.has_all else {}
+
     def top_keys(self) -> list:
-        """The keys of the rows under All, in view order."""
+        """The top rows' keys, in view order."""
         return []
 
     def top_parent_id(self, row: int):
@@ -155,7 +164,7 @@ class SidebarModel(RowMoves, QtCore.QAbstractItemModel):
         if key is None:
             return self.createIndex(0, 0, 0)
         if self._is_top(parent_id):
-            for row, top in enumerate(self.top_keys(), 1):
+            for row, top in enumerate(self.top_keys(), self.first_top):
                 if top == key and self.top_parent_id(row) == parent_id:
                     return self.createIndex(row, 0, row_id)
             return QtCore.QModelIndex()
@@ -218,7 +227,7 @@ class SidebarModel(RowMoves, QtCore.QAbstractItemModel):
 
     def _forget_rows(self) -> None:
         """Drop every row id but All's, inside a reset."""
-        self._nodes = {0: (None, None)}
+        self._nodes = self._fresh_nodes()
         self._node_ids = {}
         self._by_key = {}
         self._kids = {}
@@ -226,10 +235,10 @@ class SidebarModel(RowMoves, QtCore.QAbstractItemModel):
     def index_of(self, key) -> QtCore.QModelIndex:
         """The row keyed `key`: All for "", the first top row, a row under the row `key_above` gives."""
         if not key:
-            return self.createIndex(0, 0, 0)
+            return self.createIndex(0, 0, 0) if self.has_all else QtCore.QModelIndex()
         tops = self.top_keys()
         if key in tops:
-            row = tops.index(key) + 1
+            row = tops.index(key) + self.first_top
             return self.createIndex(row, 0, self._id(self.top_parent_id(row), key))
         up = self.key_above(key)
         parent = self.index_of(up) if up else QtCore.QModelIndex()
@@ -244,11 +253,11 @@ class SidebarModel(RowMoves, QtCore.QAbstractItemModel):
         if column != 0 or row < 0:
             return QtCore.QModelIndex()
         if parent is None or not parent.isValid():
-            if row == 0:
+            if row == 0 and self.has_all:
                 return self.createIndex(0, 0, 0)
-            tops = self.top_keys()
-            if row - 1 < len(tops):
-                pair = (self.top_parent_id(row), tops[row - 1])
+            tops, at = self.top_keys(), row - self.first_top
+            if at < len(tops):
+                pair = (self.top_parent_id(row), tops[at])
                 row_id = self._node_ids.get(pair)    # known after the first ask: no second call per row
                 return self.createIndex(row, 0, self._id(*pair) if row_id is None else row_id)
             return QtCore.QModelIndex()
@@ -271,7 +280,7 @@ class SidebarModel(RowMoves, QtCore.QAbstractItemModel):
 
     def rowCount(self, parent=None) -> int:
         if parent is None or not parent.isValid():
-            return len(self.top_keys()) + 1
+            return len(self.top_keys()) + self.first_top
         node = self._nodes.get(parent.internalId())
         if node is None or node[1] is None:
             return 0

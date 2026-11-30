@@ -244,7 +244,7 @@ class FileFolders(folders.FolderTreeModel):
 
 class FileFiles(grid_engine.GridEngine,
                QtCore.QAbstractTableModel):
-    """All files in the selected folder, or every registered folder in All mode, each handled by kind."""
+    """All files in the selected folder, each handled by kind."""
 
     COLUMN_ROLES = {
         "name": QtCore.Qt.ItemDataRole.DisplayRole,
@@ -271,7 +271,6 @@ class FileFiles(grid_engine.GridEngine,
         super().__init__(parent)    # its pane's own list, deleted with the pane ▸p/one-model-set
         self.preferences = preferences
         self._folder = ""
-        self._all_folders_mode = False
         self._files: list = []          # (folder, filename) pairs
         self._kinds: list = []          # KIND_* per row, same order
         self._file_key_cache: dict = {}  # full path -> its store key, filled per row per load, so paint skips the lookup
@@ -335,24 +334,16 @@ class FileFiles(grid_engine.GridEngine,
             self._repaint_rows(0, self.rowCount() - 1, [self.OpenSceneRole])
 
     def set_folder(self, path: str) -> None:
-        self._all_folders_mode = False
         self._folder = path
         self._load([path] if path else [])
 
-    def set_all_folders(self) -> None:
-        self._all_folders_mode = True
-        self._folder = ""
-        self._load(list(self.preferences.file_folders))
-
     def browsing(self) -> str:
-        """The location this model lists, "" for every location (All)."""
-        return "" if self._all_folders_mode else self._folder
+        """The folder this model lists, "" before one is chosen."""
+        return self._folder
 
     def refresh_current_folder(self) -> None:
         """Re-runs the current selection - cheap when nothing changed, every item is still a cache hit."""
-        if self._all_folders_mode:
-            self.set_all_folders()
-        elif self._folder:
+        if self._folder:
             self.set_folder(self._folder)
 
     def _scan(self, folder: str) -> list:

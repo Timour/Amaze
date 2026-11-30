@@ -71,8 +71,7 @@ class EmptyState:
         if not folders:
             return ""
         sidebar = getattr(pane, "file_folders_model", None)
-        current = ("" if getattr(model, "_all_folders_mode", True)
-                   else getattr(model, "_folder", ""))
+        current = model.browsing()
         for folder in sorted(folders):
             if current and folder != current:
                 continue    # only the folder being looked at counts

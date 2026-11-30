@@ -89,8 +89,8 @@ class TheUsersFilesAreSafeTest(_Folders):
         for path in (self.a, self.b):
             self.assertTrue(sidebar.add_folder(self.key(path)))
         grid.set_folder(self.a)
-        grid.set_all_folders()
-        self.assertEqual(5, _counts(sidebar)[0], "premise: the locations were not counted")
+        grid.set_folder(self.b)
+        self.assertEqual(5, sum(_counts(sidebar)), "premise: the locations were not counted")
         self.prefs.set_file_folder_name(self.key(self.a), "Shots")
         sidebar.sort_folders()
         sidebar.commit_order()
@@ -327,13 +327,14 @@ class IntoTheSceneTest(_Folders):
                                           lambda: None)
         self.addCleanup(files_actions.unwatch_scene, watch)
         path = os.path.join(self.c, "shot.hip")
-        for step, folder in ((lambda: hou.hipFile.save(path, save_to_recent_files=False), self.c),
-                             (lambda: hou.hipFile.clear(suppress_save_prompt=True), ""),
-                             (lambda: hou.hipFile.load(path, suppress_save_prompt=True), self.c)):
+        for step, folder in ((lambda: hou.hipFile.save(path, save_to_recent_files=False), lambda: self.c),
+                             (lambda: hou.hipFile.clear(suppress_save_prompt=True), lambda: hou.getenv("HIP")),
+                             (lambda: hou.hipFile.load(path, suppress_save_prompt=True), lambda: self.c)):
             step()
-            self.assertEqual(self.key(folder) if folder else "", shown[-1])
+            self.assertTrue(folder(), "premise: Houdini named no folder")
+            self.assertEqual(self.key(folder()), shown[-1])    # an unsaved scene's row stays, at its $HIP
 
-    def test_fi27_new_folder_and_save_scene_act_on_the_folder_shown_and_are_off_on_all(self):
+    def test_fi27_new_folder_and_save_scene_act_on_the_folder_shown_and_are_off_without_one(self):
         grid = file_library.FileFiles(self.prefs)
         pane = types.SimpleNamespace(file_files_model=grid,
                                      ui=types.SimpleNamespace(ask_name=lambda title, default, then: then("New")))
@@ -342,7 +343,7 @@ class IntoTheSceneTest(_Folders):
         self.assertTrue(section.menu_new_enabled([], None))
         section.menu_new_folder([], None)
         self.assertTrue(os.path.isdir(os.path.join(self.c, "New")))
-        grid.set_all_folders()
+        grid.set_folder("")
         self.assertFalse(section.menu_new_enabled([], None))
         for licence, extension in (("Commercial", ".hip"), ("Indie", ".hiplc"), ("Apprentice", ".hipnc")):
             with mock.patch.object(hou, "licenseCategory", return_value=types.SimpleNamespace(name=lambda: licence)):

@@ -83,23 +83,21 @@ class FolderSection(base.Section):
         self._p(self.sidebar_attr).refresh_counts()    # every count is read again on entering
 
     def restore_sidebar_selection(self) -> None:
-        """Select the remembered folder: All, the scene row, a location, or a subfolder inside one."""
+        """Select the remembered folder - the scene row, a location or a subfolder - else the first row."""
         pane = self.pane
         folders = self._p(self.sidebar_attr)
         last = getattr(pane.prefs, self.last_folder_pref, "")
-        if last == folders.ALL_LABEL:
-            target_row = 0
-        elif last == folders.SCENE_LABEL:
+        if last == folders.SCENE_LABEL:
             target_row = folders.scene_row()
         else:
             target_row = folders.row_of(last) if last else None
         inside = ""    # a remembered subfolder: the grid shows it, the sidebar expands to it
-        if target_row is None and last and last not in (folders.ALL_LABEL, folders.SCENE_LABEL):
-            owner = folders.top_of(last)
+        if target_row is None and last:
+            owner = folders.top_of(last)    # the path itself when no row holds it
             if owner.rstrip("/") != last.rstrip("/") and os.path.isdir(last):
                 inside, target_row = last, folders.row_of(owner)
         if target_row is None:
-            target_row = 1 if folders.rowCount() > 1 else 0    # never All: it scans every location
+            target_row = 0    # a folder that is gone, or a stored All: the first row, `$HIP`
         if folders.rowCount() > 0:
             target_index = folders.index(target_row, 0)
             if pane.sidebar.selection is not None:
@@ -114,15 +112,9 @@ class FolderSection(base.Section):
         self.activate()    # the files model lists a folder, not the library
 
     def _browse(self, path, remember=None) -> None:
-        """Point the files model at a folder path (None = the 'All' row), remember it, and persist."""
-        files = self._p(self.files_attr)
-        folders = self._p(self.sidebar_attr)
-        if path is None:
-            setattr(self.pane.prefs, self.last_folder_pref, folders.ALL_LABEL)
-            files.set_all_folders()
-        else:
-            setattr(self.pane.prefs, self.last_folder_pref, path if remember is None else remember)
-            files.set_folder(path)
+        """Point the files model at a folder path, remember it, and persist."""
+        setattr(self.pane.prefs, self.last_folder_pref, path if remember is None else remember)
+        self._p(self.files_attr).set_folder(path)
         self.pane.prefs.save()
 
     def select_category(self, index) -> None:
@@ -226,7 +218,7 @@ class FolderSection(base.Section):
             debug.event("file", "reveal failed", error=str(exc))
 
     def menu_new_enabled(self, indexes, current) -> bool:
-        """New Folder and Save Scene act on the folder shown: none while All is showing."""
+        """New Folder and Save Scene act on the folder shown: none while no folder is shown."""
         return bool(self._shown_folder())
 
     def _shown_folder(self) -> str:
@@ -267,12 +259,15 @@ class FolderSection(base.Section):
     _last_move = ()    # (source, destination) per file of the last move, until it is undone
 
     def accepts_file_drop(self, index) -> bool:
-        """A location, or a folder inside one; never All."""
+        """Any row: each shows a folder."""
         return bool(self.drop_folder(index))
 
     def drop_folder(self, index) -> str:
+        """The folder a row shows; "" with no row, as below the last one."""
         folders = self._p(self.sidebar_attr)
-        return str(index.data(folders.BrowseRole) or "") if folders is not None else ""
+        if folders is None or index is None or not index.isValid():
+            return ""
+        return str(index.data(folders.BrowseRole) or "")
 
     def move_files_to(self, folder: str) -> bool:
         """Move the grid's selected files into `folder`, on a worker; True when a move started."""
@@ -436,7 +431,7 @@ class FolderSection(base.Section):
         return str(shown or os.path.basename(folder.rstrip("/\\")) or folder)
 
     def location_key(self, index) -> str:
-        """The registered location on this row, by its path; "" on All, the scene row and a subfolder."""
+        """The registered location on this row, by its path; "" on the scene row and a subfolder."""
         folders = self._p(self.sidebar_attr)
         if folders is None or index is None or not index.isValid():
             return ""
@@ -648,7 +643,7 @@ class FileSection(FolderSection):
         self.pane.files.copy_paths([index])
         return True
 
-    SIDEBAR_MENU = UNDO_MOVE + (  # per-location entries need a REAL row: All is no location, its key `""`
+    SIDEBAR_MENU = UNDO_MOVE + (  # per-location entries need a location row: `$HIP` and subfolders are none
         base.MenuEntry("Add Location", handler="menu_add_location", needs="always",
                   glyph="stack_plus"),
         base.MenuEntry("Locate", handler="menu_locate_location",
@@ -673,7 +668,7 @@ class FileSection(FolderSection):
     )
 
     def menu_sort_locations(self, indexes, current, payload=None) -> None:
-        """Sort by name, once: the locations below All and the scene row, from any row clicked."""
+        """Sort by name, once: the locations below the scene row, from any row clicked."""
         folders = self._p(self.sidebar_attr)
         if folders is None:
             return
@@ -687,7 +682,7 @@ class FileSection(FolderSection):
         return bool(self.location_key(current))
 
     def on_a_folder(self, indexes, current) -> bool:
-        """A location, the scene row or a subfolder: every row but All."""
+        """A row, not the space below the rows: each row shows a folder."""
         return bool(self.drop_folder(current))
 
     def menu_copy_folder(self, indexes, current, payload=None) -> None:

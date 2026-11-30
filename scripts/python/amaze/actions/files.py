@@ -45,18 +45,8 @@ def save_scene_as(folder: str, name: str) -> str:
     return ""
 
 
-def scene_saved() -> bool:
-    """Has the open scene a file on disk? An untitled one has none. ▸r/hip-and-scene-events"""
-    try:
-        return os.path.isfile(hou.hipFile.path() or "")
-    except hou.Error:
-        return False
-
-
 def scene_folder() -> str:
-    """`$HIP` with a trailing slash; `""` until the scene is saved. ▸r/hip-and-scene-events"""
-    if not scene_saved():
-        return ""
+    """`$HIP` with a trailing slash, Houdini's own for an unsaved scene too. ▸r/hip-and-scene-events"""
     hip = hou.getenv("HIP") or ""
     if not hip:
         return ""

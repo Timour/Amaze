@@ -25,6 +25,6 @@ are in the [README](README.md).
 - FI-23 Wrong output: Removing a location asks first, then unregisters it for this user and sweeps its cached tile pictures; captures stay.
 - FI-24 Wrong output: Double-click and Import on a geometry file do exactly what Houdini's File ▸ Import ▸ Geometry does: it follows the scene viewer's Create at Object Level or Create in Context, and a selected node's file is not changed. With no scene viewer it goes into the network shown, as DD-23. One undo step per command. An image goes to the one selected node that takes it, else a new image node; a scene opens; any other file copies its path.
 - FI-25 Wrong output: A path written into the scene, and Copy Path's text, are spelled as Write Paths As says, one path per line.
-- FI-26 Wrong output: The `$HIP` row shows the open scene's folder and follows Save, Open and New.
-- FI-27 Wrong output: New Folder and Save Scene act on the folder shown and are off while All is shown; the scene's extension follows the licence.
+- FI-26 Wrong output: The `$HIP` row is the first row and shows the folder Houdini's `$HIP` names, for a scene not yet saved too, and follows Save, Open and New.
+- FI-27 Wrong output: New Folder and Save Scene act on the folder shown and are off while no folder is shown; the scene's extension follows the licence.
 - FI-28 Wrong output: Removing a location leaves every other location, one whose path starts the same included.
