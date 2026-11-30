@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.27
+
+- A right-click menu opens when the button is let go, as Houdini's own menus do. It stays open until you pick a row, press Escape or click elsewhere.
+- Fixes a Houdini crash on the Mac that came after opening many menus.
+- The Import/Export, Filter and Comments pane + menus open inside the Amaze pane. A second press on the button closes its menu.
+
 ## 2.0.26
 
 - Import Package refuses a package made by an Amaze older than 2.0.6 and names the file.
