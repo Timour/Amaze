@@ -26,7 +26,6 @@ class GradientSection(base.AssetSection):
     model_attr = "gradient_model"
     category_attr = "gradient_categories_model"
     sidebar_attr = "gradient_category_sorted_model"    # the same CategoriesSidebarProxy the asset sidebars use
-    delegate_attr = "gradient_delegate"
     tile_badges = ("favourite", "comment")
     list_columns = ("name", "type", "category", "favorite", "comments")
     proxy_attr = "gradient_sorted_model"

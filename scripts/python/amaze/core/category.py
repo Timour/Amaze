@@ -7,7 +7,7 @@ from amaze.prefs import prefs
 from amaze.core import (category_list, documents, grid_engine, library_db, library_files,
                         material, multifilterproxy_model, renderers, sidebar_model)
 
-SIDEBAR_COUNT_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 40  # the ONLY declaration - every sidebar model and SidebarItemDelegate import it from here
+SIDEBAR_COUNT_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 40  # the ONLY declaration - every sidebar model imports it from here
 SIDEBAR_COLOR_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 41  # a category's colour, for the sidebar's left-edge bar
 SIDEBAR_KEY_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 42  # a sidebar row's stored identity, "" on All; `index_of` takes it
 SIDEBAR_UNREACHABLE_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 43  # True on a folder its last read could not open
@@ -140,8 +140,6 @@ class Categories(sidebar_model.SidebarModel):
     def data(
         self, index: QtCore.QModelIndex | QtCore.QPersistentModelIndex, role: int = 0
     ) -> Any:
-        if index.column():
-            return self.color_cell(index, role)
         if role not in ROW_ROLES:
             return None    # the style asks for six more roles per row on every repaint
         key = super().data(index, SIDEBAR_KEY_ROLE)
@@ -465,7 +463,7 @@ class CategoriesSidebarProxy(sidebar_model.RowMoves, QtCore.QSortFilterProxyMode
 
     def data(self, index, role=QtCore.Qt.ItemDataRole.DisplayRole):
         """Its list's rows, each counting the assets of this pane's kind."""
-        if role != SIDEBAR_COUNT_ROLE or index.column():
+        if role != SIDEBAR_COUNT_ROLE:
             return super().data(index, role)
         model, key = self.sourceModel(), super().data(index, SIDEBAR_KEY_ROLE)
         return None if model is None or key is None else model.count(key or ALL, self._kind)

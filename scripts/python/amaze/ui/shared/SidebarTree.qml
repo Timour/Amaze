@@ -20,7 +20,7 @@ TreeView {
     interactive: false    // no drag scrolling, as Houdini's Context Options list: Qt acts on a click once ▸r/tableview-two-tap-paths
     selectionBehavior: TableView.SelectRows    // Qt's view alone takes a click: the pane follows its current row
     editTriggers: TableView.NoEditTriggers    // rename comes with the menus
-    columnWidthProvider: column => column === 0 ? width : 0    // the name's column; the colour cell's is hidden
+    columnWidthProvider: () => width    // the one column, the name, as wide as the tree
     onWidthChanged: forceLayout()
     Keys.onPressed: event => {    // not accepted, so Qt's own navigation still moves the row
         if (root.steps.includes(event.key))

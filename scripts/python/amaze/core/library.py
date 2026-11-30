@@ -82,7 +82,6 @@ class AssetLibrary(grid_engine.GridEngine,
     NotesRole = QtCore.Qt.ItemDataRole.UserRole + 10  # 266: whether this asset carries a note, read live from the notes store
     ActiveVersionRole = QtCore.Qt.ItemDataRole.UserRole + 11  # 267: the active version's name, "" when there are none
 
-    CropRole = QtCore.Qt.ItemDataRole.UserRole + 12  # 268 - a capture is viewport-shaped, so it fills the tile
     CategoryLabelRole = QtCore.Qt.ItemDataRole.UserRole + 13  # 269: the Category column, its name
 
     def __init__(self, preferences: prefs.Prefs) -> None:
@@ -466,9 +465,6 @@ class AssetLibrary(grid_engine.GridEngine,
 
         if role == self.LicenceRole:
             return str(asset.license or "")
-
-        if role == self.CropRole:
-            return self.shown_picture(row)[1]
 
         if role == self.FavoriteRole:
             return locations.is_favourite(  # the USER'S star, in the database, never the record

@@ -73,7 +73,7 @@ class GridEngine:
 
     COLOUR_COLUMNS = {"category": "CategoryColorRole"}    #: {column key: its text colour role}
 
-    TICK_COLUMNS = ("favorite", "open", "comments")    #: painted as a tick by `TickCellDelegate`
+    TICK_COLUMNS = ("favorite", "open", "comments")    #: painted as a tick by `RowsTable.qml`
 
     GRID_ROWS: tuple = ()    #: names of the lists kept one entry per row; a sort moves them all
 
@@ -124,23 +124,23 @@ class GridEngine:
         picture = self.tile_picture(row)
         return picture.paint() if picture.paint is not None else None
 
-    def shown_picture(self, row: int, face: str = "") -> tuple:
-        """(image, crop) of `tile_picture`, read through the thumbnail engine."""
+    def shown_picture(self, row: int, face: str = ""):
+        """The image `tile_picture` shows on `face`, read through the thumbnail engine; None for none."""
         picture = self.tile_picture(row, face)
-        for path, key, crop in picture.files:
+        for path, key, _crop in picture.files:
             image = thumbnails.engine.request_file(key, path)
             if image is not None:
-                return image, crop
+                return image
             if picture.blank_while_loading and not thumbnails.engine.is_missing(key):
-                return None, crop    # still being read: the tile repaints when it is loaded
+                return None    # still being read
         if picture.paint is not None:
             image = thumbnails.engine.peek(picture.stamp)
             if image is None:
                 image = picture.paint()
                 if image is not None:
                     thumbnails.engine.deposit(picture.stamp, image)
-            return image, False
-        return (tile_icons.generic_image(picture.art) if picture.art else None), False
+            return image
+        return tile_icons.generic_image(picture.art) if picture.art else None
 
     def picture_for_view(self, row: int) -> dict:
         """`tile_picture` as a url a view loads itself, a file read in the background or a painted one."""
@@ -250,8 +250,6 @@ class GridEngine:
             return None
         column = index.column()
         if column <= 0:
-            if role == DECORATION:
-                return self.shown_picture(row)[0]
             return self.picture_for_view(row) if role == self.PictureRole else self.row_data(row, role)
         return self.cell_data(row, column, role)
 

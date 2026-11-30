@@ -16,7 +16,6 @@ class OnlineContext(base.Section):
     sidebar_attr = "matx_source_model"
     proxy_attr = "matx_sorted_model"
     selection_attr = "matx_selection_model"
-    delegate_attr = "matx_delegate"    # its own delegate, carrying only the roles matx_library has
     search_hint = ""    # empty, as on every tab; the tooltip explains the tag search
 
     def after_views_bound(self) -> None:

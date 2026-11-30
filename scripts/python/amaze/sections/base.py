@@ -100,7 +100,6 @@ class Section:
     restores_own_sidebar_row = False    # its activate selects the row a setting names; the pane's is not put back
     files_attr = ""       # a folder section's files model, this pane's own; "" elsewhere
     proxy_attr = ""       # the grid's proxy, which `activate` binds to the grid views
-    delegate_attr = ""
     tile_badges: tuple = ()    # the badge IDs this section's tile shows ▸r/tile-from-frame
     tile_badge_clicks = True    # its tile badges are buttons; where False they only show a state
     list_columns: tuple = ("name", "type")    # what its list shows where its model fills it ▸p/list-columns
@@ -487,7 +486,6 @@ class AssetSection(Section):
     selection_attr = ""
     category_attr = ""
     sidebar_attr = ""   # the categories PROXY, not `category_attr` under it
-    delegate_attr = ""
     search_hint = ""    # ":tag" is the only way to reach tags from this box
 
     def library_switched(self) -> None:

@@ -262,7 +262,6 @@ class FileFiles(grid_engine.GridEngine,
     FolderRole = QtCore.Qt.ItemDataRole.UserRole + 4
     OpenSceneRole = QtCore.Qt.ItemDataRole.UserRole + 5  # True for the scene Houdini currently has open (hip rows only)
     KindRole = QtCore.Qt.ItemDataRole.UserRole + 6  # KIND_* string for the row - the per-type dispatch key for menus, double-click and drag
-    CropRole = QtCore.Qt.ItemDataRole.UserRole + 7  # crop this row's image to fill the tile
     NotesRole = QtCore.Qt.ItemDataRole.UserRole + 10  # the library family's numbering: +8 category colour, +10 notes
     CategoryColorRole = QtCore.Qt.ItemDataRole.UserRole + 8  # the owning location's colour band; same number as MaterialLibrary's
 
@@ -719,7 +718,7 @@ class FileFiles(grid_engine.GridEngine,
 
     def preview_image(self, row: int):
         """The row's picture on its image face as far as it has loaded, for the Customize preview."""
-        return self.shown_picture(row, "image")[0] if 0 <= row < len(self._row_specs) else None
+        return self.shown_picture(row, "image") if 0 <= row < len(self._row_specs) else None
 
     def tile_picture(self, row: int, face: str = "") -> grid_engine.Picture:
         """Its custom or generic file icon; else its capture over its image, render or system icon."""
@@ -779,8 +778,6 @@ class FileFiles(grid_engine.GridEngine,
             return self._folder_colour(folder)
         if role == self.KindRole:
             return kind
-        if role == self.CropRole:
-            return self.shown_picture(row)[1]
         if role == self.NotesRole:
             from amaze.core import notes
             return notes.has_note(

@@ -32,8 +32,7 @@ class FolderSection(base.Section):
 
     last_folder_pref = ""
     restores_own_sidebar_row = True    # the folder `last_folder_pref` names
-    selection_attr = ""    # with delegate_attr, what activate() points the shared grid at
-    delegate_attr = ""
+    selection_attr = ""    # what activate() points the shared grid at
     search_hint = ""    # files carry no tags or categories, so the name is all there is to match
     library_model_attrs = ("file_folders_model",)    # the folders are stored in the library's files.json ▸p/folders-follow-the-library
 
@@ -710,7 +709,6 @@ class FileSection(FolderSection):
 
     proxy_attr = "file_sorted_model"
     selection_attr = "file_selection_model"
-    delegate_attr = "file_delegate"
     tile_badges = ("open", "favourite", "comment")
     list_columns = ("name", "type", "favorite", "open", "comments")
     sidebar_attr = "file_folders_model"

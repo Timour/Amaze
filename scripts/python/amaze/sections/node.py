@@ -66,7 +66,6 @@ class CopSection(base.AssetSection):
     selection_attr = "cop_selection_model"
     category_attr = "cop_category_model"
     sidebar_attr = "cop_category_sorted_model"
-    delegate_attr = "asset_delegate"    # not thumb_delegate, which paints a Version column
     tile_badges = ("favourite", "comment")
     list_columns = ("name", "type", "category", "favorite", "comments", "tags", "license", "date",
                     "id")
