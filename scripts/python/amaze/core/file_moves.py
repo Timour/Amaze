@@ -199,37 +199,31 @@ def unfold(pairs, stopped=lambda: False) -> tuple:
             files.append((source, dest))
         elif same_file(source, dest):
             skipped.append((source, dest))
-        elif inside(dest, source):
-            failed.append((source, messages.PASTE_INTO_ITSELF))
         else:
             _walk(source, dest, files, failed, stopped)
     return files, skipped, failed
 
 
 def _walk(source: str, dest: str, files: list, failed: list, stopped) -> None:
-    """Make every folder under `source` at `dest`, empty ones too, and add a pair per file."""
+    """Read all of `source`, then make its folders at `dest`: a paste into itself copies once."""
     def unreadable(exc) -> None:
         failed.append((exc.filename or source, exc.strerror or str(exc)))
-    for root, folders, names in os.walk(source, onerror=unreadable):
+    read = []
+    for root, _folders, names in os.walk(source, onerror=unreadable):
         if stopped():
             return
-        place = os.path.normpath(os.path.join(dest, os.path.relpath(root, source)))
+        read.append((root, os.path.normpath(os.path.join(dest, os.path.relpath(root, source))), names))
+    blocked = []    # a folder that could not be made: nothing below it is placed
+    for root, place, names in read:
+        if any(place.startswith(gone + os.sep) for gone in blocked):
+            continue
         try:
             os.makedirs(place, exist_ok=True)    # a folder of that name is merged into
-        except OSError as exc:    # a file of that name is there: nothing below it is placed
+        except OSError as exc:    # a file of that name is there
             failed.append((root, exc.strerror or str(exc)))
-            folders[:] = []
+            blocked.append(place)
             continue
         files.extend((os.path.join(root, name), os.path.join(place, name)) for name in names)
-
-
-def inside(path: str, folder: str) -> bool:
-    """Whether `path` is `folder` or below it, links followed; never across two drives."""
-    path, folder = (os.path.normcase(os.path.realpath(each)) for each in (path, folder))
-    try:
-        return os.path.commonpath((path, folder)) == folder
-    except ValueError:    # two drives on Windows have no common path
-        return False
 
 
 def same_file(one: str, other: str) -> bool:

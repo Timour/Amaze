@@ -134,8 +134,6 @@ PASTE_TAKEN_MANY = '%s are already in %s, so they were not pasted.'
 
 PASTE_FAILED = '%s could not be pasted: %s.'
 
-PASTE_INTO_ITSELF = 'it is the folder shown, or holds it'
-
 PASTE_ASK = '%s is already in %s.'
 
 PASTE_ASK_MANY = '%s are already in %s.'

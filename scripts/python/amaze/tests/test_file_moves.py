@@ -110,14 +110,13 @@ class AFileIsNeverLostTest(_Folders):
         self.assertEqual(("plate", "plate"), (_read(self.plate), _read(self.moved_to)))
         self.assertEqual([], self.leftovers())
 
-    def test_fm04_a_folder_is_never_pasted_into_itself_or_into_a_folder_inside_it(self):
-        inner = os.path.join(self.a, "inner")
-        os.makedirs(inner)
-        before = _tree(self.a)
-        for dest in (os.path.join(self.a, "a"), os.path.join(inner, "a")):
-            self.assertEqual([(self.a, messages.PASTE_INTO_ITSELF)], file_moves.copy([(self.a, dest)]).failed)
+    def test_fm04_a_folder_pasted_into_itself_gets_what_it_held_and_nothing_more(self):
+        os.makedirs(os.path.join(self.a, "inner"))
+        for dest in (os.path.join(self.a, "a"), os.path.join(self.a, "inner", "a")):
+            held = _tree(self.a)
+            self.assertEqual([], file_moves.copy([(self.a, dest)]).failed)
+            self.assertEqual(held, _tree(dest), "the copy is not what the folder held before the paste")
         self.assertEqual([(self.a, self.a)], file_moves.copy([(self.a, self.a)], replace=True).skipped)
-        self.assertEqual(before, _tree(self.a), "the folder was written into")
 
 
 class SceneWorkIsNeverLostTest(_Folders):
