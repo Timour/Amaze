@@ -229,8 +229,7 @@ class Sidebar:
         if not pick:
             apply(preset)
             return
-        self.pane.ui.ask_colour(context.sidebar_colour(names[0]) or self.DEFAULT_SIDEBAR_COLOUR,
-                                context.colour_title, apply)
+        self.pane.ui.ask_colour(context.sidebar_colour(names[0]) or self.DEFAULT_SIDEBAR_COLOUR, apply)
 
     def assign_category(self, category_name: str) -> None:
         """Move the active section's selected assets into the category keyed `category_name`."""

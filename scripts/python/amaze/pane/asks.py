@@ -30,7 +30,7 @@ class Asks:
         """A name: `then(text)`, "" for a cleared field."""
         raise NotImplementedError
 
-    def ask_colour(self, start: str, title: str, then) -> None:
+    def ask_colour(self, start: str, then) -> None:
         """A colour picked from `start`: `then("#rrggbb")`."""
         raise NotImplementedError
 

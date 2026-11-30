@@ -130,11 +130,7 @@ class CodeSection(base.AssetSection):
             if problem:
                 debug.refuse(problem)
 
-        host = self.pane.ui
-        if asks.answers(host, "after_drawn"):    # the mark on screen first, as the run holds Houdini
-            host.after_drawn(run)
-        else:
-            run()
+        self.pane.ui.after_drawn(run)    # the mark on screen first, as the run holds Houdini
 
     def _edit_code_row(self, row: int) -> None:
         pane = self.pane

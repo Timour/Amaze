@@ -1,4 +1,4 @@
-"""What the info pane shows of the selection, for either host; it reads only while open."""
+"""What the info pane shows of the selection; it reads only while open."""
 
 from PySide6 import QtCore
 

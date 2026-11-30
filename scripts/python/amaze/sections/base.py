@@ -351,8 +351,6 @@ class Section:
     def delete_rows(self, indexes) -> None:
         """Remove these source rows, highest first; never wrap in layoutAboutToBeChanged/layoutChanged."""
 
-    colour_title = "Category Color"  # the colour picker's title, defined only here
-
     def label_colours(self, indexes, current) -> tuple:
         """Label ▸: the four chips, then Custom (the picker) and Remove (no colour)."""
         chips = tuple((name, colour, colour, True)

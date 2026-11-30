@@ -11,7 +11,6 @@ COLORS = "colors.json"
 FILES = "files.json"
 LISTS = (MATERIALS, NODES, CODE, COLORS)    # the sections whose rows are assets
 DATABASES = (MASTER,) + LISTS + (FILES,)    # `guard.DATABASES`, held equal by a test
-ROOT_FILES = DATABASES
 JOURNAL = ".amaze-journal"    # `guard.JOURNAL`: there only while a change is being applied
 BACKUP_FOLDER = "backup"    # `guard.BACKUP_DIR`
 TRASH_FOLDER = "trash"    # `guard.TRASH_DIR`, one folder per day
@@ -39,7 +38,6 @@ LEDGER = "versions.json"
 
 RECORD_SUFFIX = ".json"    # `<id>.json`: metadata and builder, `core/asset_record.py`
 PICTURE_SUFFIX = ".png"    # `<id>.png`: the asset's one picture, rendered or captured
-ASSET_SUFFIXES = (".mat", RECORD_SUFFIX)    # `repair.ASSET_SIDECARS`
 COMPANION_TAIL = "_cop"    # `<id>_cop.mat`, a material's companion COP network
 VERSION_SUFFIXES = (".mat", RECORD_SUFFIX, PICTURE_SUFFIX, COMPANION_TAIL + ".mat")    # `<id>_<n>`
 
@@ -72,7 +70,6 @@ DUPLICATE = "duplicate"      # a known name with ` <n>` before its last suffix: 
 UNKNOWN = "unknown"
 OS_NOISE_KIND = "os-noise"
 UNREADABLE = "unreadable"    # a folder `walk` could not list; its detail is the error
-SUPERSEDED = "superseded"    # what the format 4 conversion left behind; `library_conversion` names it
 
 KNOWN = frozenset((LIST, JOURNAL_FILE, BACKUP, ASSET, RECORD, COMPANION, RENDER, TEXTURE, SOURCE,
                    FILE_CAPTURE, COMMENT_IMAGE, VERSION, VERSION_LEDGER, PACKAGE, FOLDER))

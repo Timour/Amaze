@@ -422,8 +422,6 @@ class FolderSection(base.Section):
         shown = index.data() if index.isValid() else ""
         return str(shown or os.path.basename(folder.rstrip("/\\")) or folder)
 
-    colour_title = "Location Color"
-
     def location_key(self, index) -> str:
         """The registered location on this row, by its path; "" on All, the scene row and a subfolder."""
         folders = self._p(self.sidebar_attr)

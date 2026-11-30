@@ -63,7 +63,6 @@ CODE_TEXT_OPACITY = 0.5         # ▸ T05B: a code tile's text at half strength,
 TILE_GROUND = "#1b1b1b"             # T01's tile card, and under every generic icon (T05-T13)
 GRID_BACK = "#272726"               # the QML grid headless; with an interface, Houdini's own
 BADGE_LEAST = 12                # px: a corner badge is never smaller, at any tile size
-RENDERER_ICON_BLEED = 4         # px painted around a renderer icon's own box, for its shadow
 TILE_SIZES = (64, 128, 192, 256, 320, 384, 448, 512)    # the slider's steps; a tile below 64 is smaller than its badges
 LIST_TILE_SIZE = 16             # list mode's one size; `thumbsize_list` is still written, never read
 MENU_ART_GAP = 6                # px ▸ C01b: from a menu row's art to its text

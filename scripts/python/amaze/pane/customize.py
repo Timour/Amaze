@@ -1,4 +1,4 @@
-"""Customize's choices and rules for either host's window: what it shows, what a commit writes."""
+"""Customize's choices and rules: what its window shows, what a commit writes."""
 
 from PySide6 import QtCore
 
@@ -6,7 +6,6 @@ from amaze import amazetheme, tooltips
 from amaze.core import tile_icons
 from amaze.pane import asks
 
-COLOUR_TITLE = "Tile Background"    # the colour picker's title
 PREVIEW_PX = 256    # the size a custom icon is composed at for the preview
 
 
@@ -75,9 +74,8 @@ class Customize(QtCore.QObject):
             self.changed.emit()
 
     def pick_colour(self) -> None:
-        """The host's picker on the background; a view must not be modal. ▸r/houdini-colour-picker"""
-        self._ask_colour(self.background, COLOUR_TITLE,
-                         lambda colour: colour is not None and self.set_background(colour))
+        """The host's picker on the background. ▸r/houdini-colour-picker"""
+        self._ask_colour(self.background, lambda colour: colour is not None and self.set_background(colour))
 
     def search(self, text: str) -> None:
         """List the icons whose name contains `text`; every icon for no text."""

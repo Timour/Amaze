@@ -346,15 +346,6 @@ def _record(kind: str, message: str, **data) -> None:
         pass
 
 
-def parses_as_json(raw: bytes) -> bool:
-    """Whether `raw` is a document this package could load - the check the backup tiers use."""
-    try:
-        json.loads(raw.decode("utf-8-sig"))  # utf-8-sig, as every reader of a library JSON file
-    except (UnicodeDecodeError, ValueError):
-        return False
-    return True
-
-
 PEER_ABSENT = "absent"          # nothing there to merge with
 PEER_UNCHANGED = "unchanged"    # the same bytes this caller last saw
 PEER_CHANGED = "changed"        # `document` holds what is on disk now
@@ -372,15 +363,6 @@ class PeerFile(typing.NamedTuple):
 def file_fingerprint(raw: bytes) -> tuple:
     """`(size, sha256)` of these bytes - the one value every merge path compares. ▸r/peer-read"""
     return (len(raw), hashlib.sha256(raw).hexdigest())
-
-
-def fingerprint_of(path: str):
-    """`file_fingerprint` of the file at `path`, or None when unreadable; no parse. ▸r/peer-read"""
-    try:
-        with open(path, "rb") as handle:
-            return file_fingerprint(handle.read())
-    except OSError:
-        return None
 
 
 def peer_read(path: str, fingerprint=None) -> PeerFile:

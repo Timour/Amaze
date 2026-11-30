@@ -1,4 +1,4 @@
-"""A comment's document, for either host: plain, to-do and picture blocks, their keys, their items."""
+"""A comment's document: plain, to-do and picture blocks, their keys, their items."""
 
 from __future__ import annotations
 

@@ -29,7 +29,7 @@ def _any_favourite(source) -> bool:
 
 
 class EmptyState:
-    """The one rule both hosts show: which empty state applies, its words, when it may change."""
+    """Which empty state applies, its words, and when it may change."""
 
     WATCHED = ("rowsInserted", "rowsRemoved", "modelReset", "layoutChanged",
                "refiltered")    # a search that hides nothing still changes the words

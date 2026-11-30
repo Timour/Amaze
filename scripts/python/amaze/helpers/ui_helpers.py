@@ -91,9 +91,10 @@ class DragMarks:
     def show_miss(self) -> None:
         """The miss mark at the cursor for MISS_MS."""
         size = theme.ui_px(22)
-        pixmap = render_svg_pixmap(amaze.package_file("ui", self.MISS_ICON), size)
-        if pixmap.isNull():
+        image = svg_image(self.MISS_ICON, size)
+        if image is None:
             return
+        pixmap = QtGui.QPixmap.fromImage(image)
         label = self._miss
         if label is None:
             label = self._miss = cursor_overlay()
@@ -189,48 +190,6 @@ def os_file_icon(path: str, side: int) -> QtGui.QImage:
     return image
 
 
-_SVG_CACHE: dict = globals().get("_SVG_CACHE", {})   # rasterised SVGs keyed by (path, size, tint), kept across module reloads
-
-
-_PAINT_OPACITY = re.compile(r'((?:fill|stroke)-opacity)(="|:)[0-9.]+')
-_SVG_ELEMENT = re.compile(r"<[^>]+>")
-BADGE_BACKDROP_ID = 'id="Rounded-Rectangle'    # the layer every badge's backdrop is exported under
-
-
-def at_opacity(text: str, opacity) -> str:
-    """SVG text with the icon's paint opacities set to `opacity`; the backdrop element keeps its own."""
-    if opacity is None:
-        return text
-
-    def element(match):
-        tag = match.group(0)
-        if BADGE_BACKDROP_ID in tag:
-            return tag
-        return _PAINT_OPACITY.sub(lambda m: "%s%s%g" % (m.group(1), m.group(2), opacity), tag)
-
-    return _SVG_ELEMENT.sub(element, text)
-
-
-def render_svg_pixmap(path, size, color_replacements=None, opacity=None):
-    """An SVG on a transparent square QPixmap, colours swapped first; always a copy, blank if missing."""
-    tint = tuple(sorted((color_replacements or {}).items()))
-    key = (path, int(size), tint, opacity)
-    cached = _SVG_CACHE.get(key)
-    if cached is not None:
-        return cached.copy()
-    pixmap = QtGui.QPixmap(size, size)
-    if not (path and os.path.exists(path)):
-        pixmap.fill(QtCore.Qt.GlobalColor.transparent)
-    else:
-        with open(path, "r", encoding="utf-8") as f:
-            text = f.read()
-        for old, new in (color_replacements or {}).items():    # either case: Figma writes hex in capitals
-            text = re.sub(re.escape(old), lambda _m, new=new: new, text, flags=re.IGNORECASE)
-        paint_svg(pixmap, at_opacity(text, opacity).encode("utf-8"))    # ▸r/qicon-svg-engine
-    _SVG_CACHE[key] = pixmap
-    return pixmap.copy()
-
-
 LOGO_HEIGHT = 34    # the About wordmark's drawn height, its empty margin trimmed off
 _SVG_SIZE = re.compile(r'viewBox="0 0 ([0-9.]+) ([0-9.]+)"')    # an SVG file's drawn width and height
 _logo_cache = None   # the wordmark rendered for one pixel ratio, reused while the ratio stays
@@ -298,43 +257,13 @@ def section_tab_rows(segments) -> list:
     return rows
 
 
-def pick_color(initial, parent=None, title="Select Color"):
-    """One colour picker for the app, Houdini's or else Qt's under a Qt modal; a QColor or None."""
-    if isinstance(initial, str):
-        initial = QtGui.QColor(initial) if initial else QtGui.QColor()
-
-    use_native = False
-    try:
-        import hou
-        use_native = (hasattr(hou, "ui")
-                      and QtWidgets.QApplication.activeModalWidget()
-                      is None)
-    except ImportError:
-        pass
-
-    if use_native:
-        import hou
-        seed = None
-        if initial is not None and initial.isValid():
-            seed = hou.Color((initial.redF(), initial.greenF(),
-                              initial.blueF()))
-        try:
-            chosen = hou.ui.selectColor(initial_color=seed)
-        except hou.Error as exc:
-            debug.event("ui", "houdini colour picker failed - falling "
-                        "back to Qt", error=str(exc))
-            chosen = None
-            use_native = False
-        else:
-            if chosen is None:
-                return None                       # cancelled
-            r, g, b = chosen.rgb()
-            return QtGui.QColor.fromRgbF(
-                max(0.0, min(1.0, r)), max(0.0, min(1.0, g)),
-                max(0.0, min(1.0, b)))
-
-    picked = QtWidgets.QColorDialog.getColor(
-        initial if initial is not None and initial.isValid()
-        else QtGui.QColor(amazetheme.SIDEBAR_PICKER_START),
-        parent, title)
-    return picked if picked.isValid() else None
+def pick_color(initial: str):
+    """Houdini's colour picker, from `initial` when it is a colour: a QColor, or None for Cancel."""
+    import hou
+    start = QtGui.QColor(initial or "")
+    seed = hou.Color((start.redF(), start.greenF(), start.blueF())) if start.isValid() else None
+    chosen = hou.ui.selectColor(initial_color=seed)
+    if chosen is None:
+        return None
+    r, g, b = chosen.rgb()
+    return QtGui.QColor.fromRgbF(max(0.0, min(1.0, r)), max(0.0, min(1.0, g)), max(0.0, min(1.0, b)))

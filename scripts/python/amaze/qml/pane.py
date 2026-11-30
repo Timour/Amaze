@@ -728,9 +728,9 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         """Customize, not modal: Apply and Accept hand `apply` a CustomizeAnswer; a close, nothing."""
         customize_window.ask(self, question, apply)
 
-    def ask_colour(self, start: str, title: str, then) -> None:
+    def ask_colour(self, start: str, then) -> None:
         """Houdini's colour picker, through `pick_color`: `then` gets "#rrggbb", None for Cancel."""
-        chosen = ui_helpers.pick_color(start, None, title)
+        chosen = ui_helpers.pick_color(start)
         then(chosen.name() if chosen is not None else None)
 
     @QtCore.Slot(int)

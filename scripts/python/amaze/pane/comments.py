@@ -1,4 +1,4 @@
-"""The Comments pane's subject, its saves and its add menu, for either host."""
+"""The Comments pane's subject, its saves and its add menu."""
 
 import types
 
