@@ -6,7 +6,7 @@ import hou
 
 import amaze
 from amaze.core import debug, renderers
-from amaze.helpers import helpers, hostver
+from amaze.helpers import helpers
 from amaze.preview import thumbnail_scene
 
 RENDER_CAMERA = "/shaderBallScene/cameras/RenderCam"
@@ -123,7 +123,6 @@ def build_usd_scaffold(preferences, renderer="Karma"):
 
     display = ocio["display"]
     view = ocio["view"]
-    space = ocio["space"]
 
     with hou.undos.disabler():    # the whole build, not just the container ▸r/undo-groups
         net = hou.node("/obj").createNode("lopnet")
@@ -159,7 +158,6 @@ def build_usd_scaffold(preferences, renderer="Karma"):
         "rop": rop,
         "display": display,
         "view": view,
-        "space": space,
     }
 
 
@@ -279,47 +277,30 @@ def write_batch(scaffold, items, out_dir: str) -> dict:
         "prims": prims,
         "ball": BALL,
         "renderer": scaffold["renderer"],
-        "ocio": (scaffold["display"], scaffold["view"], scaffold["space"]),
+        "ocio": (scaffold["display"], scaffold["view"]),
     }
 
 
 def exr_to_png(exr_path: str, png_path: str, ocio, asset_id: str = "") -> bool:
     """Convert husk's ACEScg EXR to the tile's PNG, through the viewer's OCIO display and view."""
-    display, view, space = ocio
+    display, view = ocio
     copnet = None
     with hou.undos.disabler():    # a create/destroy pair on the undo stack comes back on Ctrl+Z
         try:
-            if hostver.has_new_cops():
-                copnet = hou.node("/obj").createNode("copnet")
-                copnet.setName("amaze_exr_to_png", unique_name=True)
-                cop_file = copnet.createNode("file")
-                cop_file.parm("filename").set(exr_path)
-                cop_file.parm("aovs").set(1)
-                cop_file.parm("aov1").set("C")
-                cop_out = copnet.createNode("rop_image")
-                cop_out.parm("trange").set(0)
-                cop_out.setInput(0, cop_file)
-                cop_out.parm("colorconversion").set(1)    # Bake OpenColorIO
-                cop_out.parm("ociodisplay").set(display)
-                cop_out.parm("ocioview").set(view)
-                cop_out.parm("copoutput").set(png_path)
-                with debug.timed("batch", "exr->png conversion", asset_id=str(asset_id)):
-                    cop_out.parm("execute").pressButton()
-            else:
-                copnet = hou.node("/obj").createNode("cop2net")    # the old COPs
-                copnet.setName("amaze_exr_to_png", unique_name=True)
-                cop_file = copnet.createNode("file")
-                cop_file.parm("nodename").set(0)
-                cop_file.parm("filename1").set(exr_path)
-                cop_file.parm("colorspace").set(3)    # OpenColorIO
-                cop_file.parm("ocio_space").set(space)
-                cop_out = copnet.createNode("rop_comp")
-                cop_out.parm("trange").set(0)
-                cop_out.setInput(0, cop_file)
-                cop_out.parm("convertcolorspace").set(3)
-                cop_out.parm("ocio_display").set(display)
-                cop_out.parm("ocio_view").set(view)
-                cop_out.parm("copoutput").set(png_path)
+            copnet = hou.node("/obj").createNode("copnet")
+            copnet.setName("amaze_exr_to_png", unique_name=True)
+            cop_file = copnet.createNode("file")
+            cop_file.parm("filename").set(exr_path)
+            cop_file.parm("aovs").set(1)
+            cop_file.parm("aov1").set("C")
+            cop_out = copnet.createNode("rop_image")
+            cop_out.parm("trange").set(0)
+            cop_out.setInput(0, cop_file)
+            cop_out.parm("colorconversion").set(1)    # Bake OpenColorIO
+            cop_out.parm("ociodisplay").set(display)
+            cop_out.parm("ocioview").set(view)
+            cop_out.parm("copoutput").set(png_path)
+            with debug.timed("batch", "exr->png conversion", asset_id=str(asset_id)):
                 cop_out.parm("execute").pressButton()
         finally:
             if copnet is not None:

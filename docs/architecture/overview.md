@@ -1325,8 +1325,7 @@ helpers/hostos.py         OS-INTEGRATION ENGINE (all platform branches)
 helpers/wording.py        `and_list`, a sentence's list of names, and
                           `sanitize_usd_path`, a name USD accepts; every
                           layer shares one
-helpers/hostver.py        HOST-CAPABILITY ENGINE - every "does this
-                          environment behave differently here?" question
+helpers/hostver.py        Houdini's version, read here and nowhere else
 helpers/ui_helpers.py     the drag tag and miss mark, SVG and file icons,
                           the logo, the section tab rows, the colour picker
 helpers/theme.py          Houdini's UI scale, screen ratio, readable colours

@@ -22,20 +22,14 @@ def safe_set(node: hou.Node, parm_name: str, value, **kwargs) -> None:
 
 
 def ocio_from_viewer():
-    """The Scene Viewer's OCIO display, view and working space; None with no GUI or viewer."""
+    """The Scene Viewer's OCIO display and view; None with no GUI or viewer."""
     ui = getattr(hou, "ui", None)
     if ui is None:
         return None
     viewer = ui.curDesktop().paneTabOfType(hou.paneTabType.SceneViewer)
     if not viewer:
         return None
-    space = "ACEScg"
-    for candidate in hou.Color.ocio_spaces():
-        if "acescg" in candidate.lower():
-            space = candidate
-            break
     return {
         "display": viewer.getOCIODisplay(),
         "view": viewer.getOCIOView(),
-        "space": space,
     }

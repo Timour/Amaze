@@ -255,7 +255,7 @@ class PicturesTest(_Library):
         self.addCleanup(test_support.reset_database_singletons)
         prefs = test_support.fixture_prefs(self)
         prefs.render_on_import, prefs.rendersize = 0, 16
-        ocio = {"display": "sRGB - Display", "view": "ACES 1.0 - SDR Video", "space": "ACEScg"}
+        ocio = {"display": "sRGB - Display", "view": "ACES 1.0 - SDR Video"}
         submitted = []
         for patcher in (
                 mock.patch.object(preview.thumbnail_scene, "ocio_from_viewer", lambda: ocio),
@@ -412,7 +412,7 @@ class PicturesTest(_Library):
             samples[scaffold["renderer"]] = [authored.Get() if authored.IsAuthored() else None]
             return write(scaffold, items, out_dir)
 
-        viewer = {"display": "sRGB", "view": "Raw", "space": "ACEScg"}
+        viewer = {"display": "sRGB", "view": "Raw"}
         with mock.patch.object(thumbnail_scene, "ocio_from_viewer", lambda: viewer), \
                 mock.patch.object(preview, "ocio_from_viewer", lambda: viewer), \
                 mock.patch.object(preview, "write_batch", written), \
@@ -452,7 +452,7 @@ class PicturesTest(_Library):
             section.update_preview([None])    # Update Render, which shows what the render returns
             self.assertEqual(([messages.NO_SCENE_VIEWER_FOR_THUMBNAIL], [], scene), (said, jobs, sorted(
                 node.path() for node in hou.node("/").allSubChildren())), "no viewer, yet it went on")
-            viewer = {"display": "sRGB", "view": "Raw", "space": "ACEScg"}    # one is open now
+            viewer = {"display": "sRGB", "view": "Raw"}    # one is open now
             with mock.patch.object(thumbnail_scene, "ocio_from_viewer", lambda: viewer), \
                     mock.patch.object(preview, "ocio_from_viewer", lambda: viewer):
                 refused = thumbs.ThumbNailRenderer.render_assets(prefs, mats)
@@ -500,7 +500,7 @@ class PicturesTest(_Library):
         self.assertEqual((255, True, 0), (centre.red(), 64 < centre.green() < 224, centre.blue()),
                          "not the network's own orange")
         model, sizes, batch_of = library.MaterialLibrary(prefs), [], preview.write_batch
-        viewer = {"display": "sRGB", "view": "Raw", "space": "ACEScg"}
+        viewer = {"display": "sRGB", "view": "Raw"}
 
         def written(scaffold, items, out_dir):    # the stage as husk will render it
             sizes.append(tuple(scaffold["render_props"].parm(name).eval()
