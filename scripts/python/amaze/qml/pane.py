@@ -693,12 +693,6 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self._menu = self.pane.toolbar_menus.menu(name, host=self)
         return self._menu.rows[0].get("rows", [])
 
-    @QtCore.Slot(QtCore.QPointF, result=QtCore.QRectF)
-    def screenArea(self, at: QtCore.QPointF) -> QtCore.QRectF:
-        """The usable part of the screen under screen point `at`, as Qt fits a menu window into it."""
-        screen = QtGui.QGuiApplication.screenAt(at.toPoint()) or QtGui.QGuiApplication.primaryScreen()
-        return QtCore.QRectF(screen.availableGeometry())
-
     @QtCore.Slot(float, float, float, float)
     def menuOpened(self, x: float, y: float, width: float, height: float) -> None:
         """A menu is on screen: the screen point it was asked for and its size, in the debug log."""

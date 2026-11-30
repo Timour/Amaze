@@ -1,6 +1,7 @@
 // The Amaze pane: toolbar, section tabs, progress line, the sidebar and the grid's area.
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import houdini.pluto
 import houdini.ui
 import "../shared"
@@ -9,9 +10,10 @@ PaneRoot {
     id: root
 
     // every menu of the pane, below `under` or at screen point `at`; `rows` gives its rows once a menu still
-    // open has closed, so the engine holds one menu at a time. The menu, null when there were no rows
+    // open has closed, so the engine holds one menu at a time. The menu, null when none opened
     function openMenu(rows, under, at) {
-        return (under ? menu.showUnder(rows, under) : menu.showAt(rows, at)) ? menu : null
+        const shown = under ? buttonMenu : menu
+        return (under ? buttonMenu.showUnder(rows, under) : menu.showAt(rows, at)) ? shown : null
     }
     function onSidebar(x, y) {    // (x, y) in the pane's widget as a point in the sidebar, null off it
         if (!sidebarArea.visible)
@@ -59,8 +61,15 @@ PaneRoot {
                 SharedState.menuClosed()
         }
     }
-    AmazeMenu {    // the pane's one menu
+    AmazeMenu {    // a menu at a point, in its own window
         id: menu
+        onPicked: key => SharedState.pickMenu(key)
+        onFinished: SharedState.menuClosed()
+    }
+    AmazeMenu {    // a button's menu, in the pane: a window menu closes at its button's press ▸engines/menu.md
+        id: buttonMenu
+        popupType: T.Popup.Item
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent    // the button's press is its own
         onPicked: key => SharedState.pickMenu(key)
         onFinished: SharedState.menuClosed()
     }

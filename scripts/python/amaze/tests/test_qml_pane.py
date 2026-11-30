@@ -143,6 +143,12 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertEqual(dict.fromkeys(("Import", "Convert", "Redshift"), text_x.get("Redshift")), text_x,
                          "a glyph row's text, or a submenu row's, does not start where an art row's does")
 
+    def test_qm19_a_menu_takes_whole_rows_and_its_button_closes_it(self):
+        """A menu takes each row once it is complete; a menu button's second press closes its menu."""
+        panel = test_support.fixture_qml_pane(self)
+        root = panel.view.rootObject()
+        menu = next(o for o in root.findChildren(QtCore.QObject) if "AmazeMenu" in o.metaObject().className())
+        self.addCleanup(QtCore.QMetaObject.invokeMethod, menu, "close")
         taken_unmade = []    # Qt 6.8.3 reads a row's text padding as it takes it: a row taken half made aborts
 
         def taken():
@@ -157,7 +163,18 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                                                                               "enabled": True}]),
                                         QtCore.Q_ARG("QVariant", None), QtCore.Q_ARG("QVariant", QtCore.QPointF(100, 100)))
         QtCore.QObject.disconnect(menu, QtCore.SIGNAL("countChanged()"), taken)
+        QtCore.QMetaObject.invokeMethod(menu, "close")
         self.assertEqual(0, len(taken_unmade), "the menu took a row before its text was set")
+
+        button = next(item for item in root.findChildren(QtQuick.QQuickItem) if item.property("opens") == "view")
+        at = button.mapToScene(QtCore.QPointF(button.width() / 2, button.height() / 2)).toPoint()
+        shown = []
+        for _press in range(2):
+            QtTest.QTest.mouseClick(panel.view, QtCore.Qt.MouseButton.LeftButton,
+                                    QtCore.Qt.KeyboardModifier.NoModifier, at)
+            QtWidgets.QApplication.processEvents()
+            shown.append(button.property("on"))
+        self.assertEqual([True, False], shown, "(menu open after the first press, after the second)")
 
 
 if __name__ == "__main__":

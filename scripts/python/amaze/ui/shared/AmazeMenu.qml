@@ -20,9 +20,14 @@ MenuFrame {
         return root.present(rows, null, at, () => root.popup())
     }
 
-    function showUnder(rows, item) {    // below `item`, left edges lined up; false when there are no rows
-        const at = item.mapToGlobal(0, item.height)
-        return root.present(rows, item, at, () => root.placeUnder(at, item.mapToGlobal(0, 0).y - 1))
+    // below `item`, made its parent; `item`'s press on its open menu closes it, as Houdini's GearMenu.
+    // False when it closed or there are no rows
+    function showUnder(rows, item) {
+        if (root.visible && root.under === item) {
+            root.close()
+            return false
+        }
+        return root.present(rows, item, item.mapToGlobal(0, item.height), () => root.popup(item, 0, item.height))
     }
 
     function present(rows, item, at, open) {
@@ -36,15 +41,6 @@ MenuFrame {
         root.add(root, list)
         open()
         return true
-    }
-
-    // a button's menu opens on the press, so its release is still to come: below the button, or above it
-    // where it does not fit, so the menu never lies over the button the release lands on
-    function placeUnder(at, top) {
-        const area = SharedState.screenArea(at)
-        const x = at.x + root.implicitWidth <= area.x + area.width ? at.x : at.x - root.implicitWidth + 1
-        const y = at.y + root.implicitHeight <= area.y + area.height ? at.y : top - root.implicitHeight + 1
-        root.popup(root.parent.mapFromGlobal(x, y))
     }
 
     function empty(menu) {    // Qt's removeItem and removeMenu destroy what they remove
