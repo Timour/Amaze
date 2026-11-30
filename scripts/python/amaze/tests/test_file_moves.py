@@ -26,6 +26,12 @@ def _read(path):
         return handle.read()
 
 
+def _tree(top):
+    """Every folder and file under `top`, relative to it, sorted."""
+    return sorted(os.path.relpath(os.path.join(root, name), top)
+                  for root, folders, files in os.walk(top) for name in folders + files)
+
+
 def _wait_for_the_mover():
     deadline = time.monotonic() + 10
     while file_moves.mover.busy() and time.monotonic() < deadline:
@@ -103,6 +109,15 @@ class AFileIsNeverLostTest(_Folders):
         self.assertIn(messages.MOVE_KEPT_BOTH.split("%s")[0], str(raised.exception))
         self.assertEqual(("plate", "plate"), (_read(self.plate), _read(self.moved_to)))
         self.assertEqual([], self.leftovers())
+
+    def test_fm04_a_folder_is_never_pasted_into_itself_or_into_a_folder_inside_it(self):
+        inner = os.path.join(self.a, "inner")
+        os.makedirs(inner)
+        before = _tree(self.a)
+        for dest in (os.path.join(self.a, "a"), os.path.join(inner, "a")):
+            self.assertEqual([(self.a, messages.PASTE_INTO_ITSELF)], file_moves.copy([(self.a, dest)]).failed)
+        self.assertEqual([(self.a, self.a)], file_moves.copy([(self.a, self.a)], replace=True).skipped)
+        self.assertEqual(before, _tree(self.a), "the folder was written into")
 
 
 class SceneWorkIsNeverLostTest(_Folders):
@@ -236,6 +251,20 @@ class WhatAMoveDoesTest(_Folders):
             keep(self.plate, self.moved_to)
             self.assertAlmostEqual(when, os.path.getmtime(self.moved_to), delta=1, msg=keep.__name__)
             os.remove(self.moved_to)
+
+    def test_fm26_a_pasted_folder_arrives_whole_and_a_name_in_use_is_merged(self):
+        os.makedirs(os.path.join(self.a, "empty"))
+        test_support.write_text(os.path.join(self.a, "deep", "x.txt"), "x")
+        into = os.path.join(self.b, "a")
+        self.assertEqual(2, len(file_moves.copy([(self.a, into)]).moved))
+        self.assertEqual(_tree(self.a), _tree(into))
+        test_support.write_text(os.path.join(into, "plate.exr"), "theirs")
+        test_support.write_text(os.path.join(self.a, "new.exr"), "new")
+        merged = file_moves.copy([(self.a, into)])
+        self.assertEqual([os.path.join(into, "new.exr")], [dest for _source, dest in merged.moved])
+        self.assertEqual("theirs", _read(os.path.join(into, "plate.exr")))
+        file_moves.copy([(self.a, into)], replace=True)
+        self.assertEqual("plate", _read(os.path.join(into, "plate.exr")))
 
 
 if __name__ == "__main__":

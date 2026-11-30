@@ -9,6 +9,7 @@ The levels and the rules for tests are in the [README](README.md).
 - FM-01 Catastrophe: A move or copy never writes over a file already at the destination unless the user chose to replace it, and never replaces a file with itself.
 - FM-02 Catastrophe: A move or copy cut off at any moment, by a stop, Houdini quitting, a full disk or a drive unplugged, leaves every file whole: at its source, or complete at its destination.
 - FM-03 Catastrophe: A move to another drive removes the original only after the copy is complete on disk; when the original cannot be removed, both are kept and the user is told.
+- FM-04 Catastrophe: A folder is never pasted into itself or into a folder inside it.
 
 ## Severe
 
@@ -23,3 +24,4 @@ The levels and the rules for tests are in the [README](README.md).
 - FM-23 Wrong output: Only one move or copy runs at a time; a second one started while the first runs is refused with a message.
 - FM-24 Wrong output: A file already in the destination folder is left where it is.
 - FM-25 Wrong output: A moved or copied file keeps its dates.
+- FM-26 Wrong output: A pasted folder arrives whole, with every file and subfolder in it. When its name is taken, it is merged, and the names in use are asked about as they are for files.

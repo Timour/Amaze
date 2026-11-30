@@ -308,33 +308,45 @@ class FolderSection(base.Section):
             debug.event("file", "files copied", count=len([path for path in paths if path]))
 
     def menu_paste_enabled(self, indexes, current) -> bool:
-        """A folder is shown, the clipboard holds files, and no move or paste is running."""
-        return bool(self._shown_folder() and pane_files.clipboard_files()
+        """A folder is shown, the clipboard holds a file, and no move or paste is running."""
+        return bool(self._shown_folder() and self._clipboard(folders=False)
                     and not file_moves.mover.busy())
 
     def menu_paste(self, indexes, current, payload=None) -> None:
-        """Copy the clipboard's files into the folder shown; names in use are asked about once."""
-        folder = self._shown_folder()
-        paths = pane_files.clipboard_files()
+        """The clipboard's files into the folder shown: the grid pastes what it shows."""
+        self._paste(self._clipboard(folders=False), self._shown_folder())
+
+    def can_paste_folder(self, indexes, current) -> bool:
+        """A row with a folder, the clipboard holds a folder, and no move or paste is running."""
+        return bool(self.drop_folder(current) and self._clipboard(folders=True)
+                    and not file_moves.mover.busy())
+
+    def menu_paste_folder(self, indexes, current, payload=None) -> None:
+        """The clipboard's folders into the row's folder: the sidebar pastes what it shows."""
+        self._paste(self._clipboard(folders=True), self.drop_folder(current))
+
+    @staticmethod
+    def _clipboard(folders: bool) -> list:
+        """The clipboard's folders, or its files, as normalized paths."""
+        return [os.path.normpath(path) for path in pane_files.clipboard_files()
+                if os.path.isdir(path) == folders]
+
+    def _paste(self, paths, folder: str) -> None:
+        """Copy `paths` into `folder` on the move worker; names in use are asked about once."""
         if not folder or not paths or file_moves.mover.busy():
             return
-        notices = [messages.PASTE_FOLDER % os.path.basename(path.rstrip("/\\"))
-                   for path in paths if os.path.isdir(path)]
-        pairs = [(path, os.path.join(folder, os.path.basename(path)))
-                 for path in paths if not os.path.isdir(path)]
+        pairs = [(path, os.path.join(folder, os.path.basename(path))) for path in paths]
         taken = [pair for pair in pairs
                  if os.path.lexists(pair[1]) and not file_moves.same_file(*pair)]
         answer = self._ask_overwrite(taken) if taken else "skip"
         if answer == "cancel":
             return
-        if answer == "skip":
-            pairs = [pair for pair in pairs if pair not in taken]
+        if answer == "skip":    # a folder of a taken name is still merged, keeping its files
+            pairs = [pair for pair in pairs if pair not in taken or os.path.isdir(pair[0])]
         if not pairs:
-            if notices:
-                debug.refuse(" ".join(notices))
             return
         self._move_job = {"count": len(pairs), "name": self._folder_name(folder),
-                          "notices": notices, "undo": False, "percent": -1, "paste": True}
+                          "notices": [], "undo": False, "percent": -1, "paste": True}
         file_moves.mover.start(pairs, self.pane.prefs, self._move_progress, self._move_finished,
                                copying=True, replace=answer == "overwrite")
 
@@ -344,6 +356,8 @@ class FolderSection(base.Section):
         if ui is None:
             return "skip"
         lines = self._name_in_use_lines(taken, "asked")
+        if any(os.path.isdir(source) for source, _dest in taken):
+            lines.append(messages.PASTE_MERGE)
         choice = ui.displayMessage(
             " ".join(lines), buttons=messages.BUTTONS_OVERWRITE_OR_SKIP,
             default_choice=1, close_choice=2,
@@ -361,9 +375,9 @@ class FolderSection(base.Section):
         percent = int(done * 100 / total) if total else 100
         if percent != job["percent"]:
             job["percent"] = percent
-            count, name = _file_count(job["count"]), job["name"]
-            debug.status(messages.PASTE_PROGRESS % (count, name, percent) if job["paste"]
-                         else messages.MOVE_PROGRESS % (count, name, percent))
+            name = job["name"]    # a paste's file count is known only once its folders are read
+            debug.status(messages.PASTE_PROGRESS % (name, percent) if job["paste"]
+                         else messages.MOVE_PROGRESS % (_file_count(job["count"]), name, percent))
 
     def _move_finished(self, result) -> None:
         """Refresh the models, offer Undo after a move, and show the result on one line."""
@@ -639,10 +653,17 @@ class FileSection(FolderSection):
                   glyph="stack_plus"),
         base.MenuEntry("Locate", handler="menu_locate_location",
                   needs="on_a_location", glyph="magnifying_glass"),
-        base.MenuEntry("Rename", handler="menu_rename_location",
-                  children="rename_actions", needs="on_a_location", glyph="textbox"),
+        base.MenuEntry("Rename", handler="menu_rename_location", needs="on_a_location",
+                  opens="ask_name", glyph="textbox"),
+        base.MenuEntry("Set to Default", handler="menu_default_location_name",
+                  needs="named_location", glyph="arrow_u_up_left"),    # greyed with no name set
         base.MenuEntry("Remove", handler="menu_remove_location",
                   needs="on_a_location", glyph="backspace"),
+        base.SEPARATOR,
+        base.MenuEntry("Copy Folder", handler="menu_copy_folder", needs="on_a_folder",
+                  glyph="copy"),
+        base.MenuEntry("Paste Folder", handler="menu_paste_folder", needs="can_paste_folder",
+                  glyph="arrow_bend_right_down"),
         base.SEPARATOR,
         base.MenuEntry("Sort by name", handler="menu_sort_locations",
                   needs="always", glyph="sort_ascending"),
@@ -665,13 +686,26 @@ class FileSection(FolderSection):
     def on_a_location(self, indexes, current) -> bool:
         return bool(self.location_key(current))
 
-    def rename_actions(self, indexes, current) -> tuple:
-        """Edit names the location; Set to Default goes back to the folder's own name."""
+    def on_a_folder(self, indexes, current) -> bool:
+        """A location, the scene row or a subfolder: every row but All."""
+        return bool(self.drop_folder(current))
+
+    def menu_copy_folder(self, indexes, current, payload=None) -> None:
+        """The row's folder goes on the system clipboard, as Copy puts files there."""
+        folder = self.drop_folder(current)
+        if folder and pane_files.copy_files([os.path.normpath(folder)]):
+            debug.event("file", "folder copied")
+
+    def named_location(self, indexes, current) -> bool:
+        """A location with a name of its own, which Set to Default clears."""
         path = self.location_key(current)
-        named = bool(path and self.pane.prefs.file_folder_names.get(path))
-        return (("Edit", "edit", base.Glyph("cursor_text"), True), None,
-                ("Set to Default", "default", base.Glyph("arrow_u_up_left"),
-                 named))    # disabled with no name set, never hidden
+        return bool(path and self.pane.prefs.file_folder_names.get(path))
+
+    def menu_default_location_name(self, indexes, current, payload=None) -> None:
+        """Back to the folder's own name."""
+        path = self.location_key(current)
+        if path:
+            self._name_location(path, "")
 
     def _repaint_location(self, path: str) -> None:
         folders = self._p(self.sidebar_attr)
@@ -683,9 +717,6 @@ class FileSection(FolderSection):
     def menu_rename_location(self, indexes, current, payload=None) -> None:
         path = self.location_key(current)
         if not path:
-            return
-        if payload == "default":
-            self._name_location(path, "")
             return
         prefs = self.pane.prefs
         self.pane.ui.ask_name(

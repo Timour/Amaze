@@ -126,19 +126,22 @@ MOVE_BUSY = 'Another move is still running.'
 
 PASTE_DONE = 'Pasted %s into %s.'
 
-PASTE_PROGRESS = 'Pasting %s into %s: %d%%'
+PASTE_PROGRESS = 'Pasting into %s: %d%%'
 
-PASTE_TAKEN = 'A file named %s is already in %s, so it was not pasted.'
+PASTE_TAKEN = '%s is already in %s, so it was not pasted.'
 
-PASTE_TAKEN_MANY = 'Files named %s are already in %s, so they were not pasted.'
+PASTE_TAKEN_MANY = '%s are already in %s, so they were not pasted.'
 
 PASTE_FAILED = '%s could not be pasted: %s.'
 
-PASTE_FOLDER = '%s is a folder, so it was not pasted.'
+PASTE_INTO_ITSELF = 'it is the folder shown, or holds it'
 
-PASTE_ASK = 'A file named %s is already in %s.'
+PASTE_ASK = '%s is already in %s.'
 
-PASTE_ASK_MANY = 'Files named %s are already in %s.'
+PASTE_ASK_MANY = '%s are already in %s.'
+
+PASTE_MERGE = ('A pasted folder is merged into the one already there. '
+               'Overwrite replaces the files in it that have the same names.')
 
 BUTTONS_OVERWRITE_OR_SKIP = ('Overwrite', 'Skip', 'Cancel')
 

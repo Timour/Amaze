@@ -177,13 +177,59 @@ def move(pairs, tick=None, stopped=lambda: False) -> Result:
     return _each(pairs, _move_one, tick, stopped)
 
 
-def copy(pairs, tick=None, stopped=lambda: False, replace=False) -> Result:
-    """Copy each (source, destination) in turn; a file onto itself is skipped, `replace` or not."""
+def copy(pairs, tick=None, stopped=lambda: False, replace=False, sized=None) -> Result:
+    """Copy each pair in turn, a folder whole; `sized(bytes)` is called before the first byte."""
+    files, skipped, failed = unfold(pairs, stopped)
+    if sized is not None:
+        sized(sum(_size(source) for source, _dest in files))
+
     def one(source, dest, tick, stopped):
-        if same_file(source, dest):
+        if same_file(source, dest):    # onto itself, `replace` or not
             return False
         return write_copy(source, dest, tick, stopped, replace)
-    return _each(pairs, one, tick, stopped)
+    done = _each(files, one, tick, stopped)
+    return Result(done.moved, skipped + done.skipped, failed + done.failed)
+
+
+def unfold(pairs, stopped=lambda: False) -> tuple:
+    """(file pairs, skipped, failed): a pair per file in each folder, the folders made first."""
+    files, skipped, failed = [], [], []
+    for source, dest in pairs:
+        if not os.path.isdir(source):
+            files.append((source, dest))
+        elif same_file(source, dest):
+            skipped.append((source, dest))
+        elif inside(dest, source):
+            failed.append((source, messages.PASTE_INTO_ITSELF))
+        else:
+            _walk(source, dest, files, failed, stopped)
+    return files, skipped, failed
+
+
+def _walk(source: str, dest: str, files: list, failed: list, stopped) -> None:
+    """Make every folder under `source` at `dest`, empty ones too, and add a pair per file."""
+    def unreadable(exc) -> None:
+        failed.append((exc.filename or source, exc.strerror or str(exc)))
+    for root, folders, names in os.walk(source, onerror=unreadable):
+        if stopped():
+            return
+        place = os.path.normpath(os.path.join(dest, os.path.relpath(root, source)))
+        try:
+            os.makedirs(place, exist_ok=True)    # a folder of that name is merged into
+        except OSError as exc:    # a file of that name is there: nothing below it is placed
+            failed.append((root, exc.strerror or str(exc)))
+            folders[:] = []
+            continue
+        files.extend((os.path.join(root, name), os.path.join(place, name)) for name in names)
+
+
+def inside(path: str, folder: str) -> bool:
+    """Whether `path` is `folder` or below it, links followed; never across two drives."""
+    path, folder = (os.path.normcase(os.path.realpath(each)) for each in (path, folder))
+    try:
+        return os.path.commonpath((path, folder)) == folder
+    except ValueError:    # two drives on Windows have no common path
+        return False
 
 
 def same_file(one: str, other: str) -> bool:
@@ -242,7 +288,7 @@ def _size(path: str) -> int:
 
 
 class _MoveWorker(QtCore.QThread):
-    """Moves or copies one batch off the GUI thread; a stopped copy leaves nothing at its destination."""
+    """Moves or copies one batch off the GUI thread; stopped, it leaves no file half written."""
 
     ticked = QtCore.Signal(object, object)    # (bytes copied, bytes to copy)
     move_finished = QtCore.Signal(object)    # the Result
@@ -261,18 +307,21 @@ class _MoveWorker(QtCore.QThread):
         return self._canceled or self.isInterruptionRequested()
 
     def run(self) -> None:
-        total = sum(_size(source) for source, dest in self.pairs
-                    if self.copying or not same_drive(source, os.path.dirname(dest)))
-        done = [0]
+        total, done = [0], [0]
+
+        def sized(count) -> None:
+            total[0] = count
 
         def tick(count) -> None:
             done[0] += count
-            self.ticked.emit(done[0], total)
+            self.ticked.emit(done[0], total[0])
 
         try:
             if self.copying:
-                result = copy(self.pairs, tick, self._stopped, self.replace)
+                result = copy(self.pairs, tick, self._stopped, self.replace, sized)
             else:
+                sized(sum(_size(source) for source, dest in self.pairs
+                          if not same_drive(source, os.path.dirname(dest))))
                 result = move(self.pairs, tick, self._stopped)
         except Exception as exc:                          # noqa: BLE001 - logged; `move_finished` is still emitted
             debug.event("move", "move failed", error=str(exc))
