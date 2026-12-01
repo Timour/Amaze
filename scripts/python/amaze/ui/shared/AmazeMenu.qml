@@ -14,10 +14,12 @@ MenuFrame {
     signal picked(string key)
     signal finished()    // every close, after `picked`, a row picked or not
 
-    // `rows` is a list, or a function giving it: called once a menu still open has closed and handed on.
-    // At the pointer: opened after the button's release, as Qt opens a context menu ▸r/qt-menu-guidance
-    function showAt(rows, at) {    // `at`: the screen point it was asked at; false when there are no rows
-        return root.present(rows, null, at, () => root.popup())
+    // `rows`: a list, or a function giving it once an open menu has closed ▸engines/menu.md
+    function showAt(rows, at) {    // one pixel right of and below screen point `at`; false with no rows
+        return root.present(rows, null, at, () => {
+            const corner = root.parent.mapFromGlobal(at.x + 1, at.y + 1)    // `at` stays outside the menu
+            root.popup(corner.x, corner.y)
+        })
     }
 
     // below `item`, made its parent; `item`'s press on its open menu closes it, as Houdini's GearMenu.

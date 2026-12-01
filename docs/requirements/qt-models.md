@@ -16,4 +16,4 @@ The levels and the rules for tests are in the [README](README.md).
 - QM-17 Wrong output: With Show Tooltips off in Preferences, the pane and its windows show no tip; in Preferences, a row's tip shows only while Control is held.
 - QM-18 Wrong output: A menu row draws its ui/ icon at the icon file's own size, its right edge 6 px before the text, in the colour of the row's text: at rest, under the pointer and greyed.
 - QM-19 Severe: A pane menu takes each row only once the row is complete. A press on a menu button opens its menu, and a second press on that button closes it.
-- QM-20 Wrong output: A submenu with no room on the right opens to the left of its menu and overlaps it by the menu's own overlap, 3 px, at every UI scale.
+- QM-20 Wrong output: A submenu with no room on the right opens to the left of its menu and overlaps it by the menu's own overlap, 3 px, at every UI scale. A menu at the pointer opens one pixel right of and below the point it was asked at, so that point is outside the menu, also when the menu is moved up or left to fit the screen.

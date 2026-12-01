@@ -204,6 +204,7 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
 
         screen = QtGui.QGuiApplication.primaryScreen().availableGeometry()
         menu = open_at(100, 100)
+        self.assertEqual((101, 101), windows()[0].position().toTuple(), "a menu opens one pixel on from the point asked")
         width = windows()[0].width()
         QtCore.QMetaObject.invokeMethod(menu, "close")
         self.assertTrue(test_support.pump_until(lambda: not windows(), 5.0), "the menu's window did not close")
@@ -219,6 +220,13 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertLess(sub.x(), menu_window.x(), "premise: the submenu did not open to the left")
         self.assertAlmostEqual(menu.property("overlap"), sub.x() + sub.width() - menu_window.x(), delta=1,
                                msg="how far the submenu reaches over its menu, in px")
+        for where, x, y in (("moved up", 100, screen.bottom() - 30), ("moved left", screen.right() - 30, 100)):
+            QtCore.QMetaObject.invokeMethod(menu, "close")
+            self.assertTrue(test_support.pump_until(lambda: not windows(), 5.0), "the menu's window did not close")
+            menu = open_at(x, y)
+            self.assertTrue(screen.contains(windows()[0].geometry()), "premise: a menu %s is off the screen" % where)
+            self.assertFalse(windows()[0].geometry().contains(QtCore.QPoint(x, y)),
+                             "a menu %s holds the point it was asked at" % where)
 
 
 if __name__ == "__main__":
