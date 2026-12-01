@@ -270,6 +270,17 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertTrue(test_support.pump_until(lambda: not windows(), 5.0), "the pick did not close the menus")
         self.assertEqual(["a0"], picked, "a click on the menu's row, its submenu open")
 
+        opens = []    # one spot; a press 160 ms after the last is a double-click's second, one 740 ms after is not
+        for wait in (700, 120, 120, 700, 120, 700):
+            QtTest.QTest.mousePress(handle, QtCore.Qt.MouseButton.RightButton,
+                                    QtCore.Qt.KeyboardModifier.NoModifier, outside, wait)
+            QtTest.QTest.mouseRelease(handle, QtCore.Qt.MouseButton.RightButton,
+                                      QtCore.Qt.KeyboardModifier.NoModifier, outside, 40)
+            QtWidgets.QApplication.processEvents()
+            opens.append(len(windows()))
+        self.assertEqual([1, 1, 1, 0, 1, 0], opens,
+                         "menus open after: a click, two fast ones, a slow one, a fast one, a slow one")
+
 
 if __name__ == "__main__":
     unittest.main()

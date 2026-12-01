@@ -209,6 +209,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     drag = None    # the view's `drag_session`, which a press on a tile or row past the drag distance begins
     reorder = None    # the view's `SidebarReorder`, which a press on a sidebar row past it begins
     after_paint = None    # the view's `AfterPaint`, which `after_drawn` waits on
+    closing_press = None    # the `ClosingPress` of the menu at the pointer, which the view notes its presses to
     os_file_icon = staticmethod(ui_helpers.os_file_icon)    # held by the shared File model
 
     def after_drawn(self, then) -> None:
@@ -244,7 +245,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self._menu = None    # the open menu's engine, which runs its picked row
         self._after_menu = None    # what the open menu puts back once it has closed, picked or not
         self._offer = None    # the engine's menu waiting for the QML to open it: (choice, then)
-        self._closing_press = ClosingPress(self)
+        self.closing_press = ClosingPress(self)
         self.tile = drawn_tile()
         self.table = amazetheme.drawn_list()
         tabs = amazetheme.drawn_tabs()
@@ -697,7 +698,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     @QtCore.Slot(QtCore.QObject, QtCore.QObject)
     def menuShown(self, window, menu) -> None:
         """A window of `menu`, its own or a submenu's, is on screen: a press outside the menu ends there."""
-        self._closing_press.watch(window, menu)
+        self.closing_press.watch(window, menu)
 
     @QtCore.Slot(float, float, float, float)
     def menuOpened(self, x: float, y: float, width: float, height: float) -> None:
@@ -940,6 +941,16 @@ class ClosingPress(QtCore.QObject):
     def __init__(self, state) -> None:
         super().__init__(state)
         self._menu = None    # the menu whose windows are watched, its submenus' among them
+        self._last = None    # the last press noted, the pane's or a menu window's: (ms, screen point, button)
+
+    def note(self, event) -> bool:
+        """Note a press. True when Qt's own double-click time and distance make it a double-click's second."""
+        last, self._last = self._last, (event.timestamp(), event.globalPosition().toPoint(), event.button())
+        if last is None or last[2] != event.button():
+            return False
+        hints, apart = QtGui.QGuiApplication.styleHints(), self._last[1] - last[1]
+        return (self._last[0] - last[0] < hints.mouseDoubleClickInterval()
+                and max(abs(apart.x()), abs(apart.y())) <= hints.mouseDoubleClickDistance())
 
     def watch(self, window, menu) -> None:
         """`window` shows `menu` or one of its submenus. A menu drawn in the pane has no window of its own."""
@@ -956,8 +967,11 @@ class ClosingPress(QtCore.QObject):
             if window.geometry().contains(at):
                 return False    # on the menu, or on the menu it is a submenu of: Qt's own press
             window = window.transientParent()
-        debug.ledger("menu", "press kept", button=event.button().name)
-        QtCore.QMetaObject.invokeMethod(self._menu, "close")
+        if self.note(event):    # a menu has nothing to double-click: the menu stays open
+            debug.ledger("menu", "double-click ignored", button=event.button().name)
+        else:
+            debug.ledger("menu", "press kept", button=event.button().name)
+            QtCore.QMetaObject.invokeMethod(self._menu, "close")
         event.accept()
         return True
 
@@ -1079,20 +1093,23 @@ class PaneView(qmlviews.BaseQmlWidget):
         return (self._gesture() is not None
                 or (self._drag_held and event.button() != QtCore.Qt.MouseButton.LeftButton))
 
-    def mousePressEvent(self, event) -> None:
-        """A press the drag takes goes nowhere: in the QML it would start a second drag."""
+    def _press(self, event) -> bool:
+        """Note a press, a double-click's second too. False when the drag takes it: it goes nowhere."""
         if self._drag_takes(event):
             event.accept()
-            return
+            return False
         self._drag_held = False    # a left press: no drag's button is down any more
         self._right_down = event.button() == QtCore.Qt.MouseButton.RightButton
-        super().mousePressEvent(event)
+        self.sharedState().closing_press.note(event)
+        return True
+
+    def mousePressEvent(self, event) -> None:
+        if self._press(event):    # in the QML a press during a drag would start a second drag
+            super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event) -> None:
-        if self._drag_takes(event):
-            event.accept()
-            return
-        super().mouseDoubleClickEvent(event)
+        if self._press(event):    # Qt gives a widget a double-click's second press as this event alone
+            super().mouseDoubleClickEvent(event)
 
     @debug.guarded("PaneView.mouseMoveEvent")
     def mouseMoveEvent(self, event) -> None:
