@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.37
+
+- A click outside an open right-click menu only closes the menu. Before, a right-click elsewhere opened a new menu at once, and a left-click also reached the tile under it.
+- A double-click while a menu is open leaves the menu open.
+- A right-click made straight after another click on the same spot opens the menu. Before, it opened nothing.
+
 ## 2.0.36
 
 - A USD file brought into Solaris becomes a Reference node, or a Sublayer node if Preferences ▸ Library ▸ Import USD As says so. Before, it was wrapped in a SOP Create.
