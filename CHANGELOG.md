@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.34
+
+- The File sidebar's right-click menu has Copy Path and Show Location for the folder on the row.
+
 ## 2.0.33
 
 - Fixes the right-click menu on Material tiles not opening when the Scene View was on a LOP network without showing a USD stage.
