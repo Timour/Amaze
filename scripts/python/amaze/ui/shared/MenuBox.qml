@@ -11,6 +11,7 @@ T.ComboBox {
     readonly property color textColor: !root.enabled ? Theme.dimFg : root.down ? Theme.pressedFg
                                        : root.hovered ? Theme.buttonFg : Theme.fg
     readonly property Item menuRow: MenuRow {    // never drawn: a row's height
+        uiScale: 1.0
         text: " "
     }
 
@@ -35,6 +36,7 @@ T.ComboBox {
         required property var model
         required property int index
 
+        uiScale: 1.0    // the list below is scaled as a whole
         width: ListView.view.width
         text: model[root.textRole]
         enabled: root.enabledRole === "" || !!model[root.enabledRole]

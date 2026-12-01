@@ -4,7 +4,7 @@ import time
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")   # the first QApplication picks the platform ▸p/first-app-picks-the-platform
-from PySide6 import QtCore, QtQuick, QtTest, QtWidgets
+from PySide6 import QtCore, QtGui, QtQuick, QtTest, QtWidgets
 import shiboken6
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -175,6 +175,50 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             QtWidgets.QApplication.processEvents()
             shown.append(button.property("on"))
         self.assertEqual([True, False], shown, "(menu open after the first press, after the second)")
+
+    def test_qm20_a_submenu_with_no_room_on_the_right_opens_against_its_menus_left(self):
+        """UI scale 1.4: Qt places a submenu in its row's own units, so a row is drawn at scale 1."""
+        panel = test_support.fixture_qml_pane(self)
+        panel.hide()
+        panel.setAttribute(QtCore.Qt.WidgetAttribute.WA_DontShowOnScreen, False)    # a menu window needs a shown parent
+        panel.show()
+        panel.state.globalScale = 1.4
+        root = panel.view.rootObject()
+        rows = [{"key": "a0", "text": "Import", "enabled": True},
+                {"key": "a1", "text": "Convert", "enabled": True,
+                 "rows": [{"key": "a1.0", "text": "Octane", "enabled": True}]}]
+
+        def windows():
+            return [window for window in QtGui.QGuiApplication.topLevelWindows()
+                    if window.metaObject().className() == "QQuickPopupWindow" and window.isVisible()]
+
+        def open_at(x, y):    # a menu at the pointer, its window shown
+            QtGui.QCursor.setPos(x, y)
+            menu = QtCore.QMetaObject.invokeMethod(
+                root, "openMenu", QtCore.Qt.ConnectionType.DirectConnection, QtCore.Q_RETURN_ARG("QVariant"),
+                QtCore.Q_ARG("QVariant", rows), QtCore.Q_ARG("QVariant", None),
+                QtCore.Q_ARG("QVariant", QtCore.QPointF(x, y)))
+            self.addCleanup(QtCore.QMetaObject.invokeMethod, menu, "close")
+            self.assertTrue(test_support.pump_until(lambda: len(windows()) == 1, 5.0), "the menu's window did not show")
+            return menu
+
+        screen = QtGui.QGuiApplication.primaryScreen().availableGeometry()
+        menu = open_at(100, 100)
+        width = windows()[0].width()
+        QtCore.QMetaObject.invokeMethod(menu, "close")
+        self.assertTrue(test_support.pump_until(lambda: not windows(), 5.0), "the menu's window did not close")
+        menu = open_at(screen.right() + 1 - width - 10, 100)    # it fits; its submenu has no room on the right
+        menu_window = windows()[0]
+        opener = QtCore.QMetaObject.invokeMethod(menu, "itemAt", QtCore.Q_RETURN_ARG("QQuickItem*"),
+                                                 QtCore.Q_ARG(int, 1))
+        centre = opener.mapToGlobal(QtCore.QPointF(opener.width() / 2, opener.height() / 2)).toPoint()
+        QtTest.QTest.mouseClick(menu_window, QtCore.Qt.MouseButton.LeftButton,
+                                QtCore.Qt.KeyboardModifier.NoModifier, menu_window.mapFromGlobal(centre))
+        self.assertTrue(test_support.pump_until(lambda: len(windows()) == 2, 5.0), "the submenu's window did not show")
+        sub = next(window for window in windows() if window.geometry() != menu_window.geometry())
+        self.assertLess(sub.x(), menu_window.x(), "premise: the submenu did not open to the left")
+        self.assertAlmostEqual(menu.property("overlap"), sub.x() + sub.width() - menu_window.x(), delta=1,
+                               msg="how far the submenu reaches over its menu, in px")
 
 
 if __name__ == "__main__":

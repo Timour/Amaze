@@ -105,7 +105,22 @@ MenuFrame {
     }
     Component {
         id: divider
-        MenuSeparator {}
+        MenuSeparator {    // Houdini's, its box in window px
+            padding: 2 * root.uiScale
+            verticalPadding: 6 * root.uiScale
+            contentItem: Item {
+                implicitWidth: 188 * root.uiScale
+                implicitHeight: root.uiScale
+
+                Rectangle {    // its line, in design px
+                    width: parent.width / root.uiScale
+                    height: 1
+                    scale: root.uiScale
+                    transformOrigin: Item.TopLeft
+                    color: Qt.alpha(Theme.fg, 0.2)
+                }
+            }
+        }
     }
     Component {
         id: submenu
