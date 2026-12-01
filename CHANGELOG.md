@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.33
+
+- Fixes the right-click menu on Material tiles not opening when the Scene View was on a LOP network without showing a USD stage.
+- A second right-click on the same spot closes the open menu and opens it again. Before, it did nothing.
+
 ## 2.0.32
 
 - Fixes a submenu that opened over its own menu at the right edge of the screen, at a UI scale above 1.
