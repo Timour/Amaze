@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.36
+
+- A USD file brought into Solaris becomes a Reference node, or a Sublayer node if Preferences ▸ Library ▸ Import USD As says so. Before, it was wrapped in a SOP Create.
+
 ## 2.0.35
 
 - Fixes a submenu that could stay on screen after its menu closed.
