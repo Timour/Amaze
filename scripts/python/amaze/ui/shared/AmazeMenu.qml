@@ -87,7 +87,10 @@ MenuFrame {
         menu.contentItem.forceLayout()    // the rows' heights now: Qt places the menu at its full height
     }
 
-    onOpened: SharedState.menuOpened(root.asked.x, root.asked.y, root.width, root.height)    // the debug log
+    onOpened: {
+        SharedState.menuShown(root.contentItem.Window.window, root)    // a press outside the menu ends at its window
+        SharedState.menuOpened(root.asked.x, root.asked.y, root.width, root.height)    // the debug log
+    }
 
     onClosed: {    // the row runs after the menu is gone, so a window it opens is not under a closing menu
         const key = root.chosen
@@ -127,7 +130,10 @@ MenuFrame {
     Component {
         id: submenu
         MenuFrame {
+            id: branch
+
             delegate: entry
+            onOpened: SharedState.menuShown(branch.contentItem.Window.window, root)    // its window, as the menu's own
         }
     }
 }

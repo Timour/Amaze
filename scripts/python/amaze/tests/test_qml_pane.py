@@ -228,6 +228,48 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             self.assertFalse(windows()[0].geometry().contains(QtCore.QPoint(x, y)),
                              "a menu %s holds the point it was asked at" % where)
 
+        taken = []    # the presses the pane's widget gets: Qt hands on a press the menu's window did not keep
+
+        class Presses(QtCore.QObject):
+            def eventFilter(self, _view, event):
+                if event.type() == QtCore.QEvent.Type.MouseButtonPress:
+                    taken.append(event.button())
+                return False
+        presses = Presses()
+        panel.view.installEventFilter(presses)
+        self.addCleanup(panel.view.removeEventFilter, presses)
+        handle = panel.window().windowHandle()    # a press as the system gives it: to the window under the pointer
+        for button in (QtCore.Qt.MouseButton.RightButton, QtCore.Qt.MouseButton.LeftButton):
+            QtCore.QMetaObject.invokeMethod(menu, "close")
+            self.assertTrue(test_support.pump_until(lambda: not windows(), 5.0), "the menu's window did not close")
+            corner = panel.view.mapToGlobal(QtCore.QPoint(40, 40))
+            menu = open_at(corner.x(), corner.y())
+            outside = handle.mapFromGlobal(panel.view.mapToGlobal(QtCore.QPoint(700, 380)))
+            self.assertFalse(windows()[0].geometry().contains(handle.mapToGlobal(outside)), "premise: the press is on the menu")
+            QtTest.QTest.mousePress(handle, button, QtCore.Qt.KeyboardModifier.NoModifier, outside)
+            self.assertTrue(test_support.pump_until(lambda: not windows(), 5.0),
+                            "a %s press outside the menu did not close it" % button.name)
+            QtTest.QTest.mouseRelease(handle, button, QtCore.Qt.KeyboardModifier.NoModifier, outside)
+            QtWidgets.QApplication.processEvents()
+            self.assertEqual(([], 0), (taken, len(windows())),
+                             "(presses the pane got, menus open) after a %s click that closed a menu" % button.name)
+
+        menu = open_at(corner.x(), corner.y())    # a press on the menu, its submenu open, is still the menu's
+        picked = []
+        menu.picked.connect(picked.append)
+        menu_window = windows()[0]
+        for row in (1, 0):    # the opener, then the row above it
+            item = QtCore.QMetaObject.invokeMethod(menu, "itemAt", QtCore.Q_RETURN_ARG("QQuickItem*"),
+                                                   QtCore.Q_ARG(int, row))
+            centre = item.mapToGlobal(QtCore.QPointF(item.width() / 2, item.height() / 2)).toPoint()
+            QtTest.QTest.mouseClick(menu_window, QtCore.Qt.MouseButton.LeftButton,
+                                    QtCore.Qt.KeyboardModifier.NoModifier, menu_window.mapFromGlobal(centre))
+            if row:
+                self.assertTrue(test_support.pump_until(lambda: len(windows()) == 2, 5.0),
+                                "the submenu's window did not show")
+        self.assertTrue(test_support.pump_until(lambda: not windows(), 5.0), "the pick did not close the menus")
+        self.assertEqual(["a0"], picked, "a click on the menu's row, its submenu open")
+
 
 if __name__ == "__main__":
     unittest.main()

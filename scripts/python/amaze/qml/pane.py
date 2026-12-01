@@ -244,6 +244,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self._menu = None    # the open menu's engine, which runs its picked row
         self._after_menu = None    # what the open menu puts back once it has closed, picked or not
         self._offer = None    # the engine's menu waiting for the QML to open it: (choice, then)
+        self._closing_press = ClosingPress(self)
         self.tile = drawn_tile()
         self.table = amazetheme.drawn_list()
         tabs = amazetheme.drawn_tabs()
@@ -693,6 +694,11 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self._menu = self.pane.toolbar_menus.menu(name, host=self)
         return self._menu.rows[0].get("rows", [])
 
+    @QtCore.Slot(QtCore.QObject, QtCore.QObject)
+    def menuShown(self, window, menu) -> None:
+        """A window of `menu`, its own or a submenu's, is on screen: a press outside the menu ends there."""
+        self._closing_press.watch(window, menu)
+
     @QtCore.Slot(float, float, float, float)
     def menuOpened(self, x: float, y: float, width: float, height: float) -> None:
         """A menu is on screen: the screen point it was asked for and its size, in the debug log."""
@@ -926,6 +932,34 @@ class PaneState(qmlviews.SharedState, asks.Asks):
                 self._prefs_window.sharedState().refresh_library_version()
         except RuntimeError:    # closed and deleted
             self._prefs_window = None
+
+
+class ClosingPress(QtCore.QObject):
+    """A press outside the menu at the pointer closes it and ends at its window. ▸engines/menu.md"""
+
+    def __init__(self, state) -> None:
+        super().__init__(state)
+        self._menu = None    # the menu whose windows are watched, its submenus' among them
+
+    def watch(self, window, menu) -> None:
+        """`window` shows `menu` or one of its submenus. A menu drawn in the pane has no window of its own."""
+        if window.type() == QtCore.Qt.WindowType.Popup:
+            self._menu = menu
+            window.installEventFilter(self)
+
+    @debug.guarded("ClosingPress.eventFilter")
+    def eventFilter(self, window, event) -> bool:
+        if event.type() != QtCore.QEvent.Type.MouseButtonPress:
+            return False
+        at = event.globalPosition().toPoint()
+        while window is not None and window.type() == QtCore.Qt.WindowType.Popup:
+            if window.geometry().contains(at):
+                return False    # on the menu, or on the menu it is a submenu of: Qt's own press
+            window = window.transientParent()
+        debug.ledger("menu", "press kept", button=event.button().name)
+        QtCore.QMetaObject.invokeMethod(self._menu, "close")
+        event.accept()
+        return True
 
 
 class AfterPaint(QtCore.QObject):
