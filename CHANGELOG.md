@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.35
+
+- Fixes a submenu that could stay on screen after its menu closed.
+
 ## 2.0.34
 
 - The File sidebar's right-click menu has Copy Path and Show Location for the folder on the row.
