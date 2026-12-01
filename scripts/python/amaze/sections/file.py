@@ -660,6 +660,12 @@ class FileSection(FolderSection):
         base.MenuEntry("Paste Folder", handler="menu_paste_folder", needs="can_paste_folder",
                   glyph="arrow_bend_right_down"),
         base.SEPARATOR,
+        base.MenuEntry("Copy Path", handler="menu_copy_folder_path", needs="on_a_folder",
+                  glyph="cursor_text"),
+        base.SEPARATOR,
+        base.MenuEntry("Show Location", handler="menu_reveal_folder", needs="on_a_folder",
+                  glyph="folders"),
+        base.SEPARATOR,
         base.MenuEntry("Sort by name", handler="menu_sort_locations",
                   needs="always", glyph="sort_ascending"),
         base.SEPARATOR,
@@ -684,6 +690,18 @@ class FileSection(FolderSection):
     def on_a_folder(self, indexes, current) -> bool:
         """A row, not the space below the rows: each row shows a folder."""
         return bool(self.drop_folder(current))
+
+    def menu_copy_folder_path(self, indexes, current, payload=None) -> None:
+        """The row's folder path on the clipboard as text, as the grid's Copy Path writes a file's."""
+        folder = self.drop_folder(current)
+        if folder:
+            self.pane.files.copy_as_paths([os.path.normpath(folder)])
+
+    def menu_reveal_folder(self, indexes, current, payload=None) -> None:
+        """The row's folder in Finder or Explorer, as the grid's Show Location shows a file."""
+        folder = self.drop_folder(current)
+        if folder:
+            pane_files.reveal(os.path.normpath(folder))
 
     def menu_copy_folder(self, indexes, current, payload=None) -> None:
         """The row's folder goes on the system clipboard, as Copy puts files there."""

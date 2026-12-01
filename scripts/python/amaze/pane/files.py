@@ -63,11 +63,13 @@ class Files:
 
     def copy_paths(self, proxy_indexes) -> None:
         """Copy the selection's paths to the clipboard as Houdini paths, one per line."""
-        paths = []
-        for proxy_index in proxy_indexes:
-            path = proxy_index.data(self.pane.file_files_model.PathRole) or ""
-            if path:
-                paths.append(self.pane.drop_placement.scene_path(path))    # written as the session writes parm paths
+        self.copy_as_paths([proxy_index.data(self.pane.file_files_model.PathRole) or ""
+                            for proxy_index in proxy_indexes])
+
+    def copy_as_paths(self, paths) -> None:
+        """Put `paths` on the clipboard as text, each spelled as Write Paths As says, one per line."""
+        paths = [self.pane.drop_placement.scene_path(path)    # written as the session writes parm paths
+                 for path in paths if path]
         if not paths:
             return
         QtGui.QGuiApplication.clipboard().setText("\n".join(paths))    # no dialog - the changed clipboard IS the feedback
