@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.32
+
+- Fixes a submenu that opened over its own menu at the right edge of the screen, at a UI scale above 1.
+
 ## 2.0.31
 
 - Paste Folder on the folder that was copied puts a copy inside it, made from what the folder held before the paste.
