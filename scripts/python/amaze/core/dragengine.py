@@ -536,15 +536,14 @@ def pane_tab_under_cursor():
 
 
 def viewer_world(viewer):
-    """"lop" / "obj" / None for a scene viewer, by the network it shows."""
+    """"lop" for a viewer that says it shows a USD stage, "obj" on an object network, else None."""
     try:
-        pwd = viewer.pwd()
-        cat = pwd.childTypeCategory().name().lower()
+        if viewer.isViewingSceneGraph():    # the viewer's own word ▸r/viewer-selection
+            return "lop"
+        cat = viewer.pwd().childTypeCategory().name().lower()
     except (hou.Error, AttributeError) as exc:
         _dbg_once("world_failure_logged", "viewer network not read", error=repr(exc))
         return None
-    if "lop" in cat:
-        return "lop"
     if "obj" in cat or "object" in cat:
         return "obj"
     return None

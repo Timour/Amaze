@@ -84,8 +84,10 @@ class _Viewer:
     LOCAL, HEIGHT = QtCore.QPoint(40, 100), 300    # the cursor in the viewer's window, top-left origin
     POINT = (40, 200)    # the same point from the bottom left, as Houdini's picks take it
 
-    def __init__(self, network, under=None, chosen=()):
+    def __init__(self, network, under=None, chosen=(), usd_view=None):
         self.network, self.under, self.lit, self.chosen = network, under, [], list(chosen)
+        shows_lops = network.childTypeCategory() == hou.lopNodeTypeCategory()
+        self.usd_view = shows_lops if usd_view is None else usd_view    # False on a LOP network: DD-30's viewer
         window = types.SimpleNamespace(mapFromGlobal=lambda _cursor: self.LOCAL, height=lambda: self.HEIGHT)
         self.qtWindow = lambda: window
         self.viewport = types.SimpleNamespace(geometry=lambda: (0, 0, 400, self.HEIGHT),
@@ -110,7 +112,12 @@ class _Viewer:
     def setSceneGraphHighlight(self, prims):
         self.lit.append(list(prims))
 
+    def isViewingSceneGraph(self):
+        return self.usd_view
+
     def currentSceneGraphSelection(self):
+        if not self.usd_view:    # Houdini's own refusal ▸r/viewer-selection
+            raise TypeError("Specified view is not a scene graph view.")
         return list(self.chosen)    # the prims selected in the viewer
 
 
@@ -466,12 +473,13 @@ class SwapMaterialTest(_Drops):
         for tiles, viewer, selected in ((1, objects, [self.geo]), (2, objects, [self.geo]), (1, objects, []),
                                         (1, objects, [self.geo, camera]), (1, None, [self.geo]),
                                         (1, prims(chosen=["/world/ball"]), []), (1, prims(), []),
-                                        (1, prims(chosen=["/world/ball", "/world"]), [])):
+                                        (1, prims(chosen=["/world/ball", "/world"]), []),
+                                        (1, prims(chosen=["/world/ball"], usd_view=False), [])):    # no USD stage shown
             hou.clearAllSelected()
             for node in selected:
                 node.setSelected(True)
             offered.append(self.swap(viewer, tiles, pick=False))
-        self.assertEqual([True, False, False, False, False, True, False, False], offered)
+        self.assertEqual([True, False, False, False, False, True, False, False, False], offered)
         nodes.make_karma_builder(hou.node("/mat"), "dd29_old")    # lists itself as a dependent
         self.geo.parm("shop_materialpath").set("/mat/dd29_old")
         self.geo.setSelected(True, clear_all_selected=True)
@@ -511,6 +519,10 @@ class SwapMaterialTest(_Drops):
                     for path in ("/set/ball", "/set/cap", "/rim")]
         self.assertEqual((["/materials/dd_mat", "/materials/dd_mat", "/wool"], ["/felt", "/felt", "/materials/dd_mat"]), (
             full_render_after_swapping("/set/ball"), full_render_after_swapping("/rim")))
+        viewer, before = prims("/world/ball", chosen=["/world/ball"], usd_view=False), self.names(self.lopnet)
+        self.assertEqual((1, [], before), (self.drag(viewer, _MenuHost("Set as Material on ball")),
+                                           [lit for lit in viewer.lit if lit], self.names(self.lopnet)),
+                         "a viewer on a LOP network that shows no USD stage took a drag")
 
 
 class WhereADropGoesTest(_Drops):

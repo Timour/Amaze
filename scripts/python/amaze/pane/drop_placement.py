@@ -160,7 +160,7 @@ class DropPlacement:
             return None, None
 
     def viewer_under_cursor(self, pane_tab=None, pane_type=None):
-        """The scene viewer under the cursor when it shows objects or a LOP network; pass the pane."""
+        """The scene viewer under the cursor when it shows objects or a USD stage; pass the pane."""
         from amaze.core import dragengine
         if pane_tab is None:
             pane_tab, pane_type = self.pane_and_kind_under_cursor()
