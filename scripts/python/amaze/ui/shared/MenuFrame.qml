@@ -39,6 +39,14 @@ T.Menu {
         uiScale: root.uiScale
     }
 
+    onAboutToHide: {    // its open submenus close with it: Qt closes only its current row's (fault 10)
+        for (let i = 0; i < root.count; ++i) {
+            const sub = root.itemAt(i).subMenu
+            if (sub && sub.visible)
+                sub.close()
+        }
+    }
+
     onCountChanged: {    // a row as wide as the list
         for (let i = 0; i < root.contentModel.count; ++i)
             root.contentModel.get(i).width = Qt.binding(() => list.width)
