@@ -371,6 +371,15 @@ class Prefs(_Persistence):
             "absolute", "hip", "job", "home") else "home"
 
     @property
+    def usd_import(self) -> str:
+        """Import USD As: the LOP a USD file becomes in Solaris, reference or sublayer."""
+        return self._usd_import
+
+    @usd_import.setter
+    def usd_import(self, val: str) -> None:
+        self._usd_import = val if val in ("reference", "sublayer") else "reference"
+
+    @property
     def geometry_shading_mode(self) -> str:
         """The flipbook ROP's shading token as stored; render/thumbs.py reads one it lacks as the default."""
         return self._geometry_shading_mode

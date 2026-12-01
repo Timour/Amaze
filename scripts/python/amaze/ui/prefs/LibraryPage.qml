@@ -201,6 +201,14 @@ PrefsPage {
                 {text: "Absolute", value: "absolute"},
             ]
         }
+        ListMenuPref {
+            label: "Import USD As"
+            pref: "usd_import"
+            options: [
+                {text: "Reference", value: "reference"},
+                {text: "Sublayer", value: "sublayer"},
+            ]
+        }
     }
     // What Apply does to the picked library, loose on the page as Houdini's APEX pages put theirs
     PrefMessage {

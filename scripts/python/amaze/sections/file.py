@@ -11,7 +11,7 @@ from amaze import amazetheme, messages
 from amaze.actions import files as files_actions
 from amaze.core import debug, file_library, file_moves, grid_columns, locations, notes, scene_captures, section_list, sidebar_model
 from amaze.helpers import wording
-from amaze.pane import files as pane_files
+from amaze.pane import file_imports, files as pane_files
 from amaze.sections import base
 
 
@@ -192,15 +192,15 @@ class FolderSection(base.Section):
         return bool(path) and path == scene_captures.current_scene_path()
 
     def menu_import(self, indexes, current, payload=None) -> None:
-        """Import: geometry files at once by their double-click's engine, an image as its double-click."""
+        """Import: geometry files at once by the file-import engine, an image as its double-click."""
         files = self._p(self.files_attr)
         if files is None:
             return
         if self.selected_kinds(indexes) == {locations.KIND_IMAGE}:
             self.pane.loading.click_on_row(self, current)    # `click_on_row`, the same call as a double-click on the row
             return
-        self.pane.loading.import_geo_assets(
-            [index for index in indexes if index.data(files.KindRole) == locations.KIND_GEO])
+        self.imports.import_files([self._path_of(index) for index in indexes
+                                   if index.data(files.KindRole) == locations.KIND_GEO])
 
     def menu_load_scene(self, indexes, current, payload=None) -> None:
         self.open_hip_scene(current)
@@ -481,6 +481,10 @@ class FileSection(FolderSection):
     filter_tooltip = "Show one kind of file."
     empty_noun = "file"
 
+    def __init__(self, pane) -> None:
+        super().__init__(pane)
+        self.imports = file_imports.FileImports(pane)    # what a file becomes in the scene
+
     FILTER_CHOICES = (  # the known kinds, in the order kind_for tests them; KIND_OTHER has no entry
         base.FilterEntry("Images", "Images", locations.KIND_IMAGE, base.Glyph("image")),
         base.FilterEntry("Geometry", "Geometry", locations.KIND_GEO, base.Glyph("cube")),
@@ -547,28 +551,13 @@ class FileSection(FolderSection):
         return packages.write_package(path, items)
 
     def click_import_geo(self, index) -> bool:
-        self.pane.loading.import_geo_assets([index])
+        self.imports.import_files([self._path_of(index)])
         return True
 
     def drop_geo_at_release(self, index: QtCore.QModelIndex) -> bool:
         """Import dropped geometry into the network under the cursor; quietly False if none."""
-        from amaze.core import dragengine
-        from amaze.helpers import helpers
-        pane = self.pane
-        context = pane.drop_placement.context_under_cursor(
-            pane.drop_placement.is_sop_container, include_viewports=True
-        )
-        if context is None:
-            return False
-        path = index.data(pane.file_files_model.PathRole)
-        if not path:
-            return False
-        with dragengine.drop_group("Amaze Import Geometry"):
-            created = pane.drop_placement.import_geo_in_context(path, context)
-            if created is None:    # refused, and the reason shown: the miss shows too
-                return False
-            helpers.place_nodes([created], pane.drop_placement.release_position_in(context))
-        return True
+        path = self._path_of(index)
+        return bool(path) and self.imports.drop(path)
 
     def click_open_hip(self, index) -> bool:
         self.open_hip_scene(index)
@@ -597,20 +586,8 @@ class FileSection(FolderSection):
 
     def drop_file_path_on_node(self, index, node) -> bool:
         """A File row dropped on a node sets its first file parameter; False if it has none."""
-        pane = self.pane
-        from amaze.core import dragengine
-        from amaze.helpers import helpers
-        path = index.data(pane.file_files_model.PathRole)
-        if not path:
-            return False
-        parm = helpers.find_file_parm(node)
-        if parm is None:
-            debug.refuse(messages.NODE_HAS_NO_FILE_PARM
-                         % (node.name(), os.path.basename(path)))
-            return False
-        with dragengine.drop_group("Amaze Set File Path"):
-            parm.set(pane.drop_placement.scene_path(path))
-        return True
+        path = self._path_of(index)
+        return bool(path) and self.imports.onto_node(path, node)
 
     def file_path_drag(self, index, _pane_tab, pane_kind):
         """Over a Parameters pane: the path per Write Paths As as text, no URL. ▸r/drag-file-url"""
@@ -628,15 +605,9 @@ class FileSection(FolderSection):
 
     def create_image_node_in(self, index, dest, position=None) -> bool:
         """Create a mtlximage node set to the file's path, where the network can contain one."""
-        from amaze.helpers import helpers
-        pane = self.pane
-        path = index.data(pane.file_files_model.PathRole)
-        if not path:
-            return False
-        name = wording.sanitize_usd_path(os.path.splitext(os.path.basename(path))[0]) or "image"
-        return pane.drop_placement.create_holder_node(
-            dest, base.holder_node_type(self, index, dest), name, position, helpers.find_file_parm,
-            pane.drop_placement.scene_path(path), "Amaze Create Image Node")
+        path = self._path_of(index)
+        return bool(path) and self.imports.image_into(
+            path, dest, base.holder_node_type(self, index, dest), position)
 
     def click_copy_path(self, index) -> bool:
         """Copy the path: the only click action for a file of unknown kind."""

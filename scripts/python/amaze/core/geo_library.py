@@ -29,6 +29,8 @@ CACHE_EXTENSIONS = (
     ".vdb",
 )
 
+USD_ENDINGS = (".usd", ".usda", ".usdc", ".usdz")
+
 
 def matched_extension(name: str) -> str:
     """The extension entry the filename ends with, longest first, or empty."""
@@ -40,11 +42,15 @@ def is_cache(name: str) -> bool:
     return bool(hostos.matched_extension(name, CACHE_EXTENSIONS))
 
 
+def is_usd(path: str) -> bool:
+    """A USD file, by its ending."""
+    return path.lower().endswith(USD_ENDINGS)
+
+
 def loader_sop_for(path: str) -> str:
     """The SOP that reads a geometry file: Alembic's, USD's, else the File SOP. ▸r/file-sop-formats"""
-    lowered = path.lower()
-    if lowered.endswith(".abc"):
+    if path.lower().endswith(".abc"):
         return "alembic"
-    if lowered.endswith((".usd", ".usda", ".usdc", ".usdz")):
+    if is_usd(path):
         return "usdimport"
     return "file"

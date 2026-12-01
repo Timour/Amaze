@@ -117,6 +117,7 @@ SHARED_KEYS = {  # stored in the library's shared settings: stored key -> (prope
         ("geometry_shading_mode", "_geometry_shading_mode", GEOMETRY_SHADING),
     "geometry_bg": ("geometry_bg", "_geometry_bg", "black"),
     "path_style": ("path_style", "_path_style", "home"),
+    "usd_import": ("usd_import", "_usd_import", "reference"),
 }
 SHARED_KEYS.update({  # every loop over the keys and __init__ read this table ▸p/prefs-defaults
     stored: (attr[1:], attr, RENDERER_DEFAULTS[attr])

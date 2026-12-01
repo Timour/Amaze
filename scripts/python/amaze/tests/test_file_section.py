@@ -16,7 +16,7 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 from amaze import messages  # noqa: E402
 from amaze.core import category, file_library, folders, locations, notes, users  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
-from amaze.prefs import prefs as prefs_mod  # noqa: E402
+from amaze.prefs import persistence, prefs as prefs_mod  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
 
 try:    # without Houdini the tests that need it skip
@@ -241,6 +241,12 @@ class IntoTheSceneTest(_Folders):
         return [types.SimpleNamespace(isValid=lambda: True, data=lambda role, path=path: (
             file_library.kind_for(os.path.basename(path)) if role == kind else path)) for path in paths]
 
+    @staticmethod
+    def shown(network):
+        """A network editor showing `network`, where a click looks for the one node selected."""
+        return mock.patch.object(nodes.NodeHandler, "network_editors",
+                                 staticmethod(lambda: [types.SimpleNamespace(pwd=lambda: network)]))
+
     def test_fi24_double_click_and_import_put_geometry_where_houdinis_own_import_puts_it(self):
         section = file_section.FileSection(self.pane)
         self.pane.loading = loading.Loading(self.pane)
@@ -250,11 +256,7 @@ class IntoTheSceneTest(_Folders):
                                    paneTabOfType=lambda *args: None, orientationUpAxis=lambda: hou.orientUpAxis.Y)
         nodegraph = types.ModuleType("nodegraphutils")
         nodegraph.moveNodesToAvoidOverlap = lambda *args, **kwargs: None
-
-        def shown(network):
-            """A network editor showing `network`, where a click looks for the one node selected."""
-            return mock.patch.object(nodes.NodeHandler, "network_editors",
-                                     staticmethod(lambda: [types.SimpleNamespace(pwd=lambda: network)]))
+        shown = self.shown
 
         def scene(where, in_context, gesture) -> list:
             """Every node `gesture` leaves, a File SOP selected in /obj/fi24; the viewer shows `where`."""
@@ -310,6 +312,36 @@ class IntoTheSceneTest(_Folders):
         self.assertEqual(("Amaze Import Geometry",) * 2, hou.undos.undoLabels())
         hou.undos.performUndo()
         self.assertEqual(["cube", "taker"], sorted(node.name() for node in self.geo.children()))
+
+    def test_fi29_a_usd_file_in_solaris_is_a_reference_or_a_sublayer_never_a_sop_create(self):
+        section = file_section.FileSection(self.pane)
+        self.pane.loading = loading.Loading(self.pane)
+        lopnet = hou.node("/stage").createNode("lopnet", "fi29")
+        self.addCleanup(test_support.drop_node, lopnet)
+        lopnet.createNode("sphere").setDisplayFlag(True)
+        path = test_support.put(self.root, "a/set.usda", "#usda 1.0\n")
+        usd, = self.rows(path)
+        viewer = mock.Mock(spec=hou.SceneViewer, **{"pwd.return_value": lopnet})
+        placement = self.pane.drop_placement
+
+        def made(gesture) -> tuple:
+            """What `gesture` adds to the LOP network, and what it should have added."""
+            before, shown_before = set(lopnet.children()), lopnet.displayNode()
+            gesture()
+            return ([(node.type().name(), node.inputs(), node.isDisplayFlagSet(), node.parm("filepath1").rawValue())
+                     for node in lopnet.children() if node not in before],
+                    [(kind, (shown_before,), True, placement.scene_path(path))])
+        for choice, kind in (("reference", "reference::2.0"), ("sublayer", "sublayer")):
+            self.pane.prefs.usd_import = choice
+            with self.subTest(choice):
+                with mock.patch.object(scene_captures, "scene_viewer", return_value=viewer):
+                    self.assertEqual(*made(lambda: section.menu_import([usd], usd)), "Import")
+                with mock.patch.object(scene_captures, "scene_viewer", return_value=None), self.shown(lopnet):
+                    self.assertEqual(*made(lambda: section.double_click(usd)), "double-click")
+                with mock.patch.object(placement, "context_under_cursor", return_value=lopnet), \
+                        mock.patch.object(placement, "release_position_in", return_value=None):
+                    self.assertEqual(*made(lambda: section.drop_geo_at_release(usd)), "drop")
+        self.assertEqual("reference", persistence.SHARED_KEYS["usd_import"][2])
 
     def test_fi25_copy_path_spells_each_path_as_write_paths_as_one_per_line(self):
         home = hou.text.expandString("$HOME")

@@ -1,12 +1,10 @@
 """The drop placement: where a drop or a click creates nodes in Houdini, for one pane."""
 
-import os
-
 import hou
 
 from amaze import messages
-from amaze.core import debug, geo_library
-from amaze.helpers import helpers, theme, wording
+from amaze.core import debug
+from amaze.helpers import helpers, theme
 
 
 class DropPlacement:
@@ -98,40 +96,6 @@ class DropPlacement:
             path, getattr(self.pane.prefs, "path_style", "home"))
 
     @staticmethod
-    def is_sop_container(node: hou.Node) -> bool:
-        """True for anything whose children are SOPs: a drop-into target for a geometry file."""
-        try:
-            category = node.childTypeCategory()
-        except (AttributeError, hou.OperationFailed):
-            return False
-        return category is not None and category.name() == "Sop"
-
-    @staticmethod
-    def create_loader_inside(container: hou.Node, loader_type: str):
-        """Create the loader in the deepest SOP network under the container, else a higher one."""
-        candidates = []
-
-        def walk(node, depth):
-            try:
-                category = node.childTypeCategory()
-            except (AttributeError, hou.OperationFailed):
-                category = None
-            if category is not None and category.name() == "Sop":
-                candidates.append((depth, node))
-            if depth < 3:
-                for child in node.children():
-                    walk(child, depth + 1)
-
-        walk(container, 0)
-        last_error = None
-        for _depth, net in sorted(candidates, key=lambda c: -c[0]):    # deepest first; a locked level raises
-            try:
-                return net.createNode(loader_type)
-            except hou.Error as exc:
-                last_error = exc
-        raise last_error or hou.OperationFailed("no SOP network found")
-
-    @staticmethod
     def _network_items_at_cursor(editor):
         """Droppable items under the cursor in a network editor, as (item, ...) tuples."""
         try:
@@ -193,104 +157,6 @@ class DropPlacement:
                 if isinstance(candidate, hou.Node):
                     return candidate
         return None
-
-    def import_geo_in_context(
-        self, path: str, dest: hou.Node | None
-    ) -> hou.Node | None:
-        from amaze.helpers import helpers
-        base = os.path.basename(path)
-        name = wording.sanitize_usd_path(os.path.splitext(base)[0]) or "geo"
-        loader_type = geo_library.loader_sop_for(path)
-
-        category = ""
-        if dest is not None:
-            try:
-                cat_obj = dest.childTypeCategory()
-                category = cat_obj.name() if cat_obj is not None else ""
-            except (AttributeError, hou.OperationFailed):
-                category = ""
-
-        container = None  # created here; cleaned up if the import fails
-        try:
-            if category == "Sop":    # inside a SOP network: a loader SOP in place
-                loader = dest.createNode(loader_type)
-            elif category == "Lop":    # a new SOP Create holding the loader
-                anchor = None
-                try:
-                    anchor = dest.displayNode()
-                except (AttributeError, hou.OperationFailed):
-                    anchor = None
-                if anchor is not None:
-                    container = anchor.createOutputNode("sopcreate", name)    # chained onto the display node
-                else:
-                    container = dest.createNode("sopcreate", name)
-                loader = self.create_loader_inside(container, loader_type)
-            elif category == "Object":    # a new geo named after the file
-                container = dest.createNode("geo", name)
-                loader = container.createNode(loader_type)
-            else:    # a network that holds no geometry: a fresh geo at /obj
-                obj = hou.node("/obj")
-                if obj is None:
-                    raise hou.OperationFailed("no /obj network")
-                container = obj.createNode("geo", name)
-                loader = container.createNode(loader_type)
-        except hou.Error as exc:    # hou.Error: a locked asset raises PermissionError, not OperationFailed
-            if container is not None:
-                try:
-                    container.destroy()
-                except (hou.OperationFailed, hou.ObjectWasDeleted):
-                    pass
-            debug.event("import", "geometry import failed",
-                        file=base, error=str(exc))
-            debug.refuse(messages.GEOMETRY_IMPORT_FAILED % (base, exc))    # ▸p/refuse-vs-alert
-            return
-        parm = helpers.find_file_parm(loader)
-        if parm is None:
-            try:
-                (container or loader).destroy()
-            except (hou.OperationFailed, hou.ObjectWasDeleted):
-                pass
-            debug.refuse(messages.LOADER_SOP_HAS_NO_FILE_PARM % loader_type)
-            return
-        parm.set(self.scene_path(path))
-        try:
-            loader.setName(name, unique_name=True)
-        except hou.OperationFailed:
-            pass
-        loader.setDisplayFlag(True)
-        try:
-            loader.setRenderFlag(True)
-        except AttributeError:
-            pass
-        helpers.auto_place(loader)
-        if container is not None:
-            helpers.auto_place(container)
-            try:
-                container.setDisplayFlag(True)    # createOutputNode wires but does not flag
-            except (AttributeError, hou.Error):
-                pass
-        made = container or loader
-        made.setCurrent(True, True)    # current and selected, as a node from the Tab menu is
-        return made
-
-    def import_geo_by_viewer(self, path: str, viewer) -> hou.Node | None:
-        """Houdini's own File ▸ Import ▸ Geometry of `path`, by the viewer's setting ▸r/houdini-geo-import"""
-        import soptoolutils
-        base = os.path.basename(path)
-        name = wording.sanitize_usd_path(os.path.splitext(base)[0]) or "geo"
-        at_objects = viewer.pwd().childTypeCategory() == hou.objNodeTypeCategory()
-        try:
-            loader = soptoolutils.genericSopNodeGeneratorTool(    # what that Import runs for each file
-                {"pane": viewer, "ctrlclick": True, "cmdclick": True}, geo_library.loader_sop_for(path),
-                name, merge_context=at_objects and viewer.isCreateInContext(), exact_node_type=False)
-        except hou.Error as exc:    # a locked network, or one that cannot hold geometry
-            debug.event("import", "geometry import failed", file=base, error=str(exc))
-            debug.refuse(messages.GEOMETRY_IMPORT_FAILED % (base, exc))    # ▸p/refuse-vs-alert
-            return None
-        helpers.find_file_parm(loader).set(self.scene_path(path))
-        if len(loader.parent().children()) == 1:    # that Import names a holder of one loader after the file
-            loader.parent().setName(name, unique_name=True)
-        return loader
 
     def context_under_cursor(
         self, matcher, include_viewports: bool = False    # a type-name substring, or a callable(node) -> bool

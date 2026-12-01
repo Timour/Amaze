@@ -68,6 +68,8 @@ PREFS_STEP_SIZE = 'Step the tile size slider from mark to mark.'
 
 PREFS_WRITE_PATHS_AS = 'Paths inside this variable are written with it, others in full.'
 
+PREFS_IMPORT_USD_AS = 'The node a USD file becomes in Solaris: a Reference or a Sublayer.'
+
 PREFS_TILE_ICON_LINE = 'Line weight of the tile icons.'
 
 

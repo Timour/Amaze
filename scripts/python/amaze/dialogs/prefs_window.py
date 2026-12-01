@@ -100,6 +100,7 @@ SETTINGS = {    # a row's `pref` -> (the Prefs value as Houdini's rows' text, th
     "render_rat_files": SWITCH,
     "system_file_icons": NOT_SWITCH,    # the Show Generic File Icons switch
     "path_style": WORD,
+    "usd_import": WORD,
     "icon_line_weight": WORD,
     "debug_mode": SWITCH,
     "addon_betas": SWITCH,
@@ -145,6 +146,7 @@ TIPS = {    # a row's or a button's `tipID` -> the text Houdini's tip window sho
     "render_rat_files": tooltips.PREFS_RENDER_RAT_FILES,
     "system_file_icons": tooltips.PREFS_GENERIC_FILE_ICONS,
     "path_style": tooltips.PREFS_WRITE_PATHS_AS,
+    "usd_import": tooltips.PREFS_IMPORT_USD_AS,
     "icon_line_weight": tooltips.PREFS_TILE_ICON_LINE,
     "addons_check": tooltips.PREFS_ADDONS_CHECK,
     "addons_update": tooltips.PREFS_ADDONS_UPDATE,

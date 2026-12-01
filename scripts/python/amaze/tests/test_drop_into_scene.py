@@ -22,7 +22,7 @@ try:    # without Houdini every test here skips
     from pxr import UsdShade
     from amaze.core import debug, dragengine, lop_assign, scene_captures
     from amaze.helpers import helpers
-    from amaze.pane import drag_session, drop_placement, loading, menus
+    from amaze.pane import drag_session, drop_placement, file_imports, loading, menus
     from amaze.render import nodes
     from amaze.sections import code as code_section, file as file_section, material as material_section
     from amaze.sections import node as node_section
@@ -296,7 +296,7 @@ class ADropIsWholeOrNothingTest(_Drops):
         inside, before_geo = self.names(locked), self.names(self.geo)
         wrangle = (locked, "attribwrangle", helpers.find_code_parm, "@Cd = 1;", "Amaze Create Code Node")
         self.assertFalse(self.placement.create_holder_node(*wrangle[:2], "dd02", None, *wrangle[2:]))
-        self.assertIsNone(self.placement.import_geo_in_context(CUBE, locked))
+        self.assertIsNone(file_imports.FileImports(self.pane).into_network(CUBE, locked))
         self.assertEqual((inside, 2), (self.names(locked), len(self.refused)))
         real = hou.Parm.set
 
@@ -575,7 +575,7 @@ class WhereADropGoesTest(_Drops):
                                      drop_placement=self.placement)
         section = file_section.FileSection(pane)
         home = hou.text.expandString("$HOME")
-        index = types.SimpleNamespace(data=lambda role: os.path.join(home, "rock.bgeo"))
+        index = types.SimpleNamespace(isValid=lambda: True, data=lambda role: os.path.join(home, "rock.bgeo"))
         loader = self.geo.createNode("file")
         self.assertTrue(section.drop_file_path_on_node(index, loader))
         self.assertEqual("$HOME/rock.bgeo", loader.parm("file").unexpandedString())
@@ -585,7 +585,7 @@ class WhereADropGoesTest(_Drops):
     def test_dd23_dropped_geometry_becomes_a_loader_a_sop_create_or_a_geo_shown_current_and_selected(self):
         section = file_section.FileSection(types.SimpleNamespace(
             file_files_model=file_section.file_library.FileFiles, drop_placement=self.placement))
-        index = types.SimpleNamespace(data=lambda role: CUBE)
+        index = types.SimpleNamespace(isValid=lambda: True, data=lambda role: CUBE)
         for network, kind in ((self.geo, "file"), (self.lopnet, "sopcreate"), (hou.node("/obj"), "geo")):
             with self.subTest(kind):
                 before = set(network.children())
@@ -657,7 +657,7 @@ class WhereADropGoesTest(_Drops):
         before = [node.position() for node in mine]
         self.placement.create_holder_node(self.geo, "attribwrangle", "dd26", hou.Vector2(0.2, 0),
                                           helpers.find_code_parm, "", "Amaze Create Code Node")
-        made = self.placement.import_geo_in_context(CUBE, self.geo)
+        made = file_imports.FileImports(self.pane).into_network(CUBE, self.geo)
         self.assertIsNotNone(made)
         self.assertEqual(before, [node.position() for node in mine])
 

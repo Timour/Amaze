@@ -2,7 +2,8 @@
 
 What the File section must do with the user's own folders: browse them, bring a file into the scene,
 New Folder, Save Scene, Copy Path and its locations. The engine is `core/file_library.py`,
-`core/locations.py`, `core/folders.py`, `actions/files.py`, `pane/files.py` and `sections/file.py`.
+`core/locations.py`, `core/folders.py`, `actions/files.py`, `pane/files.py` and `sections/file.py`;
+what a file becomes in the scene is `pane/file_imports.py`.
 Moves and Paste are [file moves](file-moves.md); a file's data following it is FM-20, CM-25, CM-26
 and LS-31; a location not on this computer is CL-14; a drop is DD. The levels and the rules for tests
 are in the [README](README.md).
@@ -23,8 +24,9 @@ are in the [README](README.md).
 - FI-21 Wrong output: A location keeps one id for every user, so renaming, locating or adding a location around it keeps its files' data; its name, colour and place in the list are each user's own.
 - FI-22 Wrong output: Locate points a location at another folder, keeping its id, name and its files' data; a folder that is already a location is refused.
 - FI-23 Wrong output: Removing a location asks first, then unregisters it for this user and sweeps its cached tile pictures; captures stay.
-- FI-24 Wrong output: Double-click and Import on a geometry file do exactly what Houdini's File ▸ Import ▸ Geometry does: it follows the scene viewer's Create at Object Level or Create in Context, and a selected node's file is not changed. With no scene viewer it goes into the network shown, as DD-23. One undo step per command. An image goes to the one selected node that takes it, else a new image node; a scene opens; any other file copies its path.
+- FI-24 Wrong output: Double-click and Import on a geometry file, a USD file in Solaris excepted (FI-29), do exactly what Houdini's File ▸ Import ▸ Geometry does: it follows the scene viewer's Create at Object Level or Create in Context, and a selected node's file is not changed. With no scene viewer it goes into the network shown, as DD-23. One undo step per command. An image goes to the one selected node that takes it, else a new image node; a scene opens; any other file copies its path.
 - FI-25 Wrong output: A path written into the scene, and Copy Path's text, are spelled as Write Paths As says, one path per line.
 - FI-26 Wrong output: The `$HIP` row is the first row and shows the folder Houdini's `$HIP` names, for a scene not yet saved too, and follows Save, Open and New.
 - FI-27 Wrong output: New Folder and Save Scene act on the folder shown and are off while no folder is shown; the scene's extension follows the licence.
 - FI-28 Wrong output: Removing a location leaves every other location, one whose path starts the same included.
+- FI-29 Wrong output: A USD file brought into Solaris by Import, double-click or a drop becomes a Reference LOP, or a Sublayer LOP when Import USD As says so, chained to the display node and displayed, its path spelled as Write Paths As says; never a SOP Create. Reference is the default.

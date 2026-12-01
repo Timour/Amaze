@@ -24,7 +24,6 @@ KIND_SIZES = "sizes"
 IMAGE_ENDINGS = (".exr", ".hdr", ".jpg", ".jpeg", ".png", ".pic", ".rat",    # each read measured;
                  ".tif", ".tiff", ".tga", ".bmp", ".gif", ".tx")    # another ending: file rows only
 GEOMETRY_ENDINGS = (".bgeo.sc", ".bgeo.gz", ".bgeo", ".geo", ".obj")
-USD_ENDINGS = (".usd", ".usda", ".usdc", ".usdz")
 ALEMBIC_ENDINGS = ()
 
 _KNOWN_ENDINGS = (geo_library.GEO_EXTENSIONS + geo_library.CACHE_EXTENSIONS    # the two-part ones
@@ -96,7 +95,7 @@ def request_for_file(path: str) -> Request | None:
     """The read that adds a file's own rows, or None for a format that has none."""
     name = os.path.basename(path)
     for kind, endings in ((KIND_IMAGE, IMAGE_ENDINGS), (KIND_GEOMETRY, GEOMETRY_ENDINGS),
-                          (KIND_USD, USD_ENDINGS), (KIND_ALEMBIC, ALEMBIC_ENDINGS)):
+                          (KIND_USD, geo_library.USD_ENDINGS), (KIND_ALEMBIC, ALEMBIC_ENDINGS)):
         if endings and hostos.has_extension(name, endings):
             return Request(kind, (path,))
     return None

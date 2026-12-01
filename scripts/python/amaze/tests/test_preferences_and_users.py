@@ -16,7 +16,7 @@ from amaze.tests import faults, test_support
 
 ANNA, ERIK = "a" * 32, "e" * 32
 STARS, FOLDERS = "favorites", "locations"
-OTHER_VALUES = {"view_mode": "list", "path_style": "absolute", "icon_line_weight": "feather",
+OTHER_VALUES = {"view_mode": "list", "path_style": "absolute", "usd_import": "sublayer", "icon_line_weight": "feather",
                 "geometry_shading_mode": "wire", "geometry_bg": "white",
                 "accent_color": "#123456", "matx_resolution": "4k"}
 
