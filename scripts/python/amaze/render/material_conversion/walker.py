@@ -94,6 +94,21 @@ def set_poly_parm(node, base_name: str, values, signature: str) -> bool:
     return False
 
 
+BUMP_APPROXIMATED = ('"%s": the bump height crossed as MaterialX bump scale - the '
+                     "two may not mean the same distance")
+
+
+def bump_from_height(reader, height, scale: float, named: str, after=None):
+    """A float `height` through `mtlxbump` at `scale`, named in the report; None for no height."""
+    if height is None:
+        return None
+    bump = reader.make("mtlxbump", after)
+    reader.wire(bump, "height", height)
+    bump.parm("scale").set(float(scale))
+    reader.report.approximate(BUMP_APPROXIMATED % named)
+    return bump
+
+
 class Walker:
     """A source network read into `builder`: each (node, output, role) built once, from its output."""
 

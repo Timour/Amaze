@@ -245,18 +245,16 @@ def _normals(reader, node, shader, pairs) -> None:
             reader.wire(shader, mtlx_name, _normal_map(reader, *feeds[octane_name]))
     if "bump" not in feeds:
         return
-    height = reader.read(feeds["bump"][0], "float", feeds["bump"][1])
-    if height is None:
+    scale = _values(node, "bumpHeight")
+    bump = walker.bump_from_height(
+        reader, reader.read(feeds["bump"][0], "float", feeds["bump"][1]),
+        scale[0] if scale else 1.0, node.name(), feeds["bump"][0])
+    if bump is None:
         return
-    bump = reader.make("mtlxbump", feeds["bump"][0])
-    reader.wire(bump, "height", height)
-    _set(bump, "scale", _values(node, "bumpHeight")[0] if _values(node, "bumpHeight") else 1.0)
     normal_name = pairs[0][1] if pairs else "normal"
     if "normal" in feeds:
         reader.wire(bump, "normal", _normal_map(reader, *feeds["normal"]))
     reader.wire(shader, normal_name, (bump, 0))
-    reader.report.approximate('"%s": the bump height crossed as MaterialX bump scale - the '
-                              "two may not mean the same distance" % node.name())
 
 
 def _normal_map(reader, source, output=0):

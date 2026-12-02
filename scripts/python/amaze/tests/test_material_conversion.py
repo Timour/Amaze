@@ -327,6 +327,20 @@ class ConvertTest(_Convert):
                 wires(rs).get("bump_input", (normal,))[0].type().name()))
             self.assertTrue([line for line in made.report.approximated if "gold" in line])
             self.assertIsNotNone(karma.node("gold"), "the source's conductor was changed")
+        with self.subTest("a Redshift height bump goes through the bump node and is named"):
+            scratch = self.scratch()
+            builder, shader = redshift_material(scratch)
+            dents = builder.createNode("redshift::BumpMap", "dents")
+            dents.parm("inputType").set("0")    # Height Field, the node's default
+            dents.parm("scale").set(0.25)
+            dents.setNamedInput("input", builder.createNode("redshift::TextureSampler"), 0)
+            shader.setNamedInput("bump_input", dents, 0)
+            made = engine.convert(builder, "Redshift", "Karma", scratch, "dented")
+            bump = wires(made.shader)["normal"][0]
+            self.assertEqual(("mtlxbump", 0.25, "mtlximage"), (
+                bump.type().name().split("::")[0], round(bump.parm("scale").eval(), 3),
+                wires(bump).get("height", (bump,))[0].type().name().split("::")[0]))
+            self.assertTrue([line for line in made.report.approximated if "dents" in line])
 
     def test_mc27_one_message_for_the_selection_and_a_failure_stops_nothing(self):
         second, real = self.saved(), material_actions.convert

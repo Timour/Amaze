@@ -106,7 +106,8 @@ _CLASSIC_REPORT_ONLY = (    # classic parms with no Standard Surface target, rep
     ("ss_amount", 0.0, "single-scatter subsurface"),
 )
 
-TANGENT_SPACE_NORMAL = "1"    # redshift::BumpMap `inputType` is a STRING menu, `0` height, `1` this
+HEIGHT_FIELD = "0"    # redshift::BumpMap `inputType` is a STRING menu: this is its default
+TANGENT_SPACE_NORMAL = "1"    # `2` is an object-space normal
 BUMP_MAP = "redshift::BumpMap"
 DISPLACEMENT = "redshift::Displacement"
 RENDERS = "Redshift"    # a Redshift shader's render mask ▸r/collect-render-mask
@@ -208,22 +209,27 @@ def read_maxon_noise(w, rs_node, role):
 
 
 def read_bump_map(w, rs_node, role):
-    """redshift::BumpMap -> mtlxnormalmap, its texture wired straight into `in`."""
-    normal = w.make("mtlxnormalmap")
+    """redshift::BumpMap: a height field through mtlxbump, a normal map through mtlxnormalmap."""
     input_type = rs_node.parm("inputType")
-    if (input_type is not None
-            and input_type.evalAsString() == TANGENT_SPACE_NORMAL):    # a height scale like 0.001 flattens a normal map
-        walker.copy_constant_parm(rs_node, "scale", normal, "scale")
+    kind = input_type.evalAsString() if input_type is not None else ""
     fed = walker.feeds(rs_node).get("input")
     if fed is None:
         w.report.skip(f'"{rs_node.name()}": bump map has no texture input to convert')
-    else:    # a normal map is data: Vector3, Raw
+    if kind == HEIGHT_FIELD:    # a height is one float; read as a normal it gives no relief
+        scale = rs_node.parm("scale")
+        return walker.bump_from_height(
+            w, w.read(fed[0], "data", fed[1]) if fed is not None else None,
+            scale.eval() if scale is not None else 1.0, rs_node.name(), rs_node)
+    normal = w.make("mtlxnormalmap")
+    if kind == TANGENT_SPACE_NORMAL:    # a height scale like 0.001 flattens a normal map
+        walker.copy_constant_parm(rs_node, "scale", normal, "scale")
+    if fed is not None:    # a normal map is data: Vector3, Raw
         w.wire(normal, "in", w.read(fed[0], "normal", fed[1]))
     return normal
 
 
 def _normal_map(w, source, output=0):
-    """A Redshift bump input as a normal map: a Bump Map's own, or one around a texture."""
+    """A Redshift bump input as a MaterialX normal: a Bump Map's own, or a map around a texture."""
     if source.type().name() == BUMP_MAP:
         return w.read(source, "bump", output)
 
