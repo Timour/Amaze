@@ -89,26 +89,28 @@ class FileImports:
         return loader
 
     def drop(self, path: str) -> bool:
-        """A drop on network space or a scene viewer: into the network under it; quietly False if none."""
+        """A drop on network space or a scene viewer: into the network under it; False, and why in the log."""
         placement = self.pane.drop_placement
         network = placement.context_under_cursor(holds_sops, include_viewports=True)
         if network is None:
+            debug.event("drag", "file drop missed", why="no network editor or scene viewer under the pointer")
             return False
         with dragengine.drop_group("Amaze Import Geometry"):
-            made = self.into_network(path, network)
+            spot = placement.release_position_in(network)    # None over a scene viewer: no point to drop at
+            made = self.into_network(path, network, wired=spot is None)
             if made is None:    # refused, and the reason shown: the miss shows too
                 return False
-            helpers.place_nodes([made], placement.release_position_in(network))
+            helpers.place_nodes([made], spot)
         return True
 
-    def into_network(self, path: str, network) -> hou.Node | None:
-        """`path` as MAKERS says for `network`: displayed, current and selected; None once refused."""
+    def into_network(self, path: str, network, wired: bool = True) -> hou.Node | None:
+        """`path` as MAKERS says. `wired`: below the display node and displayed. None once refused."""
         name = node_name(path)
         makers = USD_MAKERS if geo_library.is_usd(path) else MAKERS
         holders = []    # what a maker made to hold the loader; removed if the import fails
         try:
             loader, parm = getattr(self, makers.get(category_of(network), "_geo_at_objects"))(
-                network, name, path, holders)
+                network, name, path, holders, wired)
         except hou.Error as exc:    # hou.Error: a locked asset raises PermissionError, not OperationFailed
             _remove(holders)
             return self._refused(path, exc)
@@ -121,31 +123,33 @@ class FileImports:
             loader.setName(name, unique_name=True)
         except hou.OperationFailed:
             pass
-        loader.setDisplayFlag(True)
-        try:
-            loader.setRenderFlag(True)
-        except AttributeError:    # a LOP has no render flag
-            pass
+        made = holders[0] if holders else loader
+        if wired or loader is not made:    # dropped at a point, the node moves no flag in that network
+            loader.setDisplayFlag(True)
+            try:
+                loader.setRenderFlag(True)
+            except AttributeError:    # a LOP has no render flag
+                pass
         helpers.auto_place(loader)
         for holder in holders:
             helpers.auto_place(holder)
-            holder.setDisplayFlag(True)    # createOutputNode wires but does not flag
-        made = holders[0] if holders else loader
+            if wired:
+                holder.setDisplayFlag(True)    # createOutputNode wires but does not flag
         made.setCurrent(True, True)    # current and selected, as a node from the Tab menu is
         return made
 
     @staticmethod
-    def _loader(network, _name, path, _holders):
+    def _loader(network, _name, path, _holders, _wired):
         """In a SOP network: the loader SOP itself."""
         return _with_file_parm(network.createNode(geo_library.loader_sop_for(path)))
 
     @staticmethod
-    def _geo(network, name, path, holders):
+    def _geo(network, name, path, holders, _wired=True):
         """In an object network: a geo named after the file, holding the loader."""
         holders.append(network.createNode("geo", name))
         return _with_file_parm(holders[0].createNode(geo_library.loader_sop_for(path)))
 
-    def _geo_at_objects(self, _network, name, path, holders):
+    def _geo_at_objects(self, _network, name, path, holders, _wired):
         """In a network that holds no geometry: a geo at /obj."""
         objects = hou.node("/obj")
         if objects is None:
@@ -153,14 +157,14 @@ class FileImports:
         return self._geo(objects, name, path, holders)
 
     @staticmethod
-    def _sop_create(network, name, path, holders):
-        """In Solaris: a SOP Create chained to the display node, the loader inside it."""
-        holders.append(_chained(network, "sopcreate", name))
+    def _sop_create(network, name, path, holders, wired):
+        """In Solaris: a SOP Create, the loader inside it."""
+        holders.append(_made(network, "sopcreate", name, wired))
         return _with_file_parm(_loader_inside(holders[0], geo_library.loader_sop_for(path)))
 
-    def _layer(self, network, name, _path, _holders):
+    def _layer(self, network, name, _path, _holders, wired):
         """A USD file in Solaris: a Reference or a Sublayer, as Import USD As says."""
-        layer = _chained(network, USD_LAYERS[self.pane.prefs.usd_import], name)
+        layer = _made(network, USD_LAYERS[self.pane.prefs.usd_import], name, wired)
         return layer, layer.parm(LAYER_PARM)
 
     def image_into(self, path: str, network, type_name: str, position) -> bool:
@@ -193,9 +197,9 @@ def _with_file_parm(loader) -> tuple:
     return loader, helpers.find_file_parm(loader)
 
 
-def _chained(network, type_name: str, name: str):
-    """A new node wired below the network's display node, as Houdini's Create File Node wires one."""
-    shown = network.displayNode()
+def _made(network, type_name: str, name: str, wired: bool):
+    """A new node; `wired`, it goes below the display node, as Houdini's Create File Node wires one."""
+    shown = network.displayNode() if wired else None
     return shown.createOutputNode(type_name, name) if shown is not None else network.createNode(type_name, name)
 
 

@@ -343,6 +343,31 @@ class IntoTheSceneTest(_Folders):
                     self.assertEqual(*made(lambda: section.drop_geo_at_release(usd)), "drop")
         self.assertEqual("reference", persistence.SHARED_KEYS["usd_import"][2])
 
+    def test_fi30_a_file_dropped_on_network_space_is_made_there_wired_to_nothing(self):
+        section = file_section.FileSection(self.pane)
+        self.pane.loading = loading.Loading(self.pane)
+        usd, = self.rows(test_support.put(self.root, "a/set.usda", "#usda 1.0\n"))
+        cube, = self.rows(self.at("a", "cube.bgeo"))
+        self.pane.prefs.usd_import = "reference"
+        placement = self.pane.drop_placement
+        spots = (hou.Vector2(3, 4), hou.Vector2(-5, 2))
+        for name, parent, kind, shown_type, row in (("fi30usd", "/stage", "lopnet", "sphere", usd),
+                                                    ("fi30geo", "/stage", "lopnet", "sphere", cube),
+                                                    ("fi30sop", "/obj", "geo", "box", cube)):
+            net = hou.node(parent).createNode(kind, name)
+            self.addCleanup(test_support.drop_node, net)
+            shown = net.createNode(shown_type)
+            shown.setDisplayFlag(True)
+            made = []
+            for spot in spots:
+                before = set(net.children())
+                with mock.patch.object(placement, "context_under_cursor", return_value=net), \
+                        mock.patch.object(placement, "release_position_in", return_value=spot):
+                    self.assertTrue(section.drop_geo_at_release(row), name)
+                node, = set(net.children()) - before
+                made.append((node.inputs(), net.displayNode() == shown, (node.position() - spot).length() < 1.5))
+            self.assertEqual([((), True, True)] * 2, made, "%s: (inputs, the display node kept, at its point)" % name)
+
     def test_fi25_copy_path_spells_each_path_as_write_paths_as_one_per_line(self):
         home = hou.text.expandString("$HOME")
         b, under = hostos.canonical_path_key(self.b), self.key(home)    # Windows keeps temp under home
