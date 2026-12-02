@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.39
+
+- A Redshift Bump Map set to Height Field is converted to a bump node. Before, its height texture was read as a normal map, and the converted material came out smooth.
+
 ## 2.0.38
 
 - A geometry or USD file dropped into a network is made at the drop point, and the network's display node stays the one it was. Before, it was wired below the display node and took the display, as Import does.
