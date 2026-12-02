@@ -400,6 +400,21 @@ class SavingTest(unittest.TestCase):
         self.assertTrue(raw.startswith("$JOB/"), raw)
         self.assertEqual(os.path.realpath(os.path.join(own, "textures", "brick.png")),
                          os.path.realpath(hou.text.expandString(raw)))
+        with self.subTest("a <UDIM> texture keeps its token, and every tile is copied and listed"):
+            folder = os.path.dirname(self.texture)
+            for tile in (1001, 1002):
+                test_support.put(folder, "bark%d.png" % tile, b"tile %d" % tile)
+            self.node.node("texture").parm("file").set(os.path.join(folder, "bark<UDIM>.png"))
+            self.assertTrue(self.save_over())
+            listed = self.model.assets[self.saved()[1]]._extra.get("textures") or []
+            raw = self.imported(target="mat").node("texture").parm("file").unexpandedString()
+            self.assertEqual((["bark1001.png", "bark1002.png"], "bark<UDIM>.png", True), (
+                sorted(os.path.basename(token) for token in listed if "bark" in token),
+                os.path.basename(raw),
+                all(os.path.isfile(os.path.join(own, "textures", "bark%d.png" % tile))
+                    for tile in (1001, 1002))))
+            self.assertEqual(os.path.realpath(os.path.join(own, "textures")),
+                             os.path.realpath(os.path.dirname(hou.text.expandString(raw))))
 
     def test_sl24_an_import_that_cannot_work_says_why_and_makes_nothing(self):
         self.add()

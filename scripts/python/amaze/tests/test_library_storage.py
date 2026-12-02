@@ -911,6 +911,16 @@ class ThroughThePreferencesTest(_Settings):
         self.assertEqual((os.path.join(own, "textures", "oak.png"), b"oak grain"),
                          (copy, open(copy, "rb").read()))
         self.assertEqual(token, texstore.copy_file_into_library(copy, self.prefs, own))
+        with self.subTest("every tile of a <UDIM> path is copied, and the path keeps its token"):
+            tiles = {"bark%d.exr" % tile: b"tile %d" % tile for tile in (1001, 1002, 1011)}
+            for name, content in dict(tiles, **{"bark1000.exr": b"no tile"}).items():
+                put(other, "textures/" + name, content)
+            token = texstore.copy_file_into_library(
+                os.path.join(other, "textures", "bark<UDIM>.exr"), self.prefs, own)
+            self.assertEqual(texstore.OWN_PREFIX + "textures/bark<UDIM>.exr", token)
+            self.assertEqual(tiles, {name: open(os.path.join(own, "textures", name), "rb").read()
+                                     for name in os.listdir(os.path.join(own, "textures"))
+                                     if name.startswith("bark")})
 
     def test_ls38_a_texture_path_of_the_2_0_layout_is_read_in_the_materials_folder(self):
         own = material.claim_asset_dir(self.prefs, MATERIALS, "A1", "Brick")

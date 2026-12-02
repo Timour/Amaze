@@ -1,6 +1,7 @@
 """A material's textures: its own copies in its folder, saved as `$AMAZEASSET/...`. ▸r/texture-refs"""
 
 import filecmp
+import functools
 import os
 import shutil
 
@@ -12,6 +13,9 @@ TOKEN_VAR = "AMAZELIB"
 TOKEN_PREFIX = "$" + TOKEN_VAR + "/"    # a path anywhere in the library
 OWN_PREFIX = "$AMAZEASSET/"    # a path in the material's own folder, written out when it loads
 OLD_STORE = "matX"    # the 2.0 texture store: a path into it is read in the material's own folder
+TILE = "<UDIM>"    # in a file's name, where Houdini reads a tile's number ▸r/udim-tiles
+TILE_NUMBERS = range(1001, 10000)    # the numbers a tile can have, four digits
+_MARK = chr(0xE000)    # stands in for TILE while a name is made safe: `<` and `>` are not
 
 
 def publish_env(prefs) -> None:
@@ -115,22 +119,62 @@ def references(node) -> list:
     return refs
 
 
+def files_of(path: str) -> dict:
+    """{tile: file} a texture path names: one file under "", or each `<UDIM>` tile on the disk."""
+    folder, name = os.path.split(str(path or ""))
+    if TILE not in name:
+        return {"": path} if os.path.isfile(path) else {}
+    head, tail = name.split(TILE, 1)
+    try:
+        with os.scandir(folder or os.curdir) as listing:
+            names = [entry.name for entry in listing]
+    except OSError:
+        return {}
+    digits, found = len(str(TILE_NUMBERS[0])), {}
+    for listed in names:
+        tile, rest = listed[len(head):len(head) + digits], listed[len(head) + digits:]
+        if (tile.isascii() and tile.isdigit() and int(tile) in TILE_NUMBERS
+                and (listed[:len(head)] + rest).lower() == (head + tail).lower()):
+            file = os.path.join(folder, head + tile + tail)    # as the path spells it: the disk decides
+            if os.path.isfile(file):
+                found[tile] = file
+    return dict(sorted(found.items()))
+
+
+def _listed(token: str, found) -> list:
+    """What the texture list keeps for an own path: the path, or each tile of a `<UDIM>` one."""
+    return [token.replace(TILE, tile) for tile in found] if TILE in token else [token]
+
+
 def copy_file_into_library(source: str, prefs, own_dir: str, staged=None,
                            folder: str = library_files.TEXTURES) -> str:
-    """One file into `own_dir/<folder>/`, in `staged`'s save or its own; its own path, or ""."""
+    """One file, or each tile of a `<UDIM>` path, into `own_dir/<folder>/`; its own path, or ""."""
+    return _copied(files_of(source), source, prefs, own_dir, staged, folder)
+
+
+def _copied(found: dict, source: str, prefs, own_dir: str, staged, folder: str) -> str:
+    """`found`, the files `source` names, under one name in `own_dir/<folder>/`: the own path."""
     rest = _inside(source, own_dir)
     if rest:
         return OWN_PREFIX + rest
-    if not os.path.isfile(source):
+    if not found:
         return ""
     waiting = {target: written for _kind, target, written in (staged or ())}
-    target = _target_path(os.path.join(own_dir, folder) if folder else own_dir, source, waiting)
-    if not os.path.exists(target) and target not in waiting:
-        entry = asset_record.staged_write(target, lambda scratch: shutil.copyfile(source, scratch))
-        if staged is None:
-            asset_record.commit_staged_files(prefs, [entry])
-        else:
-            staged.append(entry)
+    target = _target_path(os.path.join(own_dir, folder) if folder else own_dir, source, found, waiting)
+    entries = []
+    try:
+        for tile, file in found.items():
+            place = target.replace(TILE, tile)
+            if not os.path.exists(place) and place not in waiting:
+                entries.append(asset_record.staged_write(place, functools.partial(shutil.copyfile, file)))
+    except BaseException:
+        for _kind, _place, scratch in entries:
+            hostos.discard_scratch(scratch)
+        raise
+    if staged is not None:
+        staged.extend(entries)
+    elif entries:
+        asset_record.commit_staged_files(prefs, entries)
     return OWN_PREFIX + _inside(target, own_dir)
 
 
@@ -140,17 +184,21 @@ def copy_into_library(node, prefs, own_dir: str, staged=None) -> list:
     inventory = []
     for parm, raw in references(node):
         if raw.startswith(OWN_PREFIX):
-            _remember(inventory, raw)
+            tiles = files_of(resolve(raw, prefs, own_dir)) if TILE in raw else ()
+            for kept in _listed(raw, tiles):
+                _remember(inventory, kept)
             continue
         source = (resolve(raw, prefs, own_dir) if raw.startswith(TOKEN_PREFIX)
                   else _read_in_own_folder(hou.text.expandString(raw), prefs, own_dir))
-        token = copy_file_into_library(source, prefs, own_dir, staged)
+        found = files_of(source)
+        token = _copied(found, source, prefs, own_dir, staged, library_files.TEXTURES)
         if not token:
             debug.event("texstore", "referenced file missing",
                         parm=parm.path(), raw=raw)
             continue
         if _set(parm, token, node):    # a parm that was not rewritten is not added to the inventory
-            _remember(inventory, token)
+            for kept in _listed(token, found):
+                _remember(inventory, kept)
     return inventory
 
 
@@ -175,12 +223,17 @@ def write_paths_under(node, folder: str, write_path, style: str) -> int:
     return changed
 
 
-def _target_path(destination: str, source: str, waiting=None) -> str:
-    """`source`'s basename, numbered while a different file has it, on disk or `waiting` to go."""
+def _target_path(destination: str, source: str, found: dict, waiting=None) -> str:
+    """`source`'s name, numbered while a different file has it or a tile's: on disk or `waiting`."""
     def taken(target):
-        there = (waiting or {}).get(target) or (target if os.path.exists(target) else "")
-        return bool(there) and not filecmp.cmp(source, there, shallow=False)
-    return hostos.free_name(destination, hostos.safe_filename(os.path.basename(source)), taken)
+        for tile, file in found.items():
+            place = target.replace(TILE, tile)
+            there = (waiting or {}).get(place) or (place if os.path.exists(place) else "")
+            if there and not filecmp.cmp(file, there, shallow=False):
+                return True
+        return False
+    name = hostos.safe_filename(os.path.basename(source).replace(TILE, _MARK)).replace(_MARK, TILE)
+    return hostos.free_name(destination, name, taken)
 
 
 def _set(parm, value: str, root) -> bool:
