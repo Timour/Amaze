@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.40
+
+- A material saved with a UDIM texture takes every tile with it into the library. Before, no tile was copied, and the saved material kept reading the tiles from where they were.
+- Customize on several tiles changes their image, icon or colour only when you pick one in the dialog. Before, every selected tile took the first tile's image, even when only a tag was typed.
+- **Amaze ▸ Save** on a node saves the nodes selected in that node's network. Before, it also took nodes selected in other networks, and the save could be refused.
+- A double-click on a tile makes its node without a refusal on the status line. Before, with a node selected that could not take the tile, the status line said so although the node was made.
+- **Convert to** keeps a material's COP network. Before, the converted copy was saved without it, and its textures from that network read nothing.
+- A File location is listed in the background. Before, Houdini waited until the folder was read, which took long on a slow or disconnected network drive.
+- A comment saved from one pane keeps what another pane or another user added, changed or removed in it meanwhile. Before, the save could delete it.
+- With two Houdinis open on one computer, a library switch in one leaves the other on its own library. Before, the other one took the new library into its settings while still showing the old one, so a rename there was not saved and a comment went to the other library.
+
 ## 2.0.39
 
 - A Redshift Bump Map set to Height Field is converted to a bump node. Before, its height texture was read as a normal map, and the converted material came out smooth.
