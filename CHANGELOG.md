@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.1
+
+- Preferences ▸ UI ▸ **Hide Empty Categories** is off on a new install. Before, it was on, which hid a new category until an asset was in it. An existing install keeps its setting.
+
 ## 2.1.0
 
 **Materials: saving and importing**
