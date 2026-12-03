@@ -187,7 +187,7 @@ MAX_UNPACKED_BYTES = 512 * 1024 * 1024
 
 
 def _verify_digest(path: str, digest: str) -> None:
-    """Raise OSError unless `path` hashes to `digest` (`sha256:<hex>`); none raises ▸r/release-digest"""
+    """OSError unless `path` hashes to `digest`, `sha256:<hex>`; called only for one ▸r/release-digest"""
     algorithm, _, expected = str(digest or "").partition(":")
     if not expected:
         raise OSError(
@@ -386,8 +386,29 @@ def apply_update(staged: str, install: str, disk=None) -> None:
     if os.path.isdir(install + guard.ASIDE) and os.path.isdir(install):
         _copy_addons(install + guard.ASIDE, install)    # an older build left the only copy there
     _copy_addons(install, staged)    # part of the swap: if the add-on copy fails, nothing is installed
+    _load_running_release()
     guard.swap_folder(staged, install, disk)
     debug.event("updater", "update applied", install=install)
+
+
+def _load_running_release(package=None) -> None:
+    """Import every Amaze module not loaded yet: this Houdini runs on its own release until restart."""
+    import importlib
+    import pkgutil
+
+    import amaze
+    package = package or amaze
+    for found in pkgutil.iter_modules(package.__path__, package.__name__ + "."):
+        if found.name.rsplit(".", 1)[1] in NOT_INSTALLED:
+            continue
+        try:
+            module = importlib.import_module(found.name)
+        except Exception as exc:                              # noqa: BLE001 - it fails the same after
+            debug.event("updater", "module not loaded before the swap", module=found.name,
+                        error=str(exc))
+            continue
+        if found.ispkg:
+            _load_running_release(module)
 
 
 def _copy_addons(old: str, new: str) -> None:

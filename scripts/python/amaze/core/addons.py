@@ -185,24 +185,29 @@ def install(path: str, amaze_root: str, running=None, disk=None) -> dict:
         target = os.path.join(amaze_root, ROOT, manifest["folder"])
         staging = target + ".installing"
         hostos.check_sandbox(staging)
-        try:
-            guard.finish_swap(target, disk)
-            held = installed(amaze_root, manifest["folder"]) or {}
-            if held and held.get("name") != manifest["name"]:
-                raise packages.PackageError(messages.ADDON_FOLDER_TAKEN % (
-                    manifest["name"], manifest["folder"], held.get("name")))
-            shutil.rmtree(staging, ignore_errors=True)
-            _unpack(bundle, manifest, staging, _off_types(amaze_root, manifest["folder"]))
-            guard.swap_folder(staging, target, disk)
-        except (OSError, zipfile.BadZipFile, zlib.error) as exc:
-            shutil.rmtree(staging, ignore_errors=True)
-            raise packages.PackageError("%s did not install: %s" % (manifest["name"], exc)) from None
-    try:
-        hostos.write_json_atomic(package_file(amaze_root, manifest["folder"]),
-                                 {"hpath": ["$HOUDINI_PACKAGE_PATH/" + manifest["folder"]]})
-    except OSError as exc:
-        raise packages.PackageError("%s is installed, but Houdini will not load it: %s"
-                                    % (manifest["name"], exc)) from None
+        with hostos.file_lock(amaze_root.rstrip("/\\")) as locked:    # the updater's lock
+            if not locked:
+                raise packages.PackageError(messages.ADDON_INSTALL_RUNNING % manifest["name"])
+            try:
+                guard.finish_swap(target, disk)
+                held = installed(amaze_root, manifest["folder"]) or {}
+                if held and held.get("name") != manifest["name"]:
+                    raise packages.PackageError(messages.ADDON_FOLDER_TAKEN % (
+                        manifest["name"], manifest["folder"], held.get("name")))
+                shutil.rmtree(staging, ignore_errors=True)
+                _unpack(bundle, manifest, staging, _off_types(amaze_root, manifest["folder"]))
+                guard.swap_folder(staging, target, disk)
+            except (OSError, zipfile.BadZipFile, zlib.error) as exc:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise packages.PackageError("%s did not install: %s"
+                                            % (manifest["name"], exc)) from None
+            try:
+                folder = manifest["folder"]
+                hostos.write_json_atomic(package_file(amaze_root, folder),
+                                         {"hpath": ["$HOUDINI_PACKAGE_PATH/" + folder]})
+            except OSError as exc:
+                raise packages.PackageError("%s is installed, but Houdini will not load it: %s"
+                                            % (manifest["name"], exc)) from None
     return manifest
 
 

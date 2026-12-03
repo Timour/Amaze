@@ -17,6 +17,7 @@ MANIFEST = "package.json"
 RECORD_KIND = "json"    # `<id>.json` holding the builder alone: the row is stored in the manifest
 DERIVED = (RECORD_KIND,)    # composed for the package, never copied: the library's copy holds the metadata
 MAX_UNPACKED_BYTES = 16 * 1024 ** 3    # the largest one import may unpack, by the sizes the zip declares ▸r/zip-declared-size
+MAX_MANIFEST_BYTES = 64 * 1024 ** 2    # the largest `package.json` read; the store's largest is 0.5 MB
 OBJECTS = ("record", "note", "files", "textures", "comment_pictures")    # an entry's objects, or left out
 MEMBER_MAPS = ("files", "textures", "comment_pictures")    # the objects naming bundle members
 PICTURES = texstore.OWN_PREFIX + library_files.COMMENT_FOLDER + "/"    # a comment's picture in its asset
@@ -166,6 +167,11 @@ def write_package(out_path: str, items) -> int:
 def manifest_from(bundle, path: str) -> dict:
     """The manifest of an open bundle; PackageError when missing, unreadable, too new or malformed."""
     try:
+        declared = bundle.getinfo(MANIFEST).file_size    # a read stops at it ▸r/zip-declared-size
+        if declared > MAX_MANIFEST_BYTES:
+            raise PackageError(messages.PACKAGE_MANIFEST_TOO_LARGE % (
+                os.path.basename(path), wording.byte_size(declared),
+                wording.byte_size(MAX_MANIFEST_BYTES)))
         raw = bundle.read(MANIFEST)
     except KeyError:
         raise PackageError("%s carries no %s - not an Amaze package"
@@ -266,19 +272,25 @@ def open_bundle(path: str):
 def import_package(models, categories, prefs, path: str, restore: bool = False) -> dict:
     """Import a package with new ids, `restore` replacing curated presets; PackageError if incomplete."""
     with open_bundle(path) as bundle:    # one open file for the manifest, the check and the import
-        manifest = manifest_from(bundle, path)
-        if manifest.get("kind"):
-            raise PackageError("%s is an add-on, not library assets"
-                               % os.path.basename(path))
-        if manifest["format"] < OLDEST_FORMAT:
-            raise PackageError(messages.PACKAGE_TOO_OLD % os.path.basename(path))
-        problems = _verify(bundle, manifest)
-        if problems:
-            raise PackageError("%s is not whole: %s"
-                               % (os.path.basename(path),
-                                  "; ".join(problems)))
         return import_entries(models, categories, prefs, bundle,
-                              manifest.get("entries", ()), restore)
+                              checked_entries(bundle, path), restore)
+
+
+def checked_entries(bundle, path: str, entries=None) -> list:
+    """`entries`, or all, of an open package once Import Package's checks pass; else PackageError."""
+    manifest = manifest_from(bundle, path)
+    if manifest.get("kind"):
+        raise PackageError("%s is an add-on, not library assets"
+                           % os.path.basename(path))
+    if manifest["format"] < OLDEST_FORMAT:
+        raise PackageError(messages.PACKAGE_TOO_OLD % os.path.basename(path))
+    entries = list(manifest.get("entries", ()) if entries is None else entries)
+    problems = _verify(bundle, entries)
+    if problems:
+        raise PackageError("%s is not whole: %s"
+                           % (os.path.basename(path),
+                              "; ".join(problems)))
+    return entries
 
 
 def import_entries(models, categories, prefs, bundle, entries,
@@ -293,12 +305,13 @@ def import_entries(models, categories, prefs, bundle, entries,
     summary = {"imported": 0, "skipped": 0, "replaced": 0, "files": 0, "refused": 0,
                "problems": []}
     staged = []    # appended rows and their written files, committed once per model by `_commit_assets`
+    made = []    # (category list, name) of each category the import made
     for entry in entries:
         name = str((entry.get("record") or {}).get("name")
                    or entry.get("name") or "?")
         try:
             if entry.get("type") == "asset":
-                appended = _import_asset(models, categories, prefs, bundle, entry, summary)
+                appended = _import_asset(models, categories, prefs, bundle, entry, summary, made)
                 if appended is not None:
                     staged.append(appended)
             elif entry.get("type") == "file":
@@ -315,7 +328,18 @@ def import_entries(models, categories, prefs, bundle, entries,
             summary["refused"] += 1
             summary["problems"].append("%s: %s" % (name, exc))    # the real cause, as raised
     _commit_assets(prefs, staged, summary, restore)
+    _drop_unused_categories(models, made)
     return summary
+
+
+def _drop_unused_categories(models, made) -> None:
+    """Remove each `(list, name)` category the import made that no asset is in: its assets failed."""
+    used = {key for model in models.values() for asset in model.assets
+            for key in (asset.categories or ())}
+    for listed, name in made:
+        key = listed.key_of(name)
+        if key and key not in used:
+            listed.remove_category(key)
 
 
 def _save_model_rows(prefs, model, items, going=()) -> bool:
@@ -401,8 +425,8 @@ def _commit_assets(prefs, staged, summary, restore: bool = False) -> None:
             if notes.note_key(str(item[2].get("section") or ""), item[1].mat_id) in pages))
 
 
-def _import_asset(models, categories, prefs, bundle, entry, summary):
-    """One asset entry's row into its model and its files into scratches, unsaved; None when skipped."""
+def _import_asset(models, categories, prefs, bundle, entry, summary, made):
+    """One asset entry's row and files staged, unsaved; a category it makes goes into `made`."""
     section = str(entry.get("section") or "")
     model, listed = models.get(section), categories.get(section)
     if model is None or listed is None:
@@ -411,8 +435,10 @@ def _import_asset(models, categories, prefs, bundle, entry, summary):
     row = dict(entry.get("record") or {})
     row.pop("id", None)
     row.pop("uid", None)    # the old id key, which readers copy into `id`
+    names = material.category_names(row.get("categories"))[:1]
+    made.extend((listed, name) for name in names if not listed.key_of(name))
     row["categories"] = [listed.check_add_category(name)    # the category it names, made if new
-                         for name in material.category_names(row.get("categories"))[:1]]
+                         for name in names]
     asset = model._asset_from_row(row)
     pictures = entry.get("comment_pictures") or {}
     own = (material.claim_asset_dir(prefs, model.DB_FILENAME, asset.mat_id, asset.name)
@@ -502,11 +528,11 @@ def _arcs(entry) -> list:
     return [arc for key in MEMBER_MAPS for arc in (entry.get(key) or {}).values()]
 
 
-def _verify(bundle, manifest) -> list:
-    """Every manifest member an open bundle lacks, one sentence each; [] means none is missing."""
+def _verify(bundle, entries) -> list:
+    """Every member of `entries` an open bundle lacks, one sentence each; [] means none is missing."""
     problems = []
     held = set(bundle.namelist())
-    for entry in manifest.get("entries", ()):
+    for entry in entries:
         for arc in _arcs(entry):
             if arc and arc not in held:
                 problems.append("missing member %s" % arc)
@@ -516,4 +542,4 @@ def _verify(bundle, manifest) -> list:
 def verify_package(path: str) -> list:
     """Missing members, one sentence each, opening the file once; [] means none is missing."""
     with open_bundle(path) as bundle:
-        return _verify(bundle, manifest_from(bundle, path))
+        return _verify(bundle, manifest_from(bundle, path).get("entries", ()))

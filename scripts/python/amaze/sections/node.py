@@ -11,6 +11,14 @@ from amaze.render import cop_nodes, nodes as nodes_mod
 from amaze.sections import base
 
 
+def _parent_of(item):
+    """The network `item` is in; None once it was deleted, as a box, note or dot can be at OK."""
+    try:
+        return item.parent()
+    except hou.ObjectWasDeleted:
+        return None
+
+
 class CopSection(base.AssetSection):
     delete_words = base.DeleteWords(
         "this node asset", "node assets", "Its saved files and thumbnail are",
@@ -89,7 +97,7 @@ class CopSection(base.AssetSection):
         """Works in any context the Nodes section supports; the asset records which one."""
         ui = getattr(hou, "ui", None)
         net = node.parent()
-        items = [i for i in items if i.parent() == net]    # what the window opened with, in one network
+        items = [i for i in items if _parent_of(i) == net]    # what the window opened with, in one network
         if not any(i == node for i in items):
             items.append(node)
         if len(items) == 1 and cop_nodes.saves_whole_network(node):    # a container alone saves its network

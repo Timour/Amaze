@@ -7,7 +7,7 @@ import os
 import hou
 from PySide6 import QtCore
 
-from amaze import amazetheme, messages
+from amaze import messages
 from amaze.actions import files as files_actions
 from amaze.core import debug, file_library, file_moves, grid_columns, locations, notes, scene_captures, section_list, sidebar_model
 from amaze.helpers import wording
@@ -600,11 +600,13 @@ class FileSection(FolderSection):
 
     @staticmethod
     def image_holder_node_type(index, dest) -> str:
-        """The node type an image dropped on empty network space becomes."""
-        return "mtlximage"
+        """An image on network space: Houdini's File node in a COP network, else a MaterialX Image."""
+        category = dest.childTypeCategory() if dest is not None else None
+        return "file" if category in (hou.copNodeTypeCategory(),
+                                      hou.cop2NodeTypeCategory()) else "mtlximage"
 
     def create_image_node_in(self, index, dest, position=None) -> bool:
-        """Create a mtlximage node set to the file's path, where the network can contain one."""
+        """Create the image holder node set to the file's path, where the network can contain one."""
         path = self._path_of(index)
         return bool(path) and self.imports.image_into(
             path, dest, base.holder_node_type(self, index, dest), position)

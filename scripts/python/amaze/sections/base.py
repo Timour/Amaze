@@ -594,9 +594,12 @@ class AssetSection(Section):
         st = self.stack()
         if st is None:
             return [], ""
+        return st.categories.choices(), self.sidebar_category()
+
+    def sidebar_category(self) -> str:
+        """The key of the sidebar's row while it shows this section; "" for All or another section."""
         pane = self.pane
-        current = pane.sidebar.selected_category_name() if pane.active_section() is self else ""
-        return st.categories.choices(), current
+        return pane.sidebar.selected_category_name() if pane.active_section() is self else ""
 
     def stack(self):
         model = self._p(self.model_attr)

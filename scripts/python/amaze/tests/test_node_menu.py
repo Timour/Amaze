@@ -236,6 +236,15 @@ class ConvertTest(_Menu):
         with mock.patch.object(hou.ui, "paneTabs", lambda: (renamed,)):
             rc_calls.save(source)
         self.assertEqual([source], saved, "the pane was looked for by its tab's label")
+        from amaze.sections import color
+        pane = types.SimpleNamespace(
+            gradient_model=types.SimpleNamespace(user_categories=lambda: [("k1", "Wada"),
+                                                                          ("k2", "Warm")]),
+            sidebar=types.SimpleNamespace(selected_category_name=lambda: "k2"))
+        colors = color.GradientSection(pane)
+        pane.active_section = lambda: colors
+        self.assertEqual("k2", colors.save_categories()[1],
+                         "the Colors Save window opens on another row than the sidebar's")
 
 
 if __name__ == "__main__":

@@ -56,6 +56,7 @@ PACKAGE_NOT_SAVED = "The package could not be saved: %s"
 PACKAGE_TEXTURES_NOT_FOUND = "These textures were not found and are not in the package: %s."
 PACKAGE_NOT_READABLE ='"%s" is not a package Amaze can read.'
 PACKAGE_TOO_OLD = '"%s" was made by an Amaze older than 2.0.6, and this Amaze imports packages from 2.0.6 on.'
+PACKAGE_MANIFEST_TOO_LARGE = '"%s" is not a package Amaze can read: its package.json unpacks to %s, more than the %s Amaze reads.'
 PACKAGE_TOO_LARGE = "This package unpacks to %s, more than the %s Amaze imports at once."
 DOWNLOAD_TOO_LARGE = "This download is larger than the %s Amaze imports at once."
 DOWNLOAD_TEXTURES_MISSING = "These textures for %s were not downloaded and could not be matched, so their inputs render black: %s. The rest of the material came through."
@@ -218,6 +219,7 @@ ADDON_VERSION = 'version %s'
 ADDON_FIELD_NOT_TEXT = '%s is not text'
 ADDON_NODE_FIELD_NOT_TEXT = '%s: %s is not text'
 ADDON_TOO_LARGE = 'it unpacks to %s, more than the %s an add-on may hold'
+ADDON_INSTALL_RUNNING = "%s was not installed: another Houdini on this computer is installing an add-on or an Amaze update. Try again once it has finished."
 ADDON_FOLDER_TAKEN = "%s was not installed: its folder %s holds the add-on %s, which it may not replace."
 
 ADDON_AUTHOR = 'author: %s'

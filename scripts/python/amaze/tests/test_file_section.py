@@ -333,6 +333,18 @@ class IntoTheSceneTest(_Folders):
             with shown(hou.node("/obj")):
                 section.double_click(image)
             self.assertEqual("", self.geo.parm("pickscript").rawValue(), "the path went into its Select Script")
+        image, = self.rows(self.at("a", "top.png"))
+        for kind, parm in (("copnet", "filename"), ("cop2net", "filename1")):    # as Houdini's file drop
+            with self.subTest("an image double-clicked in a %s" % kind):
+                network = hou.node("/obj").createNode(kind)
+                self.addCleanup(test_support.drop_node, network)
+                hou.clearAllSelected()
+                with mock.patch.object(scene_captures, "scene_viewer", return_value=None), \
+                        shown(network):
+                    section.double_click(image)
+                self.assertEqual([("file", self.pane.drop_placement.scene_path(self.at("a", "top.png")))],
+                                 [(node.type().name(), node.parm(parm).rawValue())
+                                  for node in network.children()])
 
     def test_fi29_a_usd_file_in_solaris_is_a_reference_or_a_sublayer_never_a_sop_create(self):
         section = file_section.FileSection(self.pane)

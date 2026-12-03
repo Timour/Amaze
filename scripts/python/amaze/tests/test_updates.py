@@ -250,12 +250,19 @@ class UpdateTest(_Install):
     def test_up10_after_an_install_houdini_keeps_working_and_is_told_to_restart(self):
         import hou
         from amaze.dialogs import update_dialog
+        import sys
+        import amaze.render
+        from amaze.render import generator
         found = self.found(release())
         said = []
         with mock.patch.object(hou, "ui", types.SimpleNamespace(
                 displayMessage=lambda text, **how: said.append(text)), create=True), \
-                mock.patch.object(updater, "install_root", lambda: self.install):
+                mock.patch.object(updater, "install_root", lambda: self.install), \
+                mock.patch.dict(sys.modules), mock.patch.object(amaze.render, "generator", generator):
+            del sys.modules["amaze.render.generator"]    # a module this Houdini has not used yet
             self.assertTrue(update_dialog.install_and_report(found), said)    # a refusal names its reason
+            self.assertTrue("amaze.render.generator" in sys.modules,
+                            "a module not loaded before the swap would be read from the new release")
         self.assertEqual([messages.UPDATE_INSTALLED % "9.9"], said)
         self.assertIn("Restart Houdini", messages.UPDATE_INSTALLED)
         self.assertEqual("9.9", self.version_in(self.install))

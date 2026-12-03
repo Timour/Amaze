@@ -114,6 +114,17 @@ class AddOnTest(_AddOns):
                 version = listed[0]["version"]
                 with open(self.hda("three"), encoding="utf-8") as handle:
                     self.assertEqual("otls/three.hda of %s" % version, handle.read())
+        from amaze.helpers import hostos
+        with self.subTest(cut="another Houdini installs into this Amaze"):
+            shutil.rmtree(os.path.join(self.amaze, addons.ROOT, "example"), True)
+            self.install(old)
+            with hostos.file_lock(self.amaze) as held, \
+                    mock.patch.object(hostos, "LOCK_TRIES", 1):
+                self.assertTrue(held)
+                with self.assertRaises(packages.PackageError) as refused:
+                    self.install(new)
+            self.assertEqual(messages.ADDON_INSTALL_RUNNING % "Example", str(refused.exception))
+            self.assertEqual("1.0.0", addons.installed(self.amaze, "example")["version"])
 
     def test_ao11_a_package_that_cannot_install_whole_changes_nothing(self):
         self.install(self.package())

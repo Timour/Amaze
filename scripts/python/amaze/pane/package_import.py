@@ -135,8 +135,12 @@ class PackageImport:
                 lambda done, total:
                 on_progress(min(done / float(max(total, 1)), 1.0)))
             bundle = source.import_reader(url, notify=notify)    # a separate reader: a preview may be using the shared one
+            try:
+                entries = packages.checked_entries(bundle, url, [entry])
+            except packages.PackageError as exc:
+                return (False, str(exc))
             summary = packages.import_entries(
-                self.models(), self.categories(), self.pane.prefs, bundle, [entry],
+                self.models(), self.categories(), self.pane.prefs, bundle, entries,
                 restore=restore)
             self.last_summary = summary
             self.show_import_folder(summary)

@@ -290,6 +290,27 @@ class SavingTest(unittest.TestCase):
         self.assertEqual(([self.cops.path()], "", ["SOP"], "", [messages.SAVED_NODE_GONE % "sl_dropped"]), (
             after_drop, said, [made.renderer for made in test_support.arrived(pane.cop_model, setups)],
             gone, refused), "(the selection after a drop, then a Save window's OK on what it opened with)")
+        for kind in ("network box", "sticky note", "dot"):
+            with self.subTest("a %s deleted while its Save window is open" % kind):
+                with hou.undos.disabler():
+                    setup = hou.node("/obj").createNode("geo")
+                    box = setup.createNode("box")
+                    setup.createNode("xform").setInput(0, box)
+                    self.addCleanup(test_support.drop_node, setup)
+                    item = {"network box": setup.createNetworkBox, "dot": setup.createNetworkDot,
+                            "sticky note": setup.createStickyNote}[kind]()
+                hou.clearAllSelected()
+                for each in list(setup.children()) + [item]:
+                    each.setSelected(True)
+                setups = test_support.asset_ids(pane.cop_model)
+                with mock.patch.object(rc_calls, "start"), mock.patch.object(
+                        rc_calls, "_find_panel", return_value=types.SimpleNamespace(pane=pane)):
+                    rc_calls.save(box)
+                    with hou.undos.disabler():
+                        item.destroy()
+                    self.assertEqual("", pane.ui.ok())
+                self.assertTrue(test_support.pump_until(
+                    lambda: test_support.arrived(pane.cop_model, setups)), "the rest was not saved")
 
     def test_sl11_an_import_carries_its_assets_id_and_the_nodes_inside_carry_none(self):
         self.node.node("surface").setUserData("assetlib_id", "an_older_asset")

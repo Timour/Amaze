@@ -162,6 +162,10 @@ class PackageTest(_Library):
                                      ("a member that does not read back whole", None, damaged)):
             with self.subTest(where):
                 self.assertEqual(([], [], []), self.attempt(package, disk))
+                stored = guard.Guard(self.lib).read("materials.json").document or {}
+                self.assertEqual([], [key for key, entry in stored.get(category.SECTION, {}).items()
+                                      if entry.get("name") == "Walls"],
+                                 "a refused asset left its new category behind")
         for step in range(1, counting.steps + 1):
             with self.subTest(crash_at=step):
                 rows, files, _folders = self.attempt(path, faults.FaultDisk(cut_at=step))
@@ -189,7 +193,35 @@ class PackageTest(_Library):
         with self.subTest("over 16 GB"), mock.patch.object(packages, "MAX_UNPACKED_BYTES", 10), \
                 self.assertRaises(packages.PackageError):
             self.bring(self.package(brick(), name="big.amazepkg"))
+        padded = self.package((entry, members), name="padded.amazepkg",
+                              manifest=dict(manifest, padding="x" * 2048))
+        with self.subTest("a package.json too large to read"):
+            with mock.patch.object(packages, "MAX_MANIFEST_BYTES", 1024), \
+                    mock.patch.object(packages.json, "loads", side_effect=AssertionError("read")), \
+                    self.assertRaises(packages.PackageError) as caught:
+                self.bring(padded)
+            self.assertIn("padded.amazepkg", str(caught.exception))
+        older = self.package((entry, members), manifest=dict(manifest, format=2),
+                             name="old.amazepkg")
+        for name, path in (("missing member", cases["missing member"]),
+                           ("an add-on", cases["an add-on"]), ("an older Amaze", older)):
+            with self.subTest("store tile: " + name):
+                with self.assertRaises(packages.PackageError) as caught:
+                    self.bring(path)
+                self.assertEqual((False, str(caught.exception)), self.tile(path, entry))
         self.assertEqual(before, self.state(), "a refused package changed the library")
+
+    def tile(self, path, entry) -> tuple:
+        """The store tile of `entry` imported from the package at `path` as the pane does it."""
+        import types
+        from amaze.pane import package_import
+        test_support.serve(self, test_support.ranges_of(read(path)))
+        importer = package_import.PackageImport(types.SimpleNamespace(prefs=self.prefs))
+        record = types.SimpleNamespace(title="Brick 1", payload={
+            "package": "https://example.invalid/store/" + os.path.basename(path), "entry": entry})
+        with mock.patch.object(importer, "models", lambda: self.models), \
+                mock.patch.object(importer, "categories", lambda: self.categories):
+            return importer.import_record(record, matx_sources.AmazeSource(), restore=False)
 
     def test_pk05_an_export_changes_nothing_and_is_written_whole_or_not_at_all(self):
         model = self.models["material"]

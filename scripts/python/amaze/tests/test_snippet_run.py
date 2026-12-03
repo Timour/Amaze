@@ -158,6 +158,15 @@ class SetTest(_Snippets):
             parms = [helpers.find_code_parm(node) for node in made]
             self.assertEqual([("script", "Python"), ("vexsnippet", "VEX")], [
                 (parm.name() if parm else None, helpers.code_parm_language(parm)) for parm in parms])
+        python, index = self.section("print('kept')\n", "Python")
+        lopnet = hou.node("/stage").createNode("lopnet", "cd_lopnet")
+        self.addCleanup(test_support.drop_node, lopnet)
+        with self.subTest("a Python snippet in Solaris"):
+            self.assertTrue(python.create_code_node_in(index, lopnet))
+            made, = lopnet.children()
+            self.assertEqual(("pythonscript", "Python Code", "print('kept')\n"), (
+                made.type().name(), made.parm("python").parmTemplate().label(),
+                made.parm("python").eval()))
 
 
 if __name__ == "__main__":
