@@ -7,7 +7,7 @@ import amaze
 from amaze import amazetheme, tooltips
 from amaze.core import debug, grid_columns, grid_engine, locations
 from amaze.dialogs import code_window, customize_window, name_window, save_window, versions_window
-from amaze.helpers import theme, ui_helpers
+from amaze.helpers import hostos, theme, ui_helpers
 from amaze.pane import (asks, comment_document, drag_session, image_view,menus, node_drop, pane as pane_mod,
                         sidebar as pane_sidebar)
 from amaze.pane import connections as pane_connections
@@ -992,12 +992,15 @@ class PaneState(qmlviews.SharedState, asks.Asks):
 
 
 class ClosingPress(QtCore.QObject):
-    """A press outside the menu at the pointer closes it and ends at its window. ▸engines/menu.md"""
+    """A menu's windows: a press outside closes it; a false move is dropped. ▸engines/menu.md"""
+
+    FALSE_MOVE_PX = 2    # a true move's two positions agree; Qt's false one is off by a row's corner
 
     def __init__(self, state) -> None:
         super().__init__(state)
         self._menu = None    # the menu whose windows are watched, its submenus' among them
         self._last = None    # the last press noted, the pane's or a menu window's: (ms, screen point, button)
+        self.drops_false_moves = hostos.is_windows()    # where it shows ▸r/hover-global-overwrites-move
 
     def note(self, event) -> bool:
         """Note a press. True when Qt's own double-click time and distance make it a double-click's second."""
@@ -1014,8 +1017,15 @@ class ClosingPress(QtCore.QObject):
             self._menu = menu
             window.installEventFilter(self)
 
+    def false_move(self, window, event) -> bool:
+        """Whether Qt gave this move another event's screen position, as 6.8.3 can."""
+        apart = window.mapFromGlobal(event.globalPosition()) - event.position()
+        return max(abs(apart.x()), abs(apart.y())) > self.FALSE_MOVE_PX
+
     @debug.guarded("ClosingPress.eventFilter")
     def eventFilter(self, window, event) -> bool:
+        if event.type() == QtCore.QEvent.Type.MouseMove:    # the menu has it already, through its submenu's window
+            return self.drops_false_moves and self.false_move(window, event)
         if event.type() != QtCore.QEvent.Type.MouseButtonPress:
             return False
         at = event.globalPosition().toPoint()

@@ -407,6 +407,31 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertEqual([1, 1, 1, 0, 1, 0], opens,
                          "menus open after: a click, two fast ones, a slow one, a fast one, a slow one")
 
+        menu = open_at(corner.x(), corner.y())    # Qt 6.8.3 can give a move another event's screen position
+        panel.state.closing_press.drops_false_moves = True    # the product: on Windows alone
+        menu_window = windows()[0]
+        on = []    # the middle of the row above the opener and of the opener, in the menu's window
+        for row in (0, 1):
+            item = QtCore.QMetaObject.invokeMethod(menu, "itemAt", QtCore.Q_RETURN_ARG("QQuickItem*"),
+                                                   QtCore.Q_ARG(int, row))
+            item.setProperty("hoverEnabled", True)    # off on the offscreen platform
+            centre = item.mapToGlobal(QtCore.QPointF(item.width() / 2, item.height() / 2)).toPoint()
+            on.append(menu_window.mapFromGlobal(centre))
+        for step in (2, 1, 0):    # true moves onto the opener: its submenu opens under the pointer
+            QtTest.QTest.mouseMove(menu_window, on[1] - QtCore.QPoint(step, 0))
+        self.assertTrue(test_support.pump_until(lambda: len(windows()) == 2, 5.0),
+                        "the submenu did not open under the pointer")
+        sub = next(window for window in windows() if window.geometry() != menu_window.geometry())
+        hidden = []    # each time the submenu's window is hidden or shown again
+        sub.visibleChanged.connect(hidden.append)
+        QtWidgets.QApplication.sendEvent(menu_window, QtGui.QMouseEvent(    # on the opener; by its screen position, above it
+            QtCore.QEvent.Type.MouseMove, QtCore.QPointF(on[1]), QtCore.QPointF(on[1]),
+            QtCore.QPointF(menu_window.mapToGlobal(on[0])), QtCore.Qt.MouseButton.NoButton,
+            QtCore.Qt.MouseButton.NoButton, QtCore.Qt.KeyboardModifier.NoModifier))
+        QtWidgets.QApplication.processEvents()
+        self.assertEqual(([], 2), (hidden, len(windows())),
+                         "(the submenu's window hidden or shown, menu windows open) after a move whose screen position is the row above's")
+
 
 class FavouriteIconsOverATile(unittest.TestCase):
     """The favourite icons a right-click on a tile's heart opens, drawn as QML T28."""
