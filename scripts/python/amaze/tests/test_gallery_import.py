@@ -107,11 +107,38 @@ class GalleryImportTest(unittest.TestCase):
         self.assertEqual("Metals", gallery_import._category_of(entry))
         entry.categories.return_value = []
         self.assertEqual("Gallery", gallery_import._category_of(entry))
+        with self.subTest("each material in a Material Library entry becomes one material"):
+            def library(name):
+                made = hou.node("/stage").createNode("materiallibrary", name)
+                for each in ("library_metal", "library_wood"):
+                    nodes.build_material(made, each, nodes.make_karma_builder, lambda builder: (
+                        builder.createNode("mtlxstandard_surface", "surface")))
+                return made
+            saved = []
+            with gallery_import.opened(self.gallery("amaze_gi21_library", library)) as entries:
+                summary = gallery_import.import_entries(lambda node, *args, **how: saved.append(
+                    (node.name(), nodes.NodeHandler(None).get_renderer_from_node(node))) or "ok", entries)
+            self.assertEqual(([("library_metal", "Karma"), ("library_wood", "Karma")], 2, 0), (
+                saved, summary["imported"], summary["skipped"]))
 
     def test_gi22_a_failed_entry_is_counted_and_the_rest_go_on(self):
         answers = iter(["", "ok", "ok"])
         summary = gallery_import.import_entries(lambda *a, **k: next(answers), _entries(3))
         self.assertEqual((2, 1), (summary["imported"], summary["failed"]))
+        with self.subTest("a refused save is counted, named once at the end, and the rest go on"):
+            from amaze.pane import saving as saving_mod
+            said = []
+            pane = types.SimpleNamespace(material_model=_library(0, 0), sidebar=mock.Mock(),
+                                         category_model=mock.Mock())
+            refusals = [nodes.SaveRefused("the node is no material"), "Karma", "Karma"]
+            with mock.patch.object(hou, "ui", types.SimpleNamespace(
+                    displayMessage=lambda text, details="", **how: said.append((text, details)) or 0),
+                    create=True), mock.patch.object(saving_mod.material_actions, "add_asset",
+                                                    side_effect=refusals):
+                saving_mod.Saving(pane)._import_gallery("presets.gal", _entries(3))
+            self.assertEqual([messages.GALLERY_IMPORT_FINISHED_IMPORTED_SKIPPED % (2, 0, 1)],
+                             [text for text, _details in said[1:]], "not one closing message")
+            self.assertIn("the node is no material", said[-1][1])
 
     def test_gi24_one_render_batch_at_the_end_after_esc_too_and_none_when_off(self):
         def esc_at_third(index, total, name):

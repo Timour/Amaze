@@ -17,8 +17,6 @@ from amaze import preview
 from amaze.prefs import prefs
 from amaze.helpers import helpers, hostos
 
-# (module reloads consolidated into panel.py's single chain)
-
 
 def _leaves_no_trace(method):
     """Run `method` in one undo disabler, the selection put back: its nodes leave no trace."""

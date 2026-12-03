@@ -369,6 +369,20 @@ class SavingTest(unittest.TestCase):
         loaded = self.imported(target="mat")
         self.assertIn("mtlxdisplacement", [child.type().name() for child in loaded.children()],
                       "the displacement branch was not saved")
+        with self.subTest("a builder control keyed once comes back with its frame and value"):
+            builder = self.karma("sl_keyed")
+            group = builder.parmTemplateGroup()
+            group.append(hou.FloatParmTemplate("keyed_once", "Keyed Once", 1))
+            builder.setParmTemplateGroup(group)
+            key = hou.Keyframe()
+            key.setFrame(24)
+            key.setValue(0.7)
+            builder.parm("keyed_once").setKeyframe(key)
+            saved = nodes.capture_builder(builder)    # the record a builder's controls are saved in
+            builder.parm("keyed_once").deleteAllKeyframes()
+            nodes.apply_builder(builder, saved)
+            self.assertEqual([(24.0, 0.7)], [(round(each.frame(), 3), round(each.value(), 3))
+                                             for each in builder.parm("keyed_once").keyframes()])
 
     def test_sl21_a_node_setup_loads_back_with_its_notes_boxes_and_dots(self):
         model = cop_library.CopLibrary(preferences=self.prefs)
@@ -412,6 +426,17 @@ class SavingTest(unittest.TestCase):
         self.assertFalse(os.path.exists(cop))
 
     def test_sl23_a_loaded_materials_textures_point_into_its_own_folder(self):
+        scene_before = set(hou.node("/obj").children())
+
+        def drop_companions():
+            for node in set(hou.node("/obj").children()) - scene_before:    # earlier imports' COP networks
+                test_support.drop_node(node)
+        self.addCleanup(drop_companions)
+
+        def companion_of_a_fresh_import():
+            drop_companions()
+            loaded = self.imported(target="mat")
+            return loaded, hou.node(loaded.node("plate").parm("file").eval()[len("op:"):]).parent()
         self.add()
         own = os.path.dirname(self.saved()[2]["mat"])
         self.prefs.path_style = "job"    # Write Paths As
@@ -436,6 +461,32 @@ class SavingTest(unittest.TestCase):
                     for tile in (1001, 1002))))
             self.assertEqual(os.path.realpath(os.path.join(own, "textures")),
                              os.path.realpath(os.path.dirname(hou.text.expandString(raw))))
+        folder = os.path.dirname(self.texture)
+        with hou.undos.disabler():
+            picture = self.cops.createNode("file", "picture")
+        with self.subTest("a picture a File COP reads is copied, and the restored COP network reads it"):
+            picture.parm("filename").set(test_support.put(folder, "cop_picture.png", b"cop picture"))
+            self.assertTrue(self.save_over())
+            listed = self.model.assets[self.saved()[1]]._extra.get("textures") or []
+            _loaded, companion = companion_of_a_fresh_import()
+            self.assertEqual((True, os.path.realpath(os.path.join(own, "textures", "cop_picture.png"))), (
+                any(token.endswith("/cop_picture.png") for token in listed),
+                os.path.realpath(companion.node("picture").parm("filename").eval())))
+        with self.subTest("an image sequence is not copied, its path is kept, and one message says so"):
+            for frame in (1, 2):
+                test_support.put(folder, "seq%04d.png" % frame, b"frame %d" % frame)
+            sequence, said = os.path.join(folder, "seq$F4.png"), []
+            self.node.node("texture").parm("file").set(sequence)
+            picture.parm("filename").set(os.path.join(folder, "seq`padzero(4, $F)`.png"))
+            with mock.patch.object(debug, "alert", lambda text, **how: said.append(text)):
+                self.assertTrue(self.save_over())
+            loaded, companion = companion_of_a_fresh_import()
+            self.assertEqual((sequence, os.path.join(folder, "seq`padzero(4, $F)`.png"), [], 1), (
+                loaded.node("texture").parm("file").unexpandedString(),
+                companion.node("picture").parm("filename").unexpandedString(),
+                [name for name in os.listdir(os.path.join(own, "textures")) if name.startswith("seq")],
+                len(said)))
+            self.assertIn(sequence, said[0])
 
     def test_sl24_an_import_that_cannot_work_says_why_and_makes_nothing(self):
         self.add()
@@ -458,6 +509,26 @@ class SavingTest(unittest.TestCase):
         refused("could not be read")
         asset._mat_id = "../../outside"    # an id read from a database another program wrote
         refused("its id")
+        with self.subTest("a Node setup holding a node type this session lacks makes nothing"):
+            networks = cop_library.CopLibrary(preferences=self.prefs)
+            with hou.undos.disabler():
+                setup = hou.node("/obj").createNode("geo", "sl_plugin_setup")
+                setup.createNode("xform", "from_a_plugin").setInput(0, setup.createNode("box"))
+                shown = hou.node("/obj").createNode("geo", "sl_shown")
+            for made in (setup, shown):
+                self.addCleanup(test_support.drop_node, made)
+            self.assertEqual("SOP", node_actions.add_asset(networks, setup, "", "", False))
+            payload = networks.asset_files(setup.userData("assetlib_id"))["mat"]
+            with open(payload, "rb") as handle:    # as a session without the plugin reads it
+                held = handle.read()
+            with open(payload, "wb") as handle:
+                handle.write(held.replace(b"type = xform", b"type = xforQ"))
+            row = networks.index(networks.find_asset_row_by_id(setup.userData("assetlib_id")), 0)
+            for where in (shown, hou.node("/obj")):
+                before = scene()
+                ok, reason, created = node_actions.import_asset_to_scene(networks, row, context_node=where)
+                self.assertEqual((False, [], before), (ok, created, scene()), where.path())
+                self.assertIn("xforQ", str(reason))
 
     def test_sl27_an_import_goes_into_the_network_the_editor_shows_one_reused_each_time(self):
         self.add()

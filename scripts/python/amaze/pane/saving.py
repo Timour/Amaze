@@ -266,19 +266,12 @@ class Saving:
         pane.sections["code"].run_code_editor(question, "")    # the first Apply adds the snippet
 
     def import_save(self):
-        """The material save an import calls with its category's NAME: that category, or a new one."""
+        """The save an import calls with its category's NAME; SaveRefused goes to the import's list."""
         pane = self.pane
 
         def save(node, name, *args, **kwargs):
             key = pane.category_model.check_add_category(name)    # before the row, which names it
-            try:
-                return material_actions.add_asset(pane.material_model, node, key, *args, **kwargs)
-            except nodes_mod.SaveRefused as refusal:    # shown here, a failed save to the import
-                ui = getattr(hou, "ui", None)
-                if ui is not None:
-                    ui.displayMessage(str(refusal), title=messages.TITLE_AMAZE,
-                                      severity=hou.severityType.Warning)
-                return ""
+            return material_actions.add_asset(pane.material_model, node, key, *args, **kwargs)
         return save
 
     def import_galleries(self) -> None:
@@ -367,6 +360,7 @@ class Saving:
             text = messages.GALLERY_IMPORT_FINISHED_RENDERING % (imported, skipped, failed)
         else:
             text = messages.GALLERY_IMPORT_FINISHED_IMPORTED_SKIPPED % (imported, skipped, failed)
-        if ui is not None:
-            ui.displayMessage(text, title=messages.TITLE_AMAZE,
+        if ui is not None:    # the one message, naming every failure
+            ui.displayMessage(text, details="\n".join(summary.get("failures") or ()),
+                              title=messages.TITLE_AMAZE,
                               severity=hou.severityType.Warning if failed else hou.severityType.Message)

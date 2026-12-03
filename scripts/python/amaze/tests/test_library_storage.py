@@ -1007,6 +1007,26 @@ class ThroughThePreferencesTest(_Settings):
             self.assertEqual(tiles, {name: open(os.path.join(own, "textures", name), "rb").read()
                                      for name in os.listdir(os.path.join(own, "textures"))
                                      if name.startswith("bark")})
+        with self.subTest("<UVTILE> and %(UDIM)d tiles are copied as <UDIM> tiles are"):
+            for spelling, numbers in (("<UVTILE>", ("u1_v1", "u2_v1")), ("%(UDIM)d", ("1001", "1002"))):
+                tiles = {"stone%s.exr" % tile: tile.encode() for tile in numbers}
+                for name, content in tiles.items():
+                    put(other, "textures/" + name, content)
+                token = texstore.copy_file_into_library(
+                    os.path.join(other, "textures", "stone%s.exr" % spelling), self.prefs, own)
+                self.assertEqual(texstore.OWN_PREFIX + "textures/stone%s.exr" % spelling, token)
+                self.assertEqual(tiles, {name: open(os.path.join(own, "textures", name), "rb").read()
+                                         for name in tiles
+                                         if os.path.isfile(os.path.join(own, "textures", name))})
+        with self.subTest("two pictures whose names differ only in capitals stay two files"):
+            staged = []    # one save stages every texture before any is written
+            tokens = [texstore.copy_file_into_library(put(other, folder + "/" + name, content),
+                                                      self.prefs, own, staged)
+                      for folder, name, content in (("setA", "Wood.png", b"picture A"),
+                                                    ("setB", "wood.png", b"picture B"))]
+            asset_record.commit_staged_files(self.prefs, staged)
+            self.assertEqual([b"picture A", b"picture B"], [
+                open(texstore.resolve(token, self.prefs, own), "rb").read() for token in tokens])
 
     def test_ls38_a_texture_path_of_the_2_0_layout_is_read_in_the_materials_folder(self):
         own = material.claim_asset_dir(self.prefs, MATERIALS, "A1", "Brick")

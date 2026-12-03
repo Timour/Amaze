@@ -265,8 +265,7 @@ def _staged_build(record, source, resolution, dest, progress,
     if error:
         yield None, note, error
         return
-    scratch = hou.node("/obj").createNode("matnet")    # in the caller's undo, as nodes.py stages ▸r/undo-groups
-    try:
+    with nodes_mod.scratch_network() as scratch:    # in the caller's undo ▸r/undo-groups
         builder, shader, wired, _report = nodes_mod.build_material(
             scratch, name, nodes_mod.make_karma_builder, produce)
         if shader is None:
@@ -285,11 +284,6 @@ def _staged_build(record, source, resolution, dest, progress,
                 "wired, so it renders black until it is connected."
                 % name)
         yield builder, note, ""
-    finally:
-        try:
-            scratch.destroy()
-        except (hou.OperationFailed, hou.ObjectWasDeleted):
-            pass
 
 
 def build_in_scene(record, source, resolution, destination,

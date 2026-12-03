@@ -13,12 +13,12 @@ CONTAINER_FOR = {    # child-type category -> the container type to create; the 
     "Object": "subnet",
 }
 
-SAVE_CONTEXTS = ("Sop", "Cop", "Lop", "Dop", "Top", "Chop", "Object")    # OPmenu.xml keeps a copy
+SAVE_CONTEXTS = ("Sop", "Cop", "Lop", "Dop", "Top", "Chop", "Object")
 
-ITEM_CONTEXTS = SAVE_CONTEXTS + ("Vop",)    # a material saves here AS ITSELF, never as a network
+ITEM_CONTEXTS = SAVE_CONTEXTS + ("Vop",)    # a material saves AS ITSELF; OPmenu.xml's KINDS is a copy
 
 CONTAINER_TYPES = ("geo", "copnet", "dopnet", "lopnet", "topnet",
-                   "chopnet", "subnet", "sopnet", "objnet")    # OPmenu.xml's TYPES is a copy
+                   "chopnet", "subnet", "sopnet", "objnet")    # the networks `is_container` takes
 
 NATIVE_HOST = {    # (destination category, asset context) -> the node Houdini itself hosts it in
     ("Lop", "Sop"): "sopcreate",

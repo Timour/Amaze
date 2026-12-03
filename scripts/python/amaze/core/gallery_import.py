@@ -70,61 +70,79 @@ def _category_of(entry) -> str:
     return "Gallery"
 
 
-def import_entries(save, entries, staging_parent=None,
-                   progress=None, summary=None, library=None) -> dict:
+def import_entries(save, entries, progress=None, summary=None, library=None) -> dict:
     """Each (entry, type_name, category) saved through `save`, staged and undo-free. ▸r/gallery-entries"""
+    from amaze.render import nodes as nodes_mod
     summary = summary if summary is not None else {}    # the caller's dict: after Esc it keeps the counts so far
     for key in ("imported", "skipped", "failed"):
         summary.setdefault(key, 0)
+    summary.setdefault("failures", [])    # one line per failure, for the closing message
     asked = {} if library is None else {"render": False}    # `library`: one batch render after
     saved_ids = []
     if save is None or not entries:
         return summary
-    with hou.undos.disabler():    # make and destroy undo-free, or Ctrl+Z restores it ▸r/undo-groups
-        parent = staging_parent or hou.node("/obj").createNode("matnet")
-    owns_parent = staging_parent is None
     try:
-        with hou.undos.disabler():
+        with hou.undos.disabler(), nodes_mod.scratch_network() as materials, \
+                nodes_mod.scratch_network("lopnet") as stages:    # undo-free, or Ctrl+Z restores it ▸r/undo-groups
             for index, (entry, type_name, category) in enumerate(entries):
                 if progress is not None:
                     progress(index, len(entries), entry.name())
-                node = None
-                try:
-                    if not entry.canCreateChildNode(parent):
-                        summary["skipped"] += 1
-                        debug.event("gallery", "entry not instantiable",
-                                    entry=entry.name(), type=type_name)
-                        continue
-                    node = entry.createChildNode(parent)    # a node, or raises ▸r/gallery-entries
-                    node.setGenericFlag(hou.nodeFlag.Material, True)
-                    if not save(node, category, "gallery", False, **asked):
-                        summary["failed"] += 1    # a refused save counts as failed ▸r/gallery-entries
-                        debug.event("gallery", "entry was not saved",
-                                    entry=entry.name(), type=type_name)
-                        continue
-                    summary["imported"] += 1
-                    saved_ids.append(node.userData("assetlib_id") or "")    # the id the save wrote on the node
-                except (AttributeError, hou.Error) as exc:    # one entry fails, not the run ▸r/gallery-entries
-                    summary["failed"] += 1
-                    debug.event("gallery", "entry import failed",
-                                entry=entry.name(), type=type_name,
-                                error=str(exc))
-                finally:
-                    if node is not None:
-                        try:
-                            node.destroy()
-                        except hou.Error:
-                            pass
+                _import_entry(save, entry, type_name, category, (materials, stages),
+                              summary, saved_ids, asked)
     finally:
-        if owns_parent:
-            try:
-                with hou.undos.disabler():
-                    parent.destroy()
-            except hou.Error:
-                pass
-        debug.event("gallery", "import finished", **summary)
+        debug.event("gallery", "import finished",
+                    **{key: value for key, value in summary.items() if key != "failures"})
         summary["not_rendered"] = _render_saved(library, saved_ids)    # after Esc too: what was saved gets its picture
     return summary
+
+
+def _import_entry(save, entry, type_name, category, parents, summary, saved_ids, asked) -> None:
+    """One entry made in the first of `parents` that takes it; each material in it saved."""
+    from amaze.render import nodes as nodes_mod
+    node = None
+    try:
+        parent = next((each for each in parents if entry.canCreateChildNode(each)), None)
+        if parent is not None:
+            node = entry.createChildNode(parent)    # a node, or raises ▸r/gallery-entries
+        made = _materials_in(node) if node is not None else []
+        if not made:
+            summary["skipped"] += 1
+            debug.event("gallery", "entry not instantiable",
+                        entry=entry.name(), type=type_name)
+            return
+        for each in made:
+            name = entry.name() if each is node else "%s/%s" % (entry.name(), each.name())
+            try:
+                each.setGenericFlag(hou.nodeFlag.Material, True)
+                saved = save(each, category, "gallery", False, **asked)
+                why = "" if saved else messages.SAVE_DID_NOT_COMPLETE_LINE % name
+            except nodes_mod.SaveRefused as refusal:    # counted and named, the rest go on
+                why = messages.MATERIAL_NOT_UPDATED_LINE % (name, refusal)
+            if why:
+                summary["failed"] += 1    # a refused save counts as failed ▸r/gallery-entries
+                summary["failures"].append(why)
+                debug.event("gallery", "entry was not saved", entry=name, type=type_name)
+                continue
+            summary["imported"] += 1
+            saved_ids.append(each.userData("assetlib_id") or "")    # the id the save wrote on the node
+    except (AttributeError, hou.Error) as exc:    # one entry fails, not the run ▸r/gallery-entries
+        summary["failed"] += 1
+        summary["failures"].append(messages.MATERIAL_NOT_UPDATED_LINE % (entry.name(), exc))
+        debug.event("gallery", "entry import failed",
+                    entry=entry.name(), type=type_name, error=str(exc))
+    finally:
+        if node is not None:
+            try:
+                node.destroy()
+            except hou.Error:
+                pass
+
+
+def _materials_in(node) -> list:
+    """The materials a made entry holds: a VOP entry itself, each material in a Material Library."""
+    if node.type().category().name() != "Lop":
+        return [node]
+    return [child for child in node.children() if child.isMaterialFlagSet()]
 
 
 def _render_saved(library, saved_ids) -> str:

@@ -46,7 +46,15 @@ def add_asset(model, node: hou.Node, cats: str, tags: str, fav: bool,
     if not saved:
         return ""
     nodes.stamp_asset_id(node, new_mat.mat_id)    # a later save can offer Update Existing
+    tell_image_sequence(new_mat.name, handler.sequence_paths)
     return renderer
+
+
+def tell_image_sequence(name: str, paths) -> None:
+    """One message after a save whose material reads an image sequence, which was not copied."""
+    if paths:
+        text = messages.MATERIAL_USES_IMAGE_SEQUENCE % (name, "\n".join(dict.fromkeys(paths)))
+        debug.alert(text, key=text)    # the same material and paths are told once a session
 
 
 def keep_textures(mat, inventory) -> None:
@@ -122,6 +130,7 @@ def update_asset_content(model, row: int, node: hou.Node) -> str:
         versions.create_version(model.preferences, mat.mat_id)  # the new state, active
         model.versions_changed(mat)
     nodes.stamp_asset_id(node, mat.mat_id)
+    tell_image_sequence(mat.name, handler.sequence_paths)
     return renderer
 
 
@@ -157,13 +166,9 @@ def import_asset_to_scene(
 @contextlib.contextmanager
 def rebuilt_as(preferences, mat, target: str, report):
     """`mat` rebuilt from its files and converted to `target`; all of it is removed afterwards."""
-    with hou.undos.disabler():    # the WHOLE block, the id stamp on the new builder included ▸r/undo-groups
-        scratch = hou.node("/obj").createNode("matnet")
-        try:
-            with nodes.NodeHandler(preferences).rebuild_saved(mat, scratch) as source:
-                yield conversion_engine.convert(source, mat.renderer, target, scratch, mat.name, report)
-        finally:
-            scratch.destroy()
+    with hou.undos.disabler(), nodes.scratch_network() as scratch, \
+            nodes.NodeHandler(preferences).rebuild_saved(mat, scratch) as source:    # the WHOLE block ▸r/undo-groups
+        yield conversion_engine.convert(source, mat.renderer, target, scratch, mat.name, report)
 
 
 def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True, report=None):

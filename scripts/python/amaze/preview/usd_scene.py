@@ -201,7 +201,7 @@ def _stage_material(lib, curr_nodes, asset_id, prim_path: str) -> str:
     if mat_node is None:
         from amaze.render import nodes    # late, as above
         for n in curr_nodes:
-            if n.type().name() in nodes.KARMA_SURFACES:    # OpenPBR too, saved loose
+            if nodes.is_loose_surface(n):    # OpenPBR too, saved loose; no collect is left here
                 n.setGenericFlag(hou.nodeFlag.Material, True)
                 mat_node = n
                 break

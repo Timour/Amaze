@@ -31,13 +31,22 @@ def make_karma_builder(parent: hou.Node, name: str) -> hou.Node:
         render_context="mtlx",
     )
     for child in builder.children():
-        if child.type().name() in (
-            "mtlxstandard_surface",
-            "mtlxdisplacement",
-            "kma_material_properties",
-        ):
+        if child.type().name() in ("mtlxstandard_surface", "mtlxdisplacement"):
             child.destroy()
     return builder
+
+
+@contextlib.contextmanager
+def scratch_network(kind: str = "matnet"):
+    """A `kind` network in /obj for Amaze's own work, removed on every path; undo is the caller's."""
+    network = hou.node("/obj").createNode(kind)
+    try:
+        yield network
+    finally:
+        try:
+            network.destroy()
+        except hou.Error as exc:    # never hides the error the work itself raised
+            debug.event("scratch", "network not removed", kind=kind, error=str(exc))
 
 
 REDSHIFT_TERMINALS = ("redshift_material", "redshift_usd_material")
@@ -203,6 +212,13 @@ def apply_node_color(node, color) -> None:
 
 KARMA_SURFACES = ("mtlxopen_pbr_surface", "mtlxstandard_surface")    # saved loose, without a builder
 CONNECTORS = ("subnetconnector", "suboutput")    # a container's plumbing, not the material's
+COMPANION_OF = "assetlib_companion_of"    # user data on a restored COP network: the asset it is for
+
+
+def is_loose_surface(node) -> bool:
+    """Whether `node` is a MaterialX surface or a collect, saved loose without a builder."""
+    kind = node.type().name()
+    return kind == "collect" or any(surface in kind for surface in KARMA_SURFACES)
 
 
 def is_marked_builder(node, renderer) -> bool:
@@ -289,7 +305,7 @@ def capture_builder(node) -> dict:
             keys = parm.keyframes()
         except hou.Error:
             keys = ()
-        if len(keys) > 1:      # `expression()` raises on these, and `eval()` would bake them
+        if keys:      # one key too: its `expression()` is the curve's name, without frame or value
             try:
                 values[parm.name()] = _keyed_spec(parm, keys)
             except (hou.Error, TypeError, ValueError) as exc:
@@ -435,6 +451,11 @@ def nothing_loaded(name: str, file_name: str) -> str:
             "corrupt or empty (%s)" % (name, file_name))
 
 
+def missing_node_type(warning) -> str:
+    """The line of a load warning naming a node type this session lacks, such as a plugin's; or ""."""
+    return next((line.strip() for line in str(warning).splitlines() if "Bad node type" in line), "")
+
+
 def load_items_strict(node: hou.Node, file_name: str) -> str:
     """Strict load: "" or the fatal reason. ▸r/node-items"""
     problem = empty_file_reason(file_name)
@@ -443,11 +464,11 @@ def load_items_strict(node: hou.Node, file_name: str) -> str:
     try:
         node.loadItemsFromFile(file_name)
     except hou.LoadWarning as warning:    # before hou.Error, its base class
-        text = str(warning)
-        if "Bad node type" in text:
-            return text.strip().splitlines()[-1].strip()
+        missing = missing_node_type(warning)
+        if missing:
+            return missing
         debug.event("import", "load warning (non-fatal)",
-                    file=file_name, warning=text[:300])
+                    file=file_name, warning=str(warning)[:300])
     except hou.Error as failure:
         return ("its material file could not be loaded (%s) - %s"
                 % (file_name, str(failure).strip()
@@ -762,6 +783,7 @@ class NodeHandler:
         self._hou_parent = None
         self._use_existing_node = False
         self._cop_info = {}
+        self.texture_inventory, self.sequence_paths = [], []    # what the last save copied and left
         # Promoted with the .mat/.json unit ▸p/asset-write-unit
         self._pending_cop_promote = None
         self._context_override = None
@@ -808,7 +830,7 @@ class NodeHandler:
                     or is_marked_builder(node, each)):
                 self._renderer = each.key
                 return self._renderer
-        if (any(surface in kind for surface in KARMA_SURFACES) or kind == "collect"
+        if (is_loose_surface(node)
                 or (kind == "subnet" and node.type().category() == hou.vopNodeTypeCategory()
                     and _holds_materialx(node))):    # a VOP subnet: an object subnet is no material
             self._renderer = renderers.KARMA.key
@@ -900,41 +922,41 @@ class NodeHandler:
         self._hou_parent = None
         completed = False
         try:
-            self._hou_parent = hou.node("/obj").createNode("matnet")
-            if debug.is_on():
-                debug.event(
-                    "import", "routing by renderer",
-                    material=mat.name, renderer=mat.renderer,
-                    karma_family=renderers.is_karma(mat.renderer),
-                    targets=sorted(self.import_targets(mat, saved_type)),
-                    saved_node_type=saved_type,
-                )
-            rebuilt, refusal = self._load_saved_with_companion(mat, saved_type)
-            if not rebuilt:
-                return (False, refusal)
-
-            loaded_ok = True
-            if (
-                renderers.is_karma(mat.renderer)
-                and self._builder_node.parent() == self._hou_parent
-            ):
-                with debug.timed("import", "move builder to destination"):
-                    moved = hou.moveNodesTo(
-                        (self._builder_node,), self._import_path
+            with scratch_network() as self._hou_parent:    # in the caller's undo group
+                if debug.is_on():
+                    debug.event(
+                        "import", "routing by renderer",
+                        material=mat.name, renderer=mat.renderer,
+                        karma_family=renderers.is_karma(mat.renderer),
+                        targets=sorted(self.import_targets(mat, saved_type)),
+                        saved_node_type=saved_type,
                     )
-                    if moved:
-                        self._builder_node = moved[0]
-                        helpers.auto_place(self._builder_node)
+                rebuilt, refusal = self._load_saved_with_companion(mat, saved_type)
+                if not rebuilt:
+                    return (False, refusal)
 
-            if self._import_path.type().name() == "materiallibrary":
-                with debug.timed("import", "amaze wiring"):
-                    self._entry_covered = register_in_materiallibrary(
-                        self._import_path, self._builder_node
-                    )
+                loaded_ok = True
+                if (
+                    renderers.is_karma(mat.renderer)
+                    and self._builder_node.parent() == self._hou_parent
+                ):
+                    with debug.timed("import", "move builder to destination"):
+                        moved = hou.moveNodesTo(
+                            (self._builder_node,), self._import_path
+                        )
+                        if moved:
+                            self._builder_node = moved[0]
+                            helpers.auto_place(self._builder_node)
 
-            stamp_asset_id(self._builder_node, mat.mat_id)
-            apply_node_color(self._builder_node, mat.node_color)
-            completed = True
+                if self._import_path.type().name() == "materiallibrary":
+                    with debug.timed("import", "amaze wiring"):
+                        self._entry_covered = register_in_materiallibrary(
+                            self._import_path, self._builder_node
+                        )
+
+                stamp_asset_id(self._builder_node, mat.mat_id)
+                apply_node_color(self._builder_node, mat.node_color)
+                completed = True
         except hou.Error as exc:
             if self._hou_parent is None:    # the staging failed before any load
                 debug.event("import", "failed", material=mat.name,
@@ -955,8 +977,7 @@ class NodeHandler:
                     "installed?). %s"
                     % (mat.name, mat.renderer, first_line))
         finally:
-            if self._hou_parent is not None:
-                self._hou_parent.destroy()
+            self._hou_parent = None    # removed by `scratch_network`
             if not completed:
                 self._undo_cop_companion()
                 self._drop_created_container()
@@ -1016,7 +1037,7 @@ class NodeHandler:
         try:
             self._remove_import_target()
         finally:
-            self._undo_cop_companion()    # one already in the scene is shared by name and is kept
+            self._undo_cop_companion()    # one already in the scene for this asset is kept
 
     def _remove_import_target(self) -> None:
         """Destroy the builder, or the container this import made - never a context node."""
@@ -1183,7 +1204,7 @@ class NodeHandler:
                 raise hou.OperationFailed(refusal)
             yield self._builder_node
         finally:
-            self._undo_cop_companion()    # one already in the scene is shared by name and is kept
+            self._undo_cop_companion()    # one already in the scene for this asset is kept
 
     def load_interface_mtlx(self, mat: material.Material) -> None:
         """Rebuild the mtlx builder, no exec. ▸p/material-import-entry"""
@@ -1372,8 +1393,8 @@ class NodeHandler:
         if pending:
             hostos.discard_scratch(pending[0])
 
-    def prepare_cop_companion(self, nodes, asset_id: str, net_name: str) -> dict:
-        """Save referenced op: COP networks as a companion file: the rewrite map ▸p/asset-write-unit"""
+    def prepare_cop_companion(self, nodes, asset_id: str, net_name: str, textures: list) -> dict:
+        """op: COP networks saved as a companion, their pictures staged in `textures`: the rewrite map"""
         self._cop_info = {}
         self._discard_pending_cop_promote()
         refs = self._collect_cop_refs(nodes)
@@ -1389,11 +1410,9 @@ class NodeHandler:
         file_name = material.payload_path(
             self._preferences, asset_id, COMPANION_SUFFIX, MATERIALS)
 
-        with hou.undos.disabler():
-            staging_parent = hou.node("/obj").createNode("subnet")
         rename_map = {}
         net_type = containers[0].type().name()
-        try:
+        with scratch_network("subnet") as staging_parent:    # in `save_node`'s undo disabler
             try:
                 staging = staging_parent.createNode(net_type)
             except hou.Error:
@@ -1416,6 +1435,7 @@ class NodeHandler:
                     if isinstance(orig, hou.Node):
                         rename_map[orig.path()] = copy.name()
             ensure_asset_folder(self._preferences, file_name)  # staged before save_asset_pair runs ▸p/asset-write-unit
+            self._copy_textures(staging, os.path.dirname(file_name), textures)    # a File COP's picture
             scratch = hostos.unique_scratch(file_name)
             self._pending_cop_promote = (scratch, file_name)
             try:
@@ -1432,9 +1452,6 @@ class NodeHandler:
             except Exception:
                 self._discard_pending_cop_promote()
                 raise
-        finally:
-            with hou.undos.disabler():
-                staging_parent.destroy()
 
         path_map = {}
         for _parm, target, container in refs:
@@ -1464,8 +1481,8 @@ class NodeHandler:
             if new != raw:
                 try:
                     parm.set(new)
-                except (hou.OperationFailed, hou.PermissionError):
-                    pass
+                except (hou.OperationFailed, hou.PermissionError) as exc:    # locked or keyframed ▸r/hou-errors
+                    debug.event("cop", "op: path not rewritten", parm=parm.path(), error=str(exc))
 
     def _undo_cop_companion(self) -> None:
         """Remove a companion THIS import created; a reused one is left."""
@@ -1516,12 +1533,14 @@ class NodeHandler:
         if parent_network is None:
             debug.note("no network for the COP companion of " + mat.name + " - skipped")
             return
-        existing = parent_network.node(info["name"])
-        if existing is not None and existing.childTypeCategory() is not None \
-                and existing.childTypeCategory().name() in ("Cop", "Cop2"):
+        existing = next((child for child in parent_network.children()    # by asset id, never by name
+                         if child.userData(COMPANION_OF) == str(mat.mat_id)
+                         and child.childTypeCategory() is not None
+                         and child.childTypeCategory().name() in ("Cop", "Cop2")), None)
+        if existing is not None:
             self._cop_companion_path = existing.path()
             debug.event("import", "cop restored",
-                        name=info["name"], reused=True)
+                        name=existing.name(), reused=True)
             return
         try:
             copnet = parent_network.createNode(info.get("type", "copnet"))
@@ -1543,6 +1562,9 @@ class NodeHandler:
             copnet.destroy()
             return
         clear_inherited_stamps(copnet)    # ▸r/inherited-asset-ids
+        texstore.resolve_parms(    # a File COP's own copy, spelled as Write Paths As says
+            copnet, self._preferences, helpers.houdini_path, os.path.dirname(file_name))
+        copnet.setUserData(COMPANION_OF, str(mat.mat_id))    # reused only for this asset
         helpers.auto_place(copnet)
         self._cop_companion_path = copnet.path()
         debug.event("import", "cop restored",
@@ -1654,10 +1676,12 @@ class NodeHandler:
             if dest_context == context:
                 before = set(dest.children())
                 held = {item.path() for item in dest.allItems()}    # notes, boxes and dots too
+                missing = ""
                 try:
                     dest.loadItemsFromFile(file_name)
                 except hou.LoadWarning as warning:    # before hou.Error: loaded, with warnings ▸r/node-items
-                    debug.event("import", "network load warning (non-fatal)",
+                    missing = missing_node_type(warning)    # a stand-in of another type was made
+                    debug.event("import", "network load warning",
                                 file=file_name, node=dest.path(),
                                 warning=str(warning)[:300])
                 except (OSError, hou.Error) as exc:
@@ -1670,14 +1694,15 @@ class NodeHandler:
                 new_children = [
                     c for c in dest.children() if c not in before
                 ]
-                if not new_children:    # the load added no node, whatever its messages ▸r/node-items
+                if missing or not new_children:    # the load added no node, whatever its messages ▸r/node-items
                     for item in dest.allItems():
                         if item.path() not in held:
                             try:
                                 item.destroy()    # the refusal leaves the artist's network as it was
                             except hou.ObjectWasDeleted:
                                 pass
-                    return (False, debug.Damage(nothing_loaded(mat.name, file_name)))
+                    return (False, messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing) if missing
+                            else debug.Damage(nothing_loaded(mat.name, file_name)))
                 for loaded in new_children:    # only what this load added ▸r/inherited-asset-ids
                     clear_inherited_stamps(loaded, include_self=True)
                 self._imported_cop_nodes = list(new_children)
@@ -1729,9 +1754,13 @@ class NodeHandler:
             held = set(target.children())
             target.loadItemsFromFile(file_name)
         except hou.LoadWarning as warning:    # before hou.Error: the load succeeded
-            debug.event("import", "network load warning (non-fatal)",
+            debug.event("import", "network load warning",
                         file=file_name, node=container.path(),
                         warning=str(warning)[:300])
+            missing = missing_node_type(warning)    # a stand-in of another type was made
+            if missing:
+                container.destroy()
+                return (False, messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing))
         except (OSError, hou.Error) as exc:
             container.destroy()
             return (
@@ -1755,6 +1784,7 @@ class NodeHandler:
         """Save a material node's files and its thumbnail, else SaveRefused; the library is untouched."""
         from amaze.helpers import helpers
         self.texture_inventory = []    # filled by the save; add_asset/update copy it onto the row
+        self.sequence_paths = []    # the paths that change over time, left as written and not copied
         if not ocio_set():
             raise SaveRefused(messages.OCIO_NOT_SET)
         renderer = renderers.get(self._renderer)
@@ -1770,48 +1800,51 @@ class NodeHandler:
         finally:
             self._discard_pending_cop_promote()    # a save that never reached `save_asset_pair` keeps no companion
 
+    def _copy_textures(self, copy: hou.Node, own_dir: str, textures: list) -> None:
+        """The files Amaze's `copy` reads, staged into `own_dir`; its own paths kept on the save."""
+        for token in texstore.copy_into_library(
+                copy, self._preferences, own_dir, textures, self.sequence_paths):
+            if token not in self.texture_inventory:    # a picture both the material and its COPs read
+                self.texture_inventory.append(token)
+
     def _save_copy(self, node: hou.Node, asset_id: str, update: bool, renderer) -> None:
         """Every material save: a scratch copy, its textures copied in, the pair written, a render."""
         from amaze.helpers import helpers
         from amaze.render import thumbs
         asset_id = str(asset_id)
         kind = node.type().name()
-        loose = renderer is renderers.KARMA and (
-            kind == "collect" or any(surface in kind for surface in KARMA_SURFACES))
+        loose = renderer is renderers.KARMA and is_loose_surface(node)
         whole = not loose and (renderer is renderers.KARMA or is_marked_builder(node, renderer))
         sources = ([n for n in helpers.get_connected_nodes(loose_root(node))
                     if n.type().name() not in CONNECTORS]
                    if loose else [node])    # kept as a list: the thumbnail stage reads it as one
         file_name = material.payload_path(
             self._preferences, asset_id, library_files.NETWORK_SUFFIX, MATERIALS)
-        path_map = self.prepare_cop_companion(tuple(sources), asset_id, node.name())
-        with hou.undos.disabler():
-            staging = hou.node("/obj").createNode("matnet")
         textures, handed = [], False    # the save owns the staged textures once it is called
-        try:    # all after the create, so the copy is always removed
-            root = (copy_network(sources, staging) if loose
-                    else hou.copyNodesTo((node,), staging)[0])  # type: ignore
-            if kind == renderer.classic_container:    # saved as the USD builder; the scene node stays
-                root = engine.ready_for_solaris(root, renderer.key)
-                if root.type().name() != renderer.usd_builder:
-                    raise hou.OperationFailed("it could not be rebuilt as %s" % renderer.usd_builder)
-            if path_map:
-                self.rewrite_cop_refs((root,), path_map)
-            self.texture_inventory = texstore.copy_into_library(    # on the copy: the scene node stays untouched
-                root, self._preferences, os.path.dirname(file_name), textures)
-            holder, items = ((staging, (root,)) if whole    # a builder subnet keeps its own data
-                             else (root, root.allItems()))    # NOT children(): a dot is no child ▸r/node-items
-            handed = True
-            self.save_asset_pair(
-                file_name,
-                lambda path: holder.saveItemsToFile(
-                    items, path, save_hda_fallbacks=hda_fallbacks_needed(items)),
-                builder_node=root, asset_id=asset_id, files=textures)
+        try:    # the staged textures are discarded on every path that does not hand them on
+            path_map = self.prepare_cop_companion(tuple(sources), asset_id, node.name(), textures)
+            with scratch_network() as staging:    # in `save_node`'s undo disabler
+                root = (copy_network(sources, staging) if loose
+                        else hou.copyNodesTo((node,), staging)[0])  # type: ignore
+                if kind == renderer.classic_container:    # saved as the USD builder; the scene node stays
+                    root = engine.ready_for_solaris(root, renderer.key)
+                    if root.type().name() != renderer.usd_builder:
+                        raise hou.OperationFailed("it could not be rebuilt as %s" % renderer.usd_builder)
+                if path_map:
+                    self.rewrite_cop_refs((root,), path_map)
+                self._copy_textures(    # on the copy: the scene node stays untouched
+                    root, os.path.dirname(file_name), textures)
+                holder, items = ((staging, (root,)) if whole    # a builder subnet keeps its own data
+                                 else (root, root.allItems()))    # NOT children(): a dot is no child ▸r/node-items
+                handed = True
+                self.save_asset_pair(
+                    file_name,
+                    lambda path: holder.saveItemsToFile(
+                        items, path, save_hda_fallbacks=hda_fallbacks_needed(items)),
+                    builder_node=root, asset_id=asset_id, files=textures)
         finally:
             if not handed:
                 asset_record.discard(textures)
-            with hou.undos.disabler():
-                staging.destroy()
         self.after_save_thumbnail(
             update, renderer.key, asset_id, node.path(),
             lambda: thumbs.ThumbNailRenderer(self._preferences).create_thumb(

@@ -506,6 +506,22 @@ class InThePaneTest(unittest.TestCase):
         saved = test_support.arrived(self.model, before)
         self.assertEqual((["Slate"], [str(made.mat_id) for made in saved]), (
             [made.name for made in saved], self.rendered), "after Esc it is gone, or no picture")
+        with self.subTest("a refused save is named in the one message, with no window of its own"):
+            from amaze.render import nodes
+            before, self.said[:] = test_support.asset_ids(self.model), []
+            real, calls = nodes.NodeHandler.save_node, []
+
+            def refuses_the_second(handler, *args, **how):
+                calls.append(args)
+                if len(calls) == 2:
+                    raise nodes.SaveRefused("the save was refused")
+                return real(handler, *args, **how)
+            with mock.patch.object(nodes.NodeHandler, "save_node", refuses_the_second):
+                self.pane.online_import.import_records([measured("e", "Jade"), measured(
+                    "f", "Opal"), measured("g", "Agate")])
+            self.assertEqual((["Agate", "Jade"], [(messages.AMAZE_COULD_NOT % (1, 3),
+                                                   "Opal: the save was refused")]), (
+                sorted(made.name for made in test_support.arrived(self.model, before)), self.said))
 
     def test_on27_generate_builds_one_material_in_one_undo_step_and_adds_nothing(self):
         library = test_support.library_state(self.pane.prefs.dir)

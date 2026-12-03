@@ -3,6 +3,7 @@
 import filecmp
 import functools
 import os
+import re
 import shutil
 
 from amaze.core import asset_record, debug, library_files
@@ -13,9 +14,11 @@ TOKEN_VAR = "AMAZELIB"
 TOKEN_PREFIX = "$" + TOKEN_VAR + "/"    # a path anywhere in the library
 OWN_PREFIX = "$AMAZEASSET/"    # a path in the material's own folder, written out when it loads
 OLD_STORE = "matX"    # the 2.0 texture store: a path into it is read in the material's own folder
-TILE = "<UDIM>"    # in a file's name, where Houdini reads a tile's number ▸r/udim-tiles
-TILE_NUMBERS = range(1001, 10000)    # the numbers a tile can have, four digits
-_MARK = chr(0xE000)    # stands in for TILE while a name is made safe: `<` and `>` are not
+_UDIM, _UVTILE = r"[0-9]{4}", r"u[1-9][0-9]*_v[1-9][0-9]*"    # `1001`, `u1_v1`
+TILES = {"<UDIM>": _UDIM, "%(UDIM)d": _UDIM,    # each spelling Houdini expands ▸r/udim-tiles
+         "<UVTILE>": _UVTILE, "%(UVTILE)d": _UVTILE}
+TILE_NUMBERS = range(1001, 10000)    # the numbers a UDIM tile can have, four digits
+_MARK = chr(0xE000)    # stands in for a tile spelling while a name is made safe: `<` and `>` are not
 
 
 def publish_env(prefs) -> None:
@@ -119,22 +122,37 @@ def references(node) -> list:
     return refs
 
 
+def tile_spelling(path: str) -> str:
+    """The tile spelling in `path`'s file name, such as `<UDIM>`; "" for a path to one file."""
+    name = os.path.basename(str(path or ""))
+    return next((spelling for spelling in TILES if spelling in name), "")
+
+
+def _tile_place(path: str, tile: str) -> str:
+    """`path` with its tile spelling replaced by `tile`; a path to one file unchanged."""
+    spelling = tile_spelling(path)
+    return path.replace(spelling, tile) if spelling else path
+
+
 def files_of(path: str) -> dict:
-    """{tile: file} a texture path names: one file under "", or each `<UDIM>` tile on the disk."""
+    """{tile: file} a texture path names: one file under "", or each tile on the disk."""
     folder, name = os.path.split(str(path or ""))
-    if TILE not in name:
+    spelling = tile_spelling(name)
+    if not spelling:
         return {"": path} if os.path.isfile(path) else {}
-    head, tail = name.split(TILE, 1)
+    head, tail = name.split(spelling, 1)
     try:
         with os.scandir(folder or os.curdir) as listing:
             names = [entry.name for entry in listing]
     except OSError:
         return {}
-    digits, found = len(str(TILE_NUMBERS[0])), {}
+    pattern = re.compile(re.escape(head) + "(" + TILES[spelling] + ")" + re.escape(tail),
+                         re.IGNORECASE)
+    found = {}
     for listed in names:
-        tile, rest = listed[len(head):len(head) + digits], listed[len(head) + digits:]
-        if (tile.isascii() and tile.isdigit() and int(tile) in TILE_NUMBERS
-                and (listed[:len(head)] + rest).lower() == (head + tail).lower()):
+        match = pattern.fullmatch(listed)
+        tile = match.group(1) if match else ""
+        if tile and (not tile.isdigit() or int(tile) in TILE_NUMBERS):
             file = os.path.join(folder, head + tile + tail)    # as the path spells it: the disk decides
             if os.path.isfile(file):
                 found[tile] = file
@@ -142,13 +160,13 @@ def files_of(path: str) -> dict:
 
 
 def _listed(token: str, found) -> list:
-    """What the texture list keeps for an own path: the path, or each tile of a `<UDIM>` one."""
-    return [token.replace(TILE, tile) for tile in found] if TILE in token else [token]
+    """What the texture list keeps for an own path: the path, or each tile of a tile path."""
+    return [_tile_place(token, tile) for tile in found] if tile_spelling(token) else [token]
 
 
 def copy_file_into_library(source: str, prefs, own_dir: str, staged=None,
                            folder: str = library_files.TEXTURES) -> str:
-    """One file, or each tile of a `<UDIM>` path, into `own_dir/<folder>/`; its own path, or ""."""
+    """One file, or each tile of a tile path, into `own_dir/<folder>/`; its own path, or ""."""
     return _copied(files_of(source), source, prefs, own_dir, staged, folder)
 
 
@@ -159,13 +177,14 @@ def _copied(found: dict, source: str, prefs, own_dir: str, staged, folder: str) 
         return OWN_PREFIX + rest
     if not found:
         return ""
-    waiting = {target: written for _kind, target, written in (staged or ())}
+    waiting = {target.casefold(): written    # as a disk that ignores capitals reads them
+               for _kind, target, written in (staged or ())}
     target = _target_path(os.path.join(own_dir, folder) if folder else own_dir, source, found, waiting)
     entries = []
     try:
         for tile, file in found.items():
-            place = target.replace(TILE, tile)
-            if not os.path.exists(place) and place not in waiting:
+            place = _tile_place(target, tile)
+            if not os.path.exists(place) and place.casefold() not in waiting:
                 entries.append(asset_record.staged_write(place, functools.partial(shutil.copyfile, file)))
     except BaseException:
         for _kind, _place, scratch in entries:
@@ -178,13 +197,17 @@ def _copied(found: dict, source: str, prefs, own_dir: str, staged, folder: str) 
     return OWN_PREFIX + _inside(target, own_dir)
 
 
-def copy_into_library(node, prefs, own_dir: str, staged=None) -> list:
-    """Every file the node references, own copies in `own_dir`, its parms rewritten; the paths."""
+def copy_into_library(node, prefs, own_dir: str, staged=None, sequences=None) -> list:
+    """Own copies in `own_dir` of the node's files, their parms rewritten; the paths. ▸r/texture-refs"""
     import hou
     inventory = []
     for parm, raw in references(node):
+        if parm.isTimeDependent():    # an image sequence: left as written ▸r/time-dependent-texture-path
+            if sequences is not None:
+                sequences.append(raw)
+            continue
         if raw.startswith(OWN_PREFIX):
-            tiles = files_of(resolve(raw, prefs, own_dir)) if TILE in raw else ()
+            tiles = files_of(resolve(raw, prefs, own_dir)) if tile_spelling(raw) else ()
             for kept in _listed(raw, tiles):
                 _remember(inventory, kept)
             continue
@@ -224,15 +247,18 @@ def write_paths_under(node, folder: str, write_path, style: str) -> int:
 
 
 def _target_path(destination: str, source: str, found: dict, waiting=None) -> str:
-    """`source`'s name, numbered while a different file has it or a tile's: on disk or `waiting`."""
+    """`source`'s name, numbered while another file has it in any capitals: on disk or `waiting`."""
     def taken(target):
         for tile, file in found.items():
-            place = target.replace(TILE, tile)
-            there = (waiting or {}).get(place) or (place if os.path.exists(place) else "")
+            place = _tile_place(target, tile)
+            there = (waiting or {}).get(place.casefold()) or (place if os.path.exists(place) else "")
             if there and not filecmp.cmp(file, there, shallow=False):
                 return True
         return False
-    name = hostos.safe_filename(os.path.basename(source).replace(TILE, _MARK)).replace(_MARK, TILE)
+    spelling = tile_spelling(source)
+    name = os.path.basename(source)
+    name = (hostos.safe_filename(name.replace(spelling, _MARK)).replace(_MARK, spelling) if spelling
+            else hostos.safe_filename(name))
     return hostos.free_name(destination, name, taken)
 
 

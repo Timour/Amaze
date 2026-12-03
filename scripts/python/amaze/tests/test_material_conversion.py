@@ -312,6 +312,36 @@ class ConvertTest(_Convert):
             read = [raw.split("op:", 1)[1] for _parm, raw in nodes.op_path_parms(made)]
             self.assertTrue(read)
             self.assertEqual([], [path for path in read if not hou.node(path)], "reads nothing")
+        with self.subTest("another material's COP network of the same name is not saved into the copy"):
+            scene = set(hou.node("/obj").children())
+            self.addCleanup(lambda: [test_support.drop_node(node)
+                                     for node in set(hou.node("/obj").children()) - scene])
+
+            def colour_saved(colour: str):
+                """A material read from a COP network whose plate says `colour`, saved from `brick_source`."""
+                cops = hou.node("/obj").createNode("copnet", "mc_" + colour)
+                plate = cops.createNode("constant", "plate")
+                plate.setComment(colour)
+                network = hou.node("/obj").createNode("matnet")    # its own, so the name repeats
+                builder = textured(network, "op:" + plate.path())
+                held = test_support.asset_ids(self.model)
+                material_actions.add_asset(self.model, builder, "", "", False, name=colour)
+                for made in (network, cops):
+                    made.destroy()
+                return test_support.arrived(self.model, held)[0]
+
+            def plate_read_by(asset) -> str:
+                ok, reason, made = nodes.NodeHandler(self.prefs).import_asset_to_scene(asset, target="mat")
+                self.assertTrue(ok, reason)
+                self.addCleanup(test_support.drop_node, made[0])
+                path = next(raw for _parm, raw in nodes.op_path_parms(made)).split("op:", 1)[1]
+                return hou.node(path).comment() if hou.node(path) else "nothing"
+            red, blue = colour_saved("red"), colour_saved("blue")
+            self.assertEqual("red", plate_read_by(red))
+            self.source = blue    # red's network stays in the scene, under the name blue's has too
+            copy, = self.convert()[2]
+            self.assertEqual(("blue", "blue"), (plate_read_by(copy), plate_read_by(blue)),
+                             "(the copy, then the import)")
 
     def test_mc25_the_copy_keeps_name_categories_tags_and_licence_only(self):
         copy, = self.convert()[2]
