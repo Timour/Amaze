@@ -815,6 +815,13 @@ class ADragEndedEarlyMakesNothingTest(unittest.TestCase):
                 view.show()
         self.assertEqual({name: (True, 1 if name == "nothing" else 0, False) for name in ends}, seen,
                          "per way out: (the drag began, drops made at the release, still running)")
+        app = QtGui.QGuiApplication.instance()
+        watching = lambda: app.receivers(QtCore.SIGNAL("applicationStateChanged(Qt::ApplicationState)"))
+        before = watching()
+        for _press in range(2):    # a second press moving past the drag distance while one drag runs
+            panel.state.dragTile(0, 0)
+        view.drag.cancel()
+        self.assertEqual(before, watching(), "a drag begun over a running one is still watched after its end")
 
 
 if __name__ == "__main__":

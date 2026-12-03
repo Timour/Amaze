@@ -361,13 +361,17 @@ class TypingTest(unittest.TestCase):
         self.panel.state.showComments(True)
         QtWidgets.QApplication.processEvents()
 
+    def row(self, asset_id: str) -> int:
+        """The grid row of the tile of `asset_id`."""
+        model = self.panel.pane.material_model
+        return self.panel.pane.material_sorted_model.mapFromSource(
+            model.index(model.find_asset_row_by_id(asset_id), 0)).row()
+
     def select(self, asset_id: str) -> None:
         """Select the tile of `asset_id`, as a click does."""
-        pane = self.panel.pane
-        model, flags = pane.material_model, QtCore.QItemSelectionModel.SelectionFlag
-        index = pane.material_sorted_model.mapFromSource(
-            model.index(model.find_asset_row_by_id(asset_id), 0))
-        pane.material_selection_model.setCurrentIndex(index, flags.ClearAndSelect | flags.Rows)
+        pane, flags = self.panel.pane, QtCore.QItemSelectionModel.SelectionFlag
+        pane.material_selection_model.setCurrentIndex(
+            pane.material_sorted_model.index(self.row(asset_id), 0), flags.ClearAndSelect | flags.Rows)
 
     def type(self, words: str) -> None:
         cursor = QtGui.QTextCursor(self.panel.pane.comments.document.document)
@@ -381,13 +385,29 @@ class TypingTest(unittest.TestCase):
         items = (pages.get(asset_id) or {}).get("items", [])
         return " ".join(" ".join(item.get("text", "") for item in items).split())
 
+    @staticmethod
+    def labels(library: str, asset_id: str) -> list:
+        """The labels of the to-dos of the comment of `asset_id`, as on disk in `library`."""
+        pages = guard.Guard(library).read(MATERIALS).document.get(notes.SECTION) or {}
+        return [item.get("label") for item in (pages.get(asset_id) or {}).get("items", [])
+                if item.get("t") == "todo"]
+
     def test_cm10_what_is_typed_is_saved_at_once_to_where_it_was_typed(self):
         first, pane, state = self.panel.pane.prefs.dir, self.panel.pane, self.panel.state
+        comments, shift = pane.comments, QtCore.Qt.KeyboardModifier.ShiftModifier.value
+        state.clickTile(self.row(GOLD), 0)
+        state.clickTile(self.row(GLASS), shift)
+        self.assertEqual(notes.note_key("material", GLASS), comments._key,
+                         "after a Shift-click Comments shows another tile than the current one")
+        state.keyTile(self.row(GOLD), shift)
+        self.assertEqual(notes.note_key("material", GOLD), comments._key,
+                         "after a Shift+arrow Comments shows another tile than the current one")
         library_db.set_scheduler(pane.library._save_timer.start)    # saves wait, as in Houdini
         self.select(GOLD)
         self.type("one")
         self.assertTrue(test_support.pump_until(lambda: "one" in self.saved(first, GOLD), 1.0),
                         "what was typed was not saved within a second")
+        self.assertFalse(comments._save_timer.isActive(), "the id put on a new item was taken for typing")
         gold = notes.note_key("material", GOLD)    # another pane adds a to-do to the open comment
         self.assertTrue(notes.set_note(pane.prefs, gold, notes.note_for(pane.prefs, gold)["items"]
                                        + [{"t": "todo", "label": "added elsewhere"}]))
@@ -414,10 +434,14 @@ class TypingTest(unittest.TestCase):
         comments.flush()    # what quitting calls; no timer fires after it
         self.assertEqual("three four five six", self.saved(first, GLASS), "lost when Houdini quit")
         self.type("seven")
+        comments.flush()    # the to-do below is new to the stored page, and its id is put on at the save
+        comments.document.insert_todo(comments.document.document.characterCount() - 1)
+        self.type("ticked")
         other = test_support.seeded_library(self)
         self.assertTrue(test_support.apply_library(self, self.panel, other, user="Second"))
         self.assertEqual(("three four five six seven", ""), (
             self.saved(first, GLASS), self.saved(other, GLASS)), "lost when the library changed")
+        self.assertEqual(["ticked"], self.labels(first, GLASS), "a new to-do lost when the library changed")
         self.select(GOLD)
         self.type("eight")
         self.panel.deleteLater()

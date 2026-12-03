@@ -50,7 +50,10 @@ Item {
                             required property int index
                             x: 4
                             width: numbers.width - 8
-                            height: blocks.blockHeight(index)    // a wrapped line's number stands at its first row
+                            height: {    // a wrapped line's number stands at its first row
+                                area.width, area.contentHeight    // read again at each new layout: a resize, a wrap
+                                return blocks.blockHeight(index)
+                            }
                             text: index + 1
                             font: area.font
                             color: numbers.ink

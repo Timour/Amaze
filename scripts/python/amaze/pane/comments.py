@@ -1,5 +1,6 @@
 """The Comments pane's subject, its saves and its add menu."""
 
+import contextlib
 import types
 
 from PySide6 import QtCore
@@ -33,7 +34,7 @@ class Comments(side_pane.SidePane):
         self._library = ""    # the library the page was read from, and so the one its saves write to
         self._typed_in = None    # the library and user of the typing waiting to be saved
         self._read = []    # the items the document holds, as the store had them at the load or last save
-        self._loading = False
+        self._quiet = False    # the document is changed by the pane itself, not by typing
         self._add_at = -1    # the text cursor position the open add menu adds at
         self._save_timer = QtCore.QTimer(self)
         self._save_timer.setSingleShot(True)
@@ -87,19 +88,25 @@ class Comments(side_pane.SidePane):
         """The subject's comment in the document, or none; the load is not typing."""
         if self.document is None:
             return
-        self._loading = True
-        try:
+        with self._not_typing():
             self._read = [] if self._key is None else notes.note_for(
                 self.pane.prefs, self._key).get("items", [])
             if self._key is None:
                 self.document.clear()
             else:
                 self.document.load(self._library, self._key, notes.normalise_items(self._read))
+
+    @contextlib.contextmanager
+    def _not_typing(self):
+        """The document's changes inside are the pane's own, a load or a save's ids: no save follows."""
+        self._quiet = True
+        try:
+            yield
         finally:
-            self._loading = False
+            self._quiet = False
 
     def _edited(self) -> None:
-        if self._loading or self._key is None:
+        if self._quiet or self._key is None:
             return
         if not self._save_timer.isActive():    # a switch then names another library and its user
             self._typed_in = types.SimpleNamespace(
@@ -115,7 +122,8 @@ class Comments(side_pane.SidePane):
     def _save_now(self) -> None:
         if self._key is None or self.document is None:
             return
-        typed = self.document.serialize()
+        with self._not_typing():    # the ids serialize puts on new items
+            typed = self.document.serialize()
         if notes.set_notes(self._typed_in, {self._key: typed}, {self._key: self._read}):    # at quit no timer fires
             ids = {str(item.get("id")) for item in typed}    # an item saved elsewhere is not this document's
             self._read = [item for item in notes.note_for(self._typed_in, self._key).get("items", [])

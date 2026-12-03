@@ -20,12 +20,14 @@ Item {
     signal dragged(int modifiers)    // a press on the tile moved past the drag distance
 
     readonly property real side: width - 2 * root.drawn.pad    // the picture's side; the card is as wide
-    readonly property real sidePixels: root.side * Screen.devicePixelRatio    // a raster sourceSize is in pixels
+    readonly property real sidePixels: root.side * SharedState.uiScale * Screen.devicePixelRatio    // on screen
     readonly property real textTop: root.drawn.pad + root.side + root.drawn.img_text_gap
     readonly property real lineBottom: root.textTop + root.nameHeight + root.drawn.line_gap + root.subtitleHeight
     readonly property var picture: root.model.picture || ({})
     readonly property string subtitle: root.model.tileSubtitle || ""
-    readonly property var lineMarks: {    // the marks shown on the second line, right to left, each with its x
+    // the marks shown on the second line, right to left, each `right` px left of the picture's right edge:
+    // not the tile's size, so a step of the size slider keeps the icons and only moves them
+    readonly property var lineMarks: {
         const shown = []
         const icon = (root.drawn.renderers || {})[root.model.rendererIcon || ""]    // Material's alone
         if (icon)
@@ -35,11 +37,10 @@ Item {
             if (mark.kindRole ? root.model[mark.kindRole] === mark.kind : value >= mark.least)    // houdini.ui's Number type hides JS Number
                 shown.push(Object.assign({file: value ? mark.art : mark.off}, mark))
         }
-        let left = root.drawn.pad + root.side
+        let right = 0
         for (let at = 0; at < shown.length; at++) {
-            shown[at].x = at === 0 ? left - shown[at].inset - shown[at].width
-                                   : left - root.drawn.markGap - shown[at].width
-            left = shown[at].x
+            right += (at === 0 ? shown[at].inset : root.drawn.markGap) + shown[at].width
+            shown[at].right = right
         }
         return shown
     }
@@ -73,7 +74,7 @@ Item {
         width: root.side
         height: root.textTop + root.nameHeight + root.drawn.line_gap + root.subtitleHeight
                 + root.drawn.bottom_pad - root.drawn.pad
-        color: root.drawn.card    // T01's card, also the ground of a generic icon drawn without one
+        color: Theme.surfaceLowest    // as the ground under a thumbnail in Houdini's Node Info
         Rectangle {    // the text's part of it is the selection's colour on a selected tile
             y: root.side
             width: parent.width
@@ -159,7 +160,7 @@ Item {
         model: root.lineMarks
         AmazeIcon {
             required property var modelData
-            x: modelData.x
+            x: root.drawn.pad + root.side - modelData.right
             y: root.lineBottom + modelData.below - height
             width: modelData.width
             height: modelData.height

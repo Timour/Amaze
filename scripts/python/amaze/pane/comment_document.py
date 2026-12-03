@@ -86,10 +86,9 @@ class CommentDocument(QtCore.QObject):
 
     states_changed = QtCore.Signal()    # a block became a to-do, done, open or plain: its glyph changed
 
-    def __init__(self, document, px=lambda value: value, room=lambda: 0) -> None:
+    def __init__(self, document, room=lambda: 0) -> None:
         super().__init__(document)    # deleted with the document
         self.document = document
-        self._px = px    # a design px in the editor's px
         self._room = room    # the editor's width in its px, which a picture fits
         self.library_dir = ""    # what an image's relative `src` resolves against
         self.note_key = ""    # whose folder a `$AMAZEASSET/` picture is in
@@ -105,9 +104,9 @@ class CommentDocument(QtCore.QObject):
         todo = state in (STATE_TODO, STATE_DONE)
         fmt = QtGui.QTextBlockFormat()   # no background
         fmt.setBackground(QtGui.QBrush(QtCore.Qt.BrushStyle.NoBrush))
-        fmt.setTopMargin(self._px(DRAWN["todo_pad"]) if todo else 0)
-        fmt.setBottomMargin(self._px(DRAWN["todo_pad"]) if todo else 0)
-        fmt.setLeftMargin(self._px(DRAWN["todo_indent"]) if todo else 0)
+        fmt.setTopMargin(DRAWN["todo_pad"] if todo else 0)
+        fmt.setBottomMargin(DRAWN["todo_pad"] if todo else 0)
+        fmt.setLeftMargin(DRAWN["todo_indent"] if todo else 0)
         fmt.setProperty(_STATE, state)
         return fmt
 
@@ -155,7 +154,7 @@ class CommentDocument(QtCore.QObject):
         self._set_state(cursor.block(), STATE_PLAIN)
         image_format = QtGui.QTextImageFormat()
         image_format.setName(src)
-        width = float(min(image.width(), max(self._room() - self._px(PICTURE_INSET), self._px(PICTURE_LEAST))))
+        width = float(min(image.width(), max(self._room() - PICTURE_INSET, PICTURE_LEAST)))
         image_format.setWidth(width)    # never wider than the editor, never upscaled
         image_format.setHeight(image.height() * width / max(image.width(), 1))
         cursor.insertImage(image_format)
@@ -218,7 +217,7 @@ class CommentDocument(QtCore.QObject):
     def glyphs(self) -> list:
         """Each to-do's glyph and its click zone, in document px."""
         layout = self.document.documentLayout()
-        side = self._px(DRAWN["glyph"])
+        side = DRAWN["glyph"]
         found = []
         block = self.document.begin()
         while block.isValid():
@@ -229,7 +228,7 @@ class CommentDocument(QtCore.QObject):
                     line = lines.lineAt(0)
                     found.append({
                         "block": block.blockNumber(), "done": block_done(block),
-                        "x": rect.left() + self._px(DRAWN["glyph_inset"]),
+                        "x": rect.left() + DRAWN["glyph_inset"],
                         "y": lines.position().y() + line.y() + (line.height() - side) / 2.0,
                         "side": side,
                         "zone": QtCore.QRectF(0, rect.top(), rect.left() + block.blockFormat().leftMargin(),

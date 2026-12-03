@@ -272,6 +272,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         self._addons_found: list = []    # what the last add-on check found, until installed
         self._addon_rows: dict = {}    # an add-on switch's `pref` -> (root, folder, row)
         self._refused: dict = {}    # the library pick the last Apply could not open, kept pending
+        self._applied_names = frozenset()    # the settings the last Apply set
         self.shadingOptions = thumbs.shading_options()
         model_registry.refresh_all(prefs)    # other sessions' saves first, as the old dialog ▸r/peer-read
         prefs.apply_shared_changes()
@@ -347,6 +348,7 @@ class AmazePrefsState(mainprefs.PrefsState):
 
     def _apply(self) -> None:
         pending = {name: value for (name, _registry), value in self._overlay.items()}
+        self._applied_names = frozenset(pending)
         drawn_weight = self._prefs.icon_line_weight    # what the tiles were composed with
         for name, value in pending.items():
             if name not in (LIBRARY, USER):
@@ -366,6 +368,10 @@ class AmazePrefsState(mainprefs.PrefsState):
                 self._refused = {(LIBRARY, ""): folder, (USER, ""): uid}
         if self._prefs.icon_line_weight != drawn_weight:
             self._recompose_tile_icons()
+
+    def applied_settings(self) -> frozenset:
+        """The names of the settings the last Apply set; empty when it had nothing to apply."""
+        return self._applied_names
 
     @QtCore.Slot()
     def apply(self) -> None:
@@ -392,10 +398,11 @@ class AmazePrefsState(mainprefs.PrefsState):
             debug.prefs_snapshot(self._prefs)
 
     def _relist_files(self) -> None:
-        """The pane's File list, which reads these Prefs, lists its folder again with the switches."""
-        files = getattr(self._pane, "file_files_model", None)
-        if files is not None:
-            files.refresh_current_folder()
+        """The pane's File list and counts, which read these Prefs, follow the switches."""
+        for name, refresh in (("file_folders_model", "refresh_counts"), ("file_files_model", "refresh_current_folder")):
+            model = getattr(self._pane, name, None)
+            if model is not None:
+                getattr(model, refresh)()
 
     def _recompose_tile_icons(self) -> None:
         """Line weight changed: forget composed pictures, then every tile-icon model redraws."""

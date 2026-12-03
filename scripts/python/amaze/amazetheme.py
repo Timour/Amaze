@@ -22,8 +22,6 @@ P01_LIGHT_CLEAN = "#3fc28a"     # the check found nothing
 P01_LIGHT_FOUND = "#ff3600"     # the check found something
 P01_LIGHT_UNCHECKED = "#ffae00"  # a part could not be checked now
 
-MENU_CHIP = (4, 3, 16, 16)     # ▸ the chip submenus (C02b, C09c): x, y, w, h of a chip in its row
-
 LABEL_COLOURS = (              # ▸ the sidebar's Label submenu (C09c): its four chips
     ("Red", "#e0693e"),
     ("Yellow", "#f6ca6d"),
@@ -34,10 +32,7 @@ LABEL_COLOURS = (              # ▸ the sidebar's Label submenu (C09c): its fou
 COMMENT_ICON_COLOR = "#765d99"   # ▸ the Comments pane (N01): its header icon, and its toolbar button while open
 COMMENT_DONE_COLOR = "#4af2a1"   # a done to-do
 COMMENT_OPEN_COLOR = "#ff7760"   # an open to-do
-COMMENT_PAGE_BG = "#2d2d2d"
-COMMENT_TEXT_COLOR = "#cdc8bc"    # the QML pane's comment text, as N01 draws its rows
 COMMENT_PLACEHOLDER = "Write a comment..."    # the empty comment's grey text
-SIDE_PANE_BAND_BG = "#1b1b1b"    # the QML side pane's header band, as N01 and N02 draw it
 SIDE_PANE_MIN_WIDTH = 220    # the narrowest a pane with a header is dragged
 COMMENT_DIM_NAME = "Nothing Selected"   # ▸ nothing selected (N01B): the header's two labels,
 COMMENT_DIM_TYPE = "Type"
@@ -49,7 +44,6 @@ COMMENT_DIM_ADD_COLOR = "#565656"         # the + art; Houdini's menu triangle k
 ONLINE_ICON_COLOR = "#598c76"    # ▸ the toolbar's Online button while the online world is open
 SCENE_ROW_COLOR = "#ff6600"    # ▸ G02b: the File sidebar's `$HIP` name while another row is selected
 ABOUT_REPO = {"row": 55, "mark": {"x": 6, "y": 15, "w": 26, "h": 25}, "gap": 10, "text": "#979797"}    # ▸ P06: GitHub's mark, its address
-TOOLBAR_ON = {"fill": "#393939", "border": "#a3abc5", "ring": "#364269"}    # ▸ B01c: a button on or open
 TOOLBAR_SEARCH_END_GAP = 6    # the least space between the Search box and the right-end buttons, narrow
 INFO_ICON_COLOR = "#b69c51"      # ▸ the info pane (N02): its header icon, and its toolbar button while open
 INFO_HIDE_PREVIEW = "Hide Preview"    # the header button's tooltip while the picture is shown
@@ -61,27 +55,13 @@ INFO_DIVIDER_WEIGHT = 2             # px: the stroke of N02's divider line, whic
 
 
 CODE_TEXT_OPACITY = 0.5         # ▸ T05B: a code tile's text at half strength, under its run button
-TILE_GROUND = "#1b1b1b"             # T01's tile card, and under every generic icon (T05-T13)
+TILE_GROUND = "#1b1b1b"             # painted under every generic icon (T05-T13)
 GRID_BACK = "#272726"               # the QML grid headless; with an interface, Houdini's own
 BADGE_LEAST = 12                # px: a corner badge is never smaller, at any tile size
 TILE_SIZES = (64, 128, 192, 256, 320, 384, 448, 512)    # the slider's steps; a tile below 64 is smaller than its badges
 LIST_TILE_SIZE = 16             # list mode's one size; `thumbsize_list` is still written, never read
 MENU_ART_GAP = 6                # px ▸ C01b: from a menu row's art to its text
 LIST_TEXT_COLOR = "#d8d6d4"            # a table is read down its columns, so every column is drawn in this except Category
-
-MENU_IDLE_BODY = "#5d7abd"
-MENU_HOVER_BODY = "#cccdcd"
-MENU_IDLE_TRIANGLE = "#7f807f"
-MENU_HOVER_TRIANGLE = "#a5b3d4"
-MENU_CUTOUT = "#2d2d2d"
-MENU_OPEN_CUTOUT = "#2d4075"
-MENU_HOVER_CUTOUT = "#424142"
-MENU_CHIP_FILL = "#2d4075"
-MENU_CHIP_BORDER = "#1e2c50"
-MENU_CHIP_RING = "#707ca3"
-MENU_HOVER_CHIP_FILL = "#424142"
-MENU_HOVER_CHIP_RING = "#555455"
-MENU_TEXT = "#e6e6e6"
 
 
 SIDEBAR_PICKER_START = "#4af2a1"    # the colour picker's starting colour for a row that has none
@@ -116,7 +96,6 @@ BTN_FIX = "Fix"                     # when the light fixes alone put right what 
 
 TITLE_TILE_ICON = "Tile Icon"    # what D02 shows when the selection has no ONE name to show
 TITLE_MANAGE_LIBRARIES = "Manage Libraries"
-MENU_NEW_VERSION = "New Version"    # D11's + menu, above the snippet's versions
 
 EMPTY_SHARED = {    # ▸ E06 E08 E09, the empty states every section shares, read by `EmptyState.words`
     "nothing-matches": (

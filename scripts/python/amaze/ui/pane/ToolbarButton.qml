@@ -7,7 +7,7 @@ import "../shared"
 ToolButton {
     id: button
 
-    property var drawn: SharedState.toolbar    // `amazetheme.drawn_toolbar`: the chip's colours, B01's art
+    property var drawn: SharedState.toolbar    // `amazetheme.drawn_toolbar`: B01's buttons and art
     property string art: ""
     property string node: ""    // its name in B01, which gives the art's size and place
     property real artSize: button.drawn.icons[button.node] ?? 0
@@ -33,21 +33,11 @@ ToolButton {
     ToolTip.delay: Config.toolTipDelay
     onPressed: if (button.opens !== "") button.menuAsked(button.opens)
     background: Item {
-        Rectangle {    // B01c's chip: its grey middle, Houdini's checked border and ring
+        ButtonBackground {    // B01c's chip: Houdini's checked button in the theme's colours
             anchors.fill: parent
-            visible: button.on || button.held
-            radius: 4
-            color: button.drawn.on.fill
-            border.color: button.drawn.on.border
-            border.width: 1
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: 1
-                radius: 3
-                color: "transparent"
-                border.color: button.drawn.on.ring
-                border.width: 1.5
-            }
+            flat: true
+            checked: button.on || button.held
+            textColor: Theme.checkedSurfaceFg    // as Houdini's ToolButton gives a checked one
         }
         Rectangle {    // Houdini's tool-button hover (pluto parts.drawButtonPanel): white at 10%
             anchors.fill: parent

@@ -22,7 +22,7 @@ SidePane {
         return edit.cursorPosition === edit.selectionStart ? edit.selectionEnd : edit.selectionStart
     }
 
-    color: root.drawn.page
+    color: Theme.bg    // a pane's ground
     band.icon: "icon_comments.svg"
     buttons: ToolbarButton {    // the toolbar's own chip, shown while its menu is open
         id: add
@@ -69,7 +69,6 @@ SidePane {
                 wrapMode: TextEdit.Wrap
                 padding: root.drawn.doc_margin
                 leftPadding: root.drawn.doc_margin    // pluto's is 2 more than its padding
-                color: root.drawn.text
                 enabled: !root.dimmed
                 placeholderText: root.dimmed ? "" : SharedState.words.writeComment
                 Component.onCompleted: SharedState.useCommentEditor(edit)

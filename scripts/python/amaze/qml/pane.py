@@ -121,7 +121,7 @@ def drawn_tile() -> dict:
     marks = {model_art: dict(amazetheme.drawn_line_mark((frame,), layer), art=art)
              for model_art, (frame, layer, art) in RENDERER_MARKS.items()}
     return dict(amazetheme.drawn_tile(), strip=amazetheme.drawn_category_strip("QML T20"),
-                card=amazetheme.TILE_GROUND, back=network_background(), least=amazetheme.BADGE_LEAST,
+                back=network_background(), least=amazetheme.BADGE_LEAST,
                 markGap=amazetheme.drawn_mark_gap("QML T23", "message-circle", "renderer_materialx.svg"),
                 renderers=marks)
 
@@ -129,9 +129,8 @@ def drawn_tile() -> dict:
 def drawn_side_pane(drawn: dict, right_pad: str, **colours) -> dict:
     """For `SidePane`: a side pane's figures and colours, its band's ending `right_pad` in."""
     band = {key: drawn[key] for key in ("header", "pad", "gap", "icon")}
-    return dict(drawn, band=dict(band, right_pad=drawn[right_pad]), ground=amazetheme.SIDE_PANE_BAND_BG,
-                dim_icon=amazetheme.COMMENT_DIM_ICON_COLOR, dim_icon_opacity=amazetheme.COMMENT_DIM_ICON_OPACITY,
-                dim_text_opacity=amazetheme.COMMENT_DIM_TEXT_OPACITY, **colours)
+    return dict(drawn, band=dict(band, right_pad=drawn[right_pad]), dim_icon=amazetheme.COMMENT_DIM_ICON_COLOR,
+                dim_icon_opacity=amazetheme.COMMENT_DIM_ICON_OPACITY, dim_text_opacity=amazetheme.COMMENT_DIM_TEXT_OPACITY, **colours)
 
 
 class PaneState(qmlviews.SharedState, asks.Asks):
@@ -249,8 +248,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.tile = drawn_tile()
         self.table = amazetheme.drawn_list()
         tabs = amazetheme.drawn_tabs()
-        self.toolbar = dict(amazetheme.drawn_toolbar(), end_gap=amazetheme.TOOLBAR_SEARCH_END_GAP,
-                            on=amazetheme.TOOLBAR_ON)
+        self.toolbar = dict(amazetheme.drawn_toolbar(), end_gap=amazetheme.TOOLBAR_SEARCH_END_GAP)
         self.strip = {"height": tabs["height"], "left": tabs["left"]}
         self.tips = {"online": tooltips.PANEL_ONLINE, "favourites": tooltips.PANEL_FAVORITES,
                      "viewMode": tooltips.PANEL_VIEW_MODE, "viewMenu": tooltips.PANEL_VIEW_MENU,
@@ -269,7 +267,6 @@ class PaneState(qmlviews.SharedState, asks.Asks):
             grab=amazetheme.DRAG_LINE_GRAB)
         self.comments = drawn_side_pane(
             amazetheme.drawn_comments(), "chip_pad", color=amazetheme.COMMENT_ICON_COLOR,
-            page=amazetheme.COMMENT_PAGE_BG, text=amazetheme.COMMENT_TEXT_COLOR,
             open=amazetheme.COMMENT_OPEN_COLOR, done=amazetheme.COMMENT_DONE_COLOR,
             dim_add=amazetheme.COMMENT_DIM_ADD_COLOR)
         self.infoRows = InfoRows(self)
@@ -566,13 +563,13 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     @QtCore.Slot(int, int)
     def clickTile(self, row: int, modifiers: int) -> None:
         """The user's click on tile or row `row`, -1 for none, as Qt's views take it; Ctrl/Cmd, Shift."""
-        self._choose(row, modifiers, by_key=False)
+        self._choose(row, modifiers)
         self.pane.info.refresh()    # a click on the selected tile shows its facts as they are now
 
     @QtCore.Slot(int, int)
     def keyTile(self, row: int, modifiers: int) -> None:
-        """The user's move by key landing on `row`, as Qt's views take it."""
-        self._choose(row, modifiers, by_key=True)
+        """The user's move by key landing on `row`, as Qt's views take it; Shift or no modifier."""
+        self._choose(row, modifiers)
 
     def run_key(self, name: str, extend: bool) -> None:
         """An Amaze hotkey: select all and a side pane here; a move goes to the shown grid or list."""
@@ -599,8 +596,8 @@ class PaneState(qmlviews.SharedState, asks.Asks):
             self.gridSelection.select(QtCore.QItemSelection(self.gridModel.index(0, 0), self.gridModel.index(rows - 1, 0)),
                                       flag.Select | flag.Rows)
 
-    def _choose(self, row: int, modifiers: int, by_key: bool) -> None:
-        """Qt's extended selection: Shift spans from the anchor; Ctrl/Cmd toggles a click, moves a key."""
+    def _choose(self, row: int, modifiers: int) -> None:
+        """Qt's extended selection: Shift spans from the anchor; Ctrl/Cmd toggles."""
         selection = self.gridSelection
         if selection is None or self.gridModel is None:
             return
@@ -612,14 +609,11 @@ class PaneState(qmlviews.SharedState, asks.Asks):
             if not (span or toggle):
                 selection.clearSelection()
             return
-        if span:
+        if span:    # current first, as Qt's views do, so the selection's change finds it current
             anchor = QtCore.QModelIndex(self._grid_anchor)
-            anchor = anchor if anchor.isValid() else index
-            selection.select(QtCore.QItemSelection(anchor, index), flag.SelectCurrent | flag.Rows)
             selection.setCurrentIndex(index, flag.NoUpdate)
-            return
-        if toggle and by_key:
-            selection.setCurrentIndex(index, flag.NoUpdate)
+            selection.select(QtCore.QItemSelection(anchor if anchor.isValid() else index, index),
+                             flag.SelectCurrent | flag.Rows)
             return
         selection.setCurrentIndex(index, (flag.Toggle if toggle else flag.ClearAndSelect) | flag.Rows)
         self._grid_anchor = QtCore.QPersistentModelIndex(index)
@@ -636,10 +630,10 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         """A press on tile or row `row` moved past the drag distance: the drag out of the pane begins."""
         key = self.pane.current_section
         index = self.gridModel.index(row, 0) if self.gridModel is not None and row >= 0 else QtCore.QModelIndex()
-        if self.drag is None or not index.isValid() or not drag_session.drags(self.pane, key):
+        if self.drag is None or self.drag.running or not index.isValid() or not drag_session.drags(self.pane, key):
             return
         if self.gridSelection is not None and not self.gridSelection.isSelected(index):
-            self._choose(row, modifiers, by_key=False)    # as Qt's views select an unselected row at its press
+            self._choose(row, modifiers)    # as Qt's views select an unselected row at its press
         self.drag.begin(self.pane, key, index, index.data(QtCore.Qt.ItemDataRole.DisplayRole) or "",
                         sidebar=SidebarDrop(self.drag.source))
 
@@ -658,7 +652,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
             return []
         index = self.gridModel.index(row, 0) if row >= 0 else QtCore.QModelIndex()
         if not index.isValid() or not self.gridSelection.isSelected(index):
-            self._choose(row, 0, by_key=False)
+            self._choose(row, 0)
         indexes = context.grid_selection()
         current = index if index.isValid() and index in indexes else (indexes[0] if indexes else None)
         self._menu = menus.Menu(context, entries, indexes, current, host=self)
@@ -905,8 +899,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
             open_now = False
         if not open_now:
             window = self._prefs_window = prefs_window.AmazePrefsWindow(self.pane.prefs, pane=self.pane)
-            window.sharedState().applied.connect(self._apply_preferences)    # Apply, and Accept
-            window.closed.connect(self._apply_preferences)    # any close: a library chosen behind it opens
+            window.sharedState().applied.connect(self._apply_preferences)    # Apply, and Accept: once
             window.closed.connect(self._prefs_closed)
             self.destroyed.connect(window.close)    # the window must not outlive the pane it applies to
         window.show()
@@ -921,8 +914,8 @@ class PaneState(qmlviews.SharedState, asks.Asks):
             self.prefsOpen = False
 
     def _apply_preferences(self) -> None:
-        if not shiboken6.isValid(self):    # the pane closed first
-            return
+        if not shiboken6.isValid(self) or not self._prefs_window.sharedState().applied_settings():
+            return    # the pane closed first, or Apply had nothing to apply
         self.pane.apply_preferences()
         self._show_settings()
 

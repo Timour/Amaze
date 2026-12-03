@@ -26,6 +26,15 @@ class _Listing(matx_sources.MatxSource):
         return []
 
 
+def drawn_below(item) -> list:
+    """Every item drawn under `item`, a view's delegates included, which are not its QObject children."""
+    found, left = [], list(item.childItems())
+    while left:
+        found.append(left.pop())
+        left.extend(found[-1].childItems())
+    return found
+
+
 class TheQmlPaneOpensAndCloses(unittest.TestCase):
 
     def test_qm15_qt_deletes_the_pane_and_its_engine_on_the_main_thread(self):
@@ -142,6 +151,66 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                   if "MenuRow" in item.metaObject().className() and item.property("text") != "Octane"}
         self.assertEqual(dict.fromkeys(("Import", "Convert", "Redshift"), text_x.get("Redshift")), text_x,
                          "a glyph row's text, or a submenu row's, does not start where an art row's does")
+
+        try:    # the code field: Houdini's BlockStats, whose package needs hou.ui, read from its file
+            from hutil.qt.editors import syntax  # noqa: F401
+        except AttributeError:
+            import importlib.util
+            import hutil.qt
+            spec = importlib.util.spec_from_file_location(
+                "houdini_syntax", os.path.join(os.path.dirname(hutil.qt.__file__), "editors", "syntax.py"))
+            spec.loader.exec_module(importlib.util.module_from_spec(spec))
+        lines = ["int a = 1;", "", "// " + "a long comment that wraps " * 4, "float b = 2.0;", "return;"]
+        component = QtQml.QQmlComponent(panel.view.engine(), QtCore.QUrl.fromLocalFile(
+            amaze.package_file("ui", "shared", "CodeField.qml")))
+        field = component.createWithInitialProperties({"text": "\n".join(lines), "width": 320, "height": 260})
+        self.assertEqual([], [error.toString() for error in component.errors()], "CodeField did not load")
+        field.setParent(root)
+        field.setParentItem(root)
+        area = next(item for item in field.findChildren(QtQuick.QQuickItem)
+                    if "TextArea" in item.metaObject().className())
+
+        def misplaced() -> list:
+            """The line numbers not beside the first row of their line, in a frame as drawn."""
+            panel.view.grabFramebuffer()    # a frame lays the column of numbers out, as on screen
+            starts = [sum(len(line) + 1 for line in area.property("text").split("\n")[:n])
+                      for n in range(len(area.property("text").split("\n")))]
+            tops = [QtQml.QQmlExpression(QtQml.QQmlEngine.contextForObject(area), area,
+                                         "positionToRectangle(%d).y" % at).evaluate()[0] for at in starts]
+            numbers = {int(item.property("text")): item.mapToItem(area, QtCore.QPointF(0, 0)).y()
+                       for item in drawn_below(area) if str(item.property("text") or "").isdigit()}
+            return [n for n, top in enumerate(tops, 1) if abs(numbers.get(n, -1) - top) > 0.5]
+        found = {"opened": misplaced()}
+        field.setWidth(900)
+        found["widened"] = misplaced()
+        field.setWidth(320)
+        area.setProperty("cursorPosition", 0)
+        QtCore.QMetaObject.invokeMethod(area, "insert", QtCore.Q_ARG(int, 0), QtCore.Q_ARG(str, "// " * 40))
+        found["typed into"] = misplaced()
+        self.assertEqual(dict.fromkeys(found, []), found, "lines whose number is not beside their first row")
+
+        panel.state.globalScale = 1.4    # every tile picture and Amaze icon read at the pixels it covers
+        QtWidgets.QApplication.processEvents()
+        soft = {}
+        panel.view.grabFramebuffer()
+        for item in drawn_below(root):
+            if item.property("sidePixels") is not None:
+                wanted, read = item.property("side") * 1.4, item.property("sidePixels")
+            elif item.property("file") and item.isVisible() and item.width() > 0:
+                wanted, read = item.width() * 1.4, item.property("sourceSize").width()
+            else:
+                continue
+            if abs(wanted - read) > 1:
+                soft[item.property("file") or "tile picture"] = (round(read), round(wanted))
+        self.assertEqual({}, soft, "at UI scale 1.4, {art: (pixels read, pixels on screen)}")
+
+        panel.state.showComments(True)    # the side band, the comment page and text, the cards, an on button
+        panel.view.grabFramebuffer()
+        fixed = {"#1b1b1b", "#cdc8bc", "#393939", "#a3abc5"}    # dark colours that ignore Houdini's theme
+        kept = sorted({(item.metaObject().className().split("_")[0], item.property("color").name())
+                       for item in drawn_below(root) if item.isVisible()
+                       and isinstance(item.property("color"), QtGui.QColor) and item.property("color").name() in fixed})
+        self.assertEqual([], kept, "parts drawn in a fixed colour, not the theme's")
 
     def test_qm19_a_menu_takes_whole_rows_and_its_button_closes_it(self):
         """A menu takes each row once it is complete; a menu button's second press closes its menu."""

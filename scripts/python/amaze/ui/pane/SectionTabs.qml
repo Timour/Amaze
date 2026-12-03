@@ -16,15 +16,6 @@ Item {
     implicitWidth: bar.implicitWidth
     implicitHeight: bar.implicitHeight
 
-    function tabRect(index) {
-        const tab = bar.itemAt(index)
-        if (!tab) {
-            return Qt.rect(0, 0, 0, 0)
-        }
-        const at = tab.mapToItem(root, 0, 0)
-        return Qt.rect(at.x, at.y, tab.width, tab.height)
-    }
-
     TabBar {
         id: bar
         borderColor: "transparent"    // no outline round the bar, as Houdini's ColorEditor sets it

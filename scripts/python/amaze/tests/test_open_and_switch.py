@@ -405,6 +405,21 @@ class OpenTest(_Pane):
         self.assertEqual((other, made["Sage"]), (self.pane.library.models_dir,
                                                  self.pane.prefs.library_user))
         self.assertEqual(1, switch.call_count, "Apply switched more than once")
+        panel = test_support.fixture_qml_pane(self)
+        panel.pane.choose_tab("file")
+        files = panel.pane.file_files_model
+        with mock.patch.object(panel.pane, "apply_preferences", wraps=panel.pane.apply_preferences) as applied, \
+                mock.patch.object(files, "refresh_current_folder", wraps=files.refresh_current_folder) as listed:
+            panel.state.show_prefs()
+            panel.state._prefs_window.close()
+            closed = (applied.call_count, listed.call_count)
+            panel.state.show_prefs()
+            shown = panel.state._prefs_window.sharedState()
+            shown.setPref("step_size", "0")
+            with mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save):    # Apply re-reads it
+                shown.accept()
+        self.assertEqual(((0, 0), 1), (closed, applied.call_count),
+                         "((applies, File listings) at a close with nothing applied, applies at one Accept)")
 
     def test_sw24_panels_on_one_library_share_one_set_of_rows(self):
         mine = model_registry.shared(self.pane.prefs).models

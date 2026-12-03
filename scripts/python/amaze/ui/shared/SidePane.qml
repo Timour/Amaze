@@ -1,11 +1,12 @@
 // A pane beside the grid in a SplitView, whose handle resizes it: its header band over its body.
 import QtQuick
 import QtQuick.Layouts
+import houdini.ui
 
 Rectangle {
     id: root
 
-    property var drawn: ({})    // the pane's figures and colours: its band, ground, colour and dimmed look
+    property var drawn: ({})    // the pane's figures and colours: its band, colour and dimmed look
     property var header: ({})    // the engine's header: name, type, dimmed
     readonly property bool dimmed: root.header.dimmed    // nothing selected: the band is dimmed
     property alias band: band    // the header band: its icon, texts and figures
@@ -21,7 +22,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: implicitHeight
             drawn: root.drawn.band
-            color: root.drawn.ground
+            color: Theme.surfaceLowest    // as Houdini's Node Info window draws its header band
             iconColor: root.dimmed ? root.drawn.dim_icon : root.drawn.color
             iconOpacity: root.dimmed ? root.drawn.dim_icon_opacity : 1
             textOpacity: root.dimmed ? root.drawn.dim_text_opacity : 1
