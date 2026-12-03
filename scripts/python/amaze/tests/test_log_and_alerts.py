@@ -156,6 +156,13 @@ class AlertTest(_Log):
         debug.refuse(debug.Damage("The library's database cannot be read."))
         self.assertEqual(["Drop a material on a network."] * 2, self.shown["status"])
         self.assertEqual(["The library's database cannot be read."], self.shown["dialog"])
+        with debug.held_refusals() as held:    # a step that may still be followed by one that works
+            debug.refuse("The node has no code parameter.", node="box1")
+            debug.refuse(debug.Damage("The disk is full."))
+        self.assertEqual((2, 2), (len(self.shown["status"]), len(self.shown["dialog"])))
+        for reason, data in held:    # the action failed after all: it is said now
+            debug.refuse(reason, **data)
+        self.assertEqual("The node has no code parameter.", self.shown["status"][-1])
 
     def test_lg24_export_copies_the_whole_log_under_a_telling_name_or_says_why(self):
         debug.event("test", "something to export")

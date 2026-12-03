@@ -519,9 +519,26 @@ class Damage(str):
     __slots__ = ()
 
 
+_held = None    # the list `held_refusals` collects into while its block runs, else None
+
+
+@contextmanager
+def held_refusals():
+    """Refusals made in the block are kept, not shown, as (reason, data); damage is still shown."""
+    global _held
+    outer, _held = _held, []
+    try:
+        yield _held
+    finally:
+        _held = outer
+
+
 def refuse(reason: str, /, **data) -> bool:
     """Report that a user action failed, True when shown; repeats and never raises ▸p/refuse-vs-alert"""
     damage = isinstance(reason, Damage)
+    if _held is not None and not damage:
+        _held.append((reason, data))
+        return False
     if _enabled:
         _write({"cat": "refuse", "msg": str(reason),
                 "data": dict(data, damage=damage)})

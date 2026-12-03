@@ -38,22 +38,25 @@ class Loading:
     def _apply_click_rule(self, section, rule, index) -> bool:
         """One selected node gets the tile first; if it cannot use it, a node is created."""
         sel = self._visible_selected_nodes()
+        held = []    # what the selected node refused, said only when nothing else takes the tile
         if rule.click_on_node and len(sel) == 1:
             hint = section_base.drop_handler(section, rule.click_on_node)    # the handlers a rule names resolve on the SECTION
-            if bool(hint(index, sel[0])):
-                return True
+            with debug.held_refusals() as held:
+                if bool(hint(index, sel[0])):
+                    return True
             debug.event("interact", "the selected node did not accept the payload - "
                         "trying the network",
                         handler=rule.click_on_node, node=sel[0].path())
         if rule.click_resolve:
             handler = section_base.drop_handler(section, rule.click_resolve)
-            return bool(handler(index))
-        if rule.on_space:
-            create = section_base.drop_handler(section, rule.on_space)
-            for network in self._view_create_networks():
-                if create(index, network):
-                    return True
-        return False
+            applied = bool(handler(index))
+        else:
+            create = section_base.drop_handler(section, rule.on_space) if rule.on_space else None
+            applied = create is not None and any(
+                create(index, network) for network in self._view_create_networks())
+        for reason, data in () if applied else held:
+            debug.refuse(reason, **data)
+        return applied
 
     def _cannot_load_here(self) -> None:
         ui = getattr(hou, "ui", None)
