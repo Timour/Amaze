@@ -152,7 +152,7 @@ BUTTONS_OVERWRITE_OR_SKIP = ('Overwrite', 'Skip', 'Cancel')
 STOCK_LOP_HELPERS_UNAVAILABLE = "Could not load Houdini's material-assignment helpers — material not imported."
 NETWORK_REFUSED_MATERIAL_LIBRARY = "%s can't take a Material Library, so the material was not imported.\n\n%s"
 MATERIAL_ASSIGN_FAILED = "Imported, but assigning failed: %s"
-NO_MATERIAL_DESTINATION_NETWORK = "No place to create the material — dive into a Material Library or /mat first."
+NO_MATERIAL_DESTINATION_NETWORK = "No place to create the material — dive into a Material Library, /mat or a Material Network first."
 
 IMPORTING_ONLINE_MATERIALS = 'Importing online materials'
 
@@ -197,7 +197,7 @@ PANEL_NOT_OPEN = "Open the %s panel first."
 AMAZE_NOT_IMPORTABLE = "Amaze can't be imported in this session (%s).\n\nCheck that $AMAZE points at the install and that Houdini was restarted after it changed."
 NO_RELEASE_TO_INSTALL = "No release to install — check for updates first."
 INSTALL_LOCATION_UNKNOWN = "Amaze can't tell where it's installed, so it can't replace itself. Check that $AMAZE points at the install."
-UPDATE_ALREADY_RUNNING = "Another Houdini on this computer is installing an Amaze update. Try again once it has finished."
+UPDATE_ALREADY_RUNNING = "Another Houdini on this computer is installing an add-on or an Amaze update. Try again once it has finished."
 UPDATE_OFFER = "%s\n\nRestart Houdini after installing."
 UPDATE_LIBRARY_AVAILABLE = "Amaze v%s is available. The library will be updated to v%s."
 LIBRARY_UPDATE_WARNING = "The library will be updated and won't work with Amaze versions older than %s."
