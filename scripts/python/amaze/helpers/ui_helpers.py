@@ -19,10 +19,10 @@ def open_url(url: str) -> None:
 
 
 def drag_tag_style() -> str:
-    """The drag name tag's look, Houdini's tooltip in the theme now in use; every drag tag takes it."""
-    from hutil.qt.pluto.colors import AppTheme    # Houdini's own theme roles, read when a drag starts
+    """The drag name tag's look: Qt's tooltip colours, which Houdini's theme sets; read at each drag."""
+    palette, role = QtWidgets.QApplication.palette(), QtGui.QPalette.ColorRole
     return ("background-color: %s; color: %s; border-radius: %dpx; padding: %dpx %dpx;" % (
-        AppTheme.tooltipSurface().name(), AppTheme.tooltipFg().name(),
+        palette.color(role.ToolTipBase).name(), palette.color(role.ToolTipText).name(),
         theme.ui_px(4), theme.ui_px(2), theme.ui_px(8)))
 
 

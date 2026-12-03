@@ -841,6 +841,13 @@ class ADragEndedEarlyMakesNothingTest(unittest.TestCase):
             panel.state.dragTile(0, 0)
         view.drag.cancel()
         self.assertEqual(before, watching(), "a drag begun over a running one is still watched after its end")
+        from amaze.helpers import ui_helpers
+        tip = QtGui.QPalette.ColorRole    # Houdini's theme sets its tooltip colours on these two
+        want = [app.palette().color(role).name() for role in (tip.ToolTipBase, tip.ToolTipText)]
+        style = ui_helpers.drag_tag_style()
+        self.assertEqual(["background-color: " + want[0], "color: " + want[1]],
+                         [part.strip() for part in style.split(";")[:2]],
+                         "the drag name tag is not drawn in Qt's tooltip colours")
 
 
 if __name__ == "__main__":
