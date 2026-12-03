@@ -113,8 +113,8 @@ Plus one *view mode*, not a section:
   no `PathRole`, so every location action skips it. The `$HIP` row is
   one more top row of the same model, fixed at row 1 before the
   registered locations (`FolderTreeModel.set_scene_folder`, no record on
-  disk): the scene's folder, shown only while the scene has a file on
-  disk (`actions/files.scene_saved`), browsed and counted by those same rules,
+  disk): the scene's folder, `$HIP` as Houdini gives it, for an unsaved
+  scene too (`actions/files.scene_folder`), browsed and counted by those same rules,
   re-pointed in place by one `hou.hipFile` callback per model set, however
   many panels show it (`actions/files.watch_scene`, on AfterSave, AfterLoad and
   AfterClear, kept and removed with the set in `core/model_registry.py`), which
@@ -202,7 +202,7 @@ can be left undeclared.
 | `handler` | NAME of a method on the section, called as `handler(indexes, current, payload)` |
 | `needs` | what makes the row LIVE — `any` (the default), `one`, `always`, or the name of a fact — and it greys, never hides |
 | `shown` | the fact deciding whether the row EXISTS at all |
-| `children` | a method returning `((label, payload, icon, live[, checked]), ...)`; the icon is a hex colour, painted as a chip at `amazetheme.MENU_CHIP`, a `base.Glyph("palette")` for a Phosphor glyph, a `ui/` icon name, or empty. A renderer's icon is named once, in `core/renderers.py` |
+| `children` | a method returning `((label, payload, icon, live[, checked]), ...)`; the icon is a hex colour, drawn as Houdini's Phosphor square in that colour (`AmazeMenu.rowSymbol`), a `base.Glyph("palette")` for a Phosphor glyph, a `ui/` icon name, or empty. A renderer's icon is named once, in `core/renderers.py` |
 | `count_suffix` | appends ` (N)` on a multi-selection |
 | `checkable` | the fact giving the CURRENT state, making it a tick-box whose handler receives the state the user chose |
 | `glyph` | the row's Phosphor glyph by its name in Houdini's `PhosphorGlyphs` (`upload_simple`): the menu sets it as the row's `symbol` |
@@ -615,8 +615,7 @@ test `sys.platform` or hardcode an OS path convention.
 
 - **File:** `helpers/hostos.py`
 - **API:** `cache_root()` / `log_root()` (per-OS conventional dirs -
-  macOS `~/Library`, Windows `%LOCALAPPDATA%/Amaze`, Linux XDG - with
-  one-time migration from every legacy location by rename) ·
+  macOS `~/Library`, Windows `%LOCALAPPDATA%/Amaze`, Linux XDG) ·
   `open_path(p)` (system file browser) ·
   `bundled_binary(hfs, name)` (.exe-aware `$HFS/bin` lookup) ·
   `is_macos()/is_windows()/is_linux()`
@@ -743,7 +742,7 @@ and an asset model gates the write with `takes_edits`.
 | **Scrolling** | Every view takes the wheel as Houdini's Context Options list takes it: the event's pixels, else its step, at once. The distance is the system's own. | `ui/shared/WheelScroll.qml` |
 | **Info** | A read-only table of facts about the selection (the Info pane, toggled from the toolbar; it and the Comments pane are never open together and share one saved width). WHAT it shows is the context's: `Section.info_subject(index)` for one row and `info_subject_for(indexes)` for several return a `file_info.Subject` - the header, the rows known at once, and at most one `Request` for rows that need a file read (a picture's facts from its header through `OpenImageIO`, or from Houdini's `iinfo` when OpenImageIO has no reader for the file, a geometry file's from `ginfo`, a USD stage's from `pxr`, the largest of a material's textures, the total size of several items). `file_info.Reader` runs that read on a worker thread and the pane puts its rows between the others. When one image file is selected, the pane also shows the picture above the table, whole and centred in an area whose height the drag line under it sets (the user setting `info_preview_height`), never taller than the picture is at the page's width; picture, line and table are one page that scrolls as a whole, the table showing all its rows. `image_preview.Reader` reads the picture from the file at the pane's width in screen pixels on a worker thread, and reads it again when the pane is dragged wider. A button at the right of the header hides the picture and shows it again; the choice is the user setting `info_preview`, and while the picture is hidden the file is not read. `.rat` and `.pic` have no reader in OpenImageIO and get no picture; nor does any selection that is not one image file. A file is read only while the pane is shown: hiding it stops the read. `takes_info` is the selection-free half the toolbar button reads. | `core/file_info.py`, `core/image_preview.py`, `pane/info.py`, `ui/pane/InfoPane.qml` |
 | **Splitter panes** | Houdini's SplitView: sidebar \| grid \| side pane, with exactly ONE flexible pane, the grid. The sidebar keeps the width last dragged to (`sidebar_width`), never wider than frame G01. The Info and Comments panes are each a `SidePane` (a header band over its body), shown one at a time in the same place, so they share one width (`notes_panel_width`), never under `amazetheme.SIDE_PANE_MIN_WIDTH`. | `ui/pane/Pane.qml`, `ui/shared/SidePane.qml` |
-| **Prefs** | Settings, one shared instance injected into every model. `settings.json` is stored where the OS keeps preferences (`~/Library/Preferences/Amaze` on macOS, `%APPDATA%/Amaze` on Windows, `$XDG_CONFIG_HOME/Amaze` on Linux) — never in the install — and holds bootstrap, this machine's view state and last-known copies; the SHARED settings are the library's own, in `DataBase.json` ▸ `settings` (`core/library_settings.py`), read at load and written on save. Split in two 2026-08-09: `prefs.py` defines what a setting IS (64 property pairs plus the location, favourite and section-filter accessors), and `prefs/persistence.py` reads and writes it on disk — save, load, the field-wise merge between two panes of one session, the migration out of older installs, and the portable path encoding. `_Persistence` is mixed into `Prefs`, so every call site still calls `prefs.save()` and the document's shape is untouched. | `prefs/prefs.py` → `Prefs`, from `settings.json` |
+| **Prefs** | Settings, one shared instance injected into every model. `settings.json` is stored where the OS keeps preferences (`~/Library/Preferences/Amaze` on macOS, `%APPDATA%/Amaze` on Windows, `$XDG_CONFIG_HOME/Amaze` on Linux) — never in the install — and holds bootstrap, this machine's view state and last-known copies; the SHARED settings are the library's own, in `DataBase.json` ▸ `settings` (`core/library_settings.py`), read at load and written on save. Split in two 2026-08-09: `prefs.py` defines what a setting IS (64 property pairs plus the location, favourite and section-filter accessors), and `prefs/persistence.py` reads and writes it on disk — save, load, the field-wise merge between two panes of one session, and the portable path encoding. `_Persistence` is mixed into `Prefs`, so every call site still calls `prefs.save()` and the document's shape is untouched. | `prefs/prefs.py` → `Prefs`, from `settings.json` |
 | **Database** | One of the six JSON documents of keyed sections, read and written through the guard (§4c). | `core/guard.py`, `core/documents.py`, `core/library_db.py` |
 
 ### The stamp every library carries
@@ -797,9 +796,9 @@ is already bound under a prim, rebinding it, naming an assign after the
 geometry it applies to, and removing a material nothing references any
 more. No Qt, no pane — it
 reports reasons rather than showing dialogs, so it is testable
-headlessly (`tests/test_drop_into_scene.py`). No drag uses it since
-Houdini's own viewport drop assigns; it is kept, with
-`DropPlacement._assign_dropped`, for the coming right-click Swap Material.
+headlessly (`tests/test_drop_into_scene.py`). A material dropped on a prim
+and the right-click Swap Material both go through it
+(`DropPlacement._assign_dropped`).
 
 One SELF-MANAGED gesture for every section: a viewport never sees Qt's drag
 loop, because Houdini repaints its viewports only from its own main loop and a
@@ -853,7 +852,7 @@ A node dragged the other way, from a network editor onto the pane, is read by `p
 (the node paths a drag carries) and saved as Houdini's right-click Save to Amaze saves it, after the
 drop has returned; the pane's view calls it.
 Rules: an item is placed where it is dropped; nothing is created before release; a material
-dropped on a prim stays imported when its menu is dismissed (one undo takes it out); SOP and LOP
+dropped on a prim is imported only by the row picked in its menu, and a dismissed menu imports nothing; SOP and LOP
 contexts never reference each other; a release where nothing takes the row is a miss (red X).
 
 ## Storage format

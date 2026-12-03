@@ -69,7 +69,7 @@ class AssetLibrary(grid_engine.GridEngine,
     NOTES_SECTION = "" # this model's notes-store key prefix; every subclass names its own
 
     IdRole = QtCore.Qt.ItemDataRole.UserRole  # 256. Roles are class attributes, never set in __init__, where they shadow a subclass's
-    CategoryRole = QtCore.Qt.ItemDataRole.UserRole + 1  # 257 - 257-260 are what MultiFilterProxyModel switches on BY NUMBER
+    CategoryRole = QtCore.Qt.ItemDataRole.UserRole + 1  # 257 - MultiFilterProxyModel filters on 257-260 by these names
     FavoriteRole = QtCore.Qt.ItemDataRole.UserRole + 2  # 258
     RendererRole = QtCore.Qt.ItemDataRole.UserRole + 3  # 259
     TagRole = QtCore.Qt.ItemDataRole.UserRole + 4  # 260
