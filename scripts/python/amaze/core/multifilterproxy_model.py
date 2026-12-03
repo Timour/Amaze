@@ -2,7 +2,7 @@
 
 from PySide6 import QtCore
 
-from amaze.core import grid_proxy
+from amaze.core import grid_proxy, library
 
 
 def folded(value):
@@ -83,13 +83,16 @@ class MultiFilterProxyModel(grid_proxy.GridProxyModel):
         index = self.sourceModel().index(source_row, 0, source_parent)
         if 0 in filters and not self._name_matches(folded[0], index):    # cheapest data() first, the favourite's store read last ▸r/filter-role-numbers
             return False
-        if 257 in filters and not any(
-                folded[257] == str(elem).strip().lower()
-                for elem in index.data(257)):
+        roles = library.AssetLibrary    # the role numbers every grid model reads from there
+        category, tag = roles.CategoryRole, roles.TagRole
+        kind, favourite = roles.RendererRole, roles.FavoriteRole
+        if category in filters and not any(
+                folded[category] == str(elem).strip().lower()
+                for elem in index.data(category)):
             return False
-        if 260 in filters and not any(
-                folded[260] in str(elem).lower() for elem in index.data(260)):
+        if tag in filters and not any(
+                folded[tag] in str(elem).lower() for elem in index.data(tag)):
             return False
-        if 259 in filters and not kind_matches(folded[259], index.data(259)):
+        if kind in filters and not kind_matches(folded[kind], index.data(kind)):
             return False
-        return 258 not in filters or filters[258] == index.data(258)
+        return favourite not in filters or filters[favourite] == index.data(favourite)

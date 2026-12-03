@@ -103,6 +103,22 @@ class ModelContractTest(_Models):
             self.assertEqual([files.rowCount()] * 3, [len(getattr(files, name))
                                                       for name in files.GRID_ROWS], what)
 
+        from amaze.core import captures    # a Latin-1 name, as os.listdir gives it on Linux
+        odd = "caf\udce9.png"
+        del resets[:]
+        files._show([(self.prefs.dir, odd, os.stat(self.prefs.dir)), found[1]])
+        self.assertEqual((["open", "closed"], 2), (resets, files.rowCount()),
+                         "a folder with a name that is not UTF-8 did not list")
+        full = next(files._full_path(row) for row, (_folder, name) in enumerate(files._files)
+                    if name == odd)
+        captures.file_path(self.prefs, full)
+        cache = texture_library.ThumbnailCache(64)
+        self.addCleanup(cache.forget, [cache._key(full)])
+        cache._manifest[cache._key(full)], cache._dirty = {"failed": True}, True
+        cache.save()
+        self.assertIn(cache._key(full), texture_library.ThumbnailCache(64)._load_manifest(),
+                      "the manifest did not keep the entry of a name that is not UTF-8")
+
     def test_qm12_no_view_uses_an_index_from_a_model_since_reset_or_replaced(self):
         proxy = category.CategoriesSidebarProxy()
         proxy.setSourceModel(self.sidebar)

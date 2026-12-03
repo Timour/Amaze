@@ -72,9 +72,6 @@ def _is_rat(name: str) -> bool:
     return name.lower().endswith(RAT_EXTENSION)
 
 
-THUMBNAIL_CACHES = ("texture_thumbnails_", "geo_thumbnails_")    # the File grid's cache folders
-
-
 def _cached_picture(cache_dir: str, path: str) -> str:
     """Where a thumbnail cache keeps the picture of the file at `path`: the cache's own naming."""
     return os.path.join(cache_dir, texture_library.ThumbnailCache._cache_filename(path))
@@ -87,7 +84,7 @@ def _change_thumbnail_caches(change) -> int:
         names = sorted(os.listdir(root), key=str.lower)
     except OSError:
         return 0
-    for name in (name for name in names if name.startswith(THUMBNAIL_CACHES)):
+    for name in (name for name in names if name.startswith(texture_library.THUMBNAIL_CACHES)):
         cache_dir = os.path.join(root, name)
         live = texture_library.live_caches(cache_dir)
         for cache in live:
@@ -158,7 +155,7 @@ def move_thumbnails(preferences, pairs) -> int:
                     continue    # no picture to move: the entry is dropped, and the file is rendered again
             manifest[new] = entry
             moved += 1
-        geo = os.path.basename(cache_dir).startswith(THUMBNAIL_CACHES[1])
+        geo = os.path.basename(cache_dir).startswith(texture_library.THUMBNAIL_CACHES[1])
 
         def after(cache):
             cache.moved(moves)
@@ -311,7 +308,7 @@ class FileFiles(grid_engine.GridEngine,
         key = (size, mode, bg, hostos.cache_generation())
         if self._geo_cache is None or self._geo_cache_key != key:
             self._geo_cache = texture_library.ThumbnailCache(
-                size, prefix="%s%s_%s" % (THUMBNAIL_CACHES[1], mode, bg),
+                size, prefix="%s%s_%s" % (texture_library.THUMBNAIL_CACHES[1], mode, bg),
                 failure_tag=GEO_FAILURE_TAG)
             self._geo_cache_key = key
         return self._geo_cache

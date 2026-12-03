@@ -45,6 +45,9 @@ def live_caches(cache_dir: str) -> list:
             if hostos.comparable_path(cache.cache_dir) == wanted]
 
 
+THUMBNAIL_CACHES = ("texture_thumbnails_", "geo_thumbnails_")    # the File grid's cache folders
+
+
 def _cache_dir_for(size: int, prefix: str = "texture_thumbnails") -> str:
     # a machine-local cache, one directory per prefix and render size
     return os.path.join(hostos.cache_root(), f"{prefix}_{size}")
@@ -142,7 +145,8 @@ class ThumbnailCache:
 
     @staticmethod
     def _cache_filename(full_path: str) -> str:
-        return hashlib.sha1(full_path.encode("utf-8")).hexdigest() + ".png"
+        """The picture's name: a sha1 of the path's bytes, a name that is not UTF-8 included."""
+        return hashlib.sha1(full_path.encode("utf-8", "surrogateescape")).hexdigest() + ".png"
 
     @staticmethod
     def _key(full_path: str) -> str:
@@ -322,7 +326,7 @@ class ThumbnailCache:
         parent = os.path.dirname(self.cache_dir)
         try:
             for name in os.listdir(parent):
-                if name.startswith(("texture_thumbnails_", "geo_thumbnails_")):
+                if name.startswith(THUMBNAIL_CACHES):
                     shutil.rmtree(os.path.join(parent, name), ignore_errors=True)
         except OSError:
             pass

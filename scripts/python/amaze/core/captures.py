@@ -25,7 +25,7 @@ def file_key(preferences, path: str) -> str:
 
 def file_path(preferences, key: str) -> str:
     """`<library>/files/<sha1 of the key>.png` for a File row's key."""
-    digest = hashlib.sha1(str(key).encode("utf-8")).hexdigest()
+    digest = hashlib.sha1(str(key).encode("utf-8", "surrogateescape")).hexdigest()    # any file name
     return os.path.join(folder(preferences), digest + ".png")
 
 
