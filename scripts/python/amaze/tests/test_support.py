@@ -588,6 +588,13 @@ def write_section(path: str, section: str, data: dict) -> None:
     change.commit()
 
 
+def listed(files):
+    """`files`, a Files list, once the worker has listed the folder it shows; raises if it never does."""
+    if not pump_until(lambda: not files.reading()):
+        raise AssertionError("%s was never listed" % files.browsing())
+    return files
+
+
 def file_row(files, path: str) -> int:
     """The row of a Files list that is the file at `path`; -1 when it is not listed."""
     wanted = [hostos.canonical_path_key(path)]

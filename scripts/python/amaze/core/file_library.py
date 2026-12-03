@@ -242,6 +242,30 @@ class FileFolders(folders.FolderTreeModel):
         """Nothing to update: every file key uses a location id, which a relocate does not change."""
 
 
+def list_folder(folder: str, stopped=lambda: False):
+    """([(folder, name, stat)] of `folder`'s visible files by name, why unread or ""); None if stopped."""
+    if not os.path.isdir(folder):
+        return [], "not there"
+    try:
+        with os.scandir(folder) as listing:
+            entries = sorted(listing, key=lambda entry: entry.name.lower())
+    except OSError as exc:    # present but unreadable
+        return [], str(exc)
+    found = []
+    for entry in entries:
+        if stopped():
+            return None
+        if entry.name.startswith("."):
+            continue
+        try:
+            st = entry.stat()    # from the listing on Windows, where os.stat opens the file; follows a link as os.stat does
+        except (OSError, ValueError):
+            continue
+        if stat.S_ISREG(st.st_mode):    # `os.path.isfile`, keeping the stat it made
+            found.append((folder, entry.name, st))
+    return found, ""
+
+
 class FileFiles(grid_engine.GridEngine,
                QtCore.QAbstractTableModel):
     """All files in the selected folder, each handled by kind."""
@@ -271,6 +295,8 @@ class FileFiles(grid_engine.GridEngine,
         super().__init__(parent)    # its pane's own list, deleted with the pane ▸p/one-model-set
         self.preferences = preferences
         self._folder = ""
+        self._asked = 0    # the number of the last listing asked for: an older one's answer is dropped
+        self._reading = False    # the folder shown is being listed
         self._files: list = []          # (folder, filename) pairs
         self._kinds: list = []          # KIND_* per row, same order
         self._file_key_cache: dict = {}  # full path -> its store key, filled per row per load, so paint skips the lookup
@@ -334,49 +360,46 @@ class FileFiles(grid_engine.GridEngine,
             self._repaint_rows(0, self.rowCount() - 1, [self.OpenSceneRole])
 
     def set_folder(self, path: str) -> None:
-        self._folder = path
-        self._load([path] if path else [])
+        """Show `path`: another folder's tiles go at once, its own come when a worker has listed it."""
+        if path != self._folder:
+            self._folder = path
+            self._show([])
+        self._list()
 
     def browsing(self) -> str:
         """The folder this model lists, "" before one is chosen."""
         return self._folder
 
+    def reading(self) -> bool:
+        """Whether the folder shown is still being listed."""
+        return self._reading
+
     def refresh_current_folder(self) -> None:
-        """Re-runs the current selection - cheap when nothing changed, every item is still a cache hit."""
+        """Lists the folder shown again; its tiles stay until the new list is here."""
         if self._folder:
-            self.set_folder(self._folder)
+            self._list()
 
-    def _scan(self, folder: str) -> list:
-        """(folder, name, stat) per visible file directly in `folder`, by name."""
-        results = []
-        if not folder or not os.path.isdir(folder):
-            if folder:  # an unreachable folder is recorded, so the empty state can say it is offline
-                self._unreadable_folders.add(folder)
-                debug.event("file", "a registered folder could not be "
-                            "read", folder=folder, reason="not there")
-            return results
-        self._unreadable_folders.discard(folder)
-        try:
-            with os.scandir(folder) as listing:
-                entries = sorted(listing, key=lambda entry: entry.name.lower())
-        except OSError as exc:  # present but unreadable: recorded like an unreachable folder
+    def _list(self) -> None:
+        """A worker lists the folder shown; only the answer to the last listing asked for is taken."""
+        self._asked += 1
+        self._reading = bool(self._folder)
+        if self._folder:
+            folders.reads.start((self._folder, self._asked, list_folder), self._on_listed)
+
+    def _on_listed(self, folder: str, asked: int, result) -> None:
+        if asked != self._asked:
+            return    # another folder, or this one again, was asked for since
+        self._reading = False
+        found, why = result
+        if why:    # recorded, so the empty state can say the folder is offline
             self._unreadable_folders.add(folder)
-            debug.event("file", "a registered folder could not be "
-                        "read", folder=folder, error=str(exc))
-            return []
-        for entry in entries:
-            if entry.name.startswith("."):
-                continue
-            try:
-                st = entry.stat()    # from the listing on Windows, where os.stat opens the file; follows a link as os.stat does
-            except (OSError, ValueError):
-                continue
-            if stat.S_ISREG(st.st_mode):    # `os.path.isfile`, keeping the stat it made
-                results.append((folder, entry.name, st))
-        return results
+            debug.event("file", "a registered folder could not be read", folder=folder, reason=why)
+        else:
+            self._unreadable_folders.discard(folder)
+        self._show(found)
 
-    def _load(self, folder_list: list) -> None:
-        """One scan: images convert in the background, geometry renders blocking, other kinds cost nothing."""
+    def _show(self, found: list) -> None:
+        """The rows of the files found: images convert in the background, geometry renders blocking."""
         self.cancel_conversions("folder switch")
         image_cache = self._get_image_cache()
         geo_cache = self.geo_cache()
@@ -393,12 +416,11 @@ class FileFiles(grid_engine.GridEngine,
         geo_misses = []
 
         entries = []
-        known: dict = {}    # canonical path -> the one stat this load makes of it
-        for folder in folder_list:
-            for dirpath, name, st in self._scan(folder):
-                full = hostos.canonical_path_key(os.path.join(dirpath, name))
-                known[full] = st
-                entries.append((dirpath, name, kind_for(name), full))
+        known: dict = {}    # canonical path -> the one stat the listing made of it
+        for dirpath, name, st in found:
+            full = hostos.canonical_path_key(os.path.join(dirpath, name))
+            known[full] = st
+            entries.append((dirpath, name, kind_for(name), full))
         stat_of = _stat_once(known)
 
         image_dirs: dict = {}  # ONE reconcile pass per manifest for every directory at once

@@ -609,6 +609,7 @@ class PicturesTest(_Library):
             key.encode()).hexdigest() + ".png")), hostos.comparable_path(taken))
         grid = file_library.FileFiles(self.prefs)
         grid.set_folder(shots)
+        test_support.listed(grid)
         self.assertEqual(taken, grid.capture_path(test_support.file_row(grid, scene)), "the tile reads another")
         elsewhere = test_support.scratch_dir("amaze_shots_")    # the same folder on another computer
         self.addCleanup(shutil.rmtree, elsewhere, True)

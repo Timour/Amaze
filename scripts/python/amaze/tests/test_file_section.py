@@ -3,6 +3,7 @@
 import os
 import shutil
 import sys
+import threading
 import time
 import types
 import unittest
@@ -162,7 +163,21 @@ class LocationsTest(_Folders):
 
     def test_fi20_a_location_lists_its_own_files_but_hidden_ones_by_their_kind(self):
         grid = file_library.FileFiles(self.prefs)
-        grid.set_folder(self.a)
+        read_on_main, shown, scandir = [], [], os.scandir
+
+        def noted(path):
+            if path in (self.a, self.b):
+                read_on_main.append(threading.current_thread() is threading.main_thread())
+            return scandir(path)
+        grid.modelReset.connect(lambda: shown.append(
+            [grid.index(row, 0).data() for row in range(grid.rowCount())]))
+        with mock.patch.object(os, "scandir", noted):
+            grid.set_folder(self.b)
+            grid.set_folder(self.a)    # the first is left before its files are listed
+            self.assertTrue(test_support.pump_until(
+                lambda: grid.rowCount() == 4 and len(read_on_main) == 2, 5.0), "never listed")
+        self.assertEqual([False, False], read_on_main, "a folder read on Houdini's main thread")
+        self.assertNotIn(["plate.exr"], shown, "the files of a folder that was left were shown")
         listed = {grid.index(row, 0).data(): grid.index(row, 0).data(grid.KindRole)
                   for row in range(grid.rowCount())}
         self.assertEqual({"cube.bgeo": locations.KIND_GEO, "notes.txt": locations.KIND_OTHER,

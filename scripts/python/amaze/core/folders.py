@@ -34,15 +34,15 @@ def scan_folder(path: str, matches, stopped=lambda: False):
     return count + len(subfolders), name_order(subfolders), True    # a folder of 5 folders reads (5)
 
 
-class _CountWorker(QtCore.QThread):
+class _FolderWorker(QtCore.QThread):
     """Reads ONE folder off the GUI thread."""
 
-    counted = QtCore.Signal(object, object, object)    # (path, token, (count, subfolders, opened))
+    done = QtCore.Signal(object, object, object)    # (path, token, what `read` returned)
 
-    def __init__(self, path, token, matches) -> None:
+    def __init__(self, path, token, read) -> None:
         super().__init__()
         self.path, self.token = path, token
-        self._matches = matches
+        self._read = read    # `read(path, stopped=...)`: None when stopped, else the result
         self._canceled = False    # the stop flag workers.stop() sets, the name every engine's worker uses
 
     def cancel(self) -> None:
@@ -53,26 +53,26 @@ class _CountWorker(QtCore.QThread):
 
     def run(self) -> None:
         try:
-            result = scan_folder(self.path, self._matches, self._stopped)
+            result = self._read(self.path, stopped=self._stopped)
         except Exception as exc:                          # noqa: BLE001 - logged; the worker still ends
-            debug.event("folders", "count failed", folder=self.path,
+            debug.event("folders", "folder read failed", folder=self.path,
                         error=str(exc))
             return
         if result is not None:
-            self.counted.emit(self.path, self.token, result)
+            self.done.emit(self.path, self.token, result)
 
 
-class _CountEngine(QtCore.QObject):
-    """Runs every folder count in the process; stops them on quit. ▸r/model-contracts"""
+class _FolderReads(QtCore.QObject):
+    """Runs every folder count and listing in the process; stops them on quit. ▸r/model-contracts"""
 
     def __init__(self) -> None:
         super().__init__()
         self._threads = []    # a running QThread must keep a reference until it ends ▸r/model-contracts
 
-    def start(self, job, on_counted, ended) -> None:
-        """One worker over one folder: `on_counted(path, token, result)`, then `ended(worker)`."""
-        worker = _CountWorker(*job)
-        worker.counted.connect(on_counted)
+    def start(self, job, on_done, ended=None) -> None:
+        """One worker over one folder: `on_done(path, token, result)`, then `ended(worker)`."""
+        worker = _FolderWorker(*job)
+        worker.done.connect(on_done)
         worker.finished.connect(    # bound here, never sender(): ordering is per sender ▸r/model-contracts
             functools.partial(self._finished, worker, ended))
         self._threads.append(worker)
@@ -81,10 +81,11 @@ class _CountEngine(QtCore.QObject):
     def _finished(self, worker, ended) -> None:
         self._threads = [t for t in self._threads
                          if t is not worker and not workers.gone(t)]
-        ended(worker)
+        if ended is not None:
+            ended(worker)
 
     def shutdown(self) -> None:
-        """Stop every walk, THEN wait for each; safe twice and with nothing running."""
+        """Stop every read, THEN wait for each; safe twice and with nothing running."""
         workers.stop(self._threads, "folders")
         self._threads = []
 
@@ -383,7 +384,8 @@ class FolderTreeModel(sidebar_model.SidebarModel):
             token = self._tokens.get(path, 0)
             self._walking[path] = token
             self._live += 1
-            counter.start((path, token, self.matches), self._on_counted, self._walk_ended)
+            reads.start((path, token, functools.partial(scan_folder, matches=self.matches)),
+                        self._on_counted, self._walk_ended)
 
     def _on_counted(self, path, token, result) -> None:
         """A count arrived: kept when still current, requested again when not."""
@@ -662,4 +664,4 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         self.dataChanged.emit(index, index)
 
 
-counter = workers.install(__name__, _CountEngine, QtCore.QCoreApplication.instance())
+reads = workers.install(__name__, _FolderReads, QtCore.QCoreApplication.instance())

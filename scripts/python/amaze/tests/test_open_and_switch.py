@@ -250,6 +250,7 @@ class TwoPanelsTest(_Pane):
         for pane in (self.pane, self.beside):
             pane.choose_tab("file")
             pane.sections["file"].select_sidebar_key(folder)
+            test_support.listed(pane.file_files_model)
         return folder
 
     def test_sw05_a_switch_in_one_panel_switches_every_panel_on_that_library(self):

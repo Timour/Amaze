@@ -493,6 +493,7 @@ class ImportIsTheDoubleClickTest(unittest.TestCase):
         plate.set_data("plate", "", "", False, "Cop")
         pane.cop_model.add_saved(plate)
         pane.file_files_model.set_folder(pane.prefs.file_folders[0])    # the fixture's files
+        test_support.listed(pane.file_files_model)
         shown, imports, told = {}, [], []
         self.addCleanup(lambda: [test_support.drop_node(network) for network in shown.values()])
 

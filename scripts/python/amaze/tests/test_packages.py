@@ -441,6 +441,7 @@ class InThePaneTest(unittest.TestCase):
                          sorted(e["id"] for e in self.packed(materials.export_category_to, None)))
         files = self.pane.file_files_model
         files.set_folder(self.pane.prefs.file_folders[0])
+        test_support.listed(files)
         rows = [files.index(row, 0) for row in range(min(2, files.rowCount()))]
         entries = self.packed(self.pane.sections["file"].export_package_to, rows)
         wanted = []
