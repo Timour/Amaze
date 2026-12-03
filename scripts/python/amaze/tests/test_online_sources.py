@@ -441,7 +441,8 @@ class InThePaneTest(unittest.TestCase):
         self.addCleanup(sources.remove, source)
         self.model, self.said, self.rendered = self.pane.material_model, [], []
         ui = types.SimpleNamespace(displayMessage=lambda text, details="", **how: self.said.append(
-            (text, details)), setStatusMessage=lambda *a, **k: None, paneTabs=lambda: ())    # no editor
+            (text, details)), setStatusMessage=lambda *a, **k: None,
+            paneTabs=lambda: (test_support.network_editor(hou.node("/mat")),))    # the editor shows /mat
         for patcher in (mock.patch.object(hou, "ui", ui, create=True), mock.patch.object(
                 thumbs.ThumbNailRenderer, "render_assets", lambda prefs, made: self.rendered.extend(
                     str(each.mat_id) for each in made))):
@@ -566,8 +567,8 @@ def where_made(test, command) -> tuple:
     for made in (network, geometry):
         test.addCleanup(test_support.drop_node, made)
     seen = {}
-    for shown in (network, geometry, hou.node("/obj"), hou.node("/out")):
-        editor = types.SimpleNamespace(pwd=lambda shown=shown: shown)
+    for shown in (network, geometry, hou.node("/obj"), hou.node("/out"), None):    # None: no editor at all
+        editor = types.SimpleNamespace(pwd=lambda shown=shown: shown) if shown is not None else None
         before, test.said[:] = {node.path() for node in hou.node("/").allSubChildren()}, []
         with mock.patch.object(nodes.NodeHandler, "get_active_network_editor", lambda handler, editor=editor: editor):
             command()
@@ -575,11 +576,11 @@ def where_made(test, command) -> tuple:
         tops = [path for path in made if path.rsplit("/", 1)[0] not in made]
         for path in tops:
             test.addCleanup(test_support.drop_node, hou.node(path))
-        seen[shown.path()] = (sorted({path.rsplit("/", 1)[0] for path in tops}),
-                              [text for text, _details in test.said])
+        seen[shown.path() if shown is not None else "no editor"] = (
+            sorted({path.rsplit("/", 1)[0] for path in tops}), [text for text, _details in test.said])
     refusal = ([], [messages.NO_MATERIAL_DESTINATION_NETWORK])
     return ({network.path(): ([network.path()], []), geometry.path(): refusal, "/obj": refusal,
-             "/out": refusal}, seen)
+             "/out": refusal, "no editor": refusal}, seen)
 
 if __name__ == "__main__":
     unittest.main()

@@ -815,9 +815,8 @@ class NodeHandler:
         return editor.pwd()
 
     def material_network(self):
-        """Where a material is made: the shown network `material_destination` takes, or None."""
-        shown = self.get_current_network_node()
-        return hou.node("/mat") if shown is None else material_destination(shown)    # no editor: hython
+        """Where a material is made: the shown network `material_destination` takes; None with no editor."""
+        return material_destination(self.get_current_network_node())
 
     @property
     def builder_node(self) -> hou.Node:

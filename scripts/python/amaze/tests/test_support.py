@@ -453,6 +453,13 @@ def hip_in_scratch(scope) -> str:
     return folder
 
 
+def network_editor(network):
+    """A stand-in network editor pane tab showing `network`, for a stand-in `hou.ui.paneTabs`."""
+    import hou
+    return types.SimpleNamespace(type=lambda: hou.paneTabType.NetworkEditor, isCurrentTab=lambda: True,
+                                 pwd=lambda: network)
+
+
 def drop_node(node) -> None:
     """Destroy `node` off the undo stack; one the test already destroyed is fine."""
     import hou

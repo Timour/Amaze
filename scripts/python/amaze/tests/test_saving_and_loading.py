@@ -559,6 +559,14 @@ class SavingTest(unittest.TestCase):
         self.assertEqual({where: (messages.NO_MATERIAL_DESTINATION_NETWORK, True)
                           for where in (geometry.path(), "/obj", "/out")}, refused,
                          "outside a material network an import made something or said another thing")
+        with self.subTest("no network editor at all"):
+            before = scene()
+            with mock.patch.object(nodes.NodeHandler, "get_active_network_editor", lambda handler: None):
+                ok, reason, created = material_actions.import_asset_to_scene(self.model, self.model.index(row, 0))
+            for made in created:
+                self.addCleanup(test_support.drop_node, made)
+            self.assertEqual((False, messages.NO_MATERIAL_DESTINATION_NETWORK, True),
+                             (ok, str(reason), before == scene()), "with no editor an import was made")
 
     def test_sl26_a_picture_that_fails_to_render_costs_only_the_picture(self):
         self.prefs.render_on_import = 1
