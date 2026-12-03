@@ -23,7 +23,7 @@ import hou  # noqa: E402
 from amaze import messages  # noqa: E402
 from amaze.core import (debug, matx_import, matx_library, matx_sources,  # noqa: E402
                         matx_translate, notes, packages)
-from amaze.render import thumbs  # noqa: E402
+from amaze.render import nodes, thumbs  # noqa: E402
 from amaze.sections import online  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
 
@@ -393,6 +393,16 @@ class OnlineSourceTest(unittest.TestCase):
         hou.undos.performRedo()
         self.assertEqual((scene, built), (undone, sorted(node.path() for node in hou.node("/").allSubChildren())),
                          "one undo, or its redo, did not take back or bring back the whole import")
+        with self.subTest("only in a material network the editor shows"):
+            pane, self.said = test_support.fixture_pane(self), []
+            sources, measuring = pane.matx_online_model.sources, _Measured()
+            sources.append(measuring)
+            self.addCleanup(sources.remove, measuring)
+            ui = types.SimpleNamespace(displayMessage=lambda text, details="", **how: self.said.append(
+                (text, details)), setStatusMessage=lambda *a, **k: None)
+            with mock.patch.object(hou, "ui", ui, create=True):
+                self.assertEqual(*where_made(self, lambda: pane.online_import.import_records_to_scene(
+                    [measured("ok", "Red stone")])))
 
 
 class _Measured(matx_sources.MatxSource):
@@ -431,7 +441,7 @@ class InThePaneTest(unittest.TestCase):
         self.addCleanup(sources.remove, source)
         self.model, self.said, self.rendered = self.pane.material_model, [], []
         ui = types.SimpleNamespace(displayMessage=lambda text, details="", **how: self.said.append(
-            (text, details)), setStatusMessage=lambda *a, **k: None)
+            (text, details)), setStatusMessage=lambda *a, **k: None, paneTabs=lambda: ())    # no editor
         for patcher in (mock.patch.object(hou, "ui", ui, create=True), mock.patch.object(
                 thumbs.ThumbNailRenderer, "render_assets", lambda prefs, made: self.rendered.extend(
                     str(each.mat_id) for each in made))):
@@ -544,6 +554,32 @@ class InThePaneTest(unittest.TestCase):
         self.assertEqual(("Amaze Generate Material",), hou.undos.undoLabels()[:len(
             hou.undos.undoLabels()) - len(undos)])
         self.assertEqual(library, test_support.library_state(self.pane.prefs.dir))
+        with self.subTest("only in a material network the editor shows"):
+            self.assertEqual(*where_made(self, self.pane.loading.generate_random_material))
+
+
+def where_made(test, command) -> tuple:
+    """`command` with the editor on each kind of network: (expected, seen) places and messages."""
+    with hou.undos.disabler():
+        network = hou.node("/obj").createNode("matnet", "on_network")
+        geometry = hou.node("/obj").createNode("geo", "on_geometry")
+    for made in (network, geometry):
+        test.addCleanup(test_support.drop_node, made)
+    seen = {}
+    for shown in (network, geometry, hou.node("/obj"), hou.node("/out")):
+        editor = types.SimpleNamespace(pwd=lambda shown=shown: shown)
+        before, test.said[:] = {node.path() for node in hou.node("/").allSubChildren()}, []
+        with mock.patch.object(nodes.NodeHandler, "get_active_network_editor", lambda handler, editor=editor: editor):
+            command()
+        made = {node.path() for node in hou.node("/").allSubChildren()} - before
+        tops = [path for path in made if path.rsplit("/", 1)[0] not in made]
+        for path in tops:
+            test.addCleanup(test_support.drop_node, hou.node(path))
+        seen[shown.path()] = (sorted({path.rsplit("/", 1)[0] for path in tops}),
+                              [text for text, _details in test.said])
+    refusal = ([], [messages.NO_MATERIAL_DESTINATION_NETWORK])
+    return ({network.path(): ([network.path()], []), geometry.path(): refusal, "/obj": refusal,
+             "/out": refusal}, seen)
 
 if __name__ == "__main__":
     unittest.main()

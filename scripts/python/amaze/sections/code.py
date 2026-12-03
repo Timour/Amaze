@@ -42,7 +42,7 @@ class CodeSection(base.AssetSection):
         "vex": {"Sop": "attribwrangle", "Lop": "attribwrangle",
                 "Cop": "wrangle"},
         "opencl": {"Sop": "opencl", "Cop": "opencl"},
-        "python": {"Sop": "python", "Lop": "pythonscript"},    # Top waits on `script` in find_code_parm
+        "python": {"Sop": "python", "Lop": "pythonscript", "Top": "pythonscript"},
     }
 
     def _code_asset(self, index) -> tuple:

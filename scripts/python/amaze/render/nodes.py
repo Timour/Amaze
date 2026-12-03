@@ -565,19 +565,18 @@ def register_in_materiallibrary(library, builder) -> bool:
     return True
 
 
-def karma_destination(prefs):
-    """The Material Library the editor is in, else the Material Network it is in, else /mat; or None."""
-    handler = NodeHandler(prefs)
+def material_destination(network):
+    """`network` when a material can be made in it: a Material Library, /mat, a Material Network."""
+    if network is None:
+        return None
+    if is_material_library(network):
+        return network
     try:
-        world = handler._network_context()
-    except AttributeError:
-        world = "mat"      # no UI (headless): /mat is always valid
-    if world == "lop":
-        if handler._set_lop_import_path():
-            return None
-    else:
-        handler._import_path = handler.open_material_network() or hou.node("/mat")
-    return handler._import_path
+        if network.isMaterialManager() and network.type().category() != hou.lopNodeTypeCategory():
+            return network    # /mat and every Material Network; not a VOP network inside a node
+    except (AttributeError, hou.ObjectWasDeleted):
+        pass
+    return None
 
 
 def is_material_library(node) -> bool:
@@ -781,7 +780,6 @@ class NodeHandler:
         self._renderer = ""
         self._import_path = None
         self._hou_parent = None
-        self._use_existing_node = False
         self._cop_info = {}
         self.texture_inventory, self.sequence_paths = [], []    # what the last save copied and left
         # Promoted with the .mat/.json unit ▸p/asset-write-unit
@@ -812,6 +810,11 @@ class NodeHandler:
         if editor is None:
             return None
         return editor.pwd()
+
+    def material_network(self):
+        """Where a material is made: the shown network `material_destination` takes, or None."""
+        shown = self.get_current_network_node()
+        return hou.node("/mat") if shown is None else material_destination(shown)    # no editor: hython
 
     @property
     def builder_node(self) -> hou.Node:
@@ -980,22 +983,7 @@ class NodeHandler:
             self._hou_parent = None    # removed by `scratch_network`
             if not completed:
                 self._undo_cop_companion()
-                self._drop_created_container()
         return (True, "")
-
-    def _drop_created_container(self) -> None:
-        """Delete the library or matnet THIS import made, only while it is still empty."""
-        container = self._import_path
-        if container is None or self._use_existing_node:
-            return
-        try:
-            if container.children():
-                return
-            container.destroy()
-            self._import_path = None
-        except hou.Error as exc:
-            debug.event("import", "could not undo the import container",
-                        error=str(exc))
 
     def _verify_import_registration(self, mat) -> str:
         """Will it SHOW as a material? The warning to show, or empty. Parms only. ▸r/matlib-entries"""
@@ -1040,11 +1028,10 @@ class NodeHandler:
             self._undo_cop_companion()    # one already in the scene for this asset is kept
 
     def _remove_import_target(self) -> None:
-        """Destroy the builder, or the container this import made - never a context node."""
+        """Destroy the builder this import made - never a context node."""
         if not self._import_path:
             return
-        target = (self._builder_node if self._use_existing_node
-                  else self._import_path)
+        target = self._builder_node
         if target is None:
             return
         try:
@@ -1059,17 +1046,12 @@ class NodeHandler:
 
     def update_context(self, mat: material.Material, target: str = "auto",
                        saved_type=None):
-        """Set _import_path for target auto|mat|lop; only lop can fail."""
-        allowed = self.import_targets(mat, saved_type)
-
-        if target == "mat":
-            world = "mat"
-        elif target == "lop":
-            world = "lop"
-        else:  # auto
-            world = self._network_context()
-
-        if world == "lop" and "lop" not in allowed:
+        """Set _import_path: /mat for `mat`, else `material_network`'s answer; (ok, refusal)."""
+        from amaze import messages
+        self._import_path = hou.node("/mat") if target == "mat" else self.material_network()
+        if self._import_path is None or (target == "lop" and not is_material_library(self._import_path)):
+            return (False, messages.NO_MATERIAL_DESTINATION_NETWORK)
+        if is_material_library(self._import_path) and "lop" not in self.import_targets(mat, saved_type):
             return (
                 False,
                 '"'
@@ -1079,73 +1061,7 @@ class NodeHandler:
                 + " VOP material and cannot be imported into a LOP/Solaris "
                 + "context. Open /mat in the network editor and import it there.",
             )
-
-        self._use_existing_node = False    # each branch sets whether it reused a node, for THIS import
-        if world == "lop":
-            refusal = self._set_lop_import_path()
-            if refusal:
-                return (False, refusal)
-        elif world == "sop":
-            self._set_sop_import_path()
-        else:  # "mat" (and any fallback)
-            self._import_path = ((target == "auto" and self.open_material_network())
-                                 or hou.node("/mat"))
-            self._use_existing_node = True
         return (True, "")
-
-    def _network_context(self) -> str:
-        """The editor's context as 'lop', 'sop', or 'mat' (the default), by what the network holds."""
-        curr = self.get_current_network_node()
-        if curr is None:
-            return "mat"
-        try:
-            holds = curr.childTypeCategory()
-        except (AttributeError, hou.OperationFailed):
-            return "mat"
-        if holds == hou.lopNodeTypeCategory() or is_material_library(curr):
-            return "lop"
-        if holds == hou.sopNodeTypeCategory():
-            return "sop"
-        return "mat"
-
-    def open_material_network(self):
-        """The Material Network the editor is in, outside LOPs, else None."""
-        try:
-            curr = self.get_current_network_node()
-            if (curr is None or not curr.isMaterialManager()    # /mat and every matnet; not an attribvop
-                    or curr.type().category() == hou.lopNodeTypeCategory()):
-                return None
-        except (AttributeError, hou.ObjectWasDeleted):
-            return None
-        return curr
-
-    def _set_lop_import_path(self) -> str:
-        """The Material Library the editor is in, else the refusal text, creating nothing."""
-        from amaze import messages
-        curr = self.get_current_network_node()
-        if curr is not None and is_material_library(curr):
-            self._import_path = curr
-            self._use_existing_node = True
-            return ""
-        return messages.LOP_IMPORT_OUTSIDE_LIBRARY
-
-    def _set_sop_import_path(self) -> None:
-        """Reuse or create ONE matnet in the current geo/SOP network."""
-        curr = self.get_current_network_node()
-        if curr is not None:
-            existing = next(
-                (child for child in curr.children()
-                 if child.type().name() == "matnet"),
-                None,
-            )
-            if existing is not None:
-                self._import_path = existing
-                self._use_existing_node = True
-            else:
-                self._import_path = curr.createNode("matnet")
-        else:
-            self._import_path = hou.node("/mat")
-            self._use_existing_node = True
 
     def _saved_builder(self, mat: material.Material) -> dict:
         """A material's `builder`, `<id>.json` first; cached only during one import or rebuild."""
@@ -1192,7 +1108,6 @@ class NodeHandler:
         """A saved asset rebuilt in `scratch` to read: yields its builder, then removes its COP companion."""
         self._hou_parent = scratch
         self._import_path = scratch
-        self._use_existing_node = True
         self._created_cop_net = None
         self._builder_cache = {}
         try:

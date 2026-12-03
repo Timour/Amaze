@@ -524,6 +524,7 @@ class FileSection(FolderSection):
         locations.KIND_GEO: base.DropRule(
             on_node="drop_file_path_on_node",
             resolve="drop_geo_at_release",
+            holder_node_type="geo_holder_node_type",    # "" over a network the file goes past to /obj
             click_resolve="click_import_geo",    # a selected node is no target: Import's engine ▸r/houdini-geo-import
             native_drag="file_path_drag"),
         locations.KIND_HIP: base.DropRule(
@@ -604,6 +605,10 @@ class FileSection(FolderSection):
         category = dest.childTypeCategory() if dest is not None else None
         return "file" if category in (hou.copNodeTypeCategory(),
                                       hou.cop2NodeTypeCategory()) else "mtlximage"
+
+    def geo_holder_node_type(self, index, dest) -> str:
+        """The node a geometry file dropped on space of `dest` makes there, by the import's own table."""
+        return self.imports.made_type(self._path_of(index), dest)
 
     def create_image_node_in(self, index, dest, position=None) -> bool:
         """Create the image holder node set to the file's path, where the network can contain one."""

@@ -167,6 +167,13 @@ class SetTest(_Snippets):
             self.assertEqual(("pythonscript", "Python Code", "print('kept')\n"), (
                 made.type().name(), made.parm("python").parmTemplate().label(),
                 made.parm("python").eval()))
+        with self.subTest("a Python snippet in a TOP network"):
+            topnet = hou.node("/obj").createNode("topnet", "cd_topnet")
+            self.addCleanup(test_support.drop_node, topnet)
+            before = set(topnet.children())
+            self.assertTrue(python.create_code_node_in(index, topnet))
+            made, = set(topnet.children()) - before
+            self.assertEqual(("pythonscript", "print('kept')\n"), (made.type().name(), made.parm("script").eval()))
 
 
 if __name__ == "__main__":

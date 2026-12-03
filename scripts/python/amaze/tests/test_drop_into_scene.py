@@ -576,8 +576,8 @@ class WhereADropGoesTest(_Drops):
             self.assertFalse(self.release(network=hou.node("/obj")))
             self.assertEqual([messages.DROP_CANCELED], self.refused)
 
-        def outlined(network) -> bool:
-            """The snippet dragged over network space of `network`: whether the outline was drawn."""
+        def outlined(network, section="code", row=None) -> bool:
+            """A tile, the snippet by default, dragged over space of `network`: whether it was outlined."""
             drawn, kind = [], hou.paneTabType.NetworkEditor
             editor = types.SimpleNamespace(pwd=lambda: network, cursorPosition=lambda: hou.Vector2(0, 0))
             session = drag_session.DragSession(QtWidgets.QWidget(), _Marks())
@@ -586,12 +586,23 @@ class WhereADropGoesTest(_Drops):
                     mock.patch.object(dragengine, "wire_under_cursor", return_value=(None, "", -1)), \
                     mock.patch.object(dragengine, "wire_highlight", lambda *args: None), \
                     mock.patch.object(dragengine, "ghost_show", lambda *args, **kwargs: drawn.append(args)):
-                session.begin(self.pane, "code", self.pane.code_sorted_model.index(0, 0), "tint")
+                session.begin(self.pane, section, row or self.pane.code_sorted_model.index(0, 0), "tint")
                 session.move()
                 session.cancel()
             return bool(drawn)
         with self.subTest("the outline only where the release makes a node"):
             self.assertEqual((True, False), (outlined(self.geo), outlined(hou.node("/obj"))))
+        with self.subTest("a geometry file outlined only where its node is made"):
+            files = QtGui.QStandardItemModel()
+            item = QtGui.QStandardItem("cube.bgeo")
+            item.setData(CUBE, file_section.file_library.FileFiles.PathRole)
+            item.setData("geometry", file_section.file_library.FileFiles.KindRole)
+            files.appendRow(item)
+            self.pane.file_files_model = file_section.file_library.FileFiles
+            self.pane.sections["file"] = file_section.FileSection(self.pane)
+            cube = files.index(0, 0)
+            self.assertEqual([True, True, False, False], [outlined(network, "file", cube) for network in (
+                self.geo, hou.node("/obj"), hou.node("/mat"), hou.node("/out"))])
         with self.subTest("a pane covered by another window is no target"):
             houdini, cursor = QtGui.QWindow(), QtCore.QPoint(50, 50)    # the main window's own window
             main = types.SimpleNamespace(window=lambda: types.SimpleNamespace(windowHandle=lambda: houdini))

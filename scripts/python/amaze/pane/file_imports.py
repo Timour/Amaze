@@ -145,15 +145,21 @@ class FileImports:
         made.setCurrent(True, True)    # current and selected, as a node from the Tab menu is
         return made
 
-    @staticmethod
-    def _loader(network, _name, path, _holders, _wired):
-        """In a SOP network: the loader SOP itself."""
-        return _with_file_parm(network.createNode(geo_library.loader_sop_for(path)))
+    def made_type(self, path: str, network) -> str:
+        """The node a drop of `path` makes in `network`, as MAKERS says; "" where it makes a geo at /obj."""
+        maker = (USD_MAKERS if geo_library.is_usd(path) else MAKERS).get(category_of(network), "")
+        if maker == "_layer":    # as Import USD As says
+            return USD_LAYERS[self.pane.prefs.usd_import]
+        return {"_loader": geo_library.loader_sop_for(path), "_geo": "geo", "_sop_create": "sopcreate"}.get(
+            maker, "")
 
-    @staticmethod
-    def _geo(network, name, path, holders, _wired=True):
+    def _loader(self, network, _name, path, _holders, _wired):
+        """In a SOP network: the loader SOP itself."""
+        return _with_file_parm(network.createNode(self.made_type(path, network)))
+
+    def _geo(self, network, name, path, holders, _wired=True):
         """In an object network: a geo named after the file, holding the loader."""
-        holders.append(network.createNode("geo", name))
+        holders.append(network.createNode(self.made_type(path, network), name))
         return _with_file_parm(holders[0].createNode(geo_library.loader_sop_for(path)))
 
     def _geo_at_objects(self, _network, name, path, holders, _wired):
@@ -163,15 +169,14 @@ class FileImports:
             raise hou.OperationFailed("no /obj network")
         return self._geo(objects, name, path, holders)
 
-    @staticmethod
-    def _sop_create(network, name, path, holders, wired):
+    def _sop_create(self, network, name, path, holders, wired):
         """In Solaris: a SOP Create, the loader inside it."""
-        holders.append(_made(network, "sopcreate", name, wired))
+        holders.append(_made(network, self.made_type(path, network), name, wired))
         return _with_file_parm(_loader_inside(holders[0], geo_library.loader_sop_for(path)))
 
-    def _layer(self, network, name, _path, _holders, wired):
+    def _layer(self, network, name, path, _holders, wired):
         """A USD file in Solaris: a Reference or a Sublayer, as Import USD As says."""
-        layer = _made(network, USD_LAYERS[self.pane.prefs.usd_import], name, wired)
+        layer = _made(network, self.made_type(path, network), name, wired)
         return layer, layer.parm(LAYER_PARM)
 
     def image_into(self, path: str, network, type_name: str, position) -> bool:

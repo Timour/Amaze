@@ -224,7 +224,7 @@ class Loading:
         destination = None
         ui = getattr(hou, "ui", None)
         with hou.undos.group("Amaze Generate Material"):    # ONE undo step with the library it may create ▸r/node-items
-            destination = nodes.karma_destination(self.pane.prefs)
+            destination = nodes.NodeHandler(self.pane.prefs).material_network()
             if destination is None:
                 if ui is not None:
                     ui.displayMessage(
@@ -232,52 +232,50 @@ class Loading:
                         title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
                     )
                 return
-            staging = hou.node("/obj").createNode("matnet")    # built in staging, moved in one step ▸r/matlib-entries
-            try:
-                builder, spec = generator.generate_random_material(staging)
-                if builder is None:
-                    if ui is not None:
+            with nodes.scratch_network() as staging:    # built in staging, moved in one step ▸r/matlib-entries
+                try:
+                    builder, spec = generator.generate_random_material(staging)
+                    if builder is None:
+                        if ui is not None:
+                            ui.displayMessage(
+                                messages.MATERIAL_GENERATION_FAILED,
+                                title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
+                            )
+                        return
+                    builder, registered = nodes.place_built(builder, destination)    # as an import is
+                    if builder is None:
+                        debug.event("generate", "move failed",
+                                    destination=destination.path())
+                        if ui is not None:
+                            ui.displayMessage(
+                                messages.GENERATED_MATERIAL_MOVE_FAILED % destination.path(),
+                                title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
+                            )
+                        return
+                    builder.setCurrent(True, True)    # current and selected, as a node from the Tab menu is
+                    debug.event("generate", "random material",
+                                name=builder.name(),
+                                destination=destination.path(),
+                                registered=registered,
+                                spec={
+                                    k: ([round(c, 3) for c in v]
+                                        if isinstance(v, (list, tuple))
+                                        else round(v, 3))
+                                    for k, v in spec.items()
+                                },
+                                provenance=builder.comment())
+                    if not registered and ui is not None:
                         ui.displayMessage(
-                            messages.MATERIAL_GENERATION_FAILED,
+                            messages.GENERATED_MATERIAL_NOT_REGISTERED % (builder.name(), destination.path()),
                             title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
                         )
-                    return
-                builder, registered = nodes.place_built(builder, destination)    # as an import is
-                if builder is None:
-                    debug.event("generate", "move failed",
-                                destination=destination.path())
+                except hou.Error as exc:
+                    builder = None
+                    debug.event("generate", "failed", error=str(exc))
                     if ui is not None:
                         ui.displayMessage(
-                            messages.GENERATED_MATERIAL_MOVE_FAILED % destination.path(),
+                            messages.MATERIAL_GENERATION_ERROR % exc,
                             title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
                         )
-                    return
-                builder.setCurrent(True, True)    # current and selected, as a node from the Tab menu is
-                debug.event("generate", "random material",
-                            name=builder.name(),
-                            destination=destination.path(),
-                            registered=registered,
-                            spec={
-                                k: ([round(c, 3) for c in v]
-                                    if isinstance(v, (list, tuple))
-                                    else round(v, 3))
-                                for k, v in spec.items()
-                            },
-                            provenance=builder.comment())
-                if not registered and ui is not None:
-                    ui.displayMessage(
-                        messages.GENERATED_MATERIAL_NOT_REGISTERED % (builder.name(), destination.path()),
-                        title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                    )
-            except hou.Error as exc:
-                builder = None
-                debug.event("generate", "failed", error=str(exc))
-                if ui is not None:
-                    ui.displayMessage(
-                        messages.MATERIAL_GENERATION_ERROR % exc,
-                        title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                    )
-            finally:
-                staging.destroy()
         if builder is not None and ui is not None:
             ui.setStatusMessage(messages.STATUS_GENERATED % (builder.name(), destination.path()))

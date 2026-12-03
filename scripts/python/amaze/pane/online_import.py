@@ -133,7 +133,7 @@ class OnlineImport:
         ui = getattr(hou, "ui", None)
         with self.download_operation(records) as progress_for:
             with hou.undos.group("Amaze Import to Scene"):    # one undo step, the destination included
-                destination = nodes.karma_destination(self.pane.prefs)
+                destination = nodes.NodeHandler(self.pane.prefs).material_network()
                 if destination is None:
                     if ui is not None:
                         ui.displayMessage(

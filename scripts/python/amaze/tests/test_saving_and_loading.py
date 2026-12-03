@@ -539,22 +539,26 @@ class SavingTest(unittest.TestCase):
             network = hou.node("/obj").createNode("matnet", "sl_network")
         for made in (library_node, geometry, network):
             self.addCleanup(test_support.drop_node, made)
-        placed = {}
-        for shown in (library_node, geometry, network):
+        placed, refused = {}, {}
+        for shown in (library_node, network, hou.node("/mat"), geometry, hou.node("/obj"), hou.node("/out")):
             editor = types.SimpleNamespace(pwd=lambda shown=shown: shown)
+            before = scene()
             with mock.patch.object(nodes.NodeHandler, "get_active_network_editor",
                                    lambda handler, editor=editor: editor):
                 for _time in range(2):
-                    ok, reason, _created = material_actions.import_asset_to_scene(
+                    ok, reason, created = material_actions.import_asset_to_scene(
                         self.model, self.model.index(row, 0))
-                    self.assertTrue(ok, reason)
-            placed[shown.path()] = sorted({node.parent().path() for node in shown.allSubChildren()
+                    for made in created:
+                        self.addCleanup(test_support.drop_node, made)
+                    if not ok:
+                        refused[shown.path()] = (str(reason), before == scene())
+            placed[shown.path()] = sorted({shown.path() for node in shown.children()
                                            if node.userData("assetlib_id") == asset_id})
-        made = [child for child in geometry.children() if child.type().name() == "matnet"]
-        self.assertEqual(1, len(made), "not one material network reused in the geometry")
-        self.assertEqual({library_node.path(): [library_node.path()],
-                          geometry.path(): [made[0].path()],
-                          network.path(): [network.path()]}, placed)
+        self.assertEqual({library_node.path(): [library_node.path()], network.path(): [network.path()],
+                          "/mat": ["/mat"], geometry.path(): [], "/obj": [], "/out": []}, placed)
+        self.assertEqual({where: (messages.NO_MATERIAL_DESTINATION_NETWORK, True)
+                          for where in (geometry.path(), "/obj", "/out")}, refused,
+                         "outside a material network an import made something or said another thing")
 
     def test_sl26_a_picture_that_fails_to_render_costs_only_the_picture(self):
         self.prefs.render_on_import = 1
