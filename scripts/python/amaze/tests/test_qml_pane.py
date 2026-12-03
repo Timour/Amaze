@@ -35,6 +35,14 @@ def drawn_below(item) -> list:
     return found
 
 
+def show_as_a_window(panel) -> None:
+    """The fixture pane as a real off-screen window: Qt activates it, a menu can open over it."""
+    panel.hide()
+    panel.setAttribute(QtCore.Qt.WidgetAttribute.WA_DontShowOnScreen, False)
+    panel.show()
+    QtWidgets.QApplication.processEvents()    # the platform's activation is a posted event
+
+
 class TheQmlPaneOpensAndCloses(unittest.TestCase):
 
     def test_qm15_qt_deletes_the_pane_and_its_engine_on_the_main_thread(self):
@@ -87,6 +95,23 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         pane.scroll_grid_to_top()    # what an Online category pick asks for
         self.assertEqual((kept[1], 40.0, 0.0), (restored, scrolled, grid.property("contentY")),
                          "(back on Material, the row chosen; the grid scrolled; after a category pick, its top)")
+
+        panel = test_support.fixture_qml_pane(self)    # a click on a section tab, as Houdini lets it arrive
+        show_as_a_window(panel)    # only an active window has a focus widget
+        panel.view.setFocus(QtCore.Qt.FocusReason.MouseFocusReason)    # as Qt does at the click
+        second = panel.state.tabs[1]["label"]
+        tab = next(item for item in drawn_below(panel.view.rootObject())
+                   if item.property("checkable") and item.property("text") == second)
+        at = tab.mapToScene(QtCore.QPointF(tab.width() / 2, tab.height() / 2)).toPoint()
+        QtTest.QTest.mousePress(panel.view, QtCore.Qt.MouseButton.LeftButton,
+                                QtCore.Qt.KeyboardModifier.NoModifier, at)
+        panel.setFocus()    # Houdini gives the frame the keyboard here, recorded live on Windows
+        holder = QtWidgets.QApplication.focusWidget()
+        QtTest.QTest.mouseRelease(panel.view, QtCore.Qt.MouseButton.LeftButton,
+                                  QtCore.Qt.KeyboardModifier.NoModifier, at)
+        QtWidgets.QApplication.processEvents()
+        self.assertEqual((panel.view, 1), (holder, panel.state.currentTab),
+                         "(the widget with the keyboard once the frame is given it, the pane's tab after the click)")
 
     def test_qm17_show_tooltips_off_in_preferences_shows_no_tip_anywhere(self):
         """Every QML tip reads `tipsShown` first (check-code's `tips_follow_the_switch`)."""
@@ -282,9 +307,7 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
     def test_qm20_a_submenu_with_no_room_on_the_right_opens_against_its_menus_left(self):
         """UI scale 1.4: Qt places a submenu in its row's own units, so a row is drawn at scale 1."""
         panel = test_support.fixture_qml_pane(self)
-        panel.hide()
-        panel.setAttribute(QtCore.Qt.WidgetAttribute.WA_DontShowOnScreen, False)    # a menu window needs a shown parent
-        panel.show()
+        show_as_a_window(panel)    # a menu window needs a shown parent
         panel.state.globalScale = 1.4
         root = panel.view.rootObject()
         rows = [{"key": "a0", "text": "Import", "enabled": True},

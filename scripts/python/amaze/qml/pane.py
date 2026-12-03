@@ -1288,6 +1288,7 @@ class QmlPanel(QtWidgets.QFrame):
         debug.install()
         self._shown = False
         self.view = PaneView(parent=self)
+        self.setFocusProxy(self.view)    # the keyboard Houdini gives this frame is the view's
         self.state = self.view.sharedState()
         self.state.setParent(self.view)    # deleted by Qt with the view, on the main thread
         self.view.resize(self.size())
