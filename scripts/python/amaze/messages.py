@@ -153,7 +153,6 @@ STOCK_LOP_HELPERS_UNAVAILABLE = "Could not load Houdini's material-assignment he
 NETWORK_REFUSED_MATERIAL_LIBRARY = "%s can't take a Material Library, so the material was not imported.\n\n%s"
 MATERIAL_ASSIGN_FAILED = "Imported, but assigning failed: %s"
 NO_MATERIAL_DESTINATION_NETWORK = "No place to create the material — dive into a Material Library or /mat first."
-LOP_IMPORT_OUTSIDE_LIBRARY = 'A material goes into a Material Library. Dive into one and import again.'
 
 IMPORTING_ONLINE_MATERIALS = 'Importing online materials'
 

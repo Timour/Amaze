@@ -161,6 +161,12 @@ saved to. Amaze renders a preview and adds the material to the library.
 Saving a material that is already in the library offers **Save Version**
 and **Save New**; see [Versions](#versions).
 
+A save copies the material's textures into its folder in the library:
+every tile of a `<UDIM>` or `<UVTILE>` texture, and the pictures a File
+node in its Copernicus network reads. A texture path that changes over
+time, such as an image sequence, stays as written. Its images are not
+copied, and a message after the save names the path.
+
 Previews use the display and view transform of the Scene Viewer and
 require `$OCIO`.
 
@@ -194,7 +200,9 @@ saves over the material and keeps no version.
 
 ### Loading
 
-- **Double-click** loads the material into the current network.
+- **Double-click** loads the material into the Material Library, `/mat`
+  or Material Network the network editor shows. In any other network
+  nothing is built, and a message says where to go.
 - **Load Asset to ▸ /mat** loads it into /mat; **Load Asset to ▸
   /stage/materiallibrary** loads it into the Material Library you are in.
 - **Dragging** the tile onto an object assigns the material; dragging it
@@ -265,7 +273,8 @@ The right-click menu acts on one material or a selection:
   tile's picture as its preview instead. A renderer is available when its
   plugin is loaded.
 - **Import to Scene ▸ MaterialX**, **Redshift** or **Octane** builds the
-  material in the current material library, or in `/mat`. Its textures
+  material in the Material Library, `/mat` or Material Network the
+  network editor shows. Its textures
   download into `$HIP/tex`, the `tex` folder beside the scene file, and
   their paths follow **Write Paths As**.
 - **Restore**, on Amaze packages, puts Amaze's presets back as the
@@ -288,7 +297,8 @@ previews.
 ## Generate Material
 
 **Generate Material**, the first item in the toolbar's Import/Export
-menu, builds a test material in the current material library.
+menu, builds a test material in the Material Library, `/mat` or
+Material Network the network editor shows.
 
 Generation starts from one of 148 measured materials, 86 PhysicallyBased
 reference values and 62 RGL measurements, and varies it within its

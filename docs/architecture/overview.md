@@ -157,7 +157,6 @@ Plus one *view mode*, not a section:
 | `double_click(index)` | a **Tile** is double-clicked (the *primary action*) — calls `pane.loading.click_on_row` (below) |
 | `GRID_MENU` / `SIDEBAR_MENU` | right-click on the **Grid** or the **Sidebar** — `pane/menus.py` turns the table into rows and `ui/shared/AmazeMenu.qml` shows them |
 | `can_save(nodes)` / `save_categories()` / `takes_language` | `pane.saving.save_from_node` (through `_save_targets`) calls every section to learn whether it can save these scene nodes, and what its Category row offers; `takes_language` lights the Language row (Code only). One right-click entry and the panel drop both go through `pane.saving.save_from_node` |
-| `prefs_changed()` | Preferences closed — re-scan live filesystem/render state |
 
 The engine's shared handlers dispatch to `pane.active_section().<method>()`
 instead of branching on the section key.
