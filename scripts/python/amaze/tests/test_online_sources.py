@@ -325,6 +325,13 @@ class OnlineSourceTest(unittest.TestCase):
         model.tile_picture(0)
         test_support.pump_until(lambda: len(fetched) == 2)
         self.assertEqual(2, len(fetched), "a failed picture is never asked for again")
+        numbers = matx_sources.MatxRecord("Gone Site", "v", "V", kind="values",
+                                          payload={"values": {"color": [0.5, 0.4, 0.3]}})
+        model._all = [numbers]
+        model._apply_filter()
+        drawn = model.tile_picture(0).paint()    # a record of numbers draws its own icon
+        self.assertEqual((False, 0), (drawn.isNull(), drawn.pixelColor(0, 0).alpha()),
+                         "the icon drawn from a record's values has a ground of its own")
 
     def test_on21_the_resolution_asked_for_or_the_nearest_is_fetched(self):
         offered = ["1k", "2k", "8k"]

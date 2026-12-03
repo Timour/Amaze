@@ -24,9 +24,9 @@ def paint_code_preview(code: str) -> QtGui.QImage:
     """A snippet's tile face: a syntax-coloured, soft-wrapped monospace preview, PREVIEW_SIZE square."""
     from amaze.helpers import vex_syntax
     image = QtGui.QImage(
-        PREVIEW_SIZE, PREVIEW_SIZE, QtGui.QImage.Format.Format_RGB32
+        PREVIEW_SIZE, PREVIEW_SIZE, QtGui.QImage.Format.Format_ARGB32_Premultiplied
     )
-    image.fill(QtGui.QColor(amazetheme.TILE_GROUND))
+    image.fill(QtCore.Qt.GlobalColor.transparent)    # the tile's themed card shows through
     text = QtGui.QImage(PREVIEW_SIZE, PREVIEW_SIZE,
                         QtGui.QImage.Format.Format_ARGB32_Premultiplied)
     text.fill(QtCore.Qt.GlobalColor.transparent)

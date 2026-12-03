@@ -731,10 +731,3 @@ class FileSection(FolderSection):
     sidebar_attr = "file_folders_model"
     files_attr = "file_files_model"
     last_folder_pref = "last_file_folder"
-
-    def prefs_changed(self) -> None:
-        folders, files = self._p(self.sidebar_attr), self._p(self.files_attr)
-        if folders is not None:
-            folders.refresh_counts()    # Show Unknown Files changes what counts as a row
-        if files is not None:
-            files.refresh_current_folder()    # once, so display preferences apply without a click

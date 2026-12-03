@@ -55,7 +55,6 @@ INFO_DIVIDER_WEIGHT = 2             # px: the stroke of N02's divider line, whic
 
 
 CODE_TEXT_OPACITY = 0.5         # ▸ T05B: a code tile's text at half strength, under its run button
-TILE_GROUND = "#1b1b1b"             # painted under every generic icon (T05-T13)
 GRID_BACK = "#272726"               # the QML grid headless; with an interface, Houdini's own
 BADGE_LEAST = 12                # px: a corner badge is never smaller, at any tile size
 TILE_SIZES = (64, 128, 192, 256, 320, 384, 448, 512)    # the slider's steps; a tile below 64 is smaller than its badges

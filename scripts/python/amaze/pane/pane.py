@@ -250,11 +250,6 @@ class Pane(QtCore.QObject):
         self.search_text = text
         self._search_timer.start()
 
-    def search(self, text: str) -> None:
-        """Filter the shown context by `text` now; online, the source's API searches."""
-        self.search_text = text
-        self._apply_search()
-
     def _apply_search(self) -> None:
         section = self.active_section()
         if section is not None:
@@ -316,20 +311,18 @@ class Pane(QtCore.QObject):
         )
 
     def apply_preferences(self) -> None:
-        """Preferences applied or closed: the filter, the settings read again, and all that follows."""
+        """Preferences applied: the filter, the settings read again, and all that follows."""
         if not self.material_model or not self.category_model:    # still no library: nothing applies
             return
         self.refresh_filter()    # a renderer may have been enabled or disabled
-        self.settings_applied(self.library.reread_settings())
+        self.library.reread_settings()
+        self.settings_applied()
 
-    def settings_applied(self, switched: bool) -> None:
-        """Preferences applied: the sidebars, the shown section and the tabs follow the settings."""
+    def settings_applied(self) -> None:
+        """Preferences applied: the sidebars and the tabs follow the settings; File follows in Prefs."""
         for proxy in self.sidebar.proxies():
             proxy.hide_empty = self.prefs.hide_empty_categories
         self.sidebar.refresh()    # selects All if hiding empty categories hid the selected row
-        section = self.active_section()
-        if section is not None and not switched:    # a switch has just refreshed it
-            section.prefs_changed()
         self.enabled_sections_changed()    # visible section tabs may have changed in Preferences
 
     def show_progress(self, visible: bool) -> None:

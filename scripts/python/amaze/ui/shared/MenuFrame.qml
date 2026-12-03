@@ -32,7 +32,9 @@ T.Menu {
         implicitHeight: contentHeight
         model: root.contentModel
         currentIndex: root.currentIndex
-        interactive: false    // as tall as its rows
+        interactive: contentHeight > height    // as Houdini's Menu: a menu cut to its window scrolls its rows
+        clip: true
+        ScrollIndicator.vertical: ScrollIndicator {}
     }
 
     background: MenuSurface {

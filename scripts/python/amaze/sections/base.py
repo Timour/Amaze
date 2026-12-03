@@ -186,10 +186,6 @@ class Section:
         """The Sidebar's selected rows, one index each."""
         return list(self.pane.sidebar.rows())
 
-    def prefs_changed(self) -> None:
-        """Preferences just closed: re-scan live filesystem or render state here. Default: nothing."""
-        pass
-
     takes_language = False    # D09's Language row is enabled only for a section that stores one
 
     def can_save(self, nodes) -> bool:

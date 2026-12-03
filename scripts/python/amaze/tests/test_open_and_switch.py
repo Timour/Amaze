@@ -408,6 +408,8 @@ class OpenTest(_Pane):
         panel = test_support.fixture_qml_pane(self)
         panel.pane.choose_tab("file")
         files = panel.pane.file_files_model
+        test_support.listed(files)
+        panel.state.clickTile(0, 0)
         with mock.patch.object(panel.pane, "apply_preferences", wraps=panel.pane.apply_preferences) as applied, \
                 mock.patch.object(files, "refresh_current_folder", wraps=files.refresh_current_folder) as listed:
             panel.state.show_prefs()
@@ -420,6 +422,8 @@ class OpenTest(_Pane):
                 shown.accept()
         self.assertEqual(((0, 0), 1), (closed, applied.call_count),
                          "((applies, File listings) at a close with nothing applied, applies at one Accept)")
+        self.assertEqual((0, [0]), (listed.call_count, [i.row() for i in panel.state.gridSelection.selectedRows()]),
+                         "(File listings, selected rows) after an Accept of a setting File does not read")
 
     def test_sw24_panels_on_one_library_share_one_set_of_rows(self):
         mine = model_registry.shared(self.pane.prefs).models

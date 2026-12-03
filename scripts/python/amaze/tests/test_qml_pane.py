@@ -211,6 +211,18 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                        for item in drawn_below(root) if item.isVisible()
                        and isinstance(item.property("color"), QtGui.QColor) and item.property("color").name() in fixed})
         self.assertEqual([], kept, "parts drawn in a fixed colour, not the theme's")
+        chip = next(item for item in drawn_below(root) if item.objectName() == "chip" and item.isVisible())
+        ring = next(item for item in drawn_below(chip) if item.objectName() == "ring")
+        def read(item, text):
+            return QtQml.QQmlExpression(QtQml.QQmlEngine.contextForObject(item), item, text).evaluate()[0]
+        self.assertEqual(("#383838", "#a3abc5", "#364269"), (
+            chip.property("color").name(), read(chip, "border.color.toString()"),
+            read(ring, "border.color.toString()")),
+            "an on button's (middle, border, ring) in the Default theme, as B01c draws them")
+        from amaze.core import code_library, tile_icons
+        self.assertEqual((0, 0), (tile_icons.generic_image("face_material").pixelColor(0, 0).alpha(),
+                                  code_library.paint_code_preview("x").pixelColor(0, 0).alpha()),
+                         "a generic face or a painted snippet carries a ground of its own over the card")
 
     def test_qm19_a_menu_takes_whole_rows_and_its_button_closes_it(self):
         """A menu takes each row once it is complete; a menu button's second press closes its menu."""
@@ -244,6 +256,28 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             QtWidgets.QApplication.processEvents()
             shown.append(button.property("on"))
         self.assertEqual([True, False], shown, "(menu open after the first press, after the second)")
+
+        panel = test_support.fixture_qml_pane(self)    # the View menu, 127 px high, in a pane 100 high
+        root = panel.view.rootObject()
+        panel.resize(840, 100)
+        self.assertTrue(test_support.pump_until(lambda: root.height() == 100, 2.0), "the pane was not made 100 high")
+        panel.view.grabFramebuffer()    # a frame lays the toolbar out
+        button = next(item for item in root.findChildren(QtQuick.QQuickItem) if item.property("opens") == "view")
+        QtCore.QMetaObject.invokeMethod(button, "menuAsked", QtCore.Q_ARG(str, "view"))    # its press
+        menus = [o for o in root.findChildren(QtCore.QObject) if "AmazeMenu" in o.metaObject().className()]
+        self.assertTrue(test_support.pump_until(lambda: any(o.property("opened") for o in menus), 2.0),
+                        "the View menu did not open")
+        menu = next(o for o in menus if o.property("opened"))
+        rows, ground = menu.property("contentItem"), menu.property("background")
+        centre = ground.mapToScene(QtCore.QPointF(ground.width() / 2, min(ground.height(), 60) / 2))
+        before = rows.property("contentY")
+        QtWidgets.QApplication.sendEvent(panel.view, QtGui.QWheelEvent(
+            centre, QtCore.QPointF(panel.view.mapToGlobal(centre.toPoint())), QtCore.QPoint(0, -120),
+            QtCore.QPoint(0, -120), QtCore.Qt.MouseButton.NoButton, QtCore.Qt.KeyboardModifier.NoModifier,
+            QtCore.Qt.ScrollPhase.NoScrollPhase, False))
+        QtWidgets.QApplication.processEvents()
+        self.assertEqual((True, True), (menu.property("height") <= 100, rows.property("contentY") > before),
+                         "(the menu no higher than the pane, one wheel step scrolls its rows)")
 
     def test_qm20_a_submenu_with_no_room_on_the_right_opens_against_its_menus_left(self):
         """UI scale 1.4: Qt places a submenu in its row's own units, so a row is drawn at scale 1."""

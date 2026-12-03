@@ -18,17 +18,18 @@ def open_url(url: str) -> None:
         debug.event("prefs", "the OS refused to open the link", url=url)
 
 
-DRAG_TAG_STYLE = (     # the drag name tag, shared by the self-managed and the native drags
-    "background-color: #2d2d2d; color: #e6e6e6;"
-    " border: 1px solid #555555; padding: %dpx %dpx;"
-    % (theme.ui_px(2), theme.ui_px(8))
-)
+def drag_tag_style() -> str:
+    """The drag name tag's look, Houdini's tooltip in the theme now in use; every drag tag takes it."""
+    from hutil.qt.pluto.colors import AppTheme    # Houdini's own theme roles, read when a drag starts
+    return ("background-color: %s; color: %s; border-radius: %dpx; padding: %dpx %dpx;" % (
+        AppTheme.tooltipSurface().name(), AppTheme.tooltipFg().name(),
+        theme.ui_px(4), theme.ui_px(2), theme.ui_px(8)))
 
 
 def name_tag_pixmap(name: str) -> QtGui.QPixmap:
     """The drag tag as a pixmap, the drag picture for the native drags."""
     label = QtWidgets.QLabel(str(name))
-    label.setStyleSheet(DRAG_TAG_STYLE)
+    label.setStyleSheet(drag_tag_style())
     label.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
     label.adjustSize()
     label.ensurePolished()
@@ -63,7 +64,7 @@ class DragMarks:
 
     def show_tag(self, name: str) -> None:
         tag = self._tag = cursor_overlay(str(name or ""))
-        tag.setStyleSheet(DRAG_TAG_STYLE)    # as `name_tag_pixmap` draws it: every drag tag alike
+        tag.setStyleSheet(drag_tag_style())    # as `name_tag_pixmap` draws it: every drag tag alike
         tag.adjustSize()
         self.move_tag()
         tag.show()

@@ -22,11 +22,9 @@ def _read_ui_scale() -> float:
     return factor    # H22 reports Global UI Size alone; Qt's dpr handles the screen
 
 
-def screen_ratio(widget=None) -> float:
-    """The pixel ratio of `widget`'s screen, else the primary's; read it at paint time. ▸r/screen-dpr"""
+def screen_ratio() -> float:
+    """The pixel ratio of the primary screen; read it at paint time. ▸r/screen-dpr"""
     try:
-        if widget is not None:
-            return float(widget.devicePixelRatioF()) or 1.0
         screen = QtGui.QGuiApplication.primaryScreen()
         return (float(screen.devicePixelRatio()) if screen else 1.0) or 1.0
     except Exception:                                    # noqa: BLE001

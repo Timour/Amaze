@@ -33,11 +33,28 @@ ToolButton {
     ToolTip.delay: Config.toolTipDelay
     onPressed: if (button.opens !== "") button.menuAsked(button.opens)
     background: Item {
-        ButtonBackground {    // B01c's chip: Houdini's checked button in the theme's colours
+        Rectangle {    // B01c's chip: a grey middle, the border and ring pluto's ButtonBackground gives checked
+            objectName: "chip"
+            readonly property color checked: Theme.checkedSurface
             anchors.fill: parent
-            flat: true
-            checked: button.on || button.held
-            textColor: Theme.checkedSurfaceFg    // as Houdini's ToolButton gives a checked one
+            visible: button.on || button.held
+            radius: 4
+            color: Theme.surfaceHighest
+            border.color: Qt.tint(checked, Qt.alpha(Theme.buttonFg, 0.5))    // ButtonBackground's default ink
+            border.width: 1
+            Rectangle {
+                objectName: "ring"
+                anchors.fill: parent
+                anchors.margins: 1
+                radius: 3
+                color: "transparent"
+                border.color: {    // ButtonBackground's ring: 0.1 further from the middle of lightness
+                    const light = parent.checked.hslLightness
+                    return Qt.hsla(parent.checked.hslHue, parent.checked.hslSaturation,
+                                   Math.max(0, Math.min(1, light + (light < 0.5 ? -0.1 : 0.1))))
+                }
+                border.width: 1.5
+            }
         }
         Rectangle {    // Houdini's tool-button hover (pluto parts.drawButtonPanel): white at 10%
             anchors.fill: parent
