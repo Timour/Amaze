@@ -1,5 +1,92 @@
 # Changelog
 
+## 2.0.41
+
+**Materials: saving and importing**
+
+- A double-click or **Import** on a material, **Import to Scene** and **Generate Material** build the material only in the Material Library, `/mat` or Material Network the network editor shows. In any other network a message says where to go. Before, from `/obj` or `/out` they built it in `/mat`, and inside a geometry object a double-click made a Material Network there.
+- A texture path that changes over time, such as an image sequence, stays as written when the material is saved, and a message says that its images are not copied into the library. Before, the current frame's image was copied and the path was changed to that one file.
+- A material saved with a `<UVTILE>` or `%(UDIM)d` texture takes every tile with it into the library. Before, only `<UDIM>` did.
+- A picture read by a File node in a material's Copernicus network is copied into the library with the material. Before, the saved material kept reading it from where it was.
+- An imported material gets its own Copernicus network. Before, it could take a network of the same name that belonged to another material, and Convert to could save that network into the copy.
+- Two textures of one material whose names differ only in capital letters are both kept in the library. Before, the second replaced the first.
+- A control with a single keyframe is saved with it. Before, its value came back as 0 with a key at frame 1.
+- A node setup that holds a node of a plugin this Houdini does not have is refused with the node type named, and nothing of it stays in the scene. Before, it was imported with another node in that node's place.
+- **Gallery Import** makes a material of each material in a Material Library entry. Before, such an entry was skipped.
+- **Gallery Import** and an online import name every material that could not be saved in their closing message. Before, each one opened a window of its own first.
+- An online material is built with the surface its MaterialX file names for it. Before, a file with two surfaces gave the first one, and a file whose surface is a glTF PBR or a USD Preview Surface was refused.
+- An online material that wires an input Houdini's node does not have is imported without that input, and the input is named. Before, the whole material was refused.
+
+**Convert to**
+
+- A conversion between MaterialX and Redshift carries dispersion, transmission depth, scatter colour and its anisotropy, Thin Walled, subsurface anisotropy and the coat's bump. An input that is wired or changed and has no counterpart is named in the report. Before, these were left out and nothing said so.
+- A conversion to Redshift keeps where a texture sits: a Place2D, or a scale, offset or rotation in front of an image, goes onto the Texture Sampler, and a placement the sampler cannot hold is named in the report. Before, the texture came out unplaced.
+- A Redshift displacement converted to MaterialX keeps its Change Range. Before, the range was lost.
+- A value set on a promoted control crosses, and the report says that the control itself did not. Before, the input got the default.
+- A material that mixes two surfaces becomes a Redshift Material Blender. Before, it became a Color Mix.
+- A bump node converts to a Redshift Bump Map. Before, it was left out.
+- A Redshift ramp that Octane cannot take is left out and named. Before, the node that drove it was wired into the colour the ramp fed, and the copy showed a black-to-white gradient.
+- The report names a second Bump Map on a Redshift output and a measured metal inside a mix when they are left out.
+
+**Drag and drop, double-click**
+
+- A file dropped on a node goes only into a parameter that reads that kind of file. Before, an image dropped on an object went into its Select Script, and a file dropped on a Geometry ROP into its Output File.
+- An image dropped or double-clicked in a Copernicus network makes a File node. Before, it made nothing.
+- A Python snippet makes a Python Script node in Solaris and in a TOP network, and a VEX snippet a Wrangle in a Copernicus network. Before, they made nothing there.
+- A Python snippet dropped on a Python Script TOP goes into its script. Before, it went into Custom Python Bin.
+- The outline of a dragged tile shows only where the release will make a node. Before, a snippet, a ramp, an image or a geometry file showed it over networks that cannot hold it.
+- A geometry file dropped on `/mat`, `/out` or a Copernicus network is made in `/obj` and placed by Houdini. Before, it was put at the pointer's coordinates of the other network.
+- A tile released over a window that covers a pane is not dropped into that pane.
+- **Swap Material** that Houdini refuses changes nothing and says why on the status line. Before, the new material was imported and the prim kept its old one.
+- **Swap Material** on an object keeps the old `/mat` material while a Material Library in Solaris still loads it. Before, it was deleted, and those prims lost their material.
+- A material dropped on a prim while the viewer is inside a LOP subnet with no display flag gets its menu. Before, the drop was a miss with no reason, or made its nodes inside the subnet.
+- A Code, Colors or image tile released where nothing takes it says so on the status line.
+- **Amaze ▸ Save** saves the rest when a network box, sticky note or dot of the selection is deleted while the Save window is open. Before, nothing was saved and nothing said why.
+- The Save window for a ramp opens on the category the Colors tab shows. Before, on the first one in its list.
+
+**File, Colors, Online**
+
+- The size limit for a picture in a File location holds for Photoshop, TIFF and DNG files too. One over the limit is skipped before it is read into memory.
+- With two panes on File, a folder click or Cancel in one pane leaves the other pane's conversions running, and a tile whose conversion was stopped shows its file icon. Before, the other pane's stopped too, and its tiles stayed empty.
+- A Colors tile draws its ramp as Houdini's ramp gives it, for every interpolation. Before, a Constant ramp was drawn as equal bands and every other ramp as straight blends between its keys.
+- An Online tile whose picture could not be fetched shows the online icon, and the picture is asked for again when Online is opened again. Before, the tile stayed empty.
+- A source that answers a request for part of a file with the whole file is stopped after the part asked for. Before, the whole file was read into memory, and SimReady's list and imports failed.
+- A SimReady import holds less memory: 36 MB at its peak with 16 MB textures, where it was 92 MB.
+- With two Houdinis on one library, a material the other one updates shows its new version count, Version and Type here. Before, they stayed as they were until the library was read afresh.
+- Another session's save is taken in faster: 3 ms for a library of 10,000 materials, where it took 344 ms.
+
+**The library**
+
+- When the library's drive or share goes away while Houdini is open, the grid keeps what it showed and a change is refused with the reason. Before, a rename showed the raw error and emptied the grid.
+- A save that fails says why in plain words, such as `the disk is full`. Before, the alert held the raw error.
+- Two Houdinis on one computer with different Cache Paths share one lock for a library. Before, each took its own, both could write at once, and one save could overwrite the other.
+- Quitting Houdini during a move of several files keeps the comment, icon, capture and heart of the files already moved. Before, they stayed under the old place.
+- A file's capture stays where it is when a move fails. Before, it was deleted.
+- A material renamed while its record file cannot be opened is caught up at the next save. Before, its folder kept the old name.
+- Selecting a version shows the other sessions' changes in every pane, and a Select that fails says why.
+- **Check Library**: **Fix All** asks before it writes a new database for one that is missing. A material that has its network file but no record file is reported as that, and a fix writes the record again. Before, Fix All wrote the database unasked, and removed such a material.
+- When a fix is refused part way, Check Library lists what was done and says why the rest was not. Before, it said that nothing was changed.
+- A comment is saved faster: 6 ms with 1,000 comments, where it took 58 ms.
+- Check Library is faster on a large library: Fix All with nothing to fix takes 136 ms at 5,000 materials, where it took 218 ms.
+
+**Add-ons, packages, updates**
+
+- An add-on is not installed while another Houdini on the computer is installing an add-on or an Amaze update, and the Add-On page says so. Before, both ran at once and the add-on could end up with files missing.
+- After an Amaze update is installed, the Python parts of Amaze not yet used in the session keep working until the restart. Before, they were read from the new release into the old running code and could fail.
+- A package from the store goes through the same checks as **Import Package**.
+- A package whose `package.json` unpacks to more than 64 MB is refused.
+
+**The interface**
+
+- The side panes' header, the Comments page and its text, a tile's card, a toolbar button that is on and the drag name tag take their colours from Houdini's theme. Before, they kept the default theme's colours under every theme.
+- Tile pictures and Amaze's icons are sharp at a Global UI Size above normal. Before, they were read at the normal size and stretched.
+- With Comments or Info open, a Shift-click shows the tile clicked. Before, the pane stayed one tile behind.
+- A comment line typed just before a library switch is saved in the library it was typed in. Before, it was lost.
+- Closing Preferences on the File tab keeps the selection and the place in the grid. Before, every close rebuilt the folder's tiles.
+- In the code window, the line numbers stay beside their lines below a line that wraps.
+- A toolbar menu taller than the pane scrolls. Before, its rows past the pane's edge could not be reached.
+- The size slider is faster: a step takes 21 ms with 168 marks on screen, where it took 55 ms.
+
 ## 2.0.40
 
 - A material saved with a UDIM texture takes every tile with it into the library. Before, no tile was copied, and the saved material kept reading the tiles from where they were.
