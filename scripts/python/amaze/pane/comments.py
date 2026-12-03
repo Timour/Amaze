@@ -19,11 +19,6 @@ ADD_ENTRY = base.MenuEntry("Add", handler="menu_add", needs="always", children="
 PICTURE_PATTERN = "*.png *.jpg *.jpeg *.gif *.bmp *.tif *.tiff"
 
 
-def items_of(preferences, key: str) -> list:
-    """The items of the comment `key` as the store holds them, each of a kind the editor shows."""
-    return notes.normalise_items(notes.note_for(preferences, key).get("items"))
-
-
 class Comments(side_pane.SidePane):
     """The Comments pane's subject and its saves; the pane holds it as `comments`."""
 
@@ -37,6 +32,7 @@ class Comments(side_pane.SidePane):
         self._row = None    # the subject's row in its model, whose comment mark a save changes
         self._library = ""    # the library the page was read from, and so the one its saves write to
         self._typed_in = None    # the library and user of the typing waiting to be saved
+        self._read = []    # the items the document holds, as the store had them at the load or last save
         self._loading = False
         self._add_at = -1    # the text cursor position the open add menu adds at
         self._save_timer = QtCore.QTimer(self)
@@ -93,10 +89,12 @@ class Comments(side_pane.SidePane):
             return
         self._loading = True
         try:
+            self._read = [] if self._key is None else notes.note_for(
+                self.pane.prefs, self._key).get("items", [])
             if self._key is None:
                 self.document.clear()
             else:
-                self.document.load(self._library, self._key, items_of(self.pane.prefs, self._key))
+                self.document.load(self._library, self._key, notes.normalise_items(self._read))
         finally:
             self._loading = False
 
@@ -117,7 +115,11 @@ class Comments(side_pane.SidePane):
     def _save_now(self) -> None:
         if self._key is None or self.document is None:
             return
-        if notes.set_notes(self._typed_in, {self._key: self.document.serialize()}):    # at quit no timer fires
+        typed = self.document.serialize()
+        if notes.set_notes(self._typed_in, {self._key: typed}, {self._key: self._read}):    # at quit no timer fires
+            ids = {str(item.get("id")) for item in typed}    # an item saved elsewhere is not this document's
+            self._read = [item for item in notes.note_for(self._typed_in, self._key).get("items", [])
+                          if str(item.get("id")) in ids]
             self._mark_row()
         else:
             debug.event("notes", "comment not saved", key=str(self._key))

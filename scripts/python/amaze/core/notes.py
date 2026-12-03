@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import uuid
 
-from amaze.core import debug, guard, library_db, library_files, material, texstore
+from amaze.core import debug, documents, guard, library_db, library_files, material, texstore
 from amaze.helpers import hostos
 
 SECTION = "comments"
@@ -95,28 +95,36 @@ def _newer(item: dict) -> bool:
     return isinstance(kind, str) and bool(kind) and kind not in KINDS
 
 
-def _stage(held, ident: str, items) -> bool:
-    """Put one page into a document; an empty page removes it. Whether the document accepted it."""
+def _by_id(items) -> dict:
+    return {str(item.get("id")): item for item in items}
+
+
+def _stage(held, ident: str, items, read=None) -> bool:
+    """Put a page into a document; with `read`, only what its saver changed ▸r/comment-save-stale"""
     author = held.user()
     if not author or not held.writable:
         return False
     stored = [item for item in ((held.get(SECTION, ident) or {}).get("items") or [])
               if isinstance(item, dict)]
-    by_id, kept = {str(item.get("id")): item for item in stored}, []
+    was = _by_id(item for item in (stored if read is None else read)    # what the saver had
+                 if isinstance(item, dict) and not _newer(item))
+    mine = {}
     for item in normalise_items([dict(item) for item in (items or [])
                                  if isinstance(item, dict)]):
-        same = by_id.get(item["id"])
+        same = was.get(item["id"])
         if same is not None:    # edited or not: its author, and fields only a newer Amaze knows
-            item = dict(same, **item)
-            item["author"] = str(same.get("author") or "")
+            item = dict(same, **dict(item, author=str(same.get("author") or "")))
         else:    # a new item: an imported one keeps its author, a typed one is the user's
             item["author"] = item["author"] or author
-        kept.append(item)
-    for at, old in enumerate(stored):    # an item only a newer Amaze knows stays, after its neighbour
-        if _newer(old):
+        mine[item["id"]] = item
+    merged = documents.merge_table(mine, _by_id(stored), was, None)
+    kept = [merged[key] for key in mine if key in merged]
+    for at, old in enumerate(stored):    # an item the saver never had stays, after its neighbour
+        key = str(old.get("id"))
+        if key in merged and key not in mine:
             before = {str(one.get("id")) for one in stored[:at]}
             kept.insert(max((n + 1 for n, one in enumerate(kept) if str(one.get("id")) in before),
-                            default=0), old)
+                            default=0), merged[key])
     if not kept:
         if held.get(SECTION, ident) is not None:
             held.drop(SECTION, ident)
@@ -133,8 +141,8 @@ def set_note(preferences, key: str, items: list) -> bool:
     return _stage(_document(preferences, database), ident, items)
 
 
-def set_notes(preferences, pages: dict) -> bool:
-    """Store many pages, `{key: items}`, as one change per database."""
+def set_notes(preferences, pages: dict, read=None) -> bool:
+    """Store many pages, `{key: items}`, as one change per database; `read[key]` as in `_stage`."""
     taken = True
     held = library_db.library_for(preferences)
     touched = set()
@@ -143,7 +151,8 @@ def set_notes(preferences, pages: dict) -> bool:
             database, ident = _split(key)
             if not database:
                 continue
-            taken = _stage(_document(preferences, database), ident, items) and taken
+            taken = _stage(_document(preferences, database), ident, items,
+                           (read or {}).get(key)) and taken
             touched.add(database)
     for database in touched:
         saved = library_db.save(preferences, database)

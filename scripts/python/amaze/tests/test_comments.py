@@ -122,6 +122,14 @@ class CommentsTest(unittest.TestCase):
         self.assertTrue(self.page(self.key, *before, text("three")))
         after = notes.note_for(self.prefs, self.key)["items"]
         self.assertEqual(before, after[:3])
+        one, picture, two, three = read = after    # the page as an open editor read it
+        self.assertTrue(self.page(    # meanwhile elsewhere: one edited, two removed, a to-do added
+            self.key, dict(one, text="one, elsewhere"), picture, three, {"t": "todo", "label": "theirs"}))
+        typed = [one, two, dict(three, text="three, here"), text("mine")]    # the picture removed here
+        self.assertTrue(notes.set_notes(self.prefs, {self.key: typed}, {self.key: read}))
+        self.assertEqual([text("one, elsewhere"), text("three, here"),
+                          {"t": "todo", "label": "theirs", "done": False}, text("mine")],
+                         bare(notes.note_for(self.prefs, self.key)["items"]))
 
     def test_cm20_a_comment_reads_back_in_the_order_written(self):
         written = [text("first"), {"t": "todo", "label": "second", "done": True},
@@ -131,14 +139,14 @@ class CommentsTest(unittest.TestCase):
         self.assertEqual(written, bare(notes.note_for(self.prefs, self.key)["items"]))
 
     def test_cm21_each_item_names_its_author_and_an_edited_one_keeps_it(self):
-        from amaze.pane import comment_document, comments
+        from amaze.pane import comment_document
         first = test_support.FIXTURE_USER
         self.assertTrue(self.page(self.key, text("the first's"), {"t": "todo", "label": "to do"},
                                   {"t": "todo", "label": "kept"}))
         before = notes.note_for(self.prefs, self.key)["items"]
         second = self.prefs.library_user = users.create(self.prefs, "Second")
         shown = comment_document.CommentDocument(QtGui.QTextDocument())
-        shown.load(self.prefs.dir, self.key, comments.items_of(self.prefs, self.key))
+        shown.load(self.prefs.dir, self.key, notes.normalise_items(before))
         line = shown.document.findBlockByNumber(0)
         shown.insert_text(line.position() + line.length() - 1, -1, ", edited")
         shown.toggle(1)
@@ -166,7 +174,7 @@ class CommentsTest(unittest.TestCase):
             read(self.shot), os.stat(self.shot).st_mtime_ns))
 
     def test_cm24_a_picture_not_here_shows_its_fallback_then_itself_once_it_arrives(self):
-        from amaze.pane import comment_document, comments
+        from amaze.pane import comment_document
         coming = {"t": "image", "src": texstore.OWN_PREFIX + "comments/" + "f" * 32 + ".png",
                   "text": "[image: still syncing]"}
         self.assertTrue(self.page(self.key, text("gold"), coming))
@@ -175,7 +183,8 @@ class CommentsTest(unittest.TestCase):
 
         def opened() -> tuple:
             """The comment as the Comments pane opens it: its last line and its pictures."""
-            shown.load(self.prefs.dir, self.key, comments.items_of(self.prefs, self.key))
+            shown.load(self.prefs.dir, self.key, notes.normalise_items(
+                notes.note_for(self.prefs, self.key).get("items")))
             return (document.toPlainText().split("\n")[-1],
                     sum(comment_document.is_image_block(document.findBlockByNumber(number))
                         for number in range(document.blockCount())))
@@ -379,9 +388,14 @@ class TypingTest(unittest.TestCase):
         self.type("one")
         self.assertTrue(test_support.pump_until(lambda: "one" in self.saved(first, GOLD), 1.0),
                         "what was typed was not saved within a second")
+        gold = notes.note_key("material", GOLD)    # another pane adds a to-do to the open comment
+        self.assertTrue(notes.set_note(pane.prefs, gold, notes.note_for(pane.prefs, gold)["items"]
+                                       + [{"t": "todo", "label": "added elsewhere"}]))
         self.type("two")
         self.select(GLASS)
         self.assertEqual("one two", self.saved(first, GOLD), "lost when the selection changed")
+        self.assertIn("added elsewhere", [item.get("label") for item in notes.note_for(
+            pane.prefs, gold)["items"]], "a save here dropped an item added elsewhere")
         self.type("three")
         pane.material_model.set_tile_name(
             pane.material_model.find_asset_row_by_id(GLASS), "Glass renamed")

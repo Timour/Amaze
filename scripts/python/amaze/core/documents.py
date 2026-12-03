@@ -63,7 +63,7 @@ def _merge_items(ours: list, theirs: list, base) -> list:
     """Two lists of identified items against their base; an item both sides changed keeps ours."""
     by_id = [{str(item["id"]): item for item in side}
              for side in (ours, theirs, base if _identified(base) else [])]
-    merged = _merge_table(by_id[0], by_id[1], by_id[2], None)
+    merged = merge_table(by_id[0], by_id[1], by_id[2], None)
     return list(merged.values())
 
 
@@ -111,7 +111,7 @@ def _merge_entry(ours, theirs, base, key, collide):
     return ours
 
 
-def _merge_table(ours: dict, theirs: dict, base: dict, collide) -> dict:
+def merge_table(ours: dict, theirs: dict, base: dict, collide) -> dict:
     """One keyed table three ways, ours in its own order and their additions after."""
     out = {}
     for key in list(ours) + [name for name in theirs if name not in ours]:
@@ -320,12 +320,12 @@ class Document:
             if how == guard.PER_USER:    # each user's table three ways: one this session did not change takes theirs
                 table = {}
                 for uid in list(ours) + [one for one in theirs[section] if one not in ours]:
-                    own = _merge_table(ours.get(uid) or {}, theirs[section].get(uid) or {},
+                    own = merge_table(ours.get(uid) or {}, theirs[section].get(uid) or {},
                                        base.get(uid) or {}, None)
                     if own:
                         table[uid] = own
             else:
-                table = _merge_table(ours, theirs[section], base, collide)
+                table = merge_table(ours, theirs[section], base, collide)
             merged[section] = table
         self._data, self._base = merged, theirs
         self._extra = dict(extra, **self._extra)
