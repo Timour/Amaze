@@ -446,6 +446,36 @@ class InThePaneTest(unittest.TestCase):
              for wire in builder.node("surface").inputConnections()},
             tuple(round(value, 4) for value in builder.node("tinted").parmTuple("in1_color3").eval())))
         self.assertTrue(any("surface.coat" in line for line in log.messages()), log.messages())
+        with self.subTest("the surface the document's material names is the one wired"):
+            surfaces = "".join('<%s name="%s" type="surfaceshader"><input name="%s" type="color3" '
+                               'value="0.5, 0.5, 0.5"/></%s>' % (kind, name, colour, kind)
+                               for kind, name, colour in (("standard_surface", "red_paint", "base_color"),
+                                                          ("standard_surface", "blue_paint", "base_color"),
+                                                          ("gltf_pbr", "gltf_paint", "base_color")))
+            for named in ("blue_paint", "gltf_paint"):
+                document = test_support.put(folder, named + ".mtlx", (
+                    '<?xml version="1.0"?><materialx version="1.38">%s<surfacematerial name="Paint" '
+                    'type="material"><input name="surfaceshader" type="surfaceshader" nodename="%s"/>'
+                    '</surfacematerial></materialx>' % (surfaces, named)))
+                with hou.undos.disabler():
+                    built = hou.node("/mat").createNode("subnet")
+                self.addCleanup(test_support.drop_node, built)
+                shader, _displacement = matx_translate.build_material(document, built, "Paint")
+                self.assertEqual(named, shader.name() if shader is not None else None)
+        with self.subTest("an input Houdini's node does not have is left out and named"):
+            document = test_support.put(folder, "unknown.mtlx", (
+                '<?xml version="1.0"?><materialx version="1.38"><image name="map" type="color3"/>'
+                '<standard_surface name="paint" type="surfaceshader"><input name="no_such_input" '
+                'type="color3" nodename="map"/></standard_surface><surfacematerial name="Paint" '
+                'type="material"><input name="surfaceshader" type="surfaceshader" nodename="paint"/>'
+                '</surfacematerial></materialx>'))
+            with hou.undos.disabler():
+                built = hou.node("/mat").createNode("subnet")
+            self.addCleanup(test_support.drop_node, built)
+            with test_support.captured_log() as log:
+                shader, _displacement = matx_translate.build_material(document, built, "Paint")
+            self.assertEqual("paint", shader.name() if shader is not None else None)
+            self.assertTrue(any("no_such_input" in line for line in log.messages()), log.messages())
         target = next((key for key in ("Redshift", "Octane") if test_support.renderer_loaded(key)), "")
         for renderer in ("Karma",) + ((target,) if target else ()):
             before = test_support.asset_ids(self.model)

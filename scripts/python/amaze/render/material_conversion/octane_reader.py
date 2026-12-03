@@ -171,7 +171,7 @@ class Reader(walker.Walker):
         if values and poly:
             walker.set_poly_parm(target, mtlx_name, values, SIGNATURE.get(role, role))
         elif values:
-            walker.copy_constant_parm(source, octane_name, target, mtlx_name)
+            walker.copy_constant_parm(source, octane_name, target, mtlx_name, self.report)
         fed = walker.feeds(source).get(octane_name)
         if fed is not None:
             self.wire(target, mtlx_name, self.read(fed[0], role, fed[1]))
@@ -194,10 +194,8 @@ def _set_signature(node, role) -> None:
 
 
 def _role_of(node, name) -> str:
-    """The role of a MaterialX input by its width: three wide is colour, one is a value."""
-    values = node.parmTuple(name)
-    if values is None:
-        values = node.parmTuple("%s_color3" % name)
+    """The role of a MaterialX input by its width under the node's signature: three wide is colour."""
+    values = walker.input_parm(node, name, walker.effective_signature(node))
     return "color3" if values is not None and len(values) == 3 else "float"
 
 
@@ -259,17 +257,7 @@ def _normals(reader, node, shader, pairs) -> None:
 
 def _normal_map(reader, source, output=0):
     """A tangent-space normal image as mtlximage (vector3, Raw) into mtlxnormalmap."""
-    image = reader.read(source, "vector3", output)
-    if image is None:
-        return None
-
-    def build():
-        normalmap = reader.make("mtlxnormalmap", source)
-        normalmap.setName(wording.sanitize_usd_path(source.name()) + "_normalmap",
-                          unique_name=True)
-        reader.wire(normalmap, "in", image)
-        return (normalmap, 0)
-    return reader.shared((source.path(), output, "normalmap"), build)
+    return walker.normal_map(reader, source, output, "vector3")
 
 
 def _displacement(reader, node) -> None:
@@ -867,6 +855,7 @@ READERS = {    # Octane node type -> its reader; anything absent is reported, ne
     "octane::NT_TEX_UV": read_uv,
     "octane::NT_DISPLACEMENT": read_displacement,
     "octane::NT_VERTEX_DISPLACEMENT": read_displacement,
+    "parameter": walker.read_control,
 }
 
 

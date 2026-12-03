@@ -49,6 +49,20 @@ def metals(container, report) -> None:
 
 
 def _metal(conductor, report) -> None:
+    """A measured metal as a Standard Surface where a surface takes it; in a BSDF mix it is named."""
+    consumers = [consumer for consumer, _slot in walker.consumers(conductor)
+                 if isinstance(consumer, hou.Node)]
+    for consumer in consumers:
+        if kind(consumer) != SURFACE:
+            report.skip(messages.CONVERSION_METAL_IN_MIX % (conductor.name(), consumer.name()))
+    surfaces = [consumer for consumer in consumers if kind(consumer) == SURFACE]
+    if surfaces:
+        _standard_metal(conductor, surfaces, report)
+    walker.rewire(conductor, None, 0, "convert")    # destroy() alone hands its input wire on
+    conductor.destroy()
+
+
+def _standard_metal(conductor, surfaces, report) -> None:
     """A measured metal coloured by its head-on reflectance, with its weight, thin film and normal."""
     metal = conductor.parent().createNode("mtlxstandard_surface")
     metal.setName(wording.sanitize_usd_path(conductor.name()) + "_metal", unique_name=True)
@@ -72,16 +86,14 @@ def _metal(conductor, report) -> None:
             report.skip('"%s" feeds %s on the measured metal "%s", which the rebuilt metal '
                         "takes as a value" % (fed[name][0].name(), name, conductor.name()))
     report.approximate(messages.CONVERSION_METAL % conductor.name())
-    for consumer, _slot in walker.consumers(conductor):
-        if isinstance(consumer, hou.Node) and kind(consumer) == SURFACE:
-            carried = walker.feeds(consumer)
-            for name in ("edf", "opacity"):
-                if name in carried:
-                    report.skip('"%s" feeds %s on "%s", which the rebuilt metal does not carry'
-                                % (carried[name][0].name(), name, consumer.name()))
-            walker.rewire(consumer, metal, 0, "convert")
-            consumer.destroy()
-    conductor.destroy()
+    for consumer in surfaces:
+        carried = walker.feeds(consumer)
+        for name in ("edf", "opacity"):
+            if name in carried:
+                report.skip('"%s" feeds %s on "%s", which the rebuilt metal does not carry'
+                            % (carried[name][0].name(), name, consumer.name()))
+        walker.rewire(consumer, metal, 0, "convert")
+        consumer.destroy()
 
 
 class MaterialXAPI(engine.RendererAPI):

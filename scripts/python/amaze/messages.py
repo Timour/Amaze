@@ -254,6 +254,22 @@ CONVERSION_OUTPUT_UNMAPPED = '"%s" feeds from its %s output, which has no conver
 
 CONVERSION_METAL = '"%s": the measured complex index of refraction became a metalness-1 Standard Surface with its normal-incidence reflectance as base colour'
 
+CONVERSION_METAL_IN_MIX = '"%s" is a measured metal mixed in "%s", which the rebuilt metal cannot join, so it is left out of that mix'
+
+CONVERSION_INPUT_WIRED_NOT_CARRIED = '"%s" feeds %s, which %s has no input for, so it is left out'
+
+CONVERSION_INPUT_SET_NOT_CARRIED = '"%s" sets %s, which %s has no input for, so it is left out'
+
+CONVERSION_VALUE_NOT_COPIED = 'the value of %s could not be copied to "%s": %s'
+
+CONVERSION_CONTROL_NOT_CARRIED = '"%s" is a promoted control: its value crossed, the control itself did not'
+
+CONVERSION_PLACEMENT_NOT_CARRIED = '"%s" is placed by "%s", which the Texture Sampler cannot hold, so the texture keeps the sampler\'s own placement'
+
+CONVERSION_UV_SET_NOT_CARRIED = '"%s" reads UV set %d, and the Texture Sampler reads its own UV Channel'
+
+CONVERSION_OUTPUT_BUMP_LEFT_OUT = 'the material output\'s bump "%s" is left out: the shader has its own bump, which crossed'
+
 ASSET_FAILED_TO_IMPORT_LINE = '"%s" failed to import: %s'
 
 NAMELESS_NODE_ASSET = 'node asset'

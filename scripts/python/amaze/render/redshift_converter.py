@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import math
+
 import hou
 
+from amaze import messages
 from amaze.core import debug, renderers, texstore
 from amaze.helpers import wording
 from amaze.render import nodes
 from amaze.render.material_conversion import materialx, walker
 from amaze.render.material_conversion.report import ConversionReport
 from amaze.render.material_converter import (    # the forward converter's tables
+    BUMP_MAP,
     COLOUR_INPUTS,
+    CONTROL,
+    HEIGHT_FIELD,
+    NORMALS,
     OPENPBR_INPUTS,
     STANDARD_MATERIAL_PARM_MAP,
     TANGENT_SPACE_NORMAL,
@@ -55,14 +62,17 @@ def convert_karma_network(source: hou.Node, builder: hou.Node, report: Conversio
     return (made[0] if made else None), (displacement[0] if displacement else None)
 
 
-def _constant_behind(node) -> hou.Node | None:
-    """The mtlxconstant feeding a wire, through mtlxdot pass-throughs; None for anything else."""
+def _value_behind(node) -> tuple | None:
+    """The value a constant or a promoted control feeds a wire, through mtlxdot; None for others."""
     for _hop in range(8):
         if node is None:
             return None
         kind = materialx.kind(node)
         if kind == "mtlxconstant":
-            return node
+            held = walker.input_parm(node, "value", walker.effective_signature(node))
+            return tuple(held.eval()) if held is not None else None
+        if kind == CONTROL:
+            return walker.control_value(node)
         if kind != "mtlxdot":
             return None
         node = walker.named_inputs(node).get("in")
@@ -75,9 +85,10 @@ def _connect(w, target: hou.Node, name: str, fed: tuple, role: str) -> None:
     if made is not None:
         w.wire(target, name, made)
         return
-    constant = _constant_behind(fed[0])
-    if constant is not None:
-        _copy_signature_parm(constant, "value", target, name)
+    values = _value_behind(fed[0])
+    held = target.parmTuple(name)
+    if values and held is not None:
+        walker.set_values(held, values, w.report, "%s.%s" % (fed[0].name(), name))
 
 
 def _inputs_across(w, node, target, pairs, role) -> None:
@@ -87,7 +98,7 @@ def _inputs_across(w, node, target, pairs, role) -> None:
         if mtlx_name in fed:
             _connect(w, target, rs_name, fed[mtlx_name], role)
         else:
-            _copy_signature_parm(node, mtlx_name, target, rs_name)
+            _copy_signature_parm(w, node, mtlx_name, target, rs_name)
 
 
 def _surface(rs_type: str, pairs, normals):
@@ -96,76 +107,145 @@ def _surface(rs_type: str, pairs, normals):
         rs = w.make(rs_type, node)
         fed = walker.feeds(node)
         for rs_name, mtlx_name in pairs:
-            walker.copy_constant_parm(node, mtlx_name, rs, rs_name)    # whether or not a texture is wired to it
+            walker.copy_constant_parm(node, mtlx_name, rs, rs_name, w.report)    # wired or not
             if mtlx_name in fed:
                 _connect(w, rs, rs_name, fed[mtlx_name],
                          "color" if mtlx_name in COLOUR_INPUTS else "data")
         for normal_input, bump_input in normals:
             if normal_input in fed:
                 _connect(w, rs, bump_input, fed[normal_input], "normal")
-        mapped = ({mtlx_name for _rs_name, mtlx_name in pairs} | {karma for karma, _rs in normals}
-                  | {"displacement", "tangent", "coat_normal"})
-        for mtlx_name, (feeding, _output) in fed.items():    # a texture on an input the table does not map is reported, not dropped
-            if mtlx_name not in mapped:
-                w.report.skip('"%s" feeds %s, which the Redshift shader has no matching input for'
-                              % (feeding.name(), mtlx_name))
+        walker.report_uncarried(w.report, node, {mtlx_name for _rs, mtlx_name in pairs}
+                                | {karma for karma, _rs in normals}, rs)
         return rs
     return write
 
 
-def _uv_scale(image: hou.Node) -> tuple:
-    """The (u, v) scale the texcoord chain applies, (1, 1) when there is none."""
-    feeding = walker.named_inputs(image).get("texcoord")
-    if feeding is None or materialx.kind(feeding) != "mtlxmultiply":
-        return (1.0, 1.0)
-    return _pair(feeding, "in2", (1.0, 1.0))
+CHAIN_INPUT = {"mtlxmultiply": "in1", "mtlxadd": "in1", "mtlxsubtract": "in1",
+               "mtlxrotate2d": "in", "mtlxplace2d": "texcoord"}    # where the UVs come in
+
+
+def _affine(node: hou.Node) -> tuple | None:
+    """The UV step of `node` as (matrix, shift), new uv = matrix uv + shift; None when it is none."""
+    kind, fed = materialx.kind(node), walker.named_inputs(node)
+    if kind in ("mtlxmultiply", "mtlxadd", "mtlxsubtract"):
+        if "in2" in fed and _value_behind(fed["in2"]) is None:
+            return None
+        u, v = _pair(node, "in2", (1.0, 1.0) if kind == "mtlxmultiply" else (0.0, 0.0))
+        if kind == "mtlxmultiply":
+            return (u, 0.0, 0.0, v), (0.0, 0.0)
+        sign = 1.0 if kind == "mtlxadd" else -1.0
+        return (1.0, 0.0, 0.0, 1.0), (sign * u, sign * v)
+    if kind == "mtlxrotate2d" and "amount" not in fed:    # clockwise, in degrees ▸r/rs-sampler-uv
+        return _turn(-node.parm("amount").eval()), (0.0, 0.0)
+    if kind == "mtlxplace2d" and not set(fed) - {"texcoord"}:
+        return _place2d(node)
+    return None
+
+
+def _turn(degrees: float) -> tuple:
+    """The counter-clockwise rotation by `degrees` as a matrix (a, b, c, d)."""
+    cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return (cos, -sin, sin, cos)
+
+
+def _times(m: tuple, n: tuple) -> tuple:
+    """The 2x2 product m n, each matrix as (a, b, c, d) row by row."""
+    return (m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3],
+            m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3])
+
+
+def _apply(m: tuple, xy: tuple) -> tuple:
+    """The matrix `m` applied to the point `xy`."""
+    return (m[0] * xy[0] + m[1] * xy[1], m[2] * xy[0] + m[3] * xy[1])
+
+
+def _place2d(node: hou.Node) -> tuple:
+    """mtlxplace2d as (matrix, shift): it divides by scale and subtracts offset. ▸r/rs-sampler-uv"""
+    pivot, scale, offset = (tuple(node.parmTuple(name).eval()) for name in ("pivot", "scale", "offset"))
+    divide = (1.0 / scale[0] if scale[0] else 0.0, 0.0, 0.0, 1.0 / scale[1] if scale[1] else 0.0)
+    turn = _turn(-node.parm("rotate").eval())
+    if node.parm("operationorder").eval() == 0:    # SRT: rotate((uv - pivot) / scale) - offset + pivot
+        matrix = _times(turn, divide)
+        moved = _apply(matrix, pivot)
+        return matrix, (pivot[0] - moved[0] - offset[0], pivot[1] - moved[1] - offset[1])
+    matrix = _times(divide, turn)    # TRS: rotate(uv - pivot - offset) / scale + pivot
+    moved = _apply(matrix, (pivot[0] + offset[0], pivot[1] + offset[1]))
+    return matrix, (pivot[0] - moved[0], pivot[1] - moved[1])
+
+
+def _sampler_placement(matrix: tuple, shift: tuple) -> tuple | None:
+    """(scale, offset, rotate) giving uv' = matrix uv + shift on a sampler; None when none does."""
+    sx = math.hypot(matrix[0], matrix[1])
+    if sx < 1e-9:
+        return None
+    cos, sin = matrix[0] / sx, -matrix[1] / sx    # Scale * (Rotate(uv - 0.5) + 0.5 + Offset) ▸r/rs-sampler-uv
+    sy = matrix[2] * sin + matrix[3] * cos
+    near = 1e-6 * max(1.0, abs(sy))
+    if abs(sy) < 1e-9 or abs(matrix[2] - sy * sin) > near or abs(matrix[3] - sy * cos) > near:
+        return None    # a shear, or a scale along turned axes: the sampler scales after it turns
+    turned = _apply((cos, -sin, sin, cos), (0.5, 0.5))
+    offset = (shift[0] / sx - 0.5 + turned[0], shift[1] / sy - 0.5 + turned[1])
+    return (sx, sy), offset, math.degrees(math.atan2(sin, cos))
+
+
+def _placement(w, image: hou.Node, matrix: tuple, shift: tuple):
+    """The image's UV chain after (matrix, shift) as sampler (scale, offset, rotate); None if not."""
+    first = feeding = walker.named_inputs(image).get("texcoord")
+    while feeding is not None and materialx.kind(feeding) != "mtlxtexcoord":
+        step = _affine(feeding)
+        if step is None:
+            w.report.skip(messages.CONVERSION_PLACEMENT_NOT_CARRIED % (image.name(), feeding.name()))
+            return None
+        moved = _apply(matrix, step[1])
+        matrix, shift = _times(matrix, step[0]), (shift[0] + moved[0], shift[1] + moved[1])
+        feeding = walker.named_inputs(feeding).get(CHAIN_INPUT[materialx.kind(feeding)])
+    index = feeding.parm("index") if feeding is not None else None
+    if index is not None and index.eval():
+        w.report.skip(messages.CONVERSION_UV_SET_NOT_CARRIED % (image.name(), index.eval()))
+    placed = _sampler_placement(matrix, shift)
+    if placed is None:
+        w.report.skip(messages.CONVERSION_PLACEMENT_NOT_CARRIED % (
+            image.name(), (first or image).name()))
+    return placed
 
 
 def _pair(node: hou.Node, name: str, default: tuple) -> tuple:
-    """A (u, v) input's value: a wired constant's when one feeds it, else the node's own parm."""
-    constant = _constant_behind(walker.named_inputs(node).get(name))    # a wired constant takes precedence over the parm
-    source, names = ((constant, _signature_slots(constant, "value"))
-                     if constant is not None
-                     else (node, _signature_slots(node, name)))
-    for parm_name in names:
-        tuple_parm = source.parmTuple(parm_name)
-        if tuple_parm is not None:
-            values = list(tuple_parm.eval())
-            if len(values) >= 2:
-                return (float(values[0]), float(values[1]))
-            if len(values) == 1:
-                return (float(values[0]), float(values[0]))
-    return default
+    """A (u, v) input's value: a wired constant's or control's when one feeds it, else its parm."""
+    values = _value_behind(walker.named_inputs(node).get(name))    # a wire takes precedence
+    if values is None:
+        held = walker.input_parm(node, name, walker.effective_signature(node))
+        values = tuple(held.eval()) if held is not None else ()
+    return walker.fitted([float(value) for value in values], 2) if values else default
 
 
-def convert_image(w, node: hou.Node, role: str):
-    """mtlximage -> RS Texture Sampler on the unexpanded path; colour sRGB, data Raw. ▸r/redshift-nodes"""
+def convert_image(w, node: hou.Node, role: str, matrix=(1.0, 0.0, 0.0, 1.0), shift=(0.0, 0.0)):
+    """mtlximage -> RS Texture Sampler, its UV chain as the sampler's placement. ▸r/redshift-nodes"""
     sampler = w.make("redshift::TextureSampler", node)
     file_parm = node.parm("file")
     if file_parm is not None:
         sampler.parm("tex0").set(texstore.raw_path(file_parm))
     colour = role == "color" and walker.effective_signature(node) in ("color3", "color4")
     sampler.parm("tex0_colorSpace").set("sRGB" if colour else "Raw")    # data types read raw, as in Karma
-    sampler.parmTuple("scale").set(_uv_scale(node))
+    placed = _placement(w, node, matrix, shift)
+    if placed is not None:
+        scale, offset, rotate = placed
+        sampler.parmTuple("scale").set(scale)
+        sampler.parmTuple("offset").set(offset)
+        sampler.parm("rotate").set(rotate)
     return sampler
 
 
 def convert_tiledimage(w, node: hou.Node, role: str):
-    """mtlxtiledimage -> its image's sampler, the tiling and offset combined in. ▸r/rs-sampler-uv"""
-    sampler = convert_image(w, node, role)
-    tiling = _pair(node, "uvtiling", (1.0, 1.0))
-    scale = tuple(c * t for c, t in zip(_uv_scale(node), tiling))
-    offset = _pair(node, "uvoffset", (0.0, 0.0))
-    sampler.parmTuple("scale").set(scale)
-    sampler.parmTuple("offset").set(tuple(-o / s if s else 0.0 for o, s in zip(offset, scale)))
-    return sampler
+    """mtlxtiledimage -> a sampler placed by uv * uvtiling - uvoffset. ▸r/rs-sampler-uv"""
+    tiling, offset = _pair(node, "uvtiling", (1.0, 1.0)), _pair(node, "uvoffset", (0.0, 0.0))
+    return convert_image(w, node, role, (tiling[0], 0.0, 0.0, tiling[1]), (-offset[0], -offset[1]))
 
 
 def convert_normalmap(w, node: hou.Node, role: str):
     """mtlxnormalmap -> RS Bump Map in tangent-space-normal mode, `scale` across. ▸r/redshift-nodes"""
     bump = w.make("redshift::BumpMap", node)
     bump.parm("inputType").set(TANGENT_SPACE_NORMAL)
-    walker.copy_constant_parm(node, "scale", bump, "scale")
+    walker.copy_constant_parm(node, "scale", bump, "scale", w.report)
     fed = walker.feeds(node).get("in")
     if fed is None:
         w.report.skip('"%s": normal map has no texture to convert' % node.name())
@@ -183,7 +263,7 @@ def convert_displacement(w, node: hou.Node, role: str):
         w.report.approximate('"%s": vector displacement written as a tangent-space vector map' % node.name())
     else:
         disp.parm("map_encoding").set("2")
-    walker.copy_constant_parm(node, "scale", disp, "scale")
+    walker.copy_constant_parm(node, "scale", disp, "scale", w.report)
     fed = walker.feeds(node).get("displacement")
     if fed is None:
         w.report.skip('"%s": displacement has no texture to convert' % node.name())
@@ -192,12 +272,37 @@ def convert_displacement(w, node: hou.Node, role: str):
     return disp
 
 
+def convert_bump(w, node: hou.Node, role: str):
+    """mtlxbump -> RS Bump Map in Height Field mode, `scale` across and named as approximated."""
+    bump = w.make(BUMP_MAP, node)
+    bump.parm("inputType").set(HEIGHT_FIELD)
+    walker.copy_constant_parm(node, "scale", bump, "scale", w.report)
+    fed = walker.feeds(node).get("height")
+    if fed is None:
+        w.report.skip('"%s": bump has no height to convert' % node.name())
+    else:
+        _connect(w, bump, "input", fed, "data")
+    w.report.approximate(walker.BUMP_APPROXIMATED % node.name())
+    walker.report_uncarried(w.report, node, {"height", "scale"}, bump)
+    return bump
+
+
 def convert_mix(w, node: hou.Node, role: str):
-    """mtlxmix -> RS Color Mix: `bg` to Input 1, `fg` to Input 2. ▸r/redshift-nodes"""
+    """mtlxmix -> RS Color Mix (`bg` Input 1, `fg` Input 2); two surfaces -> a Material Blender."""
+    if role == "surface":
+        return _surface_mix(w, node)
     mix = w.make("redshift::RSColorMix", node)
     _inputs_across(w, node, mix, (("bg", "input1"), ("fg", "input2")), role)
     _inputs_across(w, node, mix, (("mix", "mixAmount"),), "data")
     return mix
+
+
+def _surface_mix(w, node: hou.Node):
+    """A mix of two surfaces -> RS Material Blender: `bg` the base, `fg` layer 1 at the mix weight."""
+    blender = w.make("redshift::MaterialBlender", node)
+    _inputs_across(w, node, blender, (("bg", "baseColor"), ("fg", "layerColor1")), "surface")
+    _inputs_across(w, node, blender, (("mix", "blendColor1"),), "data")
+    return blender
 
 
 def convert_multiply(w, node: hou.Node, role: str):
@@ -239,7 +344,7 @@ def convert_clamp(w, node: hou.Node, role: str):
     rng = w.make("redshift::RSMathRange", node)
     for mtlx_name, rs_names in (("low", ("old_min", "new_min")), ("high", ("old_max", "new_max"))):
         for rs_name in rs_names:
-            walker.copy_constant_parm(node, mtlx_name, rng, rs_name)
+            walker.copy_constant_parm(node, mtlx_name, rng, rs_name, w.report)
     rng.parm("clamp").set(1)
     fed = walker.feeds(node).get("in")
     if fed is not None:
@@ -257,7 +362,7 @@ def convert_remap(w, node: hou.Node, role: str):
     rng = w.make("redshift::RSMathRange", node)
     for mtlx_name, rs_name in (("inlow", "old_min"), ("inhigh", "old_max"),
                                ("outlow", "new_min"), ("outhigh", "new_max")):
-        walker.copy_constant_parm(node, mtlx_name, rng, rs_name)
+        walker.copy_constant_parm(node, mtlx_name, rng, rs_name, w.report)
     fed = walker.feeds(node).get("in")
     if fed is not None:
         _connect(w, rng, "input", fed, "data")
@@ -298,17 +403,17 @@ def convert_nothing(w, node: hou.Node, role: str):
     return None
 
 
-def _signature_slots(node: hou.Node, name: str) -> tuple:
-    """The parm names for one MaterialX input, current signature's first. ▸r/mtlx-vop-tuple-parms"""
-    return ("%s_%s" % (name, walker.effective_signature(node)), name)
+def convert_control(w, node: hou.Node, role: str):
+    """A promoted control has no Redshift node: `_connect` copies the value it holds, named here."""
+    w.report.skip(messages.CONVERSION_CONTROL_NOT_CARRIED % node.name())
+    return None
 
 
-def _copy_signature_parm(src: hou.Node, src_name: str, dst: hou.Node, dst_name: str) -> None:
-    """Copy a per-signature MaterialX input into a Redshift parm, width-aware. ▸r/mtlx-vop-tuple-parms"""
-    for candidate in _signature_slots(src, src_name):
-        if src.parmTuple(candidate) is not None:
-            walker.copy_constant_parm(src, candidate, dst, dst_name)
-            return
+def _copy_signature_parm(w, src: hou.Node, src_name: str, dst: hou.Node, dst_name: str) -> None:
+    """Copy a MaterialX input under the node's signature into a Redshift parm, width-aware."""
+    held, target = walker.input_parm(src, src_name, walker.effective_signature(src)), dst.parmTuple(dst_name)
+    if held is not None and target is not None:
+        walker.set_values(target, held.eval(), w.report, "%s.%s" % (src.name(), held.name()))
 
 
 class RedshiftWriter(walker.Walker):
@@ -316,7 +421,8 @@ class RedshiftWriter(walker.Walker):
 
     READERS = {    # MaterialX node type, version stripped -> writer; anything absent is reported
         "mtlxstandard_surface": _surface(
-            "redshift::StandardMaterial", STANDARD_MATERIAL_PARM_MAP, (("normal", "bump_input"),)),
+            "redshift::StandardMaterial", STANDARD_MATERIAL_PARM_MAP,
+            tuple((karma, rs) for rs, karma in NORMALS["mtlxstandard_surface"])),
         "mtlxopen_pbr_surface": _surface(    # both normals take a Bump Map ▸r/redshift-nodes
             "redshift::OpenPBRMaterial", [(name, name) for name in OPENPBR_INPUTS],
             (("geometry_normal", "geometry_normal"),
@@ -325,6 +431,8 @@ class RedshiftWriter(walker.Walker):
         "mtlxtiledimage": convert_tiledimage,
         "mtlxconvert": convert_dot,
         "mtlxnormalmap": convert_normalmap,
+        "mtlxbump": convert_bump,
+        CONTROL: convert_control,
         "mtlxdisplacement": convert_displacement,
         "mtlxmix": convert_mix,
         "mtlxmultiply": convert_multiply,

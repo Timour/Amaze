@@ -42,6 +42,12 @@ STANDARD_MATERIAL_PARM_MAP = [    # redshift::StandardMaterial -> mtlxstandard_s
     ("emission_color", "emission_color"),
     ("emission_weight", "emission"),
     ("opacity_color", "opacity"),
+    ("ss_depth", "transmission_depth"),    # a distance, copied as the subsurface radius is
+    ("ss_scatter_color", "transmission_scatter"),
+    ("ss_phase", "transmission_scatter_anisotropy"),
+    ("refr_abbe", "transmission_dispersion"),    # an Abbe number on both; 0 is off
+    ("refr_thin_walled", "thin_walled"),
+    ("ms_phase", "subsurface_anisotropy"),
 ]
 
 OPENPBR_INPUTS = (    # redshift::OpenPBRMaterial and mtlxopen_pbr_surface: one specification, one name
@@ -91,7 +97,7 @@ CLASSIC_MATERIAL_PARM_MAP = [    # redshift::Material, the classic shader -> mtl
 ]
 
 NORMALS = {    # a shader's bump inputs: Redshift's name -> the MaterialX normal it feeds
-    "mtlxstandard_surface": (("bump_input", "normal"),),
+    "mtlxstandard_surface": (("bump_input", "normal"), ("coat_bump_input", "coat_normal")),
     "mtlxopen_pbr_surface": (("geometry_normal", "geometry_normal"),
                              ("geometry_coat_normal", "geometry_coat_normal")),
 }
@@ -110,6 +116,7 @@ HEIGHT_FIELD = "0"    # redshift::BumpMap `inputType` is a STRING menu: this is 
 TANGENT_SPACE_NORMAL = "1"    # `2` is an object-space normal
 BUMP_MAP = "redshift::BumpMap"
 DISPLACEMENT = "redshift::Displacement"
+CONTROL = "parameter"    # Houdini's Promote Parameter node, in every renderer's builder
 RENDERS = "Redshift"    # a Redshift shader's render mask ▸r/collect-render-mask
 SHADER_TYPES = ("redshift::StandardMaterial", "redshift::OpenPBRMaterial", "redshift::Material",
                 "redshift::MaterialBlender", "redshift::MaterialLayer")
@@ -222,7 +229,7 @@ def read_bump_map(w, rs_node, role):
             scale.eval() if scale is not None else 1.0, rs_node.name(), rs_node)
     normal = w.make("mtlxnormalmap")
     if kind == TANGENT_SPACE_NORMAL:    # a height scale like 0.001 flattens a normal map
-        walker.copy_constant_parm(rs_node, "scale", normal, "scale")
+        walker.copy_constant_parm(rs_node, "scale", normal, "scale", w.report)
     if fed is not None:    # a normal map is data: Vector3, Raw
         w.wire(normal, "in", w.read(fed[0], "normal", fed[1]))
     return normal
@@ -232,18 +239,13 @@ def _normal_map(w, source, output=0):
     """A Redshift bump input as a MaterialX normal: a Bump Map's own, or a map around a texture."""
     if source.type().name() == BUMP_MAP:
         return w.read(source, "bump", output)
-
-    def build():
-        normal = w.make("mtlxnormalmap")
-        w.wire(normal, "in", w.read(source, "normal", output))
-        return (normal, 0)
-    return w.shared((source.path(), output, "normal map"), build)
+    return walker.normal_map(w, source, output, "normal")
 
 
 def read_displacement(w, rs_node, role):
     """redshift::Displacement -> mtlxdisplacement, a Change Range rebuilt as mtlxremap."""
     disp = w.make("mtlxdisplacement")
-    walker.copy_constant_parm(rs_node, "scale", disp, "scale")
+    walker.copy_constant_parm(rs_node, "scale", disp, "scale", w.report)
     defaults = (("oldrange_min", 0.0), ("oldrange_max", 1.0),
                 ("newrange_min", 0.0), ("newrange_max", 1.0))
     ranges = {}
@@ -256,13 +258,13 @@ def read_displacement(w, rs_node, role):
         return disp
     if any(abs(ranges[p] - d) > 1e-6 for p, d in defaults):    # oldrange -> in, newrange -> out
         remap = w.make("mtlxremap")
-        ok = all([walker.set_poly_parm(remap, base, ranges[key], "color3") for base, key in (
+        wired = w.wire(remap, "in", height)    # first: the wire sets the signature the values go on
+        signature = walker.effective_signature(remap)
+        ok = all([walker.set_poly_parm(remap, base, ranges[key], signature) for base, key in (
             ("inlow", "oldrange_min"), ("inhigh", "oldrange_max"),
-            ("outlow", "newrange_min"), ("outhigh", "newrange_max"))])
-        if w.wire(remap, "in", height):
+            ("outlow", "newrange_min"), ("outhigh", "newrange_max"))]) and wired
+        if wired:
             height = (remap, 0)
-        else:
-            ok = False
         if not ok:
             w.report.approximate(
                 f'"{rs_node.name()}" uses a Change Range remap that '
@@ -705,16 +707,13 @@ def _apply_glossiness_inversion(rs_node, mtlx, report) -> None:
                 % (toggle, mtlx_name)
             )
             continue
-        try:
-            target.set(max(0.0, 1.0 - float(target.eval())))
-            report.approximate('"%s" was on - "%s" inverted to roughness'
-                        % (toggle, mtlx_name))
-        except hou.Error:
-            pass
+        if walker.set_values(target.tuple(), (max(0.0, 1.0 - float(target.eval())),), report,
+                             "%s.%s" % (mtlx.name(), mtlx_name)):
+            report.approximate('"%s" was on - "%s" inverted to roughness' % (toggle, mtlx_name))
 
 
-def _surface(w, rs_node, kind, pairs):
-    """`rs_node` as a MaterialX `kind` per `pairs`, its bump inputs through normal maps."""
+def _surface(w, rs_node, kind, pairs, carried=()):
+    """`rs_node` as a MaterialX `kind` per `pairs`; any other input in use is named in the report."""
     made = w.make(kind)
     fed = walker.feeds(rs_node)
     debug.event("convert", "shader connected inputs",
@@ -723,17 +722,12 @@ def _surface(w, rs_node, kind, pairs):
         if rs_name in fed:
             w.wire(made, mtlx_name, _read_input(w, fed, rs_name, _role(mtlx_name)))
         else:
-            walker.copy_constant_parm(rs_node, rs_name, made, mtlx_name)
+            walker.copy_constant_parm(rs_node, rs_name, made, mtlx_name, w.report)
     for rs_name, mtlx_name in NORMALS[kind]:
         if rs_name in fed:
             w.wire(made, mtlx_name, _normal_map(w, *fed[rs_name]))
-    mapped = {rs_name for rs_name, _mtlx in pairs} | {rs for rs, _mtlx in NORMALS[kind]}
-    for name in fed:    # a connected input the map misses is reported
-        if name not in mapped:
-            w.report.skip(
-                f'shader input "{name}" is connected but has no conversion '
-                "mapping yet - left at the MaterialX default"
-            )
+    walker.report_uncarried(w.report, rs_node, {rs_name for rs_name, _mtlx in pairs}
+                            | {rs for rs, _mtlx in NORMALS[kind]} | set(carried), made)
     return made
 
 
@@ -752,7 +746,8 @@ def read_openpbr_material(w, rs_node, role):
 
 def read_classic_material(w, rs_node, role):
     """redshift::Material (the classic Redshift shader) -> mtlxstandard_surface."""
-    mtlx = _surface(w, rs_node, "mtlxstandard_surface", CLASSIC_MATERIAL_PARM_MAP)
+    mtlx = _surface(w, rs_node, "mtlxstandard_surface", CLASSIC_MATERIAL_PARM_MAP,
+                    [name for name, _default, _what in _CLASSIC_REPORT_ONLY])
     _apply_glossiness_inversion(rs_node, mtlx, w.report)
     for parm_name, default, what in _CLASSIC_REPORT_ONLY:
         parm = rs_node.parmTuple(parm_name)
@@ -892,6 +887,7 @@ class RedshiftReader(walker.Walker):
         "redshift::Material": read_classic_material,
         "redshift::MaterialBlender": read_material_blend,
         "redshift::MaterialLayer": read_material_blend,
+        CONTROL: walker.read_control,
     }
     OUTPUTS = {"redshift::ParticleAttributeLookup": read_particle_attribute}
     REFUSED = {    # Redshift nodes MaterialX can never express, each with the reason shown
@@ -952,6 +948,8 @@ def convert_redshift_container(vopnet, builder, report):
     normal = NORMALS.get(shader.type().name().split("::")[0], (("", "normal"),))[0][1]
     if bump is not None and normal not in walker.feeds(shader):
         reader.wire(shader, normal, _normal_map(reader, *bump))
+    elif bump is not None:
+        report.skip(messages.CONVERSION_OUTPUT_BUMP_LEFT_OUT % bump[0].name())
     disp = nodes.terminal_feed(vopnet, "displacement", RENDERS)
     displacement = _displacement(reader, *disp) if disp is not None else None
     shader.setName(    # a library name may hold spaces; setName takes node names only

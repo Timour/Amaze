@@ -8,6 +8,7 @@ import hou
 
 from amaze.core import debug
 from amaze.helpers import hostos
+from amaze.render.material_conversion import walker
 
 
 _TYPE_OVERRIDES = {  # categories whose VOP type is not mtlx<category> or its ::2.0
@@ -84,40 +85,37 @@ def _resolve_file(value: str, mtlx_dir: str, prefix: str) -> str:
     return ""
 
 
+_TUPLE_TYPES = ("color3", "vector3", "color4", "vector4", "vector2")
+_TYPED = {    # a MaterialX value type -> how one of its parts is read; everything else is a float
+    "integer": lambda part: int(float(part)),
+    "string": str,
+    "filename": str,
+    "boolean": lambda part: 1 if part.strip().lower() in ("true", "1") else 0,
+}
+
+
 def _set_value(node: hou.Node, parm_name: str, mtlx_type: str, value_str: str):
-    """Set a constant input value, split by MaterialX type."""
+    """Set a constant input value on the parm that holds it for its MaterialX type."""
     if value_str is None:
         return
+    parts = value_str.split(",") if mtlx_type in _TUPLE_TYPES else [value_str]
     try:
-        if mtlx_type in ("color3", "vector3", "color4", "vector4",
-                         "vector2"):    # one branch for every tuple width - slicing to len(pt) sizes it
-            parts = [float(v) for v in value_str.split(",")]
-            pt = node.parmTuple("%s_%s" % (parm_name, mtlx_type))    # the type-suffixed parm first ▸r/mtlx-vop-tuple-parms
-            if pt is None or len(pt) < len(parts):
-                pt = node.parmTuple(parm_name)
-            if pt is not None:
-                pt.set(tuple(parts[: len(pt)]))
-        elif mtlx_type == "integer":
-            p = node.parm(parm_name)
-            if p is not None:
-                p.set(int(float(value_str)))
-        elif mtlx_type in ("string", "filename"):
-            p = node.parm(parm_name)
-            if p is not None:
-                p.set(value_str)
-        elif mtlx_type == "boolean":  # "true"/"1" is on, anything else off
-            p = node.parm(parm_name)
-            if p is not None:
-                p.set(1 if value_str.strip().lower() in ("true", "1") else 0)
-        else:                       # float and everything scalar
-            p = node.parm(parm_name)
-            if p is not None:
-                p.set(float(value_str))
+        values = [_TYPED.get(mtlx_type, float)(part) for part in parts]
+        held = walker.input_parm(node, parm_name, mtlx_type, len(values))
+        if held is not None:
+            held.set(tuple(values[: len(held)]))
     except (hou.Error, ValueError) as exc:  # collected in _DROPPED for the caller to report
         _DROPPED.append("%s.%s (%s)" % (node.name(), parm_name, exc))
 
 
 _DROPPED: list = []  # inputs _set_value dropped during the current build; build_material reports and clears them
+
+
+def _named_by(material, slot: str, vop_by_path: dict):
+    """The VOP built for the node the document's `material` names in `slot`; None if none was."""
+    held = material.getInput(slot) if material is not None else None
+    source = held.getConnectedNode() if held is not None else None
+    return vop_by_path.get(source.getNamePath()) if source is not None else None
 
 
 def _named_few(items, limit: int = 6) -> str:
@@ -181,8 +179,8 @@ def build_material(mtlx_path: str, builder: hou.Node, name: str):
         if sig is not None and sig_parm is not None:
             try:
                 sig_parm.set(sig)
-            except hou.Error:
-                pass
+            except hou.Error as exc:    # a type this node has no signature for
+                _DROPPED.append("%s signature %s (%s)" % (vnode.name(), sig, exc))
 
         for inp in mnode.getInputs():
             held = _holder(inp)
@@ -203,8 +201,8 @@ def build_material(mtlx_path: str, builder: hou.Node, name: str):
                 if cs and csp is not None:
                     try:
                         csp.set(cs)
-                    except hou.Error:
-                        pass
+                    except hou.Error as exc:    # a colour space the menu does not hold
+                        _DROPPED.append("%s.filecolorspace %s (%s)" % (vnode.name(), cs, exc))
             else:
                 _set_value(vnode, inp.getName(), inp.getType(),
                            held.getValueString())
@@ -236,7 +234,7 @@ def build_material(mtlx_path: str, builder: hou.Node, name: str):
                 continue
             try:
                 vnode.setNamedInput(inp.getName(), src, at)
-            except hou.OperationFailed as exc:
+            except hou.Error as exc:    # InvalidInput is a sibling of OperationFailed ▸r/hou-errors
                 _DROPPED.append("%s.%s (%s)" % (vnode.name(), inp.getName(), exc))
 
     for mnode in all_mtlx_nodes:  # pass 2: wire connections, now that every node exists
@@ -251,16 +249,9 @@ def build_material(mtlx_path: str, builder: hou.Node, name: str):
                            _named_few(_DROPPED)))
         _DROPPED.clear()
 
-    shader = displacement = None  # find the surface shader and displacement to return to the caller
-    for mnode in all_mtlx_nodes:
-        cat = mnode.getCategory()
-        vnode = vop_by_path.get(mnode.getNamePath())
-        if vnode is None:
-            continue
-        if cat in ("standard_surface", "open_pbr_surface") and shader is None:
-            shader = vnode
-        elif cat == "displacement" and displacement is None:
-            displacement = vnode
+    material = next(iter(doc.getMaterialNodes()), None)
+    shader, displacement = (_named_by(material, slot, vop_by_path)
+                            for slot in ("surfaceshader", "displacementshader"))
 
     builder.layoutChildren()
     debug.event(

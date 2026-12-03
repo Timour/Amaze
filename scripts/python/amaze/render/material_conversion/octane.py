@@ -54,6 +54,7 @@ def _drop(node: hou.Node, report) -> None:
     report.skip('"%s" is a %s, which Octane\'s builder does not take, so it was left out%s' % (
         node.name(), node.type().name(),
         " and %s keeps its own value" % ", ".join(fed) if fed else ""))
+    walker.rewire(node, None, 0, "octane")    # destroy() alone hands the node's input wire on
     node.destroy()
 
 

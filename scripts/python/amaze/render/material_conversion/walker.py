@@ -50,25 +50,36 @@ def effective_signature(node) -> str:
         return "default"
 
 
-def copy_constant_parm(src_node, src_name: str, dst_node, dst_name: str) -> None:
-    """Copy a plain value across tuple widths: a scalar broadcasts, a vector takes its first value."""
+def input_parm(node, name: str, signature: str, width: int = 0):
+    """The parm of MaterialX input `name`: `<name>_<signature>`, else `<name>`; one `width` wide first."""
+    found = [parm for parm in (node.parmTuple("%s_%s" % (name, signature)), node.parmTuple(name))
+             if parm is not None]    # ▸r/mtlx-vop-tuple-parms
+    return next((parm for parm in found if len(parm) >= width), found[0] if found else None)
+
+
+def fitted(values, width: int) -> tuple:
+    """`values` at `width`: a scalar broadcasts, a longer tuple is cut, a shorter one repeats its last."""
+    values = tuple(values)
+    return (values + values[-1:] * width)[:width]
+
+
+def copy_constant_parm(src_node, src_name: str, dst_node, dst_name: str, report) -> None:
+    """Copy a plain value across tuple widths; a value the target refuses is named in `report`."""
     src_parm = src_node.parmTuple(src_name)
     dst_parm = dst_node.parmTuple(dst_name)
     if src_parm is None or dst_parm is None:
         return
+    set_values(dst_parm, src_parm.eval(), report, "%s.%s" % (src_node.name(), src_name))
+
+
+def set_values(parm, values, report, named: str) -> bool:
+    """`values` onto the parm tuple `parm` at its width; a refused value is named in `report`."""
     try:
-        src_vals = list(src_parm.eval())
-        dst_len = len(dst_parm)
-        if len(src_vals) != dst_len:
-            if len(src_vals) == 1:
-                src_vals = src_vals * dst_len          # scalar -> vector
-            elif dst_len == 1:
-                src_vals = src_vals[:1]                # vector -> scalar
-            else:
-                src_vals = (src_vals + [src_vals[-1]] * dst_len)[:dst_len]
-        dst_parm.set(tuple(src_vals))
-    except (hou.Error, TypeError, ValueError):
-        pass
+        parm.set(fitted(values, len(parm)))
+        return True
+    except (hou.Error, TypeError, ValueError) as exc:    # a locked parm, or text into a number
+        report.skip(messages.CONVERSION_VALUE_NOT_COPIED % (named, parm.node().name(), exc))
+        return False
 
 
 def set_poly_parm(node, base_name: str, values, signature: str) -> bool:
@@ -81,17 +92,67 @@ def set_poly_parm(node, base_name: str, values, signature: str) -> bool:
             sig.set(signature)
     except hou.Error:
         pass
-    for parm_name in (base_name + "_" + signature, base_name):
-        parm = node.parmTuple(parm_name)
-        if parm is None:
+    parm = input_parm(node, base_name, signature)
+    if parm is None:
+        return False
+    try:
+        parm.set(fitted((float(v) for v in values), len(parm)))
+        return True
+    except (hou.Error, TypeError, ValueError):
+        return False
+
+
+def control_value(node):
+    """The value a Parameter VOP's control holds: the builder's own control, else its default."""
+    name = node.parm("parmname").evalAsString()
+    held = node.parent().parmTuple(name) if name else None
+    if held is None:
+        held = node.parmTuple(node.parm("parmtype").evalAsString() + "def")
+    return tuple(held.eval()) if held is not None else None
+
+
+CONSTANT_SIGNATURES = {1: "default", 2: "vector2", 3: "color3", 4: "color4"}
+
+
+def read_control(w, node, role):
+    """A promoted control (Parameter VOP) as an mtlxconstant holding its value, named in the report."""
+    values = control_value(node)
+    if not values:
+        w.report.skip(w.UNMAPPED % (node.name(), node.type().name()))
+        return None
+    constant = w.make("mtlxconstant", node)
+    set_poly_parm(constant, "value", values, CONSTANT_SIGNATURES.get(len(values), "default"))
+    w.report.skip(messages.CONVERSION_CONTROL_NOT_CARRIED % node.name())
+    return constant
+
+
+def report_uncarried(report, source, carried, target) -> None:
+    """Each input of `source` outside `carried` that is wired or off its default, named in `report`."""
+    wired = feeds(source)
+    for name in source.inputNames():
+        if name in carried:
             continue
-        vals = (tuple(float(v) for v in values) + (float(values[-1]),) * len(parm))[: len(parm)]
-        try:
-            parm.set(vals)
-            return True
-        except (hou.Error, TypeError, ValueError):
-            continue
-    return False
+        held = source.parmTuple(name)
+        if name in wired:
+            report.skip(messages.CONVERSION_INPUT_WIRED_NOT_CARRIED % (
+                wired[name][0].name(), name, target.type().description()))
+        elif held is not None and not all(parm.isAtDefault() for parm in held):
+            report.skip(messages.CONVERSION_INPUT_SET_NOT_CARRIED % (
+                source.name(), name, target.type().description()))
+
+
+def normal_map(reader, source, output: int, role: str):
+    """`source`'s texture through one mtlxnormalmap named after it; None when the texture is not read."""
+    image = reader.read(source, role, output)
+    if image is None:
+        return None
+
+    def build():
+        normalmap = reader.make("mtlxnormalmap", source)
+        normalmap.setName(wording.sanitize_usd_path(source.name()) + "_normalmap", unique_name=True)
+        reader.wire(normalmap, "in", image)
+        return (normalmap, 0)
+    return reader.shared((source.path(), output, "normal map"), build)
 
 
 BUMP_APPROXIMATED = ('"%s": the bump height crossed as MaterialX bump scale - the '

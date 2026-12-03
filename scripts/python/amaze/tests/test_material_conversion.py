@@ -360,6 +360,184 @@ class ConvertTest(_Convert):
                 bump.type().name().split("::")[0], round(bump.parm("scale").eval(), 3),
                 wires(bump).get("height", (bump,))[0].type().name().split("::")[0]))
             self.assertTrue([line for line in made.report.approximated if "dents" in line])
+            with self.subTest("and back to Redshift as a Bump Map in Height Field mode"):
+                back = engine.convert(made.builder, "Karma", "Redshift", scratch, "dented_again")
+                dents = wires(back.shader).get("bump_input", (back.shader,))[0]
+                self.assertEqual(("redshift::BumpMap", "0", 0.25, "redshift::TextureSampler"), (
+                    dents.type().name(), dents.parm("inputType").evalAsString(),
+                    round(dents.parm("scale").eval(), 3),
+                    wires(dents).get("input", (dents,))[0].type().name()))
+                self.assertTrue([line for line in back.report.approximated
+                                 if "may not mean the same distance" in line])
+        with self.subTest("every Standard Surface input with a Redshift twin crosses both ways"):
+            scratch = self.scratch()
+            karma = nodes.make_karma_builder(scratch, "glass")
+            surface = karma.createNode("mtlxstandard_surface", "glass")
+            for name, value in (("transmission_depth", 0.08), ("transmission_dispersion", 54.0),
+                                ("thin_walled", 1), ("transmission_scatter_anisotropy", 0.5),
+                                ("subsurface_anisotropy", 0.3), ("coat_affect_color", 0.6)):
+                surface.parm(name).set(value)
+            surface.parmTuple("transmission_scatter").set((0.2, 0.3, 0.4))
+            coat = karma.createNode("mtlxnormalmap", "coat_bumps")
+            coat.setNamedInput("in", karma.createNode("mtlximage", "coat_texture"), 0)
+            surface.setNamedInput("coat_normal", coat, 0)
+            surface.setNamedInput("tangent", karma.createNode("mtlxtangent", "brush"), 0)
+            nodes.wire_builder_output(karma, surface)
+            made = engine.convert(karma, "Karma", "Redshift", scratch, "glass")
+            rs = made.shader
+            self.assertEqual((0.08, 54.0, 1, (0.2, 0.3, 0.4), 0.5, 0.3, "redshift::BumpMap"), (
+                round(rs.parm("ss_depth").eval(), 3), round(rs.parm("refr_abbe").eval(), 3),
+                rs.parm("refr_thin_walled").eval(),
+                tuple(round(v, 3) for v in rs.parmTuple("ss_scatter_color").eval()),
+                round(rs.parm("ss_phase").eval(), 3), round(rs.parm("ms_phase").eval(), 3),
+                wires(rs).get("coat_bump_input", (rs,))[0].type().name()))
+            for name in ("coat_affect_color", "tangent"):
+                self.assertTrue([line for line in made.report.skipped if name in line],
+                                (name, made.report.summary_lines()))
+            back = engine.convert(made.builder, "Redshift", "Karma", scratch, "glass_again").shader
+            self.assertEqual((0.08, 54.0, 1, 0.5, 0.3), (
+                round(back.parm("transmission_depth").eval(), 3),
+                round(back.parm("transmission_dispersion").eval(), 3), back.parm("thin_walled").eval(),
+                round(back.parm("transmission_scatter_anisotropy").eval(), 3),
+                round(back.parm("subsurface_anisotropy").eval(), 3)))
+            builder, shader = redshift_material(scratch)
+            shader.parmTuple("overall_color").set((0.5, 0.5, 0.5))
+            made = engine.convert(builder, "Redshift", "Karma", scratch, "tinted")
+            self.assertTrue([line for line in made.report.skipped if "overall_color" in line],
+                            made.report.summary_lines())
+        with self.subTest("a Place2D crosses onto the Texture Sampler, or is named"):
+            self.place2d_to_sampler()
+        with self.subTest("a Change Range reaches Karma on the slots the remap uses"):
+            scratch = self.scratch()
+            builder, shader = redshift_material(scratch)
+            displace = builder.createNode("redshift::Displacement", "centred")
+            displace.parm("newrange_min").set(-0.5)
+            displace.parm("newrange_max").set(0.5)
+            displace.setNamedInput("texMap", builder.createNode("redshift::TextureSampler"), 0)
+            nodes.wire_builder_output(builder, shader, displace)
+            remap = engine.convert(builder, "Redshift", "Karma", scratch, "centred").builder
+            remap, = [node for node in remap.allSubChildren() if node.type().name() == "mtlxremap"]
+            self.assertEqual(("default", -0.5, 0.5), (    # the float height makes it a float remap
+                remap.parm("signature").eval(), remap.parm("outlow").eval(), remap.parm("outhigh").eval()))
+        with self.subTest("a promoted control crosses with its value and is named"):
+            scratch = self.scratch()
+            builder, shader = redshift_material(scratch)
+            shader.parm("refl_roughness").set(0.45)
+            shader.insertParmGenerator("refl_roughness", hou.vopParmGenType.Parameter, True)
+            made = engine.convert(builder, "Redshift", "Karma", scratch, "controlled")
+            held = wires(made.shader).get("specular_roughness", (made.shader,))[0]    # a constant
+            self.assertEqual(0.45, round((held.parm("value") or made.shader.parm(
+                "specular_roughness")).eval(), 3))
+            self.assertTrue([line for line in made.report.skipped if "promoted control" in line])
+            karma = nodes.make_karma_builder(scratch, "controlled_karma")
+            surface = karma.createNode("mtlxstandard_surface")
+            nodes.wire_builder_output(karma, surface)
+            control = surface.insertParmGenerator("specular_roughness", hou.vopParmGenType.Parameter, True)
+            control.parm("parmscope").set("subnet")    # the control is the builder's own
+            karma.parm(control.parm("parmname").eval()).set(0.9)
+            made = engine.convert(karma, "Karma", "Redshift", scratch, "controlled_rs")
+            self.assertEqual(0.9, round(made.shader.parm("refl_roughness").eval(), 3))
+            self.assertTrue([line for line in made.report.skipped if "promoted control" in line])
+        with self.subTest("a mix of two surfaces becomes a Material Blender"):
+            scratch = self.scratch()
+            karma = nodes.make_karma_builder(scratch, "blend")
+            red, blue = (karma.createNode("mtlxstandard_surface", name) for name in ("red", "blue"))
+            blend = karma.createNode("mtlxmix", "blend")
+            blend.setNamedInput("bg", red, 0)
+            blend.setNamedInput("fg", blue, 0)
+            blend.parm("mix").set(0.3)
+            nodes.wire_builder_output(karma, blend)
+            blender = engine.convert(karma, "Karma", "Redshift", scratch, "blend").shader
+            self.assertEqual(("redshift::MaterialBlender", "red", "blue", (0.3, 0.3, 0.3)), (
+                blender.type().name(), wires(blender)["baseColor"][0].name(),
+                wires(blender)["layerColor1"][0].name(),
+                tuple(round(v, 3) for v in blender.parmTuple("blendColor1").eval())))
+        with self.subTest("a second bump on the Redshift output is named"):
+            scratch = self.scratch()
+            builder, shader = redshift_material(scratch)
+            scratches = builder.createNode("redshift::BumpMap", "scratches")
+            scratches.setNamedInput("input", builder.createNode("redshift::TextureSampler"), 0)
+            shader.setNamedInput("bump_input", scratches, 0)
+            dents = builder.createNode("redshift::BumpMap", "dents")
+            dents.setNamedInput("input", builder.createNode("redshift::TextureSampler"), 0)
+            terminal = nodes.redshift_terminal(builder)
+            terminal.setNamedInput(next(name for name in terminal.inputNames() if "ump" in name), dents, 0)
+            made = engine.convert(builder, "Redshift", "Karma", scratch, "two_bumps")
+            self.assertTrue([line for line in made.report.skipped if "dents" in line],
+                            made.report.summary_lines())
+        with self.subTest("a measured metal in a BSDF mix is named, not orphaned"):
+            from amaze.render.material_conversion import materialx
+            scratch = self.scratch()
+            karma = nodes.make_karma_builder(scratch, "worn")
+            gold = karma.createNode("mtlxconductor_bsdf", "gold")
+            mix = karma.createNode("mtlxmix", "worn_gold")
+            mix.setNamedInput("fg", gold, 0)
+            mix.setNamedInput("bg", karma.createNode("mtlxoren_nayar_diffuse_bsdf", "paint"), 0)
+            report = ConversionReport("worn")
+            materialx.metals(karma, report)
+            self.assertEqual([], [node.name() for node in karma.children()
+                                  if node.type().name() == "mtlxstandard_surface"])
+            self.assertTrue([line for line in report.skipped if "gold" in line and "worn_gold" in line])
+        with self.subTest("a node Octane's builder refuses takes its wires with it"):
+            if not test_support.renderer_loaded("Octane"):
+                self.skipTest("Octane is not loaded")
+            from amaze.render.material_conversion import octane
+            scratch = hou.node("/obj").createNode("matnet")
+            self.addCleanup(test_support.drop_node, scratch)
+            karma = nodes.make_karma_builder(scratch, "ramped")
+            surface = karma.createNode("mtlxstandard_surface")
+            ramp = karma.createNode("kma_rampconst", "ramp")
+            split = karma.createNode("mtlxseparate2", "split")
+            split.setNamedInput("in", karma.createNode("mtlxtexcoord"), 0)
+            ramp.setNamedInput("t", split, 1)
+            surface.setNamedInput("base_color", ramp, 0)
+            nodes.wire_builder_output(karma, surface)
+            octane.resolve(karma, ConversionReport("ramped"))
+            self.assertNotIn("base_color", wires(surface), "the ramp's driver took its place")
+
+    def place2d_to_sampler(self):
+        """A Place2D and a rotate on a Karma image, against the sampler formula. ▸r/rs-sampler-uv"""
+        import math
+
+        def turn(degrees, xy):
+            cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+            return (cos * xy[0] - sin * xy[1], sin * xy[0] + cos * xy[1])
+
+        def sampler_uv(sampler, uv):
+            scale, offset = sampler.parmTuple("scale").eval(), sampler.parmTuple("offset").eval()
+            turned = turn(sampler.parm("rotate").eval(), (uv[0] - 0.5, uv[1] - 0.5))
+            return tuple(s * (t + 0.5 + o) for s, t, o in zip(scale, turned, offset))
+
+        def place2d_uv(scale, rotate, offset, uv):    # SRT: rotate((uv - pivot) / scale) - offset
+            turned = turn(-rotate, (uv[0] / scale[0], uv[1] / scale[1]))
+            return (turned[0] - offset[0], turned[1] - offset[1])
+
+        scratch = self.scratch()
+        for scale, rotate, offset, index, holds in (((2.0, 2.0), 45.0, (0.1, 0.2), 0, True),
+                                                    ((2.0, 1.0), 30.0, (0.0, 0.0), 0, False),
+                                                    ((1.0, 1.0), 0.0, (0.0, 0.0), 1, True)):
+            karma = nodes.make_karma_builder(scratch, "placed")
+            surface = karma.createNode("mtlxstandard_surface")
+            image = karma.createNode("mtlximage", "bricks")
+            place = karma.createNode("mtlxplace2d", "placement")
+            place.parmTuple("scale").set(scale)
+            place.parm("rotate").set(rotate)
+            place.parmTuple("offset").set(offset)
+            texcoord = karma.createNode("mtlxtexcoord")
+            texcoord.parm("index").set(index)
+            place.setNamedInput("texcoord", texcoord, 0)
+            image.setNamedInput("texcoord", place, 0)
+            surface.setNamedInput("base_color", image, 0)
+            nodes.wire_builder_output(karma, surface)
+            made = engine.convert(karma, "Karma", "Redshift", scratch, "placed")
+            sampler = wires(made.shader)["base_color"][0]
+            named = [line for line in made.report.skipped if '"bricks"' in line]
+            with self.subTest(scale=scale, rotate=rotate, index=index):
+                if holds:
+                    for uv in ((0.0, 0.0), (1.0, 0.0), (0.3, 0.7)):
+                        self.assertEqual(tuple(round(v, 4) for v in place2d_uv(scale, rotate, offset, uv)),
+                                         tuple(round(v, 4) for v in sampler_uv(sampler, uv)))
+                self.assertEqual(not holds or bool(index), bool(named), made.report.summary_lines())
 
     def test_mc27_one_message_for_the_selection_and_a_failure_stops_nothing(self):
         second, real = self.saved(), material_actions.convert
