@@ -125,6 +125,7 @@ class SettingsFileTest(_Settings):
         self.write({"directory": home + "/old", "cache_dir": home + "//cache",    # not as Amaze spells them
                     "library_user": ANNA, "users": {ANNA: {"file_folders": [home + "//a", home + "//b"]}}})
         one, two = self.prefs(), self.prefs()
+        opened, as_user = two.dir, two.library_user    # what pane two's own models show
         one.dir, one.cache_dir, one.show_info = home + "/new/", home + "/moved", True
         one.save()
         two.view_mode = "list"
@@ -139,6 +140,8 @@ class SettingsFileTest(_Settings):
                 persistence._decode_path(saved["directory"]), persistence._decode_path(saved["cache_dir"]),
                 block["show_info"], block["view_mode"], persistence._decode_paths(block["file_folders"])),
                 "after pane two's %s save" % save)
+            self.assertEqual((opened, as_user), (two.dir, two.library_user),
+                             "a save took another session's library without a switch")
         rival, real_write, racing = settings_store.SettingsFile(self.settings), \
             hostos.write_json_atomic, []
 

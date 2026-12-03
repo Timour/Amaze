@@ -95,12 +95,6 @@ GEOMETRY_SHADING = "ghost"  # the flipbook ROP's Hidden Line Ghost token, the ge
 
 _NEVER_SYNCED = object()  # a shared key this session never read from nor wrote to the library: the next push writes it
 
-POINTERS = (  # settings.json's own scalars as (stored key, setter, decode)
-    ("library_user", "library_user", lambda value: str(value or "")),
-    ("cache_dir", "cache_dir", _decode_path),
-    ("directory", "dir", lambda value: _normalised_dir(_decode_path(value))),
-)
-
 SHARED_KEYS = {  # stored in the library's shared settings: stored key -> (property or None, attr, default)
     "extension": (None, "_ext", ".mat"),    # these three are kept for an older Amaze; no path reads them
     "img_extension": (None, "_img_ext", ".png"),
@@ -203,9 +197,9 @@ class _Persistence:
             self._libraries = _listed_libraries(self.data["libraries"])
         if composed is None:
             return
-        for key, setter, decode in POINTERS:
-            if key in self.data and self.data[key] != composed.get(key):    # the merge kept the other pane's value
-                setattr(self, setter, decode(self.data[key]))
+        moved = self.data.get("cache_dir")    # the library and the user come only with a switch
+        if moved is not None and moved != composed.get("cache_dir"):    # the merge kept another pane's
+            self.cache_dir = _decode_path(moved)
 
     def _apply_shared_settings(self, unchanged_only: bool = False) -> None:
         """Apply the library's shared settings to attributes; `unchanged_only`: keys unchanged here."""
