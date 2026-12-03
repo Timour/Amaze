@@ -33,7 +33,13 @@ class MaterialSection(base.AssetSection):
     DROP = base.DropRule(resolve="drop_material_at_release",    # a material import finds its own destination at the release
                     click_resolve="click_import_material",
                     context="Vop",    # only a network that holds Vop nodes accepts the drop
+                    holder_node_type="material_holder_node_type",    # the outline asks where it is made
                     on_viewer="drop_material_in_viewer")    # an object gets it; a prim, Houdini's rows
+
+    @staticmethod
+    def material_holder_node_type(_index, dest) -> str:
+        """The builder a release makes in `dest`; "" where `material_destination` refuses `dest`."""
+        return nodes_mod.BUILDER_TYPE if nodes_mod.material_destination(dest) is not None else ""
 
     def click_import_material(self, _index) -> bool:
         """The material import reads the selection and the network under the cursor itself."""

@@ -603,6 +603,14 @@ class WhereADropGoesTest(_Drops):
             cube = files.index(0, 0)
             self.assertEqual([True, True, False, False], [outlined(network, "file", cube) for network in (
                 self.geo, hou.node("/obj"), hou.node("/mat"), hou.node("/out"))])
+        with self.subTest("a material outlined only where the release makes it"):
+            builder = nodes.make_karma_builder(hou.node("/mat"), "dd20_builder")
+            network = hou.node("/obj").createNode("matnet", "dd20_matnet")
+            for made in (builder, network):
+                self.addCleanup(test_support.drop_node, made)
+            tile = self.pane.material_sorted_model.index(0, 0)
+            self.assertEqual([True, True, False, False], [outlined(where, "material", tile) for where in (
+                hou.node("/mat"), network, builder, self.geo.createNode("attribvop"))])
         with self.subTest("a pane covered by another window is no target"):
             houdini, cursor = QtGui.QWindow(), QtCore.QPoint(50, 50)    # the main window's own window
             main = types.SimpleNamespace(window=lambda: types.SimpleNamespace(windowHandle=lambda: houdini))

@@ -18,10 +18,13 @@ from amaze.render import cop_nodes
 from amaze.render.material_conversion import engine
 
 
+BUILDER_TYPE = "subnet"    # the node type of the USD MaterialX Builder Amaze makes
+
+
 def make_karma_builder(parent: hou.Node, name: str) -> hou.Node:
     """Make the mtlx builder: default shader nodes removed, connectors KEPT for wiring."""
     import voptoolutils
-    builder = parent.createNode("subnet")
+    builder = parent.createNode(BUILDER_TYPE)
     builder.setName(wording.sanitize_usd_path(name) or "material", unique_name=True)
     builder = voptoolutils._setupMtlXBuilderSubnet(
         subnet_node=builder,
