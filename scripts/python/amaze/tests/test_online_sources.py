@@ -254,6 +254,18 @@ class OnlineSourceTest(unittest.TestCase):
         with self.assertRaises(hou.OperationInterrupted):
             source.fetch(record, None, os.path.join(self.dir, "stopped"), progress=esc)
 
+        sent = []
+
+        class Whole(test_support.Reply):    # a host that answers a ranged request with the whole file
+            def read(self, size=-1):
+                chunk = super().read(size)
+                sent.append(len(chunk))
+                return chunk
+        test_support.serve(self, lambda url, headers: Whole(b"\0" * (4 << 20)))
+        with self.assertRaises(OSError):
+            matx_sources.ranged_reader("https://host.example/archive.zip")(0, 65535)
+        self.assertLessEqual(sum(sent), 65537, "the whole file was read for one part of it")
+
     def test_on20_each_source_lists_and_one_not_reached_is_named_while_the_others_list(self):
         sources = [_Listing("Brick Works"), _Listing("Gone Site", reached=False),
                    _Listing("Stone Yard")]
@@ -296,6 +308,23 @@ class OnlineSourceTest(unittest.TestCase):
         self.assertEqual((["Listing 2"], {True}, [False]), ([model.index(row, 0).data() for row in range(
             model.rowCount())], set(refreshed), overlapped),
             "Refresh during a listing, a source reset on the UI thread, or two listings at once")
+
+        lost = matx_sources.MatxRecord("Gone Site", "a", "A", preview_url="https://gone.example/a.png")
+        with mock.patch.object(matx_sources, "all_sources", lambda: [_Listing("Gone Site")]):
+            model = matx_library.MatxOnlineLibrary()    # a source not reached gives no tile picture
+        self.addCleanup(model.shutdown)
+        fetched = []
+        self.enterContext(mock.patch.object(model, "_start_fetches", fetched.extend))
+        model._all, model._loaded = [lost], True
+        model._apply_filter()
+        model.tile_picture(0)
+        test_support.pump_until(lambda: fetched)
+        model._on_preview_failed(model._preview_key(lost))
+        self.assertEqual("face_online", model.picture_for_view(0)["art"], "a failed picture is empty")
+        model.reload()    # the Online view opened again
+        model.tile_picture(0)
+        test_support.pump_until(lambda: len(fetched) == 2)
+        self.assertEqual(2, len(fetched), "a failed picture is never asked for again")
 
     def test_on21_the_resolution_asked_for_or_the_nearest_is_fetched(self):
         offered = ["1k", "2k", "8k"]

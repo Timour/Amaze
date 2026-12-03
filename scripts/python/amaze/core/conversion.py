@@ -64,6 +64,19 @@ def _decoded_megabytes(size: QtCore.QSize) -> float:
     return size.width() * size.height() * 4 / 1e6
 
 
+def _too_large(path: str, size: QtCore.QSize, why: str) -> bool:
+    """Is `size` past MAX_RESCUE_MEGABYTES decoded? Logs the decline with `why` when it is."""
+    declared_mb = _decoded_megabytes(size)
+    if declared_mb <= MAX_RESCUE_MEGABYTES:
+        return False
+    debug.event(    # declined, and logged ▸p/conversion-shape
+        "convert", "image too large to convert - declined",
+        path=path, declared_mb=round(declared_mb), ceiling_mb=MAX_RESCUE_MEGABYTES, why=why,
+        note="a conversion decodes the whole image before shrinking it; past the ceiling "
+             "that risks the session")
+    return True
+
+
 _EXR_MAGIC = b"\x76\x2f\x31\x01"
 
 
@@ -157,6 +170,7 @@ def _scratch_png():
 
 
 CANCELLED = "cancelled"    # what `_run_process` answers besides a converter's own error text
+TOO_LARGE = "too large to decode"    # a converter read a size past MAX_RESCUE_MEGABYTES
 TIMED_OUT = "timed out"
 ABANDONED = "timed out, and its child outlived the kill - the file's reads are stuck"
 FAILED_TO_START = "failed to start"
@@ -323,7 +337,9 @@ def _produce_pillow(source: str, out_path: str, ctx) -> tuple:
     try:
         from PIL import Image
 
-        with _open_unguarded(source) as opened:
+        with _open_unguarded(source) as opened:    # lazy: the header is read, no pixel yet
+            if _too_large(source, QtCore.QSize(*opened.size), "the size Pillow read in the file"):
+                return False, TOO_LARGE
             factor = max(1, min(opened.width // max(ctx.size, 1),
                                 opened.height // max(ctx.size, 1)))
             image = opened.reduce(factor) if factor > 1 else opened.copy()
@@ -472,10 +488,11 @@ def _run_adapters(adapters, source: str, ctx: _Ctx, need: str,
         with _scratch_png() as out_path:
             wrote, why = produce(source, out_path, ctx)
             if not wrote:
-                if why == CANCELLED:
-                    ctx.tried(name, why)
-                    return _Step(need=need, reason=REASON_CANCELLED)
                 ctx.tried(name, why)
+                if why == CANCELLED:
+                    return _Step(need=need, reason=REASON_CANCELLED)
+                if why == TOO_LARGE:    # no other converter decodes it either
+                    return _Step(need=need, reason=REASON_TOO_LARGE)
                 if why in UNFINISHED:
                     ctx.unfinished = True
                 if why == ABANDONED:    # the FILE is tested: if its reads hang, no second converter runs
@@ -517,14 +534,7 @@ def _fitted(path: str, ctx: _Ctx) -> _Step:
     ctx.tried("qt", "decode would pass Qt's allocation limit")
     ctx.needs(FIT)
     ctx.declared[path] = declared
-    if declared_mb > MAX_RESCUE_MEGABYTES:
-        debug.event(    # declined, and logged ▸p/conversion-shape
-            "convert", "image too large to convert - declined",
-            path=path, declared_mb=round(declared_mb),
-            ceiling_mb=MAX_RESCUE_MEGABYTES,
-            why="decode would pass Qt's allocation limit",
-            note="a conversion decodes the whole image before shrinking "
-                 "it; past the ceiling that risks the session")
+    if _too_large(path, declared, "decode would pass Qt's allocation limit"):
         return _Step(need=FIT, reason=REASON_TOO_LARGE)
 
     def _reread(produced, inner_ctx):
@@ -545,11 +555,7 @@ def convert_image(path: str, size: int, cancelled=None, hfs=None) -> Conversion:
     if step.need != FORMAT:
         return _not_converted(ctx, step.need, step.reason)    # FIT already tried every converter inside _fitted
 
-    declared_mb = _decoded_megabytes(_exr_size(path))    # Qt declares no size for an EXR; its header does
-    if declared_mb > MAX_RESCUE_MEGABYTES:
-        debug.event("convert", "image too large to convert - declined",
-                    path=path, declared_mb=round(declared_mb),
-                    ceiling_mb=MAX_RESCUE_MEGABYTES, why="the EXR header's data window")
+    if _too_large(path, _exr_size(path), "the EXR header's data window"):    # Qt declares no size for an EXR
         return _not_converted(ctx, FORMAT, REASON_TOO_LARGE)
     step = _run_adapters(_FORMAT_ADAPTERS, path, ctx, FORMAT, _fitted)
     if step.image is not None:

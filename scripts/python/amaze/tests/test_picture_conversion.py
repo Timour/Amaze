@@ -127,6 +127,19 @@ class ConversionTest(unittest.TestCase):
                                  conversion.convert_image(path, 64).reason)
         self.assertEqual([], asked, "a picture over 1 GB decoded reached a converter")
 
+        decoded = []    # Qt reads no .psd: Pillow opens it by its header, and must decode nothing
+        opened = mock.MagicMock(size=(20000, 16000), width=20000, height=16000)
+        opened.__enter__.return_value = opened
+        opened.reduce.side_effect = opened.copy.side_effect = lambda *a: decoded.append(a)
+        pillow = mock.MagicMock()
+        pillow.Image.open.return_value = opened
+        with converters(conversion._produce_pillow), mock.patch.object(
+                conversion, "_have_pillow", lambda: True), mock.patch.dict(
+                "sys.modules", {"PIL": pillow, "PIL.Image": pillow.Image}):
+            result = conversion.convert_image(self.user_file("huge.psd"), 64)
+        self.assertEqual(([], conversion.REASON_TOO_LARGE), (decoded, result.reason),
+                         "Pillow decoded a picture over 1 GB")
+
         source, real_spawn = self.user_file("slow.rat"), conversion._spawn
         for cancel, why in ((False, conversion.TIMED_OUT), (True, conversion.CANCELLED)):
             children = []

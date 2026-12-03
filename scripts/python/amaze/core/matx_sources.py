@@ -212,11 +212,18 @@ class DownloadTooLarge(OSError):
         super().__init__(messages.DOWNLOAD_TOO_LARGE % wording.byte_size(ceiling))
 
 
-def _copy_body(resp, write, on_bytes=None, total=0) -> int:
-    """A response body through `write` in 64 KB chunks, on_bytes(read, total) after each."""
+class RangeIgnored(OSError):
+    """A ranged request answered with more than the part asked for, which is not read on."""
+
+    def __init__(self, url: str, asked: int) -> None:
+        super().__init__("%s answered with more than the %d bytes asked for" % (url, asked))
+
+
+def _copy_body(resp, write, on_bytes=None, total=0, limit=0) -> int:
+    """A body through `write` in 64 KB chunks, on_bytes after each; stops one byte past `limit`."""
     read = 0
-    while True:
-        chunk = resp.read(1 << 16)
+    while not limit or read <= limit:
+        chunk = resp.read(min(1 << 16, limit + 1 - read) if limit else 1 << 16)
         if not chunk:
             break
         write(chunk)
@@ -248,19 +255,22 @@ def stream_into(url: str, path: str, on_bytes=None, ceiling: int = 0) -> int:
     return read
 
 
+def read_range(url: str, start: int, end: int, on_bytes=None) -> bytes:
+    """Bytes start..end of `url`; RangeIgnored as soon as the answer runs past them."""
+    asked, chunks = end - start + 1, []
+    with _request(url, headers={"Range": "bytes=%d-%d" % (start, end)}) as resp:
+        read = _copy_body(resp, chunks.append, on_bytes, asked, limit=asked)
+    if read > asked:    # a host that ignores Range sends the whole object
+        raise RangeIgnored(url, asked)
+    return b"".join(chunks)
+
+
 def ranged_reader(url: str):
     """`get_range(start, end, on_bytes=None)` over one object; on_bytes streams it in chunks."""
     def get_range(start, end, on_bytes=None):
-        want = end - start + 1
-        with _request(url, headers={"Range": "bytes=%d-%d" % (start, end)}) as resp:
-            if on_bytes is None:
-                data = resp.read()
-            else:
-                chunks = []
-                _copy_body(resp, chunks.append, on_bytes, want)
-                data = b"".join(chunks)
-        if len(data) != want:    # a host that ignores Range returns the whole object
-            raise ShortDownload(url, len(data), want)
+        data = read_range(url, start, end, on_bytes)
+        if len(data) != end - start + 1:
+            raise ShortDownload(url, len(data), end - start + 1)
         return data
     return get_range
 
@@ -457,9 +467,7 @@ class MatxSource:
         """A tile's picture: one ranged read of its member's 30-byte header, name and data."""
         place = record.payload.get("preview") or {}
         start, size = int(place["offset"]), int(place["size"])
-        last = start + 30 + 1024 + size - 1
-        with _request(self.PREVIEWS, {"Range": "bytes=%d-%d" % (start, last)}) as resp:
-            blob = resp.read()
+        blob = read_range(self.PREVIEWS, start, start + 30 + 1024 + size - 1)
         local = len(blob) >= 30 and blob[:4] == b"PK\x03\x04"
         skip = 30 + sum(struct.unpack("<HH", blob[26:30])) if local else 0
         data = blob[skip:skip + size]
@@ -1180,6 +1188,11 @@ class RangedFile:
         for n in range(0, len(data), RANGED_BLOCK):
             self._blocks[(lo + n) // RANGED_BLOCK] = data[n:n + RANGED_BLOCK]
 
+    def forget(self, start: int, end: int) -> None:
+        """Drop the cached blocks lying wholly inside start..end; a block shared at an edge stays."""
+        for index in range(-(-start // RANGED_BLOCK), (end + 1) // RANGED_BLOCK):
+            self._blocks.pop(index, None)
+
     def _total_blocks(self) -> int:
         return max(1, (self.size - 1) // RANGED_BLOCK + 1)
 
@@ -1277,10 +1290,13 @@ def extract_member(bundle, remote, name: str, target: str, on_bytes=None) -> Non
     """One member into `target`: fetched in one streamed request, written a piece at a time."""
     info = bundle.getinfo(name)
     start = info.header_offset
-    remote.prefetch(start, start + 30 + len(info.filename.encode()) + 1024
-                    + info.compress_size, on_bytes)    # 1024: room for the local extra field
-    with bundle.open(info) as source, open(target, "wb") as handle:    # zipfile checks its CRC
-        shutil.copyfileobj(source, handle)
+    end = start + 30 + len(info.filename.encode()) + 1024 + info.compress_size    # 1024: the extra field
+    remote.prefetch(start, end, on_bytes)
+    try:
+        with bundle.open(info) as source, open(target, "wb") as handle:    # zipfile checks its CRC
+            shutil.copyfileobj(source, handle)
+    finally:
+        remote.forget(start, end)    # the file holds the member now
 
 
 class AmazeSource(MatxSource):

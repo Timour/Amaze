@@ -14,7 +14,7 @@ import hashlib
 from PySide6 import QtCore, QtGui
 
 from amaze.core import category, debug, matx_sources, renderers, sidebar_model, thumbnails, workers
-from amaze.core import grid_engine
+from amaze.core import grid_engine, library, section_list
 
 ONLINE_FACE = "face_online"    # T12: an online material with no picture
 PREVIEW_DIR_NAME = "matx_previews"    # a NAME only - its folder is resolved per call in preview_cache(), like CATALOGUE_NAME below
@@ -33,9 +33,6 @@ def _preview_crc(record):
     payload = record.payload if isinstance(record.payload, dict) else {}
     return (payload.get("preview") or {}).get("crc")
 
-
-SECTION_TILE_LABELS = {"gradient": "Color", "cop": "Node",
-                       "code": "Code", "file": "File"}    # a store tile's subtitle per section, equal to the sections' own labels
 
 CATALOGUE_NAME = "matx_catalogue_v3.json"    # the on-disk catalogue; _v3 is the record shape; its path resolves per call
 
@@ -148,13 +145,13 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
     }
     GRID_ROWS = ("_records",)
 
-    IdRole = QtCore.Qt.ItemDataRole.UserRole            # 256 - the same role numbers as MaterialLibrary
-    CategoryRole = QtCore.Qt.ItemDataRole.UserRole + 1  # 257
-    FavoriteRole = QtCore.Qt.ItemDataRole.UserRole + 2  # 258
-    RendererRole = QtCore.Qt.ItemDataRole.UserRole + 3  # 259
-    TagRole = QtCore.Qt.ItemDataRole.UserRole + 4       # 260
-    DateRole = QtCore.Qt.ItemDataRole.UserRole + 5      # 261
-    RendererLabelRole = QtCore.Qt.ItemDataRole.UserRole + 6  # 262
+    IdRole = library.AssetLibrary.IdRole    # the library sections' numbers, which the filter reads
+    CategoryRole = library.AssetLibrary.CategoryRole
+    FavoriteRole = library.AssetLibrary.FavoriteRole
+    RendererRole = library.AssetLibrary.RendererRole
+    TagRole = library.AssetLibrary.TagRole
+    DateRole = library.AssetLibrary.DateRole
+    RendererLabelRole = library.AssetLibrary.RendererLabelRole
 
     progress_changed = QtCore.Signal(int, int)    # (done, total) preview downloads for the thin bar - previews load as tiles scroll into view
 
@@ -180,6 +177,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
             app.aboutToQuit.connect(self.shutdown)
         self._error = ""
         self._requested = set()      # keys already requested
+        self._failed = set()         # keys whose picture did not come: their face shows until a reload
         self._hosted = {}            # key -> whether its hosted picture may still be requested this session
         self._preview_total = 0      # preview downloads queued in this batch
         self._preview_done = 0       # ...and attempted (ok or failed)
@@ -269,6 +267,8 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
 
     def reload(self, force=False):
         """Show the catalogue from memory or the disk cache, refreshing in the background."""
+        self._requested -= self._failed    # a picture that failed is asked for again on this visit
+        self._failed = set()
         if self._loaded and not force:
             self._apply_filter()
             return
@@ -365,6 +365,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
     def shutdown(self) -> None:
         """Stop every worker and wait for it; safe to call twice or when nothing runs."""
         self._waiting = None    # first: a stopped listing starts no new one
+        self._pending = []    # and no waiting picture starts a download
         workers.stop(self._workers, "online", cancel=False)    # its workers check only isInterruptionRequested
         self._workers = []
         self._loading = False
@@ -467,11 +468,14 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         self._preview_workers.append(worker)
         worker.start()
 
-    def _fetched(self, key, fetch, path: str, hosted: bool = False) -> grid_engine.Picture:
-        """The picture file at `path`, fetched by `fetch` the first time it is asked for; none until then."""
+    def _fetched(self, key, fetch, path: str, hosted: bool = False,
+                 face: str = ONLINE_FACE) -> grid_engine.Picture:
+        """The picture file at `path`, fetched the first time it is asked for; `face` once it failed."""
         if os.path.exists(path) and not thumbnails.engine.is_missing(key):    # one that does not read
             return grid_engine.Picture(((path, key, False),))    # goes to the worker, which removes it
-        if key not in self._requested:    # a fetch that failed keeps its marker: it is not tried again
+        if key in self._failed:
+            return grid_engine.Picture(art=face)
+        if key not in self._requested:    # a fetch that failed keeps its marker until the next reload
             self._requested.add(key)
             if hosted:    # its failure gives way to the record's next picture
                 self._hosted[key] = True
@@ -497,11 +501,12 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
             self.row_changed(row, [QtCore.Qt.ItemDataRole.DecorationRole])
 
     def _on_preview_failed(self, key):
-        """A hosted picture that did not download: the next paint uses the tile's own face."""
-        if not self._hosted.get(key):
-            return    # any other failure keeps its marker, or every repaint would fetch it again
-        self._hosted[key] = False
-        self._requested.discard(key)
+        """A picture that did not download: a hosted one gives way to the next, any other to its face."""
+        if self._hosted.get(key):
+            self._hosted[key] = False
+            self._requested.discard(key)
+        else:
+            self._failed.add(key)    # it keeps its marker, or every repaint would fetch it again
         row = self._key_rows.get(key)
         if row is not None and 0 <= row < len(self._records):
             self.row_changed(row, [QtCore.Qt.ItemDataRole.DecorationRole])
@@ -535,16 +540,16 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
             reader.label = str(rec.uid)    # what a failure log names
         if rec.kind == "amazepkg":    # a named member before any drawn placeholder
             entry = (rec.payload.get("entry") or {}).get("record") or {}
+            face = cop_library.CopLibrary.TILE_FACE if rec.payload.get("section") == "cop" else ONLINE_FACE
             if rec.payload.get("thumb_member") and reader is not None:
-                return self._fetched(key, reader, self._cache_path(rec))
+                return self._fetched(key, reader, self._cache_path(rec), face=face)
             if entry.get("colors"):    # the Color section's own painter
                 return grid_engine.Picture(paint=functools.partial(
                     gradient_library.paint_swatch, entry["colors"], entry.get("ramp") or {}), stamp=key)
             if str(entry.get("code") or ""):    # the Code section's own painter
                 return grid_engine.Picture(paint=functools.partial(
                     code_library.paint_code_preview, str(entry["code"])), stamp=key)
-            cop = rec.payload.get("section") == "cop"
-            return grid_engine.Picture(art=cop_library.CopLibrary.TILE_FACE if cop else ONLINE_FACE)
+            return grid_engine.Picture(art=face)
         if _preview_crc(rec) is not None and reader is not None and self._hosted.get(key, True):
             return self._fetched(key, reader, self._cache_path(rec), hosted=True)    # Amaze's render
         if rec.kind == "values":    # drawn from the numbers
@@ -573,11 +578,12 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
             # the Type column: the source, or what a store tile is
             if rec.kind == "amazepkg":
                 section = str(rec.payload.get("section") or "")
+                labels = dict(section_list.SECTIONS)    # the section tabs' own words
                 if section == "material":
                     row = ((rec.payload.get("entry") or {})
                            .get("record") or {})
-                    return renderers.label(row.get("renderer")) or "Material"
-                return SECTION_TILE_LABELS.get(section, "Amaze")
+                    return renderers.label(row.get("renderer")) or labels[section]
+                return labels.get(section, "Amaze")
             return rec.source if rec.kind == "package" else rec.source + " (values)"
         if role == self.RendererRole:
             return renderers.INTERMEDIATE.key    # what an import becomes, so the Filter treats it like library rows

@@ -85,6 +85,24 @@ class ModelContractTest(_Models):
                 change()
             self.assertEqual(["open", "closed"], resets, what)
 
+        from amaze.core import file_library, texture_library
+        files = file_library.FileFiles(self.prefs)
+        files.modelAboutToBeReset.connect(lambda: resets.append("open"))
+        files.modelReset.connect(lambda: resets.append("closed"))
+        found = [(self.prefs.dir, name, os.stat(self.prefs.dir)) for name in ("a.png", "b.txt")]
+        unnamed = UnicodeEncodeError("utf-8", "caf\udce9.png", 3, 4, "surrogates not allowed")
+        for what, fault, told in (
+                ("a File list whose sort fails", mock.patch.object(
+                    files, "order_rows", side_effect=OSError("cut")), ["open", "closed"]),
+                ("a File list with a picture it cannot name", mock.patch.object(
+                    texture_library.ThumbnailCache, "valid_path", side_effect=unnamed), [])):
+            del resets[:]
+            with fault, contextlib.suppress(OSError, UnicodeEncodeError):
+                files._show(found)
+            self.assertEqual(told, resets, what)
+            self.assertEqual([files.rowCount()] * 3, [len(getattr(files, name))
+                                                      for name in files.GRID_ROWS], what)
+
     def test_qm12_no_view_uses_an_index_from_a_model_since_reset_or_replaced(self):
         proxy = category.CategoriesSidebarProxy()
         proxy.setSourceModel(self.sidebar)
@@ -136,10 +154,16 @@ class PaneTest(_Models):
         alone = self.connected()
         second = self.pane()
         self.assertNotEqual(alone, self.connected(), "premise: the second pane is connected")
+        online, fetched = second.matx_online_model, []    # Online pictures still wait for a worker
+        self.enterContext(mock.patch.object(online, "_start_fetches", fetched.append))
+        online._pending.append(("waiting", "https://pictures.example/a.png", "a.png"))
+        online._pending_scheduled = True
+        QtCore.QTimer.singleShot(0, online._flush_pending)
         test_support.stop_panel_workers(types.SimpleNamespace(pane=second))
         second.deleteLater()
         QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
         QtWidgets.QApplication.processEvents()
+        self.assertEqual([], fetched, "an Online picture download started after the pane closed")
         self.assertEqual({}, {key: count for key, count in self.connected().items()
                               if count != alone[key]}, "left connected by the closed pane")
         self.assertTrue(self.model.set_tile_name(self.row("gold"), "Golden"),

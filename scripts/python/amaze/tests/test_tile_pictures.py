@@ -674,6 +674,26 @@ class PicturesTest(_Library):
         fresh.run()
         engine._on_loaded(*delivered[0])    # the old one arrives last
         self.assertEqual(QtGui.QImage.fromData(NEW), engine.peek(key), "a late picture won")
+        from amaze.core import file_library
+        pictures = test_support.scratch_dir("amaze_shown_")
+        self.addCleanup(shutil.rmtree, pictures, True)
+        for name in ("a.png", "b.png"):
+            test_support.put(pictures, name, NEW)
+        here, there = file_library.FileFiles(prefs), file_library.FileFiles(prefs)    # two panels
+        with mock.patch.object(thumbnails, "engine", engine), mock.patch.object(
+                engine, "_dispatch_converts"):    # the conversions wait in the queue
+            there.set_folder(pictures)
+            test_support.listed(there)
+            here.set_folder(self.dir)
+            test_support.listed(here)
+            waiting = [thumbnails.engine.is_pending(spec[0]) for spec in there._row_specs]
+            self.assertEqual(([True, True], True), (waiting, there.converting()),
+                             "a folder shown in one panel stopped another panel's conversions")
+            here.cancel_conversions()
+            self.assertTrue(there.converting(), "Cancel in one panel stopped another's")
+            there.cancel_conversions()
+            faces = [there.picture_for_view(row)["art"] for row in range(there.rowCount())]
+        self.assertEqual(["face_file"] * 2, faces, "a tile whose conversion was stopped is empty")
 
     def test_tp27_two_libraries_never_share_a_picture(self):
         from amaze.core import library
@@ -762,6 +782,16 @@ class PicturesTest(_Library):
             image = gradient_library.paint_swatch(colors, ramp)
             found = [[nearest(image.pixelColor(x, y)) for x in (1, last)] for y in (1, last)]
             self.assertEqual([[0, 0], [2, 2]], found, "%s: the first colour is not along the top" % name)
+        size, (white, green, blue) = gradient_library.THUMB_SIZE, ([1, 1, 1], [0, 0.8, 0.2], [0, 0.2, 1])
+        for name, ramp, houdini in (    # keys in their places, each key's own interpolation
+                ("Constant, uneven keys", {"keys": [0, 0.7, 0.9], "bases": ["Constant"] * 3},
+                 lambda at: white if at < 0.7 else green if at < 0.9 else blue),
+                ("Linear, then Constant", {"keys": [0, 0.5, 1], "bases": ["Linear", "Constant", "Linear"]},
+                 lambda at: [w + (g - w) * at / 0.5 for w, g in zip(white, green)] if at < 0.5 else green)):
+            image = gradient_library.paint_swatch(colours, dict(ramp, values=[white, green, blue]))
+            off = [y for y in range(size) if max(abs(round(255 * want) - got) for want, got in zip(
+                houdini((y + 0.5) / size), image.pixelColor(size // 2, y).getRgb()[:3])) > 2]
+            self.assertEqual([], off, "%s: the rows where the picture is not Houdini's ramp" % name)
 
     @needs_houdini
     def test_tp31_a_geometry_picture_shows_the_whole_geometry_in_its_middle(self):

@@ -56,14 +56,14 @@ def _has_rgb(value) -> bool:
 
 
 def paint_swatch(colors: list, ramp: dict) -> QtGui.QImage:
-    """The tile face, THUMB_SIZE square: horizontal bands when banded, else the saved ramp."""
+    """The tile face, THUMB_SIZE square: the saved ramp, keys in their places, else equal bands."""
     image = QtGui.QImage(
         THUMB_SIZE, THUMB_SIZE, QtGui.QImage.Format.Format_RGB32
     )
     image.fill(QtGui.QColor(EMPTY_SWATCH))
     painter = QtGui.QPainter(image)
     try:
-        if GradientLibrary._is_banded(colors or [], ramp or {}):
+        if not (ramp or {}).get("keys"):
             band_h = THUMB_SIZE / max(len(colors or []), 1)  # stacked horizontal bands - the dictionary's own presentation
             for i, color in enumerate(colors or []):
                 hex_value = color.get("hex") if isinstance(color, dict) else None
@@ -262,37 +262,29 @@ class GradientLibrary(library.AssetLibrary):
 
     @staticmethod
     def _paint_ramp(painter: QtGui.QPainter, ramp_data: dict) -> None:
-        """A saved ramp top to bottom: hard bands when all constant-basis, else a blend."""
+        """A saved ramp top to bottom, keys in their places, each key's basis up to the next key."""
         keys = list(ramp_data.get("keys") or [])
         values = list(ramp_data.get("values") or [])
-        bases = ramp_data.get("bases", [])
-        width = min(len(keys), len(values))    # the length both lists share, as data_to_ramp ▸r/ramp-and-walk-edges
-        keys, values = keys[:width], values[:width]
-        if not width:
-            painter.fillRect(0, 0, THUMB_SIZE, THUMB_SIZE,
-                             QtGui.QColor(EMPTY_SWATCH))
-            return
-        if all(b == "Constant" for b in bases):
-            edges = list(keys) + [1.0]
-            for i, value in enumerate(values):
-                if not _has_rgb(value):
-                    continue
-                y0 = max(0.0, min(1.0, edges[i])) * THUMB_SIZE
-                y1 = max(0.0, min(1.0, edges[i + 1])) * THUMB_SIZE
-                color = QtGui.QColor.fromRgbF(*value[:3])
-                painter.fillRect(
-                    QtCore.QRectF(0, y0, THUMB_SIZE, y1 - y0 + 1), color)
-            return
-        stops = [(key, value) for key, value in zip(keys, values) if _has_rgb(value)]
+        bases = list(ramp_data.get("bases") or [])
+        bases += ["Linear"] * (len(keys) - len(bases))    # as data_to_ramp fills them ▸r/ramp-and-walk-edges
+        stops = sorted([(max(0.0, min(1.0, float(key))) * THUMB_SIZE,
+                         QtGui.QColor.fromRgbF(*(max(0.0, min(1.0, float(c))) for c in value[:3])), basis)
+                        for key, value, basis in zip(keys, values, bases)
+                        if isinstance(key, (int, float)) and _has_rgb(value)],    # a short value is left out
+                       key=lambda stop: stop[0])
         if not stops:
             return
-        gradient = QtGui.QLinearGradient(0, 0, 0, THUMB_SIZE)
-        for key, value in stops:
-            gradient.setColorAt(
-                max(0.0, min(1.0, key)), QtGui.QColor.fromRgbF(*value[:3])
-            )
-        painter.fillRect(0, 0, THUMB_SIZE, THUMB_SIZE,
-                         QtGui.QBrush(gradient))
+        painter.fillRect(QtCore.QRectF(0, 0, THUMB_SIZE, stops[0][0]), stops[0][1])
+        for (top, colour, basis), (bottom, following, _basis) in zip(stops, stops[1:]):
+            brush = QtGui.QBrush(colour)    # Constant holds its colour to the next key
+            if basis != "Constant":    # any other basis is drawn as a straight blend to the next key
+                gradient = QtGui.QLinearGradient(0, top, 0, bottom)
+                gradient.setColorAt(0, colour)
+                gradient.setColorAt(1, following)
+                brush = QtGui.QBrush(gradient)
+            painter.fillRect(QtCore.QRectF(0, top, THUMB_SIZE, bottom - top), brush)
+        painter.fillRect(QtCore.QRectF(0, stops[-1][0], THUMB_SIZE, THUMB_SIZE - stops[-1][0]),
+                         stops[-1][1])
 
     def row_data(self, row, role):
         asset = self._assets[row]

@@ -72,15 +72,21 @@ class _ConvertLoader(QtCore.QThread):
         self._items = items  # [(key, full_path, size, dest, token)]; an empty dest means no PNG
         self._hfs = hfs
         self._canceled = False    # the one stop flag, read by `_prune_threads` and the run loop
+        self._dropped = set()    # keys no requester wants any more: skipped, or stopped if running
+        self._key = None    # the key being converted now
 
     requests = _FileLoader.requests
 
-    def cancel(self) -> None:
-        self._canceled = True
+    def cancel(self, keys=None) -> None:
+        """Stop the whole loader, or with `keys` only the conversions of those keys."""
+        if keys is None:
+            self._canceled = True
+        else:
+            self._dropped.update(keys)
 
     def _cancelled(self) -> bool:
-        """True once canceled or interrupted; polled every 100ms by `conversion._run_process`."""
-        return self._canceled or self.isInterruptionRequested()
+        """True once canceled, interrupted or its key dropped; polled by `conversion._run_process`."""
+        return self._canceled or self._key in self._dropped or self.isInterruptionRequested()
 
     def run(self) -> None:
         """One Conversion Engine call per item, off the UI thread, until canceled."""
@@ -88,6 +94,9 @@ class _ConvertLoader(QtCore.QThread):
         for key, full_path, size, dest, token in self._items:
             if self._canceled:
                 return
+            self._key = key
+            if key in self._dropped:
+                continue
             try:
                 result = conversion.convert_image(
                     full_path, size, cancelled=self._cancelled,
@@ -100,6 +109,8 @@ class _ConvertLoader(QtCore.QThread):
                 image, unfinished = None, True    # an error in the engine is no verdict on the file
             if self._canceled:
                 return
+            if key in self._dropped:
+                continue
             if image is not None:
                 self.loaded.emit(key, image, token,
                                  _encoded(image, dest, full_path) if dest else None)
@@ -130,6 +141,7 @@ class ThumbnailEngine(QtCore.QObject):
         self._convert_hfs = ""    # convert options, set by the texture model per batch
         self._convert_parallel = 4
         self._unfinished = set()    # keys whose last conversion gave no image and no verdict
+        self._owners = {}    # key -> the models that asked for its conversion and have not cancelled
         self._threads = []    # threads stay referenced until finished ▸r/model-contracts
 
     def unfinished(self, key) -> bool:
@@ -223,8 +235,9 @@ class ThumbnailEngine(QtCore.QObject):
         self._convert_hfs = hfs
         self._convert_parallel = max(1, min(8, int(parallel)))
 
-    def request_convert(self, key, full_path, size, dest="") -> None:
-        """Queue an image for background generation through the Conversion Engine."""
+    def request_convert(self, key, full_path, size, dest="", owner=None) -> None:
+        """Queue an image for background generation; `owner` is who may cancel it, as one of many."""
+        self._owners.setdefault(key, set()).add(owner)
         if self._states.get(key) == "pending":
             return
         self._states[key] = "pending"
@@ -234,18 +247,23 @@ class ThumbnailEngine(QtCore.QObject):
             self._convert_scheduled = True
             QtCore.QTimer.singleShot(0, self._dispatch_converts)
 
-    def cancel_pending_converts(self) -> None:
-        """Abandon unfinished conversions; their keys reset to unrequested, never to missing."""
-        for item in self._convert_queue:
-            if self._current(item[0], item[-1]):
-                self._states.pop(item[0], None)
-        self._convert_queue = []
+    def cancel_pending_converts(self, owner) -> None:
+        """Abandon `owner`'s unfinished conversions that no other owner still asks for; unrequested."""
+        def dropped(key, token) -> bool:
+            if not self._current(key, token):
+                return True    # stale: a newer request or a result replaced it
+            owners = self._owners.get(key, set())
+            owners.discard(owner)
+            if owners:
+                return False
+            self._owners.pop(key, None)
+            self._states.pop(key, None)    # unrequested, never missing
+            return True
+
+        self._convert_queue = [item for item in self._convert_queue if not dropped(item[0], item[-1])]
         for thread in self._threads:
             if isinstance(thread, _ConvertLoader) and not thread.isFinished():
-                thread.cancel()
-                for key, token in thread.requests():
-                    if self._current(key, token):
-                        self._states.pop(key, None)
+                thread.cancel([key for key, token in thread.requests() if dropped(key, token)])
 
     def _dispatch_converts(self) -> None:
         """Split the queue round-robin across the Parallel Conversions count of loaders."""
@@ -308,6 +326,7 @@ class ThumbnailEngine(QtCore.QObject):
         if not self._current(key, token):
             return
         self._states[key] = "missing"
+        self._owners.pop(key, None)
         self.ready.emit(key)
 
     def _on_loaded(self, key, image, token, written=None) -> None:
@@ -317,6 +336,7 @@ class ThumbnailEngine(QtCore.QObject):
             return
         self._cache_put(key, image)
         self._states[key] = "done"
+        self._owners.pop(key, None)
         if written:
             self._file_png(key, *written)
         self.ready.emit(key)
@@ -340,6 +360,7 @@ class ThumbnailEngine(QtCore.QObject):
         self._states = {}
         self._generations = {}
         self._unfinished.clear()
+        self._owners = {}
         self._file_queue = []
         self._convert_queue = []
         self._dispatch_scheduled = False
@@ -366,6 +387,7 @@ class ThumbnailEngine(QtCore.QObject):
             for key, token in requests:
                 if self._current(key, token):    # never a newer request's key, still loading elsewhere
                     self._states.pop(key, None)    # not loaded, not failed: the next paint requests it again
+                    self._owners.pop(key, None)
                     try:
                         self.ready.emit(key)
                     except RuntimeError:

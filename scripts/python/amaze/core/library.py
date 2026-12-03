@@ -67,7 +67,6 @@ class AssetLibrary(grid_engine.GridEngine,
     KEEPS_VERSIONS = False    # only Materials keep versions ▸r/version-store
     TILE_FACE = ""      # the section's generic face, `ui/<TILE_FACE>.svg` from its T frame ▸r/tile-faces
     NOTES_SECTION = "" # this model's notes-store key prefix; every subclass names its own
-    ROW_NOUN = "material"    # what a message calls one row of this section; counts pluralise it
 
     IdRole = QtCore.Qt.ItemDataRole.UserRole  # 256. Roles are class attributes, never set in __init__, where they shadow a subclass's
     CategoryRole = QtCore.Qt.ItemDataRole.UserRole + 1  # 257 - 257-260 are what MultiFilterProxyModel switches on BY NUMBER
@@ -104,18 +103,27 @@ class AssetLibrary(grid_engine.GridEngine,
 
     def _read_rows(self) -> list:
         """One record per row in the database; an unreadable row is skipped."""
-        found, held = [], self._doc()
+        held = self._doc()
         self.read_from = library_db.key_of(self.preferences)    # the library these rows came from
-        self._rows_seen = held.last_change(ROWS)    # the rows' change these records last matched
-        for key, row in held.table(ROWS).items():
-            if not isinstance(row, dict):
-                continue
-            try:
-                found.append(self._asset_from_row(dict(stored(row), id=row.get("id", key))))
-            except Exception as exc:                        # noqa: BLE001
-                debug.event("database", "row not readable", file=self.DB_FILENAME,
-                            asset_id=str(key), error=str(exc))
-        return found
+        self._matched(held)
+        found = (self._record_of(key, row) for key, row in held.table(ROWS).items())
+        return [record for record in found if record is not None]
+
+    def _matched(self, held) -> None:
+        """The records match the rows `held` has now: their change number and each row's entry."""
+        self._rows_seen = held.last_change(ROWS)
+        self._rows_held = dict(held.table(ROWS))    # an edit or a merge puts a new entry for a row
+
+    def _record_of(self, key: str, row):
+        """One database row as its record, or None, logged, when it is not a readable row."""
+        if not isinstance(row, dict):
+            return None
+        try:
+            return self._asset_from_row(dict(stored(row), id=row.get("id", key)))
+        except Exception as exc:                        # noqa: BLE001
+            debug.event("database", "row not readable", file=self.DB_FILENAME,
+                        asset_id=str(key), error=str(exc))
+            return None
 
     def _categories_held(self) -> dict:
         """{category key: (its name, its colour)} as the database holds them now."""
@@ -511,7 +519,7 @@ class AssetLibrary(grid_engine.GridEngine,
             held.drop(ROWS, key)
         self._removed_ids = set()
         if matched:    # the rows took this model's own records, so they still match them
-            self._rows_seen = held.last_change(ROWS)
+            self._matched(held)
 
     def save(self, assets=None) -> bool:
         """Stage the records, or `assets`, for the timer to save; False when it takes no change."""
@@ -529,22 +537,26 @@ class AssetLibrary(grid_engine.GridEngine,
         held = self._doc()
         added, fields, gone = [], [], []
         if held.last_change(ROWS) != self._rows_seen:    # changed since they matched the records
-            rows = {key: dict(stored(row), id=row.get("id", key))
-                    for key, row in held.table(ROWS).items() if isinstance(row, dict)}
+            table = held.table(ROWS)
             have = {str(asset.mat_id): asset for asset in self._assets}
-            added = [row for key, row in rows.items()
-                     if key not in have and key not in self._removed_ids]
-            gone = [{"id": key} for key in have if key not in rows]
-            for key, asset in have.items():
-                if key not in rows:
+            gone = [{"id": key} for key in have if not isinstance(table.get(key), dict)]
+            for key, row in table.items():
+                if self._rows_held.get(key) is row or not isinstance(row, dict):
+                    continue    # the same entry as when the records last matched
+                if key not in have:
+                    if key not in self._removed_ids:
+                        added.append(dict(stored(row), id=row.get("id", key)))
                     continue
-                mine = as_stored(asset.get_as_dict())
-                fields.extend((key, field, value) for field, value in as_stored(rows[key]).items()
-                              if mine.get(field) != value)
+                theirs = self._record_of(key, row)    # read as a record, so `[""]` is no tags
+                if theirs is not None:
+                    mine = as_stored(have[key].get_as_dict())
+                    fields.extend((key, field, value)
+                                  for field, value in as_stored(theirs.get_as_dict()).items()
+                                  if mine.get(field) != value)
             self._insert_added_rows(added)
             self._apply_field_changes(fields)
             self._drop_rows(gone)
-            self._rows_seen = held.last_change(ROWS)
+            self._matched(held)
         held, seen = self._categories_held(), self._categories_seen
         self._categories_seen = held
         recoloured = {key: one[1] for key, one in held.items()} != {
@@ -590,6 +602,7 @@ class AssetLibrary(grid_engine.GridEngine,
                             asset_id=str(asset.mat_id))
                 continue
             asset.__dict__.update(fresh.__dict__)
+            self._drop_row_caches(asset.mat_id)    # its files may have changed with it: Type, versions
             self.row_changed(row)    # the whole row: a loaded field can affect any column
 
     def _append_record(self, record) -> int:
@@ -797,15 +810,10 @@ class AssetLibrary(grid_engine.GridEngine,
             return {}
         try:
             return {"folder": material.asset_dir(self.preferences, self.DB_FILENAME, mat_id)}
-        except hostos.PathOutsideBase as exc:  # no valid directory path; must not raise out of remove_asset
+        except hostos.PathOutsideBase as exc:  # no valid directory path; must not raise out of a delete
             debug.event("library", "version store path refused",
                         mat_id=mat_id, error=str(exc))
             return {}
-
-    def remove_asset(self, index: QtCore.QModelIndex) -> None:
-        """Remove one asset from the list, then from disk - `remove_rows` over one row."""
-        if self.hasIndex(index.row(), 0):
-            self.remove_rows([index.row()])
 
     def remove_rows(self, rows) -> int:
         """Delete these rows and move their files to the library's trash as ONE change; how many."""
@@ -950,11 +958,19 @@ class AssetLibrary(grid_engine.GridEngine,
 
     def versions_changed(self, asset) -> None:
         """Drop the row's two ledger caches and repaint both version columns, wherever the row is now."""
-        mat_id = str(asset.mat_id)
-        self._version_count_cache.pop(mat_id, None)
-        self._active_version_cache.pop(mat_id, None)
+        self._drop_version_caches(asset.mat_id)
         self.row_changed(self.find_asset_row_by_id(asset.mat_id),
                          [self.VersionsRole, self.ActiveVersionRole])
+
+    def _drop_version_caches(self, mat_id) -> None:
+        """Forget the row's version count and active version name; the next paint reads the ledger."""
+        self._version_count_cache.pop(str(mat_id), None)
+        self._active_version_cache.pop(str(mat_id), None)
+
+    def _drop_row_caches(self, mat_id) -> None:
+        """Forget everything cached of one row's files: its labels and its two version caches."""
+        self._drop_content_label_caches(mat_id)
+        self._drop_version_caches(mat_id)
 
     def _content_stat(self, mat_id: str):
         """(mtime_ns, size) of an asset's .mat, or None when absent; builds that one path only."""

@@ -733,6 +733,41 @@ class TwoSessionsTest(_TwoUsers):
         self.assertEqual("Changed", self.erik.get(ASSETS, "A1")["name"])
         self.assertFalse(self.erik.refresh(), "nothing changed on disk since")
 
+        from amaze.core import library, material_files    # a material another session updated
+        test_support.reset_database_singletons()
+        self.addCleanup(test_support.reset_database_singletons)
+        prefs = test_support.fixture_prefs(self)
+        model = library.MaterialLibrary(prefs)
+        row = next(n for n, asset in enumerate(model.assets) if str(asset.renderer or "").strip())
+        mat_id = str(model.assets[row].mat_id)
+        roles = (model.VersionsRole, model.ActiveVersionRole, model.RendererLabelRole)
+
+        def files_say(count, name, shader):
+            return (mock.patch.object(versions, "version_count", lambda *a: count),
+                    mock.patch.object(versions, "active_version_name", lambda *a: name),
+                    mock.patch.object(material_files, "shader_type_table", lambda *a: {"x": 1}),
+                    mock.patch.object(material_files, "get_shader_type_label", lambda *a: shader))
+        for one in files_say(1, "Version 1", "Standard"):
+            self.enterContext(one)
+        before = [model.row_data(row, role) for role in roles]
+        for one in files_say(3, "Version 3", "PBR"):
+            self.enterContext(one)
+        library_db.document(prefs, MATERIALS).edit(ASSETS, mat_id, date="2026-12-03 03:02")
+        self.assertTrue(model.apply_refresh())
+        row = model.find_asset_row_by_id(mat_id)
+        self.assertEqual([3, "Version 3", before[2].replace("Standard", "PBR")],
+                         [model.row_data(row, role) for role in roles],
+                         "a material another session updated kept its old versions and Type")
+        held, repainted = library_db.document(prefs, MATERIALS), set()
+        model.dataChanged.connect(lambda first, last, roles=(): repainted.add(first.row()))
+        for key, row in list(held.table(ASSETS).items()):    # no tags, spelled as older rows spell it
+            if not material.tag_list(row.get("tags")):
+                held.edit(ASSETS, key, tags=[""])
+        held.edit(ASSETS, mat_id, name="Renamed by the other session")
+        self.assertTrue(model.apply_refresh())
+        self.assertEqual({model.find_asset_row_by_id(mat_id)}, repainted,
+                         "rows the other session did not change were repainted")
+
 
 class _Settings(unittest.TestCase):
     """A library reached the way the pane reaches it: through its preferences."""

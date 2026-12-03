@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import os
 import stat
 
@@ -10,7 +11,7 @@ from PySide6 import QtCore, QtGui
 
 from amaze import messages
 from amaze.core import captures, debug, file_info, file_moves, folders, geo_library, scene_files
-from amaze.core import grid_engine
+from amaze.core import grid_engine, library
 from amaze.core import locations
 from amaze.core import texture_library, thumbnails, tile_icons
 from amaze.helpers import hostos
@@ -71,88 +72,22 @@ def _is_rat(name: str) -> bool:
     return name.lower().endswith(RAT_EXTENSION)
 
 
-def sweep_folder_cache(preferences, folder: str, remaining) -> int:
-    """Delete a removed location's cached thumbnails not covered by another folder; returns the count."""
-    prefix = hostos.canonical_path_key(folder).rstrip("/") + "/"
-    keep_prefixes = [
-        hostos.canonical_path_key(r).rstrip("/") + "/"
-        for r in remaining if r
-    ]
-    removed = 0
-    root = hostos.cache_root()
-    try:
-        cache_dirs = sorted(os.listdir(root), key=str.lower)
-    except OSError:
-        return 0
-    import json as json_mod
-    for name in cache_dirs:
-        if not name.startswith(("texture_thumbnails_", "geo_thumbnails_")):
-            continue
-        cache_dir = os.path.join(root, name)
-        manifest_path = os.path.join(cache_dir, "manifest.json")
-        on_disk = os.path.isfile(manifest_path)
-        manifest = {}
-        try:
-            if on_disk:
-                with open(manifest_path, encoding="utf-8") as handle:
-                    manifest = json_mod.load(handle)
-            if not isinstance(manifest, dict):
-                raise ValueError("not a manifest")
-        except (OSError, ValueError) as exc:
-            debug.event("file", "sweep skipped an unreadable manifest",
-                        dir=name, error=str(exc))
-            continue
-        live = texture_library.live_caches(cache_dir)    # an open grid's cache would otherwise write them back
-        held = set(manifest)
-        for cache in live:
-            held.update(cache.paths())
-        to_remove = sorted(
-            path for path in held
-            if path.startswith(prefix)
-            and not any(path.startswith(k) for k in keep_prefixes)
-        )
-        if not to_remove:
-            continue
-        for path in to_remove:
-            png = os.path.join(
-                cache_dir,
-                texture_library.ThumbnailCache._cache_filename(path))    # the cache's own naming
-            try:
-                if os.path.exists(png):
-                    os.remove(png)
-                removed += 1
-            except OSError as exc:
-                debug.event("file", "sweep could not remove", path=png,
-                            error=str(exc))
-            manifest.pop(path, None)
-        try:
-            if on_disk:
-                hostos.write_json_atomic(manifest_path, manifest)
-        except OSError as exc:
-            debug.event("file", "sweep could not rewrite the manifest",
-                        dir=name, error=str(exc))
-        for cache in live:
-            cache.forget(to_remove)
-    if removed:
-        debug.event("file", "removed folder's cache swept",
-                    folder=folder, thumbnails=removed)
-    return removed
+THUMBNAIL_CACHES = ("texture_thumbnails_", "geo_thumbnails_")    # the File grid's cache folders
 
 
-def move_thumbnails(preferences, pairs) -> int:
-    """Move the cached pictures of moved files: in every cache, each picture and manifest entry."""
-    key = texture_library.ThumbnailCache._key
-    moves = {key(old): key(new) for old, new in pairs if key(old) != key(new)}
-    root = hostos.cache_root()
+def _cached_picture(cache_dir: str, path: str) -> str:
+    """Where a thumbnail cache keeps the picture of the file at `path`: the cache's own naming."""
+    return os.path.join(cache_dir, texture_library.ThumbnailCache._cache_filename(path))
+
+
+def _change_thumbnail_caches(change) -> int:
+    """`change(cache_dir, manifest)` -> (count, after) on each cache; `after(cache)` per open cache."""
+    root, count = hostos.cache_root(), 0
     try:
-        names = sorted(os.listdir(root), key=str.lower) if moves else []
+        names = sorted(os.listdir(root), key=str.lower)
     except OSError:
         return 0
-    import json as json_mod
-    moved_count = 0
-    for name in names:
-        if not name.startswith(("texture_thumbnails_", "geo_thumbnails_")):
-            continue
+    for name in (name for name in names if name.startswith(THUMBNAIL_CACHES)):
         cache_dir = os.path.join(root, name)
         live = texture_library.live_caches(cache_dir)
         for cache in live:
@@ -160,42 +95,79 @@ def move_thumbnails(preferences, pairs) -> int:
         manifest_path = os.path.join(cache_dir, "manifest.json")
         try:
             with open(manifest_path, encoding="utf-8") as handle:
-                manifest = json_mod.load(handle)
-        except (OSError, ValueError):
-            continue    # none yet, or one the cache itself cannot read
-        if not isinstance(manifest, dict):
+                manifest = json.load(handle)
+            if not isinstance(manifest, dict):
+                raise ValueError("not a manifest")
+        except FileNotFoundError:
+            continue    # no picture is cached there yet
+        except (OSError, ValueError) as exc:
+            debug.event("file", "thumbnail manifest unreadable, left as it is", dir=name,
+                        error=str(exc))
             continue
-
-        def picture(path, cache_dir=cache_dir):
-            return os.path.join(cache_dir, texture_library.ThumbnailCache._cache_filename(path))
-
-        changed = False
-        for old, new in moves.items():
-            entry = manifest.pop(old, None)
-            if entry is None:
-                continue
-            changed = True
-            if not entry.get("failed"):    # a failure is an entry with no picture
-                try:
-                    os.replace(picture(old), picture(new))
-                except OSError:
-                    continue    # no picture to move: the entry is dropped, and the file is rendered again
-            manifest[new] = entry
-            moved_count += 1
-        if not changed:
+        changed, after = change(cache_dir, manifest)
+        count += changed
+        if after is None:
             continue
         try:
             hostos.write_json_atomic(manifest_path, manifest, indent=None)
         except OSError as exc:
-            debug.event("file", "moved pictures' manifest not written", dir=name, error=str(exc))
+            debug.event("file", "thumbnail manifest not written", dir=name, error=str(exc))
             continue
-        for cache in live:
+        for cache in live:    # an open grid's cache would otherwise write the old entries back
+            after(cache)
+    return count
+
+
+def sweep_folder_cache(folder: str, remaining) -> int:
+    """Delete a removed location's cached thumbnails not covered by another folder; returns the count."""
+    prefix = hostos.canonical_path_key(folder).rstrip("/") + "/"
+    keep = [hostos.canonical_path_key(r).rstrip("/") + "/" for r in remaining if r]
+
+    def sweep(cache_dir, manifest):
+        going = sorted(path for path in manifest
+                       if path.startswith(prefix) and not any(path.startswith(k) for k in keep))
+        for path in going:
+            del manifest[path]
+            try:
+                hostos.remove_file(_cached_picture(cache_dir, path))
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                debug.event("file", "sweep could not remove", path=path, error=str(exc))
+        return len(going), (lambda cache: cache.forget(going)) if going else None
+
+    removed = _change_thumbnail_caches(sweep)
+    if removed:
+        debug.event("file", "removed folder's cache swept", folder=folder, thumbnails=removed)
+    return removed
+
+
+def move_thumbnails(preferences, pairs) -> int:
+    """Move the cached pictures of moved files: in every cache, each picture and manifest entry."""
+    key = texture_library.ThumbnailCache._key
+    moves = {key(old): key(new) for old, new in pairs if key(old) != key(new)}
+
+    def move(cache_dir, manifest):
+        found = [(old, new, manifest.pop(old)) for old, new in moves.items() if old in manifest]
+        moved = 0
+        for old, new, entry in found:
+            if not entry.get("failed"):    # a failure is an entry with no picture
+                try:
+                    os.replace(_cached_picture(cache_dir, old), _cached_picture(cache_dir, new))
+                except OSError:
+                    continue    # no picture to move: the entry is dropped, and the file is rendered again
+            manifest[new] = entry
+            moved += 1
+        geo = os.path.basename(cache_dir).startswith(THUMBNAIL_CACHES[1])
+
+        def after(cache):
             cache.moved(moves)
             for path in [*moves, *moves.values()]:    # the grid's decoded copies, old and new paths
-                thumbnails.engine.discard(
-                    ("geo", path, cache.cache_dir) if name.startswith("geo_")
-                    else ("tex", path, cache.size))
-    return moved_count
+                thumbnails.engine.discard(("geo", path, cache.cache_dir) if geo
+                                          else ("tex", path, cache.size))
+        return moved, after if found else None
+
+    return _change_thumbnail_caches(move) if moves else 0
 
 
 file_moves.move_hooks["thumbnails"] = move_thumbnails    # a file move also moves its cached pictures
@@ -234,8 +206,7 @@ class FileFolders(folders.FolderTreeModel):
         if not locations.rekey_to_covering_location(self.preferences, path):
             return True    # a failed move removes no keys, so no file a remaining location lists loses its key
         locations.retire_prefix(self.preferences, path)    # what is still keyed under it, then its path row
-        sweep_folder_cache(    # its cached thumbnails, except those a remaining location covers; captures stay
-            self.preferences, path, list(self._folders()))
+        sweep_folder_cache(path, list(self._folders()))    # its thumbnails, but a remaining location's; captures stay
         return True
 
     def _on_folder_relocated(self, old_path: str, new_path: str) -> None:
@@ -286,8 +257,8 @@ class FileFiles(grid_engine.GridEngine,
     FolderRole = QtCore.Qt.ItemDataRole.UserRole + 4
     OpenSceneRole = QtCore.Qt.ItemDataRole.UserRole + 5  # True for the scene Houdini currently has open (hip rows only)
     KindRole = QtCore.Qt.ItemDataRole.UserRole + 6  # KIND_* string for the row - the per-type dispatch key for menus, double-click and drag
-    NotesRole = QtCore.Qt.ItemDataRole.UserRole + 10  # the library family's numbering: +8 category colour, +10 notes
-    CategoryColorRole = QtCore.Qt.ItemDataRole.UserRole + 8  # the owning location's colour band; same number as MaterialLibrary's
+    NotesRole = library.AssetLibrary.NotesRole    # the library sections' numbers, which the grid reads
+    CategoryColorRole = library.AssetLibrary.CategoryColorRole    # the owning location's colour band
 
     progress_changed = QtCore.Signal(int, int)  # (done, total) of the current image batch or geometry pass; drives the bar above the grid
 
@@ -340,7 +311,7 @@ class FileFiles(grid_engine.GridEngine,
         key = (size, mode, bg, hostos.cache_generation())
         if self._geo_cache is None or self._geo_cache_key != key:
             self._geo_cache = texture_library.ThumbnailCache(
-                size, prefix="geo_thumbnails_%s_%s" % (mode, bg),
+                size, prefix="%s%s_%s" % (THUMBNAIL_CACHES[1], mode, bg),
                 failure_tag=GEO_FAILURE_TAG)
             self._geo_cache_key = key
         return self._geo_cache
@@ -401,19 +372,38 @@ class FileFiles(grid_engine.GridEngine,
     def _show(self, found: list) -> None:
         """The rows of the files found: images convert in the background, geometry renders blocking."""
         self.cancel_conversions("folder switch")
+        files, kinds, specs, converts, geo_misses = self._rows_of(found)    # the model is untouched if it raises
+        self.beginResetModel()
+        try:
+            self._files, self._kinds, self._row_specs = files, kinds, specs
+            self._file_key_cache = {}
+            self._pending_writes = {key: full for key, full, _size, _png in converts}
+            self._progress_keys = set(self._pending_writes)
+            self._colour_cache = {}
+            if converts:
+                self._configure_engine_convert()  # options pushed once per batch
+            for key, full, size, png in converts:    # pending before a view reads a tile
+                thumbnails.engine.discard(key)
+                thumbnails.engine.request_convert(key, full, size, png, self)
+            moved = self.order_rows()    # in the grid's order before any view sees them; sets _key_rows
+            if moved:
+                geo_misses = [(moved[row], full) for row, full in geo_misses]
+        finally:
+            self.endResetModel()
+
+        self._progress_done = 0
+        self._progress_total = len(self._progress_keys)  # distinct keys, not rows: duplicates share one conversion
+        self.progress_changed.emit(
+            self._progress_done, self._progress_total)
+
+        if geo_misses and self.render_geo is not None:
+            self.render_geo(geo_misses)
+
+    def _rows_of(self, found: list) -> tuple:
+        """(files, kinds, specs, converts, geo misses) for the files found; changes no model state."""
         image_cache = self._get_image_cache()
         geo_cache = self.geo_cache()
-
-        self.beginResetModel()
-        self._files = []
-        self._file_key_cache = {}
-        self._kinds = []
-        self._row_specs = []
-        self._key_rows = {}
-        self._pending_writes = {}
-        self._progress_keys = set()
-        self._colour_cache = {}
-        geo_misses = []
+        files, kinds, specs, converts, geo_misses = [], [], [], [], []
 
         entries = []
         known: dict = {}    # canonical path -> the one stat the listing made of it
@@ -435,59 +425,37 @@ class FileFiles(grid_engine.GridEngine,
         if geo_dirs:
             geo_cache.reconcile_many(geo_dirs, stat=stat_of)
 
-        convert_queued = False
         for dirpath, name, kind, full in entries:
-            row = len(self._files)
-            self._files.append((dirpath, name))
-            self._kinds.append(kind)
+            row = len(files)
+            files.append((dirpath, name))
+            kinds.append(kind)
             if kind == locations.KIND_IMAGE and not self._renders(name):
-                self._row_specs.append((None, "face", full))    # a .rat file while Render RAT Files is off
+                specs.append((None, "face", full))    # a .rat file while Render RAT Files is off
             elif kind == locations.KIND_IMAGE:
                 key = ("tex", full, image_cache.size)  # no staleness in the key: a requester must discard first or put the mtime in the key
-                self._key_rows.setdefault(key, []).append(row)
                 cached_png = image_cache.valid_path(full, stat=stat_of)
                 if cached_png is not None:
-                    self._row_specs.append((key, "file", cached_png))
+                    specs.append((key, "file", cached_png))
                 elif image_cache.known_failure(full, stat=stat_of):
-                    self._row_specs.append((key, "missing", full))  # already failed every converter; Rerender Thumbnail retries
+                    specs.append((key, "missing", full))  # already failed every converter; Rerender Thumbnail retries
                 else:
-                    self._row_specs.append((key, "convert", full))
-                    if not convert_queued:
-                        self._configure_engine_convert()  # options pushed once per batch, lazily
-                        convert_queued = True
-                    thumbnails.engine.discard(key)
-                    thumbnails.engine.request_convert(
-                        key, full, image_cache.size, image_cache.png_path(full))
-                    self._pending_writes[key] = full
-                    self._progress_keys.add(key)
+                    specs.append((key, "convert", full))
+                    converts.append((key, full, image_cache.size, image_cache.png_path(full)))
             elif kind == locations.KIND_GEO:
                 key = ("geo", full, geo_cache.cache_dir)  # same discard-first contract as the tex key above
-                self._key_rows.setdefault(key, []).append(row)
                 cached_png = geo_cache.valid_path(full, stat=stat_of)
                 if cached_png is not None:
-                    self._row_specs.append((key, "file", cached_png))
+                    specs.append((key, "file", cached_png))
                 elif geo_cache.known_failure(full, stat=stat_of):
-                    self._row_specs.append((key, "missing", full))    # rendered nothing in its current state
+                    specs.append((key, "missing", full))    # rendered nothing in its current state
                 else:
-                    self._row_specs.append((key, "render", full))
+                    specs.append((key, "render", full))
                     geo_misses.append((row, full))
             elif kind == locations.KIND_HIP:
-                self._row_specs.append((None, "none", full))    # no render: its picture is a capture
+                specs.append((None, "none", full))    # no render: its picture is a capture
             else:
-                self._row_specs.append(
-                    (None, "os-icon", os.path.join(dirpath, name)))
-        moved = self.order_rows()    # in the grid's order before any view sees them
-        if moved:
-            geo_misses = [(moved[row], full) for row, full in geo_misses]
-        self.endResetModel()
-
-        self._progress_done = 0
-        self._progress_total = len(self._progress_keys)  # distinct keys, not rows: duplicates share one conversion
-        self.progress_changed.emit(
-            self._progress_done, self._progress_total)
-
-        if geo_misses and self.render_geo is not None:
-            self.render_geo(geo_misses)
+                specs.append((None, "os-icon", os.path.join(dirpath, name)))
+        return files, kinds, specs, converts, geo_misses
 
     def _configure_engine_convert(self) -> None:
         thumbnails.engine.configure_convert(
@@ -540,9 +508,11 @@ class FileFiles(grid_engine.GridEngine,
             self._flush_image_cache("batch complete")
 
     def cancel_conversions(self, why: str = "cancelled") -> None:
-        """Abandon the running image batch: flush the manifest, cancel, then set the bar to complete."""
+        """Abandon this list's image batch: flush the manifest, cancel, then set the bar to complete."""
         self._flush_image_cache(why)
-        thumbnails.engine.cancel_pending_converts()
+        thumbnails.engine.cancel_pending_converts(self)    # another pane's conversions go on
+        for key in self._progress_keys:
+            self._on_thumb_key_ready(key)    # a stopped tile shows its file face
         self._progress_keys = set()
         self._progress_done = self._progress_total
         self.progress_changed.emit(
@@ -640,7 +610,7 @@ class FileFiles(grid_engine.GridEngine,
                 thumbnails.engine.discard(key)
                 self._row_specs[row] = (key, "convert", full)
                 thumbnails.engine.request_convert(
-                    key, full, image_cache.size, image_cache.png_path(full))
+                    key, full, image_cache.size, image_cache.png_path(full), self)
                 self._pending_writes[key] = full
                 self._progress_keys.add(key)
                 queued.add(key)
@@ -752,12 +722,15 @@ class FileFiles(grid_engine.GridEngine,
         key, source, payload = self._row_specs[row]
         if source == "file":
             return shown(files + ((payload, key, False),))
-        if source == "convert" and thumbnails.engine.is_missing(key):    # no converter read it
-            return shown(files, art=self.tile_face_art(row))
         if source in ("convert", "render"):    # made in the background: nothing until its file is
             cache = self._image_cache if source == "convert" else self.geo_cache()
-            made = None if cache is None or thumbnails.engine.is_pending(key) else cache.valid_path(payload)
-            return shown(files + (((made, key, False),) if made else ()))
+            pending = thumbnails.engine.is_pending(key)
+            made = None if cache is None or pending else cache.valid_path(payload)
+            if made:
+                return shown(files + ((made, key, False),))
+            if source == "convert" and not pending:    # no converter read it, or it was stopped
+                return shown(files, art=self.tile_face_art(row))
+            return shown(files)
         if source == "os-icon" and self.preferences.system_file_icons:    # one per type, as Qt gives it
             side = int(getattr(self.preferences, "rendersize", 512) or 512)
             paint = functools.partial(self.os_icon, payload, side) if self.os_icon is not None else None

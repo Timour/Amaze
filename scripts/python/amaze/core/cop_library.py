@@ -18,10 +18,6 @@ class CopLibrary(library.AssetLibrary):
 
     DB_FILENAME = library_files.NODES    # its own database, and its own folder of asset files
 
-    ROW_NOUN = "node setup"    # the manual's name for a row of this section
-
-    RENDERABLE = renderers.RENDERABLE_CONTEXTS    # defined in renderers.py
-
     def _info_facts(self, row: int, asset) -> tuple:
         """Context, the Type column."""
         return [("Context", str(self.row_data(row, self.RendererLabelRole) or ""))], None

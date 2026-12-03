@@ -17,14 +17,12 @@ from amaze.helpers import hostos, wording
 KIND_IMAGE = "image"
 KIND_GEOMETRY = "geometry"
 KIND_USD = "usd"
-KIND_ALEMBIC = "alembic"
 KIND_TEXTURES = "textures"
 KIND_SIZES = "sizes"
 
 IMAGE_ENDINGS = (".exr", ".hdr", ".jpg", ".jpeg", ".png", ".pic", ".rat",    # each read measured;
                  ".tif", ".tiff", ".tga", ".bmp", ".gif", ".tx")    # another ending: file rows only
 GEOMETRY_ENDINGS = (".bgeo.sc", ".bgeo.gz", ".bgeo", ".geo", ".obj")
-ALEMBIC_ENDINGS = ()
 
 _KNOWN_ENDINGS = (geo_library.GEO_EXTENSIONS + geo_library.CACHE_EXTENSIONS    # the two-part ones
                   + scene_files.HIP_EXTENSIONS)
@@ -32,7 +30,7 @@ _KNOWN_ENDINGS = (geo_library.GEO_EXTENSIONS + geo_library.CACHE_EXTENSIONS    #
 
 @dataclasses.dataclass(frozen=True)
 class Request:
-    """One background read. `kind`: "image", "geometry", "usd", "alembic", "textures" or "sizes"."""
+    """One background read. `kind`: "image", "geometry", "usd", "textures" or "sizes"."""
 
     kind: str
     paths: tuple
@@ -95,8 +93,8 @@ def request_for_file(path: str) -> Request | None:
     """The read that adds a file's own rows, or None for a format that has none."""
     name = os.path.basename(path)
     for kind, endings in ((KIND_IMAGE, IMAGE_ENDINGS), (KIND_GEOMETRY, GEOMETRY_ENDINGS),
-                          (KIND_USD, geo_library.USD_ENDINGS), (KIND_ALEMBIC, ALEMBIC_ENDINGS)):
-        if endings and hostos.has_extension(name, endings):
+                          (KIND_USD, geo_library.USD_ENDINGS)):
+        if hostos.has_extension(name, endings):
             return Request(kind, (path,))
     return None
 
@@ -392,7 +390,7 @@ def read(request: Request, hfs: str = "", cancelled=None) -> list:
         elif request.kind == KIND_SIZES:
             rows = size_rows(paths, cancelled)
         else:
-            rows = []    # KIND_ALEMBIC: abcinfo prints no frame rate and no last frame
+            rows = []
     except Exception as exc:                                  # noqa: BLE001 - the pane shows no rows
         debug.event("info", "a file read failed", kind=request.kind, error=str(exc))
         return []
