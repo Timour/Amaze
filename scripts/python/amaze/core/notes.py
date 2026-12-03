@@ -156,7 +156,7 @@ def set_notes(preferences, pages: dict, read=None) -> bool:
             touched.add(database)
     for database in touched:
         saved = library_db.save(preferences, database)
-        taken = taken and (bool(saved) or saved.reason == "unchanged")
+        taken = taken and (bool(saved) or saved.reason == documents.UNCHANGED)
     return taken
 
 
@@ -182,14 +182,19 @@ def pictures_follow(held):
         return None
 
     def follow(change):
-        shown = set()
-        for ident, page in held.table(SECTION).items():
-            shown |= _shown(held, ident, page)
+        now = {ident: _shown(held, ident, held.get(SECTION, ident)) for ident in pages}
+        shown = set().union(*now.values())
+        dropped = set().union(*(_shown(held, ident, held.was(SECTION, ident))
+                                for ident in pages)) - shown
+        for ident, page in held.table(SECTION).items():    # read only while a picture was dropped
+            if not dropped:
+                break
+            dropped -= _shown(held, ident, page)    # another page still shows it: kept
+        for relative in sorted(dropped):
+            if os.path.isfile(held.guard._relative(relative)):
+                change.trash(relative)
         for ident in pages:
-            for relative in _shown(held, ident, held.was(SECTION, ident)) - shown:
-                if os.path.isfile(held.guard._relative(relative)):
-                    change.trash(relative)
-            for relative in _shown(held, ident, held.get(SECTION, ident)):
+            for relative in now[ident]:
                 kept = "" if os.path.exists(held.guard._relative(relative)) \
                     else held.guard.in_trash(relative)    # taken out, then put back by an undo
                 if kept:

@@ -8,6 +8,7 @@ import uuid
 from typing import NamedTuple
 
 from amaze.core import guard, library_files, renderers
+from amaze.helpers import hostos
 
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"    # the stored `date`, seconds always present
 
@@ -44,13 +45,8 @@ _changes = itertools.count(1)
 
 def folder_name(name, asset_id) -> str:
     """`<name>__<id>`: the folder an asset gets, named by its name and found by its id."""
-    from amaze.helpers import hostos
     head = hostos.safe_filename(str(name or ""), "asset")[:FOLDER_NAME_LENGTH].rstrip(". ")
     return "%s%s%s" % (head or "asset", library_files.FOLDER_SEPARATOR, asset_id)
-
-
-def _key(base: str) -> str:
-    return os.path.normcase(os.path.normpath(str(base)))
 
 
 def _folders(base: str) -> dict:
@@ -58,7 +54,7 @@ def _folders(base: str) -> dict:
     stamp = _stamp_of(base)
     if not stamp:
         return {}
-    key = _key(base)
+    key = hostos.comparable_path(base)
     held = _folder_index.get(key)
     if held is not None and held.time == stamp:
         return held.names
@@ -77,7 +73,7 @@ def _folders(base: str) -> dict:
 
 def _settle(base: str, name: str) -> None:
     """The listing of `base` with its asset folder `name` as the disk has it now."""
-    key, owner = _key(base), library_files.folder_id(name)
+    key, owner = hostos.comparable_path(base), library_files.folder_id(name)
     held = _folder_index.get(key)
     if held is None or not owner:
         return    # never listed: the next lookup lists the folder as it is
@@ -99,7 +95,7 @@ def _settle_path(path: str) -> None:
         parent = os.path.dirname(here)
         if parent == here:
             return
-        if _key(parent) in _folder_index:
+        if hostos.comparable_path(parent) in _folder_index:
             _settle(parent, os.path.basename(here))
             return
         here = parent
@@ -130,7 +126,7 @@ def folders_stamp(preferences, section: str) -> int:
     """A number that changes whenever a section's asset folders are added, renamed or removed."""
     base = section_folder(preferences.dir, section)
     _folders(base)
-    held = _folder_index.get(_key(base))
+    held = _folder_index.get(hostos.comparable_path(base))
     return held.change if held is not None else 0
 
 
@@ -154,7 +150,6 @@ def asset_dir(preferences, section: str, asset_id, name: str = "") -> str:
 
 def folder_in(library_dir: str, section: str, asset_id, name: str = "") -> str:
     """`asset_dir` for a library folder: the folder there, or the one a first write names `name`."""
-    from amaze.helpers import hostos
     if not is_safe_asset_id(asset_id):
         raise hostos.PathOutsideBase("%r cannot name a folder" % (asset_id,))
     base = section_folder(library_dir, section)
@@ -162,9 +157,11 @@ def folder_in(library_dir: str, section: str, asset_id, name: str = "") -> str:
 
 
 def listed_dir(library_dir: str, section: str, asset_id) -> str:
-    """The asset's folder by a plain join, touching no disk: only for reading a tile's picture."""
+    """The asset's folder from the held listing, no disk touched once listed: for a tile's picture."""
     base = section_folder(library_dir, section)
-    return os.path.join(base, _own_name(base, asset_id))
+    held = _folder_index.get(hostos.comparable_path(base))    # settled by every change Amaze reads
+    names = held.names if held is not None else _folders(base)
+    return os.path.join(base, names.get(str(asset_id)) or folder_name("", asset_id))
 
 
 def _own_name(base: str, asset_id, name: str = "") -> str:
@@ -195,7 +192,6 @@ def release_asset_dir(preferences, section: str, asset_id) -> None:
 
 def payload_path(preferences, asset_id, suffix: str, section: str, name: str = "") -> str:
     """`<asset folder>/<id><suffix>`, checked whole: `PathOutsideBase` for a path or link leaving it."""
-    from amaze.helpers import hostos
     if not is_safe_asset_id(asset_id):
         raise hostos.PathOutsideBase("%r cannot name a file" % (asset_id,))
     base = section_folder(preferences.dir, section)

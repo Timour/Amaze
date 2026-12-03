@@ -12,7 +12,7 @@ import hou  # noqa: E402
 
 from amaze import messages
 from amaze.actions import materials as material_actions
-from amaze.core import asset_files, asset_record, guard, library, library_db, library_files
+from amaze.core import asset_files, asset_record, documents, guard, library, library_db, library_files
 from amaze.core import library_settings, notes, versions
 from amaze.dialogs import versions_window
 from amaze.pane import assets
@@ -263,6 +263,12 @@ class StoreTest(unittest.TestCase):
             read(self.files["mat"]), self.builder(self.files["json"]),
             os.path.exists(self.files["thumbnail"]), read(companion), model._assets[row].cop_net,
             library_db.guard_of(self.prefs).read(MATERIALS).document["assets"][GOLD]["cop_net"]))
+        peer = documents.Library(self.prefs.dir, test_support.FIXTURE_USER).document(MATERIALS)
+        peer.put("assets", "PEER", {"name": "Peer material"})    # another session's save
+        self.assertTrue(peer.save())
+        with mock.patch.object(library_db, "_call_listeners") as told:
+            self.assertTrue(versions.switch_active(self.prefs, GOLD, 2))
+        told.assert_any_call(library_db.key_of(self.prefs), MATERIALS)
         self.assertEqual(library_files.VERSION, library_files.classify(os.path.relpath(
             self.archive(3, library_files.COMPANION_TAIL + ".mat"), self.prefs.dir))[0])
 
@@ -354,8 +360,12 @@ class StoreTest(unittest.TestCase):
         return said
 
     def test_vs31_a_select_that_could_not_be_done_says_so_and_names_the_version(self):
-        said = self.said_on_a_full_disk(lambda pane, model, row: pane.select_version(model, row, 1))
+        with mock.patch.object(library_db.debug, "alert") as alert:
+            said = self.said_on_a_full_disk(
+                lambda pane, model, row: pane.select_version(model, row, 1))
         self.assertEqual([messages.VERSION_NOT_SELECTED % "Hero"], said)
+        alert.assert_called_once_with(messages.LIBRARY_WRITE_FAILED % "the disk is full.",
+                                      key=mock.ANY)
         self.assertEqual(2, versions.active_version(self.prefs, GOLD))
 
     def test_vs32_a_delete_that_could_not_be_done_says_so_and_lists_the_versions_as_they_are(self):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import uuid
 
-from amaze.core import debug, library_db, library_files
+from amaze.core import debug, documents, library_db, library_files
 from amaze.helpers import hostos
 
 FILES = library_files.FILES
@@ -77,7 +77,6 @@ def touch() -> None:
     """Bump the generation after location state was edited outside this module."""
     global _generation
     _generation += 1
-    library_db.recheck_folders()
 
 
 def _mine(preferences, section: str) -> dict:
@@ -262,7 +261,7 @@ def set_record(preferences, path: str, value) -> bool:
     _keep_order(preferences)
     if saved and not known:
         _rekey_into_new_location(preferences, path, lid)
-    return bool(saved) or saved.reason == "unchanged"
+    return bool(saved) or saved.reason == documents.UNCHANGED
 
 
 def _rekey_into_new_location(preferences, path: str, lid: str) -> None:
@@ -270,7 +269,7 @@ def _rekey_into_new_location(preferences, path: str, lid: str) -> None:
     held = _files(preferences)
     owners = _id_table(preferences)    # this one among them: a file is keyed under its innermost
     moves = {}
-    for key in list(held.table(COMMENTS)) + list(held.table(ICONS)) + _everyones_favorite_keys(held):
+    for key in _file_keys(held):
         full = "" if key.startswith(LOC_PREFIX + lid) else _path_of_key(preferences, key)
         fresh = _ident_under(owners, path_identity(full)) if full else ""
         if fresh.startswith(LOC_PREFIX + lid + "/") and fresh != key:
@@ -386,7 +385,7 @@ def set_favourites(preferences, wanted: dict, database: str = FILES) -> bool:
             star_key = str(key) if database != FILES else _file_star_key(preferences, key)
             held.put_mine(FAVORITES, star_key, True if on else None)
     saved = library_db.save(preferences, database)
-    return bool(saved) or saved.reason == "unchanged"
+    return bool(saved) or saved.reason == documents.UNCHANGED
 
 
 def _everyones_favorite_keys(held) -> list:
@@ -395,6 +394,25 @@ def _everyones_favorite_keys(held) -> list:
     for own in held.everyones(FAVORITES).values():
         found.extend(key for key in (own or {}) if key not in found)
     return found
+
+
+def _file_keys(held) -> list:
+    """Every key a file's data is under: comments, icons and every user's favorites."""
+    return list(held.table(COMMENTS)) + list(held.table(ICONS)) + _everyones_favorite_keys(held)
+
+
+def _rekey(held, old: str, new: str) -> None:
+    """A file's comment, icon and favorites moved to `new`: comments joined, an icon replaced."""
+    for section in (COMMENTS, ICONS):
+        entry, there = held.get(section, old), held.get(section, new)
+        if entry is None:
+            continue
+        if section == COMMENTS and isinstance(there, dict) and isinstance(
+                there.get("items"), list) and isinstance(entry.get("items"), list):
+            entry = dict(there, items=there["items"] + entry["items"])
+        held.put(section, new, entry)
+        held.drop(section, old)
+    held.rekey_everyones(FAVORITES, old, new)
 
 
 def fold_duplicate_ids(preferences) -> int:
@@ -412,22 +430,12 @@ def fold_duplicate_ids(preferences) -> int:
              for lids in by_path.values() for loser in lids[1:]]
     if not pairs:
         return 0
-    keys = list(held.table(COMMENTS)) + list(held.table(ICONS)) + _everyones_favorite_keys(held) \
-        + [key for own in held.everyones(LOCATIONS).values() for key in (own or {})]
+    keys = _file_keys(held) + [key for own in held.everyones(LOCATIONS).values() for key in (own or {})]
     moves = {key: new + key[len(old):] for old, new, _loser in pairs for key in keys
              if key == old or key.startswith(old + "/")}
     with library_db.library_for(preferences).holding():
         for old, new in moves.items():
-            for section in (COMMENTS, ICONS):
-                entry, there = held.get(section, old), held.get(section, new)
-                if entry is None:
-                    continue
-                if there is None:
-                    held.put(section, new, entry)
-                elif isinstance(entry.get("items"), list) and isinstance(there.get("items"), list):
-                    held.put(section, new, dict(there, items=there["items"] + entry["items"]))
-                held.drop(section, old)
-            held.rekey_everyones(FAVORITES, old, new)
+            _rekey(held, old, new)
             held.rekey_everyones(LOCATIONS, old, new)
         for _old, _new, loser in pairs:
             held.drop(PATHS, loser)
@@ -447,15 +455,9 @@ def files_moved(preferences, keys: dict) -> bool:
         return not keys
     with library_db.library_for(preferences).holding():
         for old, new in keys.items():
-            old, new = str(old), str(new)
-            for section in (COMMENTS, ICONS):
-                entry = held.get(section, old)
-                if entry is not None:
-                    held.put(section, new, entry)    # a moved file's entry overwrites an old one at the new key
-                    held.drop(section, old)
-            held.rekey_everyones(FAVORITES, old, new)
+            _rekey(held, str(old), str(new))
     saved = library_db.save(preferences, FILES)
-    return bool(saved) or saved.reason == "unchanged"
+    return bool(saved) or saved.reason == documents.UNCHANGED
 
 
 def _under(key: str, lid: str, prefix: str) -> bool:
@@ -492,7 +494,7 @@ def retire_prefix(preferences, path: str) -> bool:
                 held.drop(PATHS, lid)
     saved = library_db.save(preferences, FILES)
     _generation += 1
-    return bool(saved) or saved.reason == "unchanged"
+    return bool(saved) or saved.reason == documents.UNCHANGED
 
 
 def rekey_to_covering_location(preferences, path: str) -> bool:
@@ -505,7 +507,7 @@ def rekey_to_covering_location(preferences, path: str) -> bool:
                if path_identity(str((row or {}).get("path") or "")) == gone}
     owners = {base: lid for base, lid in _id_table(preferences).items() if base != gone}
     moves = {}
-    for key in list(held.table(COMMENTS)) + list(held.table(ICONS)) + _everyones_favorite_keys(held):
+    for key in _file_keys(held):
         if key.startswith(LOC_PREFIX):
             head, _, rel = key[len(LOC_PREFIX):].partition("/")
             full = gone + "/" + rel if head in leaving and rel else ""

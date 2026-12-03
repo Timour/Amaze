@@ -16,9 +16,9 @@ from PySide6 import QtWidgets
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from amaze import messages  # noqa: E402
-from amaze.core import captures, file_moves, library_db, locations, users  # noqa: E402
+from amaze.core import captures, file_moves, guard, library_db, locations, users  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
-from amaze.tests import test_support  # noqa: E402
+from amaze.tests import faults, test_support  # noqa: E402
 
 
 def _read(path):
@@ -207,6 +207,54 @@ class WhatAMoveDoesTest(_Folders):
             _app.processEvents()    # the queued move_finished, after the quit's re-key
         self.assertEqual(kept, data(quit_to), "a quit mid-move left the moved file's data behind")
         self.assertEqual(1, rekey.call_count, "the move was re-keyed twice")
+        one, one_to, stuck = (os.path.join(self.a, "one.exr"), os.path.join(self.b, "one.exr"),
+                              os.path.join(self.a, "stuck.exr"))
+        for path in (one, stuck):
+            test_support.write_text(path, "file")
+        held.put(locations.COMMENTS, captures.file_key(prefs, one), {"items": [{"t": "text", "text": "one"}]})
+        library_db.save(prefs, locations.FILES)
+        release = threading.Event()
+
+        def stuck_in_one_call(source, dest, tick, stopped):
+            if source == stuck:
+                release.wait(5)    # one call into the disk that ignores the stop
+            return real(source, dest, tick, stopped)
+        with mock.patch.object(file_moves, "_move_one", stuck_in_one_call), \
+                mock.patch.object(file_moves.workers, "stop"):    # the worker outlives the quit's wait
+            file_moves.mover.start([(one, one_to), (stuck, stuck + ".b")], prefs,
+                                   lambda *_: None, lambda _r: None)
+            worker = file_moves.mover._worker
+            deadline = time.monotonic() + 5
+            while not os.path.exists(one_to) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            file_moves.mover.shutdown()
+            release.set()
+            worker.wait(5000)
+        self.assertTrue(held.get(locations.COMMENTS, captures.file_key(prefs, one_to)),
+                        "a quit while the mover would not stop left a moved file's comment behind")
+        files_guard = library_db.guard_of(prefs)
+        for title, disk, keys in (
+                ("the disk full at the first write", faults.FaultDisk(full_from=1),
+                 {"shots/a.hip": "old/a.hip", "shots/b.hip": "old/b.hip"}),
+                ("the capture's new name held", faults.FaultDisk(
+                    busy=os.path.basename(captures.file_path(prefs, "old/c.hip"))),
+                 {"shots/c.hip": "old/c.hip"}),
+                ("the capture itself held", faults.FaultDisk(
+                    busy=os.path.basename(captures.file_path(prefs, "shots/d.hip"))),
+                 {"shots/d.hip": "old/d.hip"})):
+            with self.subTest(title):
+                for old in keys:
+                    test_support.write_text(captures.file_path(prefs, old), "capture " + old)
+                files_guard.disk = disk
+                try:
+                    moved = captures.move_file_captures(prefs, keys)
+                finally:
+                    files_guard.disk = guard.Disk()
+                for old, new in keys.items():
+                    where = new if new in moved else old
+                    self.assertTrue(captures.exists(captures.file_path(prefs, where)),
+                                    "the capture of %s is gone after a failed move" % old)
+                    self.assertEqual("capture " + old, _read(captures.file_path(prefs, where)))
 
     def test_fm21_a_move_tells_what_moved_what_was_skipped_and_what_failed_and_why(self):
         taken, gone = os.path.join(self.a, "taken.exr"), os.path.join(self.a, "gone.exr")

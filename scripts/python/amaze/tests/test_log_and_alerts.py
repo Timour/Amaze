@@ -43,7 +43,8 @@ class _Log(unittest.TestCase):
         return [one for one in found if category is None or one.get("cat") == category]
 
     def crash(self, frame: str = "frame") -> None:
-        debug._record_crash("unhandled", "RuntimeError", "Traceback\n  %s\nRuntimeError" % frame,
+        debug._record_crash("unhandled", "RuntimeError",
+                            'Traceback\n  File "%s.py", line 1, in f\nRuntimeError' % frame,
                             "unhandled: RuntimeError", {})
 
 
@@ -137,6 +138,13 @@ class LogTest(_Log):
         totals = [one["data"]["repeat_count"] for one in self.records()
                   if one["msg"].endswith("(final count)")]
         self.assertEqual([10000, 10], totals)
+        for file, line, times in (("colours.py", 3, debug.REPEAT_VERBATIM + 1), ("settings.py", 9, 1)):
+            text = ('Traceback (most recent call last):\n  File "%s", line %d, in read\n'
+                    '    d["x"]\n    ~^^^^^\nKeyError: \'x\'' % (file, line))    # Python 3.13's carets
+            for _ in range(times):
+                debug._record_crash("unhandled", "KeyError", text, "unhandled: KeyError", {})
+        self.assertEqual(1, sum('"settings.py"' in one.get("traceback", "") for one in self.records()),
+                         "a second failure with the same caret line was counted as the first")
 
 
 class AlertTest(_Log):

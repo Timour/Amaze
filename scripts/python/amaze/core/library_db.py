@@ -14,7 +14,6 @@ _schedulers: list = globals().get("_schedulers", [])    # the panels' save timer
 _alerted: dict = globals().get("_alerted", {})    # (library key, database) -> the verdict last alerted
 _listeners: dict = globals().get("_listeners", {})    # called after each save: the models
 _in_use: set = globals().get("_in_use", set())    # library keys in use by a panel's models
-_present: set = globals().get("_present", set())    # folders found on disk; `recheck_folders` clears
 _users: dict = globals().get("_users", {})    # library key -> the user last making changes there
 
 TROUBLE = (guard.CORRUPT, guard.MISSING, guard.NEWER)
@@ -26,15 +25,13 @@ def key_of(preferences) -> str:
 
 
 def _user_of(key: str) -> str:
-    """The user making changes at `key`, one of its own; `""` for none or no folder."""
+    """The user making changes at `key`, one of its own; `""` for none or no folder named."""
     from amaze.core import users
     preferences, found = _preferences.get(key), _libraries.get(key)
     if key_of(preferences) != key:    # the Prefs names another library now: the user it had here
         return _users.get(key, "")
-    folder = str(getattr(preferences, "dir", "") or "")
-    if found is None or not folder or (folder not in _present and not os.path.isdir(folder)):
-        return ""
-    _present.add(folder)
+    if found is None or not str(getattr(preferences, "dir", "") or ""):
+        return ""    # a folder gone away is the guard's to refuse: the user stays picked
     named = str(getattr(preferences, "library_user", "") or "")
     own = users.holds(found.document(library_files.MASTER), named)
     _users[key] = named if own else ""    # a user of another library, or a deleted one, counts as none
@@ -45,11 +42,6 @@ def user(preferences) -> str:
     """Who writes to this library now: the user its Prefs names, when it is one of its own."""
     library_for(preferences)
     return _user_of(key_of(preferences))
-
-
-def recheck_folders() -> None:
-    """Make the next change check on disk whether each library folder still exists."""
-    _present.clear()
 
 
 def library_for(preferences) -> documents.Library:
@@ -92,15 +84,17 @@ def takes_change(model, tell: bool = False) -> bool:
         return False    # the folder changed and the models have not switched yet
     if accepts(preferences, name):
         return True
-    if tell:    # an edit the user made: the status line says whether no user is picked or it is read-only
-        debug.refuse(messages.NO_USER_PICKED if not document(preferences, name).user()
+    if tell:    # an edit the user made: the status line says why it was not made
+        held = document(preferences, name)
+        debug.refuse(messages.CHANGE_REFUSED_FOLDER_AWAY if held.guard.unreachable()
+                     else messages.NO_USER_PICKED if not held.user()
                      else messages.CHANGE_REFUSED_READ_ONLY % library_files.section_label(name))
     return False
 
 
 def _read_again(key: str, held: documents.Document) -> None:
-    """Read a database that takes no change once more: a file in use a moment ago may open now."""
-    if held.writable:
+    """Read a database that takes no change, or whose folder went away, once more."""
+    if held.writable and not held.guard.unreachable():
         return
     try:
         moved = held.refresh()
@@ -199,9 +193,13 @@ def _recorded(held: documents.Document) -> list:
 
 def record_sections(held: documents.Document, row: dict) -> dict:
     """The sections of an asset's record its row gives: its metadata and its categories' names."""
+    return row_sections(held.table("categories"), row)
+
+
+def row_sections(table: dict, row: dict) -> dict:
+    """`record_sections` for a database's categories `table` as read, without a Document."""
     from amaze.core import asset_record, material
     metadata = {field: value for field, value in row.items() if field not in documents.STAMPS}
-    table = held.table("categories")
     names = {key: str(table[key].get("name") or "")
              for key in material.category_names(metadata.get("categories"))
              if isinstance(table.get(key), dict)}
@@ -268,8 +266,9 @@ def report_save(saved, name: str = "") -> None:
         return
     debug.event("database", "save failed", file=name, reason=saved.reason,
                 detail=saved.detail)
-    debug.alert(messages.LIBRARY_WRITE_FAILED % (saved.detail or saved.reason),
-                key="database-write-failed-%s" % saved.reason)
+    told = (messages.SAVE_KEPT_MOVING % library_files.section_label(name)
+            if saved.reason == documents.MOVED else saved.detail or saved.reason)
+    debug.alert(messages.LIBRARY_WRITE_FAILED % told, key="database-write-failed-%s" % saved.reason)
 
 
 def is_rename(collision) -> bool:
@@ -339,7 +338,6 @@ def alert_database_problem(key: str, held: documents.Document) -> None:
 
 def refresh(preferences=None) -> dict:
     """Load other sessions' saves; {library key: [databases that changed]}."""
-    recheck_folders()
     moved = {}
     for key, found in list(_libraries.items()):
         if preferences is not None and key != key_of(preferences):
@@ -380,7 +378,6 @@ def held_libraries() -> list:
 
 def release(preferences=None) -> None:
     """Drop the cached databases: on a switch to another library folder, or in a test."""
-    recheck_folders()
     from amaze.core import material
     material.forget_folders()
     if preferences is None:

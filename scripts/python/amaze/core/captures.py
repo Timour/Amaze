@@ -48,7 +48,7 @@ def move_file_captures(preferences, keys: dict) -> list:
             continue
         if os.path.lexists(new):    # a capture already at the new key is trashed
             change.trash(held.inside(new))
-        change.take(held.inside(new), old)
+        change.move(held.inside(old), held.inside(new))    # a rename: a failed change leaves it
         moved.append(new_key)
     if not moved:
         return []

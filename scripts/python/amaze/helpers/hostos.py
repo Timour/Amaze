@@ -358,6 +358,8 @@ class PeerFile(typing.NamedTuple):
     document: dict | None
     fingerprint: tuple | None
     error: str = ""
+    raw: bytes | None = None    # the bytes read: a write is checked against them
+    exc: OSError | None = None    # what opening a held file raised
 
 
 def file_fingerprint(raw: bytes) -> tuple:
@@ -373,18 +375,18 @@ def peer_read(path: str, fingerprint=None) -> PeerFile:
     except (FileNotFoundError, NotADirectoryError):
         return PeerFile(PEER_ABSENT, None, None)
     except OSError as exc:    # a lock or a permission: the file is still there
-        return PeerFile(PEER_IN_USE, None, None, str(exc))
+        return PeerFile(PEER_IN_USE, None, None, str(exc), exc=exc)
     current = file_fingerprint(raw)
     if fingerprint is not None and tuple(fingerprint) == current:
-        return PeerFile(PEER_UNCHANGED, None, current)
+        return PeerFile(PEER_UNCHANGED, None, current, raw=raw)
     try:
         loaded = json.loads(raw.decode("utf-8-sig"))
     except (UnicodeDecodeError, ValueError) as exc:
-        return PeerFile(PEER_UNREADABLE, None, current, str(exc))
+        return PeerFile(PEER_UNREADABLE, None, current, str(exc), raw)
     if not isinstance(loaded, dict):
         return PeerFile(PEER_UNREADABLE, None, current,
-                        "document is %s, not an object" % type(loaded).__name__)
-    return PeerFile(PEER_CHANGED, loaded, current)
+                        "document is %s, not an object" % type(loaded).__name__, raw)
+    return PeerFile(PEER_CHANGED, loaded, current, raw=raw)
 
 
 LOCK_TRIES = 20             # ~1s at 50ms
@@ -392,10 +394,10 @@ LOCK_WAIT = 0.05
 
 
 def lock_path(path: str) -> str:
-    """Where the lock for `path` lives: this machine's cache, never beside the file."""
+    """Where the lock for `path` lives: the settings folder, one place whatever the Cache Path."""
     digest = hashlib.sha256(
         canonical_path_key(path).encode("utf-8")).hexdigest()[:16]
-    folder = os.path.join(cache_root(), "locks")
+    folder = os.path.join(config_root(), "locks")
     os.makedirs(folder, exist_ok=True)
     return os.path.join(folder, digest + ".lock")
 

@@ -43,7 +43,8 @@ def survey(library_dir: str, preferences=None, walked=None) -> dict:
     accounted = ids | {library_files.folder_id(library_files.split(one)[-1]) for one in spent}
     orphans, unlisted_versions = _versions_unlisted(library_dir, listing)
     findings = {"directory": library_dir, "databases": databases, "unreadable_folders": unreadable,
-                "missing_files": {}, "no_category": {}, "unlisted": [], "orphans": orphans,
+                "missing_files": {}, "no_network": set(), "no_record": {}, "no_category": {},
+                "unlisted": [], "orphans": orphans,
                 "unlisted_versions": unlisted_versions, "trash": held.trash_held()}
     for section in LISTS:
         if section in ASSET_SECTIONS:
@@ -148,7 +149,7 @@ def _assets(findings: dict, section: str, rows: dict, listed: set, listing: dict
     """A section's rows without files or a listed category, and its folders no database lists."""
     top = library_files.SECTION_FOLDERS[section]
     folders = _asset_folders(listing, section)
-    missing, loose = [], []
+    missing, loose, no_record = [], [], []
     for asset_id, row in sorted(rows.items()):
         row = row if isinstance(row, dict) else {}
         named = (asset_id, str(row.get("name") or asset_id))
@@ -157,10 +158,16 @@ def _assets(findings: dict, section: str, rows: dict, listed: set, listing: dict
         if not library_files.is_safe_id(asset_id):
             continue
         here = listing.get(top + "/" + folders[asset_id], {}) if asset_id in folders else {}
-        if (asset_id + library_files.NETWORK_SUFFIX not in here
-                or asset_id + library_files.RECORD_SUFFIX not in here):
+        network = asset_id + library_files.NETWORK_SUFFIX in here
+        record = asset_id + library_files.RECORD_SUFFIX in here
+        if network and not record:    # the row holds the record: Fix writes it again
+            no_record.append(named)
+        elif not network:
             missing.append(named)
+            if record:
+                findings["no_network"].add((section, asset_id))
     findings["missing_files"][section] = missing
+    findings["no_record"][section] = no_record
     findings["no_category"][section] = loose
     for asset_id, name in sorted(folders.items()):
         if asset_id not in ids:
@@ -330,10 +337,17 @@ def report_lines(findings: dict) -> list:
     for path in findings["unreadable_folders"]:
         lines.append(messages.CHECK_FOLDER_UNREAD % path)
     for section, rows in findings["missing_files"].items():
-        if rows:
-            lines.append(messages.CHECK_ROWS_WITHOUT_FILES % (
-                wording.and_list([name for _id, name in rows]), library_files.section_label(section),
-                "has" if len(rows) == 1 else "have"))
+        network = [one for one in rows if (section, one[0]) in findings["no_network"]]
+        plain = [one for one in rows if one not in network]
+        no_record, label = findings["no_record"][section], library_files.section_label(section)
+        if plain:
+            lines.append(messages.CHECK_ROWS_WITHOUT_FILES % (_names(plain), label, _has(plain)))
+        if network:
+            lines.append(messages.CHECK_ROWS_WITHOUT_NETWORK % (_names(network), label,
+                                                                _has(network)))
+        if no_record:
+            lines.append(messages.CHECK_ROWS_WITHOUT_RECORD % (_names(no_record), label,
+                                                               _has(no_record)))
     unlisted = findings["unlisted"]
     if unlisted:
         saved = sum(1 for one in unlisted if one["record"])
@@ -366,6 +380,16 @@ def report_lines(findings: dict) -> list:
     return lines
 
 
+def _names(rows: list) -> str:
+    """The names of (id, name) rows as one list in words."""
+    return wording.and_list([name for _id, name in rows])
+
+
+def _has(rows: list) -> str:
+    """`has` for one row, `have` for more."""
+    return "has" if len(rows) == 1 else "have"
+
+
 def files_and_folders(files: int, folders: int) -> str:
     """`3 files`, `1 folder` or `2 files and 1 folder`: what a line counts."""
     return wording.and_list([wording.count(number, noun) for number, noun
@@ -388,7 +412,8 @@ def summary(findings: dict) -> dict:
     refs = len(findings["locations_gone"]) + len(findings["favorites_gone"])
     parts = (    # (what Repair can fix, whether that part could be checked)
         (sum(1 for entry in findings["databases"] if entry["state"] in MENDS), True),
-        (sum(len(rows) for rows in findings["missing_files"].values()) + len(findings["unlisted"])
+        (sum(len(rows) for rows in findings["missing_files"].values())
+         + sum(len(rows) for rows in findings["no_record"].values()) + len(findings["unlisted"])
          + len(findings["orphans"]) + len(findings["unlisted_versions"])
          + len(findings["leftovers"]) + len(findings["leftover_folders"])
          + len(findings["unknown"]), lists_ok and not findings["unreadable_folders"]),
@@ -633,6 +658,30 @@ def uncategorized(library_dir: str, user: str = "", walked=None) -> int:
     return done
 
 
+def rewrite_records(library_dir: str, user: str = "", walked=None) -> int:
+    """Each row whose network is there and record is not: its record written from the row."""
+    held, done = _guard(library_dir), 0
+    fresh = survey(library_dir, walked=walked)
+    for section in ASSET_SECTIONS:
+        if not fresh["no_record"].get(section):
+            continue
+        document = _section_reading(held, section).document or {}
+        rows = document.get("assets") or {}
+        lacking = [asset_id for asset_id, _name in fresh["no_record"][section]
+                   if isinstance(rows.get(asset_id), dict)]
+        if not lacking:
+            continue
+        change = held.change(user)
+        for asset_id in lacking:
+            path = os.path.join(material.folder_in(library_dir, section, asset_id),
+                                asset_id + library_files.RECORD_SUFFIX)
+            asset_record.put_sections(change, held, path, library_db.row_sections(
+                document.get("categories") or {}, rows[asset_id]))
+        change.commit()    # a record that appeared since is refused: put_sections read it absent
+        done += len(lacking)
+    return done
+
+
 def set_aside(preferences, shown: dict) -> int:
     """Each location still gone, out of this user's sidebar, its id and annotations kept."""
     going = [path for path in shown["locations_gone"]
@@ -676,7 +725,8 @@ def fix_safe(library_dir: str, preferences, shown: dict, user: str = "", walked=
     """What loses nothing: recover, relist versions, the light fixes, set aside, gone favorites."""
     walked = walked or _walk(library_dir)    # one walk: these fixes write databases and records
     done = {"recovered": recover(library_dir, user, walked),
-            "relisted": relist(library_dir, shown, user)}
+            "relisted": relist(library_dir, shown, user),
+            "records": rewrite_records(library_dir, user, walked)}
     done.update(fix_light(library_dir, user, walked))
     if preferences is not None and hostos.canonical_path_key(str(getattr(preferences, "dir", ""))) \
             == hostos.canonical_path_key(library_dir):    # the Files section is the open library's
@@ -685,23 +735,44 @@ def fix_safe(library_dir: str, preferences, shown: dict, user: str = "", walked=
     return done
 
 
-def _mend(library_dir: str, user: str) -> dict:
-    """Each database that cannot be read: its newest readable backup, a rebuild, or empty."""
-    held, done = _guard(library_dir), {}
+def _mends(held) -> list:
+    """(database, state, how, backup and its date or None) for each Fix All mends."""
+    found = []
     for entry in _databases(held):
         name = entry["name"]
         if entry["state"] not in MENDS:
             continue
-        backup = next((file for file, _when in held.backups(name) if _reads(held, name, file)), "")
-        if backup:
-            restore(library_dir, name, backup, user)
-            done[name] = "restored"
-        elif name in ASSET_SECTIONS:
+        backup = next((one for one in held.backups(name) if _reads(held, name, one[0])), None)
+        how = "restored" if backup else "rebuilt" if name in ASSET_SECTIONS else "emptied"
+        found.append((name, entry["state"], how, backup))
+    return found
+
+
+def mend_lines(library_dir: str) -> list:
+    """What Fix All writes for each missing database, one line each: ask before `write_missing`."""
+    lines = []
+    for name, state, how, backup in _mends(guard.Guard(library_dir)):
+        label = library_files.section_label(name)
+        if state == "missing":
+            lines.append(messages.MEND_FROM_BACKUP % (label, backup[1].strftime("%Y-%m-%d %H:%M"))
+                         if how == "restored" else messages.MEND_REBUILT % label
+                         if how == "rebuilt" else messages.MEND_EMPTY % label)
+    return lines
+
+
+def _mend(library_dir: str, user: str, write_missing: bool) -> dict:
+    """Each unreadable database, and each missing one when asked: a backup, a rebuild, or empty."""
+    held, done = _guard(library_dir), {}
+    for name, state, how, backup in _mends(held):
+        if state == "missing" and not write_missing:
+            continue    # a file late from a sync service: written only once the user said so
+        if how == "restored":
+            restore(library_dir, name, backup[0], user)
+        elif how == "rebuilt":
             rebuild(library_dir, name, user)
-            done[name] = "rebuilt"
         else:
             start_empty(library_dir, name, user)
-            done[name] = "emptied"
+        done[name] = how
     return done
 
 
@@ -713,9 +784,10 @@ def _reads(held, name: str, backup: str) -> bool:
         return False
 
 
-def fix_all(library_dir: str, preferences, shown: dict, keys: list, user: str = "") -> dict:
-    """Mend the databases, run the safe fixes, remove the named rows, then trash what was shown."""
-    done = {"mended": _mend(library_dir, user)}
+def fix_all(library_dir: str, preferences, shown: dict, keys: list, user: str = "",
+            write_missing: bool = False) -> dict:
+    """Mend, run the safe fixes, remove the named rows, trash what was shown; see `mend_lines`."""
+    done = {"mended": _mend(library_dir, user, write_missing)}
     walked = _walk(library_dir)    # after the mend, once: remove_rows takes out what it trashes
     done.update(fix_safe(library_dir, preferences, shown, user, walked))
     done["removed"] = remove_rows(library_dir, keys, user, walked)

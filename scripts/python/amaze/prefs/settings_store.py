@@ -145,7 +145,11 @@ class SettingsFile:
         """Write a whole document, merged with another pane's or session's save; False if not."""
         if not self.writable:
             return False
-        with hostos.file_lock(self.path):    # another Houdini's save waits, or it would not be merged
+        with hostos.file_lock(self.path) as locked:    # another Houdini's save waits, then merges
+            if not locked:    # still saving: writing now would drop its change; the next save tries
+                debug.event("prefs", "settings.json not saved - another session is saving it",
+                            path=self.path)
+                return False
             return self._replace_locked(document, before_write)
 
     def _replace_locked(self, document: dict, before_write) -> bool:

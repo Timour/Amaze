@@ -27,11 +27,6 @@ def _names(value) -> list:
     return [name for name in material.category_names(value) if not category_list.is_all(name)]
 
 
-def _order(entry: dict) -> int:
-    order = entry.get("order")
-    return order if isinstance(order, int) and not isinstance(order, bool) else -1
-
-
 def database(document):
     """A section database with its categories under ids; one already by id is returned as it is."""
     if not isinstance(document, dict) or _format(document) >= DATABASE_IDS:
@@ -42,7 +37,7 @@ def database(document):
         named = str(name).strip()
         if named and not category_list.is_all(named) and id_for(named) not in listed:
             listed[id_for(named)] = dict(entry if isinstance(entry, dict) else {}, name=named)
-    after = max([_order(entry) for entry in listed.values()] + [-1]) + 1
+    after = max([category_list._order(entry) for entry in listed.values()] + [-1]) + 1
     found = dict(document, format=DATABASE_IDS, categories=listed)
     if isinstance(rows, dict):
         found["assets"] = {}

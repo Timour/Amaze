@@ -160,6 +160,13 @@ class SettingsFileTest(_Settings):
         block = saved["users"][ANNA]
         self.assertEqual((1, 240, "list"), (saved.get("rival"), block["sidebar_width"],
                                            block["view_mode"]))
+        two.sidebar_width = 300
+        with hostos.file_lock(self.settings):    # another session is inside its own save
+            two.save()
+        self.assertEqual(240, self.stored()["users"][ANNA]["sidebar_width"],
+                         "a save without the lock wrote past another session's save")
+        two.save()
+        self.assertEqual(300, self.stored()["users"][ANNA]["sidebar_width"])
 
     def test_pr22_a_damaged_or_unknown_settings_file_opens_without_a_library(self):
         for damaged in ("[1, 2]", "{ ruined", json.dumps({"directory": 5, "later": 1})):

@@ -209,8 +209,15 @@ class NothingIsLostTest(_Library):
     def test_cl06_a_row_whose_files_are_missing_goes_only_once_named(self):
         self.fix_all(named=False)
         self.assertIn("A2", self.rows(), "a row was removed without being named")
+        brick = self.at("materials", "Brick__A1", "A1.json")
+        os.remove(brick)    # its record lost, its network still there
+        offered = [key for key, _label in check_library.confirmable(check_library.survey(self.dir))]
+        self.assertNotIn(("row", MATERIALS, "A1"), offered, "a row with its network was offered")
         self.fix_all(named=True)
         self.assertNotIn("A2", self.rows())
+        self.assertIn("A1", self.rows())
+        self.assertEqual("Brick", asset_record.read(brick)[asset_record.METADATA].get("name"),
+                         "the record was not written again from the row")
 
     def test_cl07_unknown_files_and_unlisted_code_or_colors_folders_go_only_once_named(self):
         unnamed = ("materials/notes.txt", "stuff/thing.bin",
@@ -235,6 +242,17 @@ class NothingIsLostTest(_Library):
                 self.assertFalse(check_dialog.show(self.dir))
             self.assertEqual(before, state(self.dir), answers)
             self.assertTrue(houdini.asked)
+        os.remove(self.at(CODE))    # late from a sync service
+        try:
+            check_library.fix_all(self.dir, None, check_library.survey(self.dir), [], USER)
+        except check_library.Refused:    # the missing database holds the rest back
+            pass
+        self.assertFalse(os.path.exists(self.at(CODE)), "a missing database was written unasked")
+        self.assertEqual([check_library.messages.MEND_EMPTY % "Code"],
+                         check_library.mend_lines(self.dir))
+        check_library.fix_all(self.dir, None, check_library.survey(self.dir), [], USER,
+                              write_missing=True)
+        self.assertTrue(os.path.exists(self.at(CODE)))
 
     def test_cl09_a_library_this_houdini_has_open_is_only_reported(self):
         prefs = self.prefs()
@@ -346,10 +364,14 @@ class WhatTheReportSaysTest(_Library):
         self.assertTrue(locations.set_favourites(prefs, {os.path.join(kept, "lost.png"): True}))
         shutil.rmtree(gone)
         put(self.dir, "%s/2026-11-20/materials/old.png" % guard.TRASH_DIR, b"trashed")
+        os.remove(self.at("materials", "Brick__A1", "A1.json"))
+        os.remove(self.at("materials", "Loose__A3", "A3.mat"))
         found = check_library.survey(self.dir, prefs)
         lines = check_library.report_lines(found)
         missing = [path for path in locations.registered_paths(prefs) if not os.path.isdir(path)]
         for line in (said.CHECK_ROWS_WITHOUT_FILES % ("Gone", "Materials", "has"),
+                     said.CHECK_ROWS_WITHOUT_NETWORK % ("Loose", "Materials", "has"),
+                     said.CHECK_ROWS_WITHOUT_RECORD % ("Brick", "Materials", "has"),
                      said.CHECK_NO_CATEGORY % "1 material",
                      said.CHECK_UNLISTED_FOLDERS % ("3 asset folders", 1),
                      said.CHECK_LEFTOVERS_FOUND % "2 files", said.CHECK_CONFLICTS_KEPT % "1 copy",

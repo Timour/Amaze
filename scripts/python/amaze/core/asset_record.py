@@ -1,10 +1,9 @@
 """The only module that reads and writes an asset's `<id>.json`: its metadata and its builder."""
 
 import json
-import os
 import threading
 
-from amaze.core import category_conversion, debug, library_files, material
+from amaze.core import category_conversion, debug, material
 from amaze.helpers import hostos
 
 FORMAT = 2
@@ -22,28 +21,26 @@ def path_for(preferences, mat_id, section: str) -> str:
 
 
 def _load(path: str) -> tuple:
-    """(document, error, bytes): absent is ({}, "", None); corrupt or unreadable is logged."""
-    raw = None
-    try:
-        with open(path, "rb") as handle:
-            raw = handle.read()
-        document = json.loads(raw.decode("utf-8-sig"))
-    except FileNotFoundError:
+    """(document, error, bytes): absent is ({}, "", None); corrupt is logged; OSError when held."""
+    found = hostos.peer_read(path)
+    if found.verdict == hostos.PEER_IN_USE:
+        raise found.exc    # there, but not to be opened now: not damage, and never written over
+    if found.verdict == hostos.PEER_UNREADABLE:
+        debug.event("library", "asset record corrupt - read as empty", file=path,
+                    error=found.error)
+        return {}, found.error, found.raw
+    if found.verdict == hostos.PEER_ABSENT:
         return {}, "", None
-    except (OSError, ValueError) as exc:
-        debug.event("library", "asset record corrupt/unreadable - read as empty",
-                    file=path, error=str(exc))
-        return {}, str(exc), raw
-    if not isinstance(document, dict):
-        debug.event("library", "asset record corrupt/unreadable - read as empty",
-                    file=path, error="not an object")
-        return {}, "not an object", raw
-    return category_conversion.record(document), "", raw
+    return category_conversion.record(found.document), "", found.raw
 
 
 def read(path: str) -> dict:
     """{metadata, builder}, each a dict, empty where absent; never raises into an import."""
-    document = _load(path)[0]
+    try:
+        document = _load(path)[0]
+    except OSError as exc:
+        debug.event("library", "asset record held - read as empty", file=path, error=str(exc))
+        document = {}
     return {name: dict(document[name]) if isinstance(document.get(name), dict) else {}
             for name in SECTIONS}
 
@@ -79,8 +76,11 @@ def put_sections(change, held, path: str, sections: dict) -> bool:
 
 
 def unreadable(path: str) -> str:
-    """Why an existing record cannot be read; `""` when it reads or is absent."""
-    return _load(path)[1]
+    """Why an existing record is damaged; `""` when it reads, is absent, or is held a moment."""
+    try:
+        return _load(path)[1]
+    except OSError:    # held: a write of it raises, so its change waits for the next save
+        return ""
 
 
 TAKE, RECORD = "take", "record"    # a staged file: (TAKE, target, written) or (RECORD, path, sections)

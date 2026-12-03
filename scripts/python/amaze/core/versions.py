@@ -49,21 +49,14 @@ def ledger_in(path: str, mat_id: str = "") -> dict:
 
 def _ledger_read(path: str, mat_id: str = "") -> tuple:
     """(the ledger at `path` as `ledger_in` reads it, the bytes it was read from or None)."""
-    raw = None
-    try:
-        with open(path, "rb") as handle:
-            raw = handle.read()
-        data = json.loads(raw.decode("utf-8-sig"))
-        if not isinstance(data, dict) or \
-                not isinstance(data.get("versions"), list):
-            raise ValueError("not a ledger")
-        return data, raw
-    except FileNotFoundError:
+    found = hostos.peer_read(path)
+    if found.verdict == hostos.PEER_ABSENT:
         return {"active": 0, "versions": []}, None
-    except (OSError, ValueError) as exc:
-        debug.event("versions", "ledger unreadable - versions hidden "
-                    "this session", mat_id=str(mat_id), error=str(exc))
-        return {"active": 0, "versions": [], "unreadable": True}, raw
+    if found.verdict == hostos.PEER_CHANGED and isinstance(found.document.get("versions"), list):
+        return found.document, found.raw
+    debug.event("versions", "ledger not read - its versions are hidden until it reads",
+                mat_id=str(mat_id), verdict=found.verdict, error=found.error or "not a ledger")
+    return {"active": 0, "versions": [], "unreadable": True}, found.raw
 
 
 def _ledger_bytes(ledger: dict) -> bytes:
@@ -296,8 +289,8 @@ def switch_active(preferences, mat_id: str, number: int, base_paths: dict = None
         edited = held.edit("assets", mat_id, **{
             field: kept.get(field) or {} for field in NETWORK_FIELDS
             if (was.get(field) or {}) != (kept.get(field) or {})})
-    saved = held.save(also=lambda change: _restore(change, held, preferences, mat_id, int(number),
-                                                   base))
+    saved = library_db.save(preferences, library_files.MATERIALS, also=lambda change: _restore(
+        change, held, preferences, mat_id, int(number), base))    # merged rows reach the models
     if not saved:
         if edited:
             with library_db.library_for(preferences).holding():

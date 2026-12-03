@@ -10,7 +10,7 @@ import types
 import unittest
 from unittest import mock
 
-from amaze import branding
+from amaze import branding, messages
 from amaze.actions import library as library_actions
 from amaze.core import asset_record, category_conversion, documents, guard, library_db
 from amaze.core import layout_conversion, library_files, library_policy, library_settings
@@ -443,6 +443,29 @@ class LibraryFilesTest(_Library):
         put(older, "code.json", {"format": 3, "assets": [{"id": "C1"}], "categories": ["_All"]})
         self.assertEqual(guard.FRESH, guard.Guard(older, now=Clock()).read(guard.MASTER).verdict,
                          "an older library's code.json does not prove a master existed")
+        test_support.reset_database_singletons()
+        self.addCleanup(test_support.reset_database_singletons)
+        library = os.path.join(older, "on a drive")
+        lay_out(library)
+        prefs = types.SimpleNamespace(dir=library, library_user="u1")
+        model = types.SimpleNamespace(preferences=prefs, DB_FILENAME=MATERIALS)
+        document = library_db.document(prefs, MATERIALS)
+        self.assertTrue(library_db.takes_change(model))
+        os.rename(library, library + " away")    # its drive or share went away
+        with mock.patch.object(library_db.debug, "alert") as alert:
+            document.put(ASSETS, "A9", {"name": "mine"})    # saved at once: no panel's timer here
+        self.assertFalse(os.path.exists(library), "a library folder was made at the old path")
+        self.assertIn("cannot be reached", alert.call_args[0][0])
+        library_db.refresh(prefs)
+        self.assertEqual(guard.HELD, document.verdict, "the missing folder read as an empty library")
+        self.assertEqual(7, len(document.table(ASSETS)), "the rows left memory while it was away")
+        with mock.patch.object(library_db.debug, "refuse") as told:
+            self.assertFalse(library_db.takes_change(model, tell=True))
+        told.assert_called_once_with(messages.CHANGE_REFUSED_FOLDER_AWAY)
+        os.rename(library + " away", library)
+        self.assertTrue(library_db.takes_change(model), "the folder is back and takes changes")
+        self.assertTrue(library_db.save(prefs, MATERIALS).ok)
+        self.assertEqual("mine", json.loads(self.bytes_of(library, MATERIALS))[ASSETS]["A9"]["name"])
 
     def test_ls08_backups_keep_the_newest_three_and_one_a_day_for_thirty_days(self):
         old = self.bytes_of(MATERIALS)
@@ -547,6 +570,17 @@ class LibraryFilesTest(_Library):
             with self.assertRaises(OSError):
                 change.commit()
         self.assertEqual(before, state(self.dir))
+        other_cache = tempfile.mkdtemp(prefix="amaze_other_cache_")
+        self.addCleanup(shutil.rmtree, other_cache, True)
+        own_cache = hostos.cache_root()
+        self.addCleanup(hostos.set_cache_override, own_cache)
+        hostos.set_cache_override(other_cache)    # the other session's Cache Path differs
+        with hostos.file_lock(self.at(guard.JOURNAL)) as other_session:
+            hostos.set_cache_override(own_cache)
+            self.assertTrue(other_session)
+            with self.assertRaises(OSError, msg="two cache folders, two locks: both wrote"):
+                change.commit()
+        self.assertEqual(before, state(self.dir))
         change.commit()
         self.assertEqual(b"nodes of A009", self.bytes_of("materials", "A009.mat"))
 
@@ -593,7 +627,17 @@ class LibraryFilesTest(_Library):
         document.put(ASSETS, "A9", {"name": "mine"})
         saved = document.save()
         self.assertEqual((False, documents.DENIED), (saved.ok, saved.reason))
-        self.assertIn("No space", saved.detail)
+        busy = documents.Library(self.dir, "u1", now=self.clock).document(MATERIALS)
+        busy.put(ASSETS, "A8", {"name": "mine"})
+        with hostos.file_lock(self.at(guard.JOURNAL)):    # another session here is saving
+            refused = busy.save()
+        for failed, said in ((saved, "the disk is full."),
+                             (documents.Saved(False, documents.MOVED),
+                              messages.SAVE_KEPT_MOVING % "Materials"),
+                             (refused, messages.LIBRARY_BUSY_HERE)):
+            with mock.patch.object(library_db.debug, "alert") as alert:
+                library_db.report_save(failed, MATERIALS)
+            self.assertEqual(messages.LIBRARY_WRITE_FAILED % said, alert.call_args[0][0])
 
 
 class _TwoUsers(unittest.TestCase):
@@ -796,6 +840,13 @@ class ThroughThePreferencesTest(_Settings):
                          asset_record.read(record)[asset_record.METADATA])
         self.assertEqual("Brick", library_db.guard_of(self.prefs).read(
             MATERIALS).document[ASSETS]["A1"]["name"])
+        with test_support.refused_at_open(record), mock.patch.object(library_db.debug, "alert"):
+            held.put(ASSETS, "A1", {"name": "Wall", "renderer": "Karma"})    # saved at once
+        library_db.flush(self.prefs)    # the record opens again: this save writes it
+        moved = os.path.join(os.path.dirname(os.path.dirname(record)),
+                             material.folder_name("Wall", "A1"), "A1.json")
+        self.assertEqual("Wall", asset_record.read(moved)[asset_record.METADATA].get("name"),
+                         "a row renamed while its record could not be opened never reached it")
 
     def test_ls13_data_a_newer_amaze_wrote_is_kept_by_a_save(self):
         from amaze.core import notes

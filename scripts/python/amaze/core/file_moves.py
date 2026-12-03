@@ -172,9 +172,9 @@ def _move_one(source: str, dest: str, tick, stopped) -> bool:
     return copy_across(source, dest, tick, stopped)    # one st_dev, two mounts ▸r/cross-volume-move
 
 
-def move(pairs, tick=None, stopped=lambda: False) -> Result:
-    """Move each (source, destination) in turn: renamed within one drive, copied across two."""
-    return _each(pairs, _move_one, tick, stopped)
+def move(pairs, tick=None, stopped=lambda: False, moved=None) -> Result:
+    """Move each pair in turn; `moved`, a list given, gets each pair the moment it has moved."""
+    return _each(pairs, _move_one, tick, stopped, moved)
 
 
 def copy(pairs, tick=None, stopped=lambda: False, replace=False, sized=None) -> Result:
@@ -235,9 +235,9 @@ def same_file(one: str, other: str) -> bool:
                 == hostos.canonical_path_key(other).rstrip("/"))
 
 
-def _each(pairs, one, tick, stopped) -> Result:
+def _each(pairs, one, tick, stopped, moved=None) -> Result:
     """`one(source, dest, tick, stopped)` per pair: done, skipped for a name in use, or failed."""
-    moved, skipped, failed = [], [], []
+    moved, skipped, failed = [] if moved is None else moved, [], []
     for source, dest in pairs:
         if stopped():
             break
@@ -292,7 +292,8 @@ class _MoveWorker(QtCore.QThread):
         self.pairs = list(pairs)
         self.copying, self.replace = copying, replace
         self._canceled = False
-        self.result = None    # the Result once run ends: a quit re-keys from it, not from the signal
+        self.result = None    # the Result once run ends
+        self.moved = []    # each pair as it moves: a quit re-keys from it, also when run never ends
 
     def cancel(self) -> None:
         self._canceled = True
@@ -316,7 +317,7 @@ class _MoveWorker(QtCore.QThread):
             else:
                 sized(sum(_size(source) for source, dest in self.pairs
                           if not same_drive(source, os.path.dirname(dest))))
-                result = move(self.pairs, tick, self._stopped)
+                result = move(self.pairs, tick, self._stopped, self.moved)
         except Exception as exc:                          # noqa: BLE001 - logged; `move_finished` is still emitted
             debug.event("move", "move failed", error=str(exc))
             result = Result([], [], [(source, str(exc)) for source, _dest in self.pairs])
@@ -357,12 +358,12 @@ class _MoveEngine(QtCore.QObject):
     def _settle(self, report: bool) -> None:
         """Re-key the ended move's files once, then call its `on_finished` when `report`."""
         worker, job = self._worker, self._job
-        if worker is None or job is None or worker.result is None:
-            return    # still running, or already settled
+        if worker is None or job is None or (report and worker.result is None):
+            return    # still running, or already settled; a quit settles a running worker too
         self._job = None    # settled: a move_finished still in the queue finds nothing to do
         preferences, _ticked, on_finished, copying = job
         if not copying:    # a copy is a new file: what Amaze stores stays with the original
-            rekey_moved_files(preferences, worker.result.moved)    # on the GUI thread, where the stores are written
+            rekey_moved_files(preferences, list(worker.moved))    # on the GUI thread, where the stores are written
         if not report:
             return
         try:

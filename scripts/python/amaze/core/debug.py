@@ -39,9 +39,9 @@ _repeat_lock = globals().get("_repeat_lock") or threading.RLock()    # the three
 
 
 def _repeat_key(kind: str, exc_type_name: str, tb_text: str) -> str:
-    """One failure's key: its kind, its type and the frame that raised it."""
-    lines = tb_text.splitlines()
-    frame = lines[-2].strip() if len(lines) >= 2 else ""
+    """One failure's key: its kind, its type and the file and line that raised it."""
+    frames = [line.strip() for line in tb_text.splitlines() if line.lstrip().startswith('File "')]
+    frame = frames[-1] if frames else ""    # the innermost frame: never the caret line below it
     return "%s|%s|%s" % (kind, exc_type_name, frame)
 
 

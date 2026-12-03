@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import errno
 import hashlib
 import json
 import os
@@ -10,8 +11,8 @@ import shutil
 import threading
 import uuid
 
-from amaze import branding
-from amaze.core import debug
+from amaze import branding, messages
+from amaze.core import debug, library_files
 from amaze.helpers import hostos
 
 FINE, FRESH, CORRUPT, MISSING, NEWER = "fine", "fresh", "corrupt", "missing", "newer"
@@ -68,6 +69,7 @@ DATABASES = {
 
 
 _after_steps: list = []
+_backup_counts: dict = {}    # a database's path -> ((its newest backup, its disk state), its rows)
 
 
 def after_steps(listener) -> None:
@@ -245,8 +247,14 @@ class Guard:
         return hostos.contained_join(self.dir, *parts)
 
     def _relative(self, relative: str) -> str:
-        parts = [part for part in str(relative).replace("\\", "/").split("/") if part]
-        return self.path(*parts)
+        return self.path(*library_files.split(str(relative)))
+
+    def unreachable(self) -> str:
+        """Why the library folder cannot be used: it is not there now; "" while it is."""
+        if os.path.isdir(self.dir):
+            return ""
+        return hostos.why_failed(FileNotFoundError(errno.ENOENT, "", self.dir),
+                                 os.path.join(self.dir, ""))[1]
 
     def inside(self, path: str) -> str:
         """`path` relative to the library, `/` separated; empty for one outside it."""
@@ -349,6 +357,9 @@ class Guard:
         kind = DATABASES.get(name)
         if kind is None:
             raise Refused("%s is no database of a library" % name)
+        away = self.unreachable()
+        if away:    # a drive or share gone: never read as a new, empty library
+            return Reading(name, HELD, why=away)
         if self._waiting():
             return Reading(name, HELD, why="a change is waiting on a file that is in use")
         path = self.path(name)
@@ -359,7 +370,7 @@ class Guard:
         try:
             raw = self.disk.read(path)
         except OSError as exc:
-            return Reading(name, HELD, why=str(exc))
+            return Reading(name, HELD, why=hostos.why_failed(exc, path)[1])
         document, why = _parse(raw, kind)
         if document is None:
             self._keep_unreadable(name, raw)
@@ -428,12 +439,17 @@ class Guard:
         newest = self._plain_backups(name)
         if not kind.counted or not newest:
             return None
-        try:
-            backed, _why = _parse(self.disk.read(self.path(BACKUP_DIR, newest[0][0])), kind)
-        except OSError:
-            return None
+        path = self.path(BACKUP_DIR, newest[0][0])
+        seen = (path, hostos.disk_state(path))    # the same backup file, unchanged: counted once
+        counted, there = _backup_counts.get(self.path(name), (None, 0))
+        if counted != seen:
+            try:
+                backed, _why = _parse(self.disk.read(path), kind)
+            except OSError:
+                return None
+            there = len((backed or {}).get(kind.counted) or {})
+            _backup_counts[self.path(name)] = (seen, there)
         here = len(document.get(kind.counted) or {})
-        there = len((backed or {}).get(kind.counted) or {})
         return (here, there) if there > SHRUNK_FLOOR and here * 2 < there else None
 
     def _backup_steps(self, name: str, raw: bytes, tail: str = BACKUP_TAIL, spaced=True,
@@ -526,7 +542,7 @@ class Guard:
 
     def in_trash(self, relative: str) -> str:
         """The newest trashed copy of the file at `relative`, inside the library; "" for none."""
-        clean = "/".join(part for part in str(relative).replace("\\", "/").split("/") if part)
+        clean = library_files.join(library_files.split(str(relative)))
         for day in sorted(self.disk.names(self.path(TRASH_DIR)), reverse=True):
             found = "%s/%s/%s" % (TRASH_DIR, day, clean)
             if self.disk.exists(self._relative(found)):
@@ -611,9 +627,12 @@ class Change:
         guard, disk = self.guard, self.guard.disk
         if not (self.user or self.setup):    # one gate for every write: no user, no change at all
             raise Refused("no user is selected for this library, so nothing was written")
+        away = guard.unreachable()
+        if away:    # writing would make a new library folder where the old one was
+            raise FileNotFoundError(errno.ENOENT, away, os.path.join(guard.dir, ""))
         with guard._lock, hostos.file_lock(guard.path(JOURNAL)) as locked:
             if not locked:    # another session here is mid-change: nothing is written at the same time
-                raise OSError("another Amaze session on this computer is writing to the library")
+                raise OSError(messages.LIBRARY_BUSY_HERE)
             guard._finish_journal()
             if disk.exists(guard.path(JOURNAL)):
                 raise OSError("a change recorded in the library is still waiting to be applied")
@@ -728,7 +747,7 @@ class Change:
         """Where a trashed file is moved: today's folder, its path kept, a number added if taken."""
         guard = self.guard
         day = guard._now().strftime("%Y-%m-%d")
-        clean = "/".join(part for part in relative.replace("\\", "/").split("/") if part)
+        clean = library_files.join(library_files.split(relative))
         target, bump = "%s/%s/%s" % (TRASH_DIR, day, clean), 1
         while guard.disk.exists(guard._relative(target)):
             bump += 1
@@ -739,7 +758,6 @@ class Change:
 
 def put_rendered(target: str, write, user: str = "") -> bool:
     """A new picture put whole at `target` in its library; `write(scratch)` makes it."""
-    from amaze.core import library_files
     scratch = ""
     try:
         target = library_files.where_now(target)    # its asset renamed meanwhile: there; deleted: nowhere

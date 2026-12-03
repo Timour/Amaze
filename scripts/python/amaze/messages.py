@@ -10,7 +10,10 @@ LIBRARY_WRITE_FAILED = "Amaze could not save the library: %s The change is kept 
 PALETTE_NOT_DELETED = "\"%s\" was not deleted because the colors database is read-only right now. Use Check in Preferences ▸ Library, then try again."
 ASSET_NOT_SAVED_DATABASE_REFUSED = "\"%s\" was not saved: its database is read-only right now, so neither its files nor its entry were written. Use Check in Preferences ▸ Library, then save again."
 ASSET_NOT_DELETED_LIST_NOT_UPDATED = "\"%s\" was not deleted because its database could not be updated. Use Check in Preferences ▸ Library, then try again."
+SAVE_KEPT_MOVING = "another Amaze session kept saving the %s database at the same moment."
+LIBRARY_BUSY_HERE = "another Amaze session on this computer is saving to the library right now."
 CHANGE_REFUSED_READ_ONLY = "The change was not made: your %s database is read-only right now. Use Check in Preferences ▸ Library, then try again."
+CHANGE_REFUSED_FOLDER_AWAY = "The change was not made: Amaze cannot reach the library folder. Connect its drive or network folder, then try again."
 EDIT_CONFLICT_KEPT_YOURS = "Someone else changed \"%s\" while you had it open.\n\nAmaze kept your version and discarded theirs."
 EDIT_CONFLICT_KEPT_YOURS_BY = "%s changed \"%s\" while you had it open.\n\nAmaze kept your version and discarded theirs."
 UNSAFE_ARCHIVE_PATHS_SKIPPED = "%d file(s) in this download tried to write outside your library folder and were skipped. Nothing outside the library was touched; the rest imported normally. If the material looks wrong, delete it and download again."
@@ -329,6 +332,12 @@ BUTTONS_FIX_ALL_TRASH = ('Move to Trash', 'Skip These', 'Cancel')
 
 FIXED_RECOVERED = '%s added to the database.'
 
+MEND_FROM_BACKUP = '%s: from its backup of %s'
+
+MEND_REBUILT = "%s: rebuilt from the assets' own files"
+
+MEND_EMPTY = '%s: empty'
+
 FIXED_RELISTED = '%s put back in the version list.'
 
 FIXED_UNCATEGORIZED = '%s put in Uncategorized.'
@@ -346,6 +355,8 @@ CHECK_BACKUPS = 'It has %s.'
 CHECK_NO_BACKUP = 'It has no backup.'
 CHECK_DATABASE_SHRUNK = 'The %s database holds %d, under half of the %d its newest backup holds.'
 CHECK_ROWS_WITHOUT_FILES = '%s in %s %s no files. A file still syncing looks the same.'
+CHECK_ROWS_WITHOUT_NETWORK = '%s in %s %s no network file (.mat). A file still syncing looks the same.'
+CHECK_ROWS_WITHOUT_RECORD = '%s in %s %s no record file (.json). Fix writes it again from the database.'
 CHECK_UNLISTED_FOLDERS = '%s in no database; %d of them can be recovered from their own record.'
 CHECK_ORPHANS = '%s that no database or version list names.'
 CHECK_UNLISTED_VERSIONS = '%s on disk that the version list does not name.'

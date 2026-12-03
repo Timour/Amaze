@@ -8,6 +8,7 @@ import copy
 import itertools
 
 from amaze.core import debug, guard
+from amaze.helpers import hostos
 
 BY, AT = "_by", "_at"    # on every shared entry: who changed it last, and when
 STAMPS = (BY, AT)
@@ -389,7 +390,11 @@ class Document:
             if not self.writable:
                 return Saved(False, self.verdict, self.why, merged)
             return Saved(False, MOVED, merged=merged)
-        except (guard.Refused, OSError, ValueError) as exc:
+        except OSError as exc:    # the sentence the user can act on; the log keeps the raw error
+            debug.event("documents", "save failed", file=self.name, error=str(exc))
+            told = hostos.why_failed(exc, exc.filename or "")[1] if exc.errno else str(exc)
+            return Saved(False, DENIED, told, merged)
+        except (guard.Refused, ValueError) as exc:
             return Saved(False, DENIED, str(exc), merged)
         self._ticket = tickets.get(self.name, self._ticket)
         self._base = self._snapshot()
@@ -430,10 +435,6 @@ class Library:
             yield self
         finally:
             self._held -= 1
-
-    def flush(self) -> dict:
-        """Save every document holding a change now; {name: Saved} for each that had one."""
-        return {name: document.save() for name, document in self._open.items() if document.dirty}
 
     def refresh(self) -> list:
         """Read in what other sessions saved; the names of the documents that changed."""
