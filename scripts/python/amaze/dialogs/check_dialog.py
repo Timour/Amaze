@@ -34,7 +34,8 @@ def show(library_dir: str, preferences=None, changed=None, report_only: bool = F
              details=trash)
         return False
     safe = bool(check_library.recoverable(findings) or findings["unlisted_versions"] or
-                findings["locations_gone"] or findings["favorites_gone"])
+                findings["locations_gone"] or findings["favorites_gone"]
+                or any(findings["no_record"].values()))
     buttons = ((messages.BUTTON_FIX_ALL,) + ((messages.BUTTON_FIX_SAFE,) if safe else ())
                + (messages.BUTTON_FIX_CANCEL,))
     picked = buttons[_ask("\n".join([messages.CHECK_FOUND_HEAD, ""] + lines), buttons, trash)]
@@ -45,6 +46,13 @@ def show(library_dir: str, preferences=None, changed=None, report_only: bool = F
         if picked == messages.BUTTON_FIX_SAFE:
             done = check_library.fix_safe(library_dir, preferences, findings, user)
         else:
+            write_missing, missing = False, check_library.mend_lines(library_dir)
+            if missing:    # a missing database may still be on its way from a sync service
+                answer = _ask(messages.CONFIRM_FIX_ALL_MISSING, messages.BUTTONS_FIX_ALL_MISSING,
+                              "\n".join(missing))
+                if answer == 2:
+                    return False
+                write_missing = answer == 0
             named = check_library.confirmable(findings)
             keys = [key for key, _label in named]
             if named:
@@ -53,14 +61,21 @@ def show(library_dir: str, preferences=None, changed=None, report_only: bool = F
                 if answer == 2:
                     return False
                 keys = keys if answer == 0 else []
-            done = check_library.fix_all(library_dir, preferences, findings, keys, user)
+            done = check_library.fix_all(library_dir, preferences, findings, keys, user,
+                                         write_missing)
     except (guard.Refused, OSError) as exc:    # a fix refused, or no user selected
         debug.event("check", "a fix was refused", error=str(exc))
         _say(messages.NOTHING_CHANGED_REASON % str(exc).rstrip("."), warn=True)
         return False
+    lines, refused = done_lines(done), str(done.get("refused") or "").rstrip(".")
+    if refused and not lines:
+        _say(messages.NOTHING_CHANGED_REASON % refused, warn=True)
+        return False
     if changed is not None:
         changed()    # the library read again: the panel shows the change without a restart
-    _say("\n".join(done_lines(done)) or messages.LIBRARY_CHANGED_SINCE_CHECK)
+    if refused:
+        lines.append(messages.FIX_REST_REFUSED % refused)
+    _say("\n".join(lines) or messages.LIBRARY_CHANGED_SINCE_CHECK, warn=bool(refused))
     return True
 
 
@@ -74,6 +89,8 @@ def done_lines(done: dict) -> list:
                      else messages.FIXED_EMPTIED % label)
     if done.get("recovered"):
         lines.append(messages.FIXED_RECOVERED % wording.count(done["recovered"], "asset"))
+    if done.get("records"):
+        lines.append(messages.FIXED_RECORDS % wording.count(done["records"], "record"))
     if done.get("relisted"):
         lines.append(messages.FIXED_RELISTED % wording.count(done["relisted"], "version"))
     if done.get("uncategorized"):

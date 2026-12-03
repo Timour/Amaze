@@ -790,8 +790,11 @@ def fix_all(library_dir: str, preferences, shown: dict, keys: list, user: str = 
     done = {"mended": _mend(library_dir, user, write_missing)}
     walked = _walk(library_dir)    # after the mend, once: remove_rows takes out what it trashes
     done.update(fix_safe(library_dir, preferences, shown, user, walked))
-    done["removed"] = remove_rows(library_dir, keys, user, walked)
-    done["trashed"] = trash(library_dir, shown, keys, user, walked)
+    try:
+        done["removed"] = remove_rows(library_dir, keys, user, walked)
+        done["trashed"] = trash(library_dir, shown, keys, user, walked)
+    except Refused as exc:    # what was done stays done; `refused` says why the rest was not
+        done["refused"] = str(exc)
     debug.event("check", "fix all", **{key: value for key, value in done.items()
                                         if key != "mended"}, mended=sorted(done["mended"]))
     return done

@@ -20,6 +20,7 @@ UNSAFE_ARCHIVE_PATHS_SKIPPED = "%d file(s) in this download tried to write outsi
 NO_LIBRARY_FOLDER_CONFIGURED = "Amaze has no library folder set. Pick one in Preferences (Amaze panel), then run Check Library again."
 LIBRARY_FOLDER_UNREACHABLE = "Amaze can't reach its library folder:\n%s\nIf it's on a drive or in a synced folder, connect it and run Check Library again. If you moved the library, point Preferences at the new location."
 NOTHING_CHANGED_REASON = 'Amaze changed nothing: %s.'
+FIX_REST_REFUSED = 'The rest was not done: %s.'
 LIBRARY_CHANGED_SINCE_CHECK = "Something changed in the library since the check. Run Check Library again."
 
 USER_DELETE_CONFIRM = "Delete user \"%s\" from this library?"
@@ -350,11 +351,17 @@ BUTTONS_FIX_ALL_TRASH = ('Move to Trash', 'Skip These', 'Cancel')
 
 FIXED_RECOVERED = '%s added to the database.'
 
+FIXED_RECORDS = '%s written again from the database.'
+
 MEND_FROM_BACKUP = '%s: from its backup of %s'
 
 MEND_REBUILT = "%s: rebuilt from the assets' own files"
 
 MEND_EMPTY = '%s: empty'
+
+CONFIRM_FIX_ALL_MISSING = 'Fix All writes a new file for each database below that is missing. If the library folder syncs, the file may still be on its way: then press Leave Them and wait for it.'
+
+BUTTONS_FIX_ALL_MISSING = ('Write Them', 'Leave Them', 'Cancel')
 
 FIXED_RELISTED = '%s put back in the version list.'
 

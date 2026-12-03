@@ -243,16 +243,26 @@ class NothingIsLostTest(_Library):
             self.assertEqual(before, state(self.dir), answers)
             self.assertTrue(houdini.asked)
         os.remove(self.at(CODE))    # late from a sync service
-        try:
-            check_library.fix_all(self.dir, None, check_library.survey(self.dir), [], USER)
-        except check_library.Refused:    # the missing database holds the rest back
-            pass
-        self.assertFalse(os.path.exists(self.at(CODE)), "a missing database was written unasked")
-        self.assertEqual([check_library.messages.MEND_EMPTY % "Code"],
-                         check_library.mend_lines(self.dir))
-        check_library.fix_all(self.dir, None, check_library.survey(self.dir), [], USER,
-                              write_missing=True)
-        self.assertTrue(os.path.exists(self.at(CODE)))
+        self.assertEqual([messages.MEND_EMPTY % "Code"], check_library.mend_lines(self.dir))
+        prefs, missing = self.prefs(), state(self.dir)
+        for answer, written in ((2, None), (1, False), (0, True)):    # Cancel, Leave, Write
+            houdini, changed = Houdini(0, answer, 0), mock.Mock()    # Fix All; missing; Move to Trash
+            with mock.patch.object(check_dialog, "hou", houdini):
+                shown = check_dialog.show(self.dir, prefs, changed)
+            self.assertIn((messages.CONFIRM_FIX_ALL_MISSING, messages.BUTTONS_FIX_ALL_MISSING),
+                          houdini.asked, "Fix All did not ask before writing a missing database")
+            if written is None:
+                self.assertEqual(missing, state(self.dir), "Cancel at the question fixed something")
+                continue
+            self.assertEqual(written, os.path.exists(self.at(CODE)), answer)
+            if not written:    # the safe fixes ran; removing Gone waits for the missing database
+                closing = houdini.asked[-1][0].split("\n")
+                self.assertEqual((True, messages.FIXED_RECOVERED % "2 assets",
+                                  messages.FIX_REST_REFUSED % (messages.CHECK_DATABASE_MISSING
+                                                               % "Code").rstrip(".")),
+                                 (shown, closing[0], closing[-1]))
+                changed.assert_called_once_with()
+                self.assertIn("A2", self.rows())
 
     def test_cl09_a_library_this_houdini_has_open_is_only_reported(self):
         prefs = self.prefs()
