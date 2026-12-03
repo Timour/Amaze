@@ -594,8 +594,9 @@ the library, so every computer using the library shows it.
 
 The dialog also sets the asset's **Name**, **Category** and **Tags**. On
 a multi-selection, Category moves every selected tile and Tags adds to
-each tile's tags. **Apply** saves and keeps the dialog open; **Accept**
-saves and closes it.
+each tile's tags. An image, icon or colour picked in the dialog goes to
+every selected tile. With none picked, each tile keeps its own.
+**Apply** saves and keeps the dialog open; **Accept** saves and closes it.
 
 - Changes apply to the whole selection.
 - A custom icon is stored next to the render, a capture in the

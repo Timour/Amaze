@@ -40,6 +40,7 @@ class Customize(QtCore.QObject):
         self.icon = current.get("name", "") or "box"
         self.background = current.get("bg", "") or tile_icons.PRESETS[0][1]
         self.ink = current.get("ink", "") or tile_icons.DEFAULT_INK
+        self._picked = False    # a face, an icon or a colour was chosen since the last commit
         self.icons = list(tile_icons.icon_names())    # the icons listed: those the search matches
 
     def is_custom(self) -> bool:
@@ -50,28 +51,28 @@ class Customize(QtCore.QObject):
         """Whether the icon's lines are the light ink, for a dark background."""
         return self.ink == "light"
 
-    def set_face(self, face: str) -> None:
-        """Another row of the Image menu; one that cannot be chosen is not taken."""
-        if face != self.face and any(face == row[0] and row[2] for row in self.faces):
-            self.face = face
+    def _choose(self, field: str, value) -> None:
+        """One pick in the window: the next commit writes the icon, and the preview follows a change."""
+        self._picked = True    # also a pick of what is shown already: several tiles then take it
+        if value != getattr(self, field):
+            setattr(self, field, value)
             self.changed.emit()
 
+    def set_face(self, face: str) -> None:
+        """Another row of the Image menu; one that cannot be chosen is not taken."""
+        if any(face == row[0] and row[2] for row in self.faces):
+            self._choose("face", face)
+
     def choose_icon(self, name: str) -> None:
-        if name != self.icon:
-            self.icon = name
-            self.changed.emit()
+        self._choose("icon", name)
 
     def set_background(self, colour: str) -> None:
         """A colour the composer can use becomes the background; any other is not taken."""
-        if colour != self.background and tile_icons.is_valid_colour(colour):
-            self.background = colour
-            self.changed.emit()
+        if tile_icons.is_valid_colour(colour):
+            self._choose("background", colour)
 
     def set_light(self, on: bool) -> None:
-        ink = "light" if on else "dark"
-        if ink != self.ink:
-            self.ink = ink
-            self.changed.emit()
+        self._choose("ink", "light" if on else "dark")
 
     def pick_colour(self) -> None:
         """The host's picker on the background. ▸r/houdini-colour-picker"""
@@ -92,8 +93,10 @@ class Customize(QtCore.QObject):
         return self._pictures.get(self.face) or self._pictures.get("generic")
 
     def answer(self, name: str = "", tags: str = "", category: str = "") -> asks.CustomizeAnswer:
-        """What a commit writes for the fields as typed: None for one absent, off, blank or unchanged."""
-        if self.is_custom():
+        """What a commit writes: None for a field absent, off, blank or unchanged, and an icon not picked."""
+        if not self._picked:
+            spec = None    # each tile keeps its own face and icon
+        elif self.is_custom():
             spec = tile_icons.normalise({"name": self.icon, "bg": self.background, "ink": self.ink})
         else:
             spec = {"face": self.face}    # the model stores it only where it is not the default
@@ -109,6 +112,7 @@ class Customize(QtCore.QObject):
         answer = self.answer(name, tags, category)
         if not self._apply(answer):
             return answer    # refused: nothing was written, so the next commit hands on the same edits
+        self._picked = False
         if answer.name is not None:
             self.name = answer.name
         if answer.tags is not None:

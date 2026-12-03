@@ -206,7 +206,7 @@ class Assets:
                 return False    # refused, and the user told: the icon is not written either
             rows = [row for row in range(model.rowCount())    # by key, after that save: rows move
                     if model.tile_key(row) in tile_keys]
-            if rows:
+            if rows and answer.spec is not None:    # an icon not picked: each tile keeps its own
                 self.apply_icon_spec(model, rows, answer.spec)
             return True
 

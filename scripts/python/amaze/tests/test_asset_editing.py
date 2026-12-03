@@ -11,7 +11,7 @@ from PySide6 import QtCore, QtGui, QtTest, QtWidgets  # noqa: E402
 
 from amaze import messages
 from amaze.core import category, code_library, debug, documents, gradient_library, library, library_db
-from amaze.core import grid_columns, library_files, locations, material, sidebar_model
+from amaze.core import grid_columns, library_files, locations, material, sidebar_model, tile_icons
 from amaze.pane import asks, customize
 from amaze.tests import test_support
 
@@ -110,6 +110,25 @@ class AssetEditingTest(_Edits):
             [self.field(name, "categories") for name in ("gold", "Bricks")],
             self.sidebar.name_of(red)))
         self.assertEqual(["A"], material.Material.from_dict({"categories": ["A", "B"]}).categories)
+        if hou is None:
+            return    # Customize's own window needs Houdini
+        first, second = tile_icons.icon_names()[:2]
+        self.model.set_tile_icons([self.row("gold")], {"name": first})
+        self.model.set_tile_icons([self.row("Bricks")], {"name": second})
+        opened = []
+        pane = types.SimpleNamespace(prefs=self.prefs, ui=types.SimpleNamespace(
+            open_customize=lambda question, apply: opened.append((question, apply))))
+        pane_assets.Assets(pane).edit_tile_icon(
+            self.model, None, [self.model.index(self.row(name), 0) for name in ("gold", "Bricks")])
+        window = customize.Customize(*opened[0], ask_colour=None)
+
+        def icons() -> list:
+            return [self.model.tile_icon(self.row(name)).get("name") for name in ("gold", "Bricks")]
+        window.commit("", "extra")
+        self.assertEqual([first, second], icons(), "an icon not picked in Customize was written")
+        window.choose_icon(second)
+        window.commit("", "extra")
+        self.assertEqual([second, second], icons(), "an icon picked for several tiles")
 
     def test_ed23_renaming_a_category_changes_only_its_name_and_onto_a_used_name_joins(self):
         usds, karma = self.cat("usds"), self.cat("Karma_Mats")
@@ -196,8 +215,11 @@ class AssetEditingTest(_Edits):
         with mock.patch.object(self.model, "save", wraps=self.model.save) as saves:
             applied = window.commit("Other", "probe", shelf)
             accepted = window.commit("Other", "probe", shelf)
-        self.assertEqual((1, (None, "probe", shelf), (None, None, None)),
-                         (saves.call_count, applied[1:], accepted[1:]))
+        self.assertEqual((1, (None, None, "probe", shelf), (None, None, None, None)),
+                         (saves.call_count, tuple(applied), tuple(accepted)))
+        window.set_face("generic")
+        self.assertEqual(({"face": "generic"}, None), (
+            window.commit("Other", "probe", shelf).spec, window.commit("Other", "probe", shelf).spec))
 
     def test_ed29_an_edit_the_library_refuses_is_not_shown_as_done_and_the_user_is_told(self):
         gold, code = self.key("gold"), code_library.CodeLibrary(self.prefs)
