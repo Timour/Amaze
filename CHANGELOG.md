@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.2
+
+- On Windows, the first click on a section tab after the network editor changed network switches the section. Before, it only marked the tab, and a second click was needed.
+
 ## 2.1.1
 
 - Preferences ▸ UI ▸ **Hide Empty Categories** is off on a new install. Before, it was on, which hid a new category until an asset was in it. An existing install keeps its setting.
