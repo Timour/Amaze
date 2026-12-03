@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.41
+## 2.1.0
 
 **Materials: saving and importing**
 
