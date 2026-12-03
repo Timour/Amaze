@@ -18,6 +18,7 @@ from amaze.core import (category, debug, documents, file_library, gradient_libra
                         multifilterproxy_model, texstore, texture_library, users)
 from amaze.helpers import hostos
 from amaze import sections
+from amaze.sections import color as color_section
 from amaze.sections import online as online_section
 _FOLDERS_GIVEN_ICONS = globals().get("_FOLDERS_GIVEN_ICONS", set())    # library folders given their icon this session
 
@@ -495,6 +496,7 @@ class Library(QtCore.QObject):
                                files_actions.unwatch_scene)
         self._follow(shared)
         material_actions.connect(pane.material_model)
+        gradient_library.ramp_lookup = color_section.GradientSection.ramp_lookup    # every palette tile
         self._note_models_library()
 
         pane.category_sorted_model = self._sidebar_proxy(pane.category_model)

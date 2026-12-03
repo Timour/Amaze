@@ -62,6 +62,12 @@ class GradientSection(base.AssetSection):
         return True
 
     @staticmethod
+    def ramp_lookup(ramp_data: dict):
+        """`hou.Ramp.lookup` of a saved ramp: the Colors grid paints its tiles with it."""
+        from amaze.helpers import helpers
+        return helpers.data_to_ramp(ramp_data).lookup
+
+    @staticmethod
     def _entry_ramp(entry: dict) -> hou.Ramp:
         from amaze.helpers import helpers
         ramp = entry.get("ramp")

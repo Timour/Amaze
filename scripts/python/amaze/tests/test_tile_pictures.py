@@ -792,6 +792,19 @@ class PicturesTest(_Library):
             off = [y for y in range(size) if max(abs(round(255 * want) - got) for want, got in zip(
                 houdini((y + 0.5) / size), image.pixelColor(size // 2, y).getRgb()[:3])) > 2]
             self.assertEqual([], off, "%s: the rows where the picture is not Houdini's ramp" % name)
+        if not HOUDINI:
+            self.skipTest("the curved bases are drawn by Houdini's own ramp")
+        from amaze.helpers import helpers    # the lookup the panel hands the Colors grid
+        test_support.fixture_pane(self)
+        four, keys = ([0.9, 0.1, 0.1], white, green, blue), [0.0, 0.2, 0.6, 1.0]
+        for basis in ("CatmullRom", "MonotoneCubic", "Bezier", "BSpline", "Hermite", "Constant"):
+            data = {"keys": keys, "values": four, "bases": [basis] * 4}
+            ramp = helpers.data_to_ramp(data)
+            image = gradient_library.paint_swatch(colours, data)
+            off = [y for y in range(size) if max(
+                abs(min(255, max(0, round(255 * want))) - got) for want, got in zip(
+                    ramp.lookup((y + 0.5) / size), image.pixelColor(size // 2, y).getRgb()[:3])) > 2]
+            self.assertEqual([], off, "%s: the rows where the picture is not Houdini's ramp" % basis)
 
     @needs_houdini
     def test_tp31_a_geometry_picture_shows_the_whole_geometry_in_its_middle(self):

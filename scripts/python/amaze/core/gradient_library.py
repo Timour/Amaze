@@ -2,6 +2,7 @@
 
 import functools
 import json
+import math
 
 from PySide6 import QtCore, QtGui
 
@@ -55,6 +56,19 @@ def _has_rgb(value) -> bool:
     return isinstance(value, (list, tuple)) and len(value) >= 3
 
 
+STRAIGHT_BASES = ("Constant", "Linear")    # drawn from their keys alone; any other basis is curved
+CURVE_SAMPLES = 48    # stops a curved segment gets from the lookup: the fewest that match Houdini
+CONSTANT_EDGE = 1e-6    # how far before the next key a Constant colour ends
+
+
+def _colour(value) -> QtGui.QColor:
+    """An RGB value, each channel held to 0..1, as a QColor."""
+    return QtGui.QColor.fromRgbF(*(max(0.0, min(1.0, float(c))) for c in value[:3]))
+
+
+ramp_lookup = None    # lookup(ramp data) -> colour at a position: Houdini's ramp, set by the panel
+
+
 def paint_swatch(colors: list, ramp: dict) -> QtGui.QImage:
     """The tile face, THUMB_SIZE square: the saved ramp, keys in their places, else equal bands."""
     image = QtGui.QImage(
@@ -72,7 +86,7 @@ def paint_swatch(colors: list, ramp: dict) -> QtGui.QImage:
                     painter.fillRect(
                         QtCore.QRectF(0, i * band_h, THUMB_SIZE, band_h + 1), colour)
         else:
-            GradientLibrary._paint_ramp(painter, ramp or {})
+            GradientLibrary._paint_ramp(painter, ramp or {}, ramp_lookup)
     finally:
         painter.end()
     return image
@@ -261,30 +275,40 @@ class GradientLibrary(library.AssetLibrary):
         return paint_swatch(self._colors_of(asset), self._ramp_of(asset))
 
     @staticmethod
-    def _paint_ramp(painter: QtGui.QPainter, ramp_data: dict) -> None:
-        """A saved ramp top to bottom, keys in their places, each key's basis up to the next key."""
+    def _paint_ramp(painter: QtGui.QPainter, ramp_data: dict, lookup=None) -> None:
+        """A saved ramp top to bottom in one gradient; a curved segment sampled from `lookup` if given."""
         keys = list(ramp_data.get("keys") or [])
         values = list(ramp_data.get("values") or [])
         bases = list(ramp_data.get("bases") or [])
         bases += ["Linear"] * (len(keys) - len(bases))    # as data_to_ramp fills them ▸r/ramp-and-walk-edges
-        stops = sorted([(max(0.0, min(1.0, float(key))) * THUMB_SIZE,
-                         QtGui.QColor.fromRgbF(*(max(0.0, min(1.0, float(c))) for c in value[:3])), basis)
+        keyed = sorted([(max(0.0, min(1.0, float(key))), _colour(value), basis)
                         for key, value, basis in zip(keys, values, bases)
                         if isinstance(key, (int, float)) and _has_rgb(value)],    # a short value is left out
                        key=lambda stop: stop[0])
-        if not stops:
+        if not keyed:
             return
-        painter.fillRect(QtCore.QRectF(0, 0, THUMB_SIZE, stops[0][0]), stops[0][1])
-        for (top, colour, basis), (bottom, following, _basis) in zip(stops, stops[1:]):
-            brush = QtGui.QBrush(colour)    # Constant holds its colour to the next key
-            if basis != "Constant":    # any other basis is drawn as a straight blend to the next key
-                gradient = QtGui.QLinearGradient(0, top, 0, bottom)
-                gradient.setColorAt(0, colour)
-                gradient.setColorAt(1, following)
-                brush = QtGui.QBrush(gradient)
-            painter.fillRect(QtCore.QRectF(0, top, THUMB_SIZE, bottom - top), brush)
-        painter.fillRect(QtCore.QRectF(0, stops[-1][0], THUMB_SIZE, THUMB_SIZE - stops[-1][0]),
-                         stops[-1][1])
+        at = None
+        if lookup is not None and any(basis not in STRAIGHT_BASES for _k, _c, basis in keyed[:-1]):
+            at = lookup({"keys": [one[0] for one in keyed], "values": [one[1].getRgbF()[:3]
+                         for one in keyed], "bases": [one[2] for one in keyed]})
+        gradient = QtGui.QLinearGradient(0, 0, 0, THUMB_SIZE)    # padded with the end keys' colours
+        curved = [at is not None and basis not in STRAIGHT_BASES for _k, _c, basis in keyed[:-1]]
+        shown = [_colour(at(key)) if any(curved[max(0, n - 1):n + 1]) else colour    # a curve
+                 for n, (key, colour, _basis) in enumerate(keyed)]    # need not pass its keys
+        for n, (key, _colour_kept, basis) in enumerate(keyed):
+            gradient.setColorAt(key, shown[n])
+            if n + 1 == len(keyed):
+                break
+            after = keyed[n + 1][0]
+            if basis == "Constant":    # it holds up to the first pixel row past the next key
+                edge = min(after, (math.ceil(after * THUMB_SIZE - 0.5) - 0.25) / THUMB_SIZE)
+                gradient.setColorAt(max(key, edge - CONSTANT_EDGE), shown[n])
+                gradient.setColorAt(max(key, edge), shown[n + 1])
+            elif curved[n]:
+                for step in range(1, CURVE_SAMPLES):
+                    place = key + (after - key) * step / CURVE_SAMPLES
+                    gradient.setColorAt(place, _colour(at(place)))
+        painter.fillRect(0, 0, THUMB_SIZE, THUMB_SIZE, QtGui.QBrush(gradient))
 
     def row_data(self, row, role):
         asset = self._assets[row]
