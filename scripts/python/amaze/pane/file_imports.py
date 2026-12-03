@@ -5,9 +5,15 @@ import os
 import hou
 
 from amaze import messages
-from amaze.core import debug, dragengine, geo_library, scene_captures
+from amaze.core import debug, dragengine, file_library, geo_library, locations, scene_captures
 from amaze.helpers import helpers, wording
 from amaze.render import nodes
+
+FILE_TYPES = {    # the hou.fileType of a parameter that reads a file of each kind
+    locations.KIND_IMAGE: hou.fileType.Image,
+    locations.KIND_GEO: hou.fileType.Geometry,
+    locations.KIND_HIP: hou.fileType.Hip,
+}
 
 USD_LAYERS = {    # Import USD As -> the LOP a USD file becomes, as Houdini's Create File Node makes it
     "reference": "reference::2.0",
@@ -33,7 +39,7 @@ def category_of(network) -> str:
 
 
 def holds_sops(node) -> bool:
-    """True for anything whose children are SOPs: a drop-into target for a geometry file."""
+    """True for anything whose children are SOPs: where a loader can go inside a holder."""
     return category_of(node) == "Sop"
 
 
@@ -91,12 +97,13 @@ class FileImports:
     def drop(self, path: str) -> bool:
         """A drop on network space or a scene viewer: into the network under it; False, and why in the log."""
         placement = self.pane.drop_placement
-        network = placement.context_under_cursor(holds_sops, include_viewports=True)
+        network = placement.network_under_release(include_viewports=True)
         if network is None:
             debug.event("drag", "file drop missed", why="no network editor or scene viewer under the pointer")
             return False
         with dragengine.drop_group("Amaze Import Geometry"):
-            spot = placement.release_position_in(network)    # None over a scene viewer: no point to drop at
+            here = category_of(network) in MAKERS    # elsewhere the geo goes to /obj, placed by Houdini
+            spot = placement.release_position_in(network) if here else None    # None over a scene viewer too
             made = self.into_network(path, network, wired=spot is None)
             if made is None:    # refused, and the reason shown: the miss shows too
                 return False
@@ -175,8 +182,9 @@ class FileImports:
             self.scene_path(path), "Amaze Create Image Node")
 
     def onto_node(self, path: str, node) -> bool:
-        """A file dropped on a node sets its first file parameter; False, and why, if it has none."""
-        parm = helpers.find_file_parm(node)
+        """A file on a node sets its first parameter that reads that kind; False, and why, if none."""
+        name = os.path.basename(path)
+        parm = helpers.find_reading_file_parm(node, name, FILE_TYPES.get(file_library.kind_for(name)))
         if parm is None:
             debug.refuse(messages.NODE_HAS_NO_FILE_PARM % (node.name(), os.path.basename(path)))
             return False

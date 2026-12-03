@@ -184,17 +184,13 @@ class Loading:
             return []
         pressed_id = pane.material_model.assets[row].mat_id
         ids = [pressed_id]
-        try:
-            for sel in grid_columns.selected_rows(
-                    pane.material_selection_model):
-                src_row = pane.material_sorted_model.mapToSource(sel).row()
-                if not 0 <= src_row < len(pane.material_model.assets):
-                    continue      # same stale-row check, per selected row
-                aid = pane.material_model.assets[src_row].mat_id
-                if aid != pressed_id:
-                    ids.append(aid)
-        except Exception:
-            pass
+        for sel in grid_columns.selected_rows(pane.material_selection_model):    # an unread one raises
+            src_row = pane.material_sorted_model.mapToSource(sel).row()
+            if not 0 <= src_row < len(pane.material_model.assets):
+                continue      # same stale-row check, per selected row
+            aid = pane.material_model.assets[src_row].mat_id
+            if aid != pressed_id:
+                ids.append(aid)
         return ids
 
     def import_materials_into_context_grouped(self, context, ids,

@@ -327,6 +327,12 @@ class IntoTheSceneTest(_Folders):
         self.assertEqual(("Amaze Import Geometry",) * 2, hou.undos.undoLabels())
         hou.undos.performUndo()
         self.assertEqual(["cube", "taker"], sorted(node.name() for node in self.geo.children()))
+        with self.subTest("an image double-clicked with an object selected"):
+            image, = self.rows(self.at("a", "top.png"))
+            self.geo.setSelected(True, clear_all_selected=True)
+            with shown(hou.node("/obj")):
+                section.double_click(image)
+            self.assertEqual("", self.geo.parm("pickscript").rawValue(), "the path went into its Select Script")
 
     def test_fi29_a_usd_file_in_solaris_is_a_reference_or_a_sublayer_never_a_sop_create(self):
         section = file_section.FileSection(self.pane)

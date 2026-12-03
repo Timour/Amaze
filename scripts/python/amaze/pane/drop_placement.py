@@ -36,13 +36,21 @@ class DropPlacement:
         if rule is None:
             return False
         helpers.forget_placed()
-        try:
-            with dragengine.holding_drop_group():    # the handler, its placement and the splice
-                outcome = self._apply_drop_rule(rule, section, index, pane_tab, pane_kind)
-                if outcome:
-                    self._splice_if_on_a_wire(pane_tab)
-        except hou.PermissionError as refusal:    # a locked network; any other error is a bug and raises
+        refusal, said = None, []
+        with debug.held_refusals() as said:    # a miss that said nothing is said below
+            try:
+                with dragengine.holding_drop_group():    # the handler, its placement and the splice
+                    outcome = self._apply_drop_rule(rule, section, index, pane_tab, pane_kind)
+                    if outcome:
+                        self._splice_if_on_a_wire(pane_tab)
+            except hou.PermissionError as error:    # a locked network; any other error is a bug and raises
+                refusal, outcome = error, False
+        for reason, data in said:
+            debug.refuse(reason, **data)
+        if refusal is not None:
             return self._refused(refusal, section_key)
+        if not outcome and not said:
+            section.reject_drop()
         return outcome
 
     @staticmethod
@@ -77,11 +85,11 @@ class DropPlacement:
         """Insert the nodes the drop placed into the wire under the cursor, else a free connector."""
         from amaze.core import dragengine
         from amaze.helpers import helpers
-        placed = helpers.placed_nodes()
-        if not placed:
+        net = self.network_under_release()
+        placed = [node for node in helpers.placed_nodes() if net is not None and node.parent() == net]
+        if not placed:    # none, or made in another network, as a geo in /obj for a drop on /mat
             return
         editor = pane_tab or dragengine.pane_tab_under_cursor()
-        net = self.network_under_release()
         spot = self.release_position_in(net) if net is not None else None
         wire, _name, _index = dragengine.wire_under_cursor(editor, spot, exclude=placed)
         if wire is not None:
@@ -198,11 +206,7 @@ class DropPlacement:
         if stock is None:
             debug.refuse(messages.STOCK_LOP_HELPERS_UNAVAILABLE)    # ▸p/refuse-vs-alert
             return False
-        lopnet = viewer.pwd()
-        shown = lopnet.displayNode()
-        if shown is None:
-            children = lopnet.children()
-            shown = children[-1] if children else None
+        lopnet, shown = self.shown_lop(viewer)
         choices = lop_assign.drop_choices(shown.stage() if shown is not None else None, hit.prim)
         debug.event("drag", "drop rows", prim=hit.prim, rows=len(choices))
         if not choices:
@@ -211,6 +215,12 @@ class DropPlacement:
             None if place is None    # dismissed: nothing was imported
             else self._assign_dropped(stock, lopnet, shown, ids, choices[place])), at)
         return True
+
+    @staticmethod
+    def shown_lop(viewer):
+        """(network, node) of the stage the viewport shows, as Houdini's own drop is handed it."""
+        shown = viewer.pwd().viewerNode()    # inside a subnet LOP with no display flag: the network's
+        return (shown.parent() if shown is not None else viewer.pwd()), shown
 
     def _import_into_library_lop(self, stock, lopnet, target_lop, ids):
         """`ids` imported into Houdini's own pick of library LOP: (anchor, library, pressed VOP), or None."""
@@ -234,8 +244,7 @@ class DropPlacement:
             return None
         pressed_vop = self.pane.loading.import_material_into_container(ids[0], liblop)
         if pressed_vop is None:    # its reason is shown; a library made for it goes too
-            for made in set(lopnet.children()) - before:
-                made.destroy()
+            _destroy_new(lopnet, before)
             return None
         for aid in ids[1:]:
             self.pane.loading.import_material_into_container(aid, liblop)
@@ -262,9 +271,7 @@ class DropPlacement:
                 if stock is None:
                     debug.refuse(messages.STOCK_LOP_HELPERS_UNAVAILABLE)    # ▸p/refuse-vs-alert
                     return
-                lopnet = viewer.pwd()
-                children = lopnet.children()
-                shown = lopnet.displayNode() or (children[-1] if children else None)
+                lopnet, shown = self.shown_lop(viewer)
                 bound = lop_assign.bound_materials_under(    # what USD binds the prim and each one below
                     shown.stage() if shown is not None else None, prim)
                 if not bound:    # checked first: nothing is imported for a prim with no material
@@ -286,6 +293,7 @@ class DropPlacement:
         )
         with hou.undos.group(undo_label):    # the library, the import and the assign revert as one step
             ids = list(ids)[:1] if swap_targets is not None else list(ids)    # a swap replaces one
+            before = set(lopnet.children())
             imported = self._import_into_library_lop(stock, lopnet, target_lop, ids)
             if imported is None:
                 return False
@@ -293,10 +301,15 @@ class DropPlacement:
             debug.event("drag", "lop assign", assign=str(assign_path),
                         swap=bool(swap_targets))
             if swap_targets is not None:
-                reason = lop_assign.swap_assignments(    # lop_assign edits the USD and returns a reason; the pane shows it
-                    stock, lopnet, liblop, node2, swap_targets,
-                    pressed_vop
-                )
+                try:
+                    reason = lop_assign.swap_assignments(    # lop_assign edits the USD and returns a reason; the pane shows it
+                        stock, lopnet, liblop, node2, swap_targets,
+                        pressed_vop
+                    )
+                except hou.Error as refusal:    # Houdini refused the new binding: the import goes again
+                    debug.event("drag", "swap bind refused", error=str(refusal))
+                    self._take_back(stock, lopnet, before, liblop, pressed_vop)
+                    reason = messages.SWAP_NOT_BOUND % refusal
                 if reason:
                     debug.refuse(reason)
             elif assign_path:
@@ -315,6 +328,15 @@ class DropPlacement:
                     debug.refuse(messages.MATERIAL_ASSIGN_FAILED % exc)
         return True
 
+    @staticmethod
+    def _take_back(stock, lopnet, before, liblop, vop) -> None:
+        """What a refused swap made goes: the nodes it added, then its material in a library kept."""
+        from amaze.core import lop_assign
+        matpath = str(stock.getMaterialPrimPathForNode(liblop, vop)) if liblop in before else ""
+        _destroy_new(lopnet, before)    # a library made for the import takes its material with it
+        if matpath:
+            lop_assign.remove_unreferenced_material(lopnet, liblop, matpath)
+
     def import_materials_into_context(self, context, ids,
                                       position=None) -> None:
         """Network-release material import, one undo step; a `position` cascades the copies from it."""
@@ -323,9 +345,9 @@ class DropPlacement:
             self.pane.loading.import_materials_into_context_grouped(
                 context, ids, position)
 
-    def network_under_release(self) -> hou.Node | None:
-        """The network of a drop that hit no node, or None outside a network editor."""
-        return self.context_under_cursor(lambda _node: False)
+    def network_under_release(self, include_viewports: bool = False) -> hou.Node | None:
+        """The network under the release, never a node; a scene viewer's with `include_viewports`."""
+        return self.context_under_cursor(lambda _node: False, include_viewports)
 
     def release_position_in(self, net):
         """The release position, only when the editor under the cursor shows `net`; else None."""
@@ -353,16 +375,21 @@ class DropPlacement:
         except AttributeError:
             return None
 
+    @staticmethod
+    def holds_node_type(dest, type_name: str) -> bool:
+        """Whether network `dest` can hold a `type_name` node; False for "" and for a node with none."""
+        try:
+            category = dest.childTypeCategory()
+        except (AttributeError, hou.OperationFailed):
+            return False
+        return bool(type_name) and category is not None and hou.nodeType(category, type_name) is not None
+
     def create_holder_node(self, dest, type_name: str, name: str, position, find_parm, value,
                            label: str) -> bool:
         """A `type_name` node in `dest` holding `value` in its `find_parm` parm, one undo step."""
         from amaze.core import dragengine
         from amaze.helpers import helpers
-        try:
-            category = dest.childTypeCategory()
-        except (AttributeError, hou.OperationFailed):
-            return False
-        if category is None or hou.nodeType(category, type_name) is None:
+        if not self.holds_node_type(dest, type_name):
             debug.event("interact", "no holder node type for this network",
                         holder=type_name, dest=dest.path())
             return False
@@ -392,3 +419,9 @@ class DropPlacement:
                 helpers.place_nodes([node], position)
         debug.event("interact", "holder node created", holder=type_name, dest=dest.path())
         return True
+
+
+def _destroy_new(network, before) -> None:
+    """Every child of `network` not in `before` destroyed: what a failed import or swap made."""
+    for made in set(network.children()) - before:
+        made.destroy()

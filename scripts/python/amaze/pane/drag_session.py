@@ -4,7 +4,7 @@ from PySide6 import QtCore, QtGui
 import hou
 
 from amaze import sections
-from amaze.core import debug, dragengine
+from amaze.core import dragengine
 from amaze.render import cop_nodes
 from amaze.sections import base as section_base
 
@@ -56,10 +56,7 @@ class DragSession:
         outcome = False
         try:
             if row is not None:
-                outcome = self._drop(row)
-        except hou.PermissionError as refusal:    # only this class: a locked network raises it
-            debug.exception("drop failed - permission error", refusal, section=self.section)
-            debug.refuse(str(refusal), section=self.section)    # Houdini's own message ▸p/refuse-vs-alert
+                outcome = self._drop(row)    # a locked network is told by `DropPlacement.release`
         finally:
             if not outcome:
                 self.marks.show_miss()
@@ -168,19 +165,19 @@ class DragSession:
                 return
             spot = pane_tab.cursorPosition()
             if dragengine.ghost_tick(pane_tab):
-                blocked = bool(rule.on_node and self.pane.drop_placement.node_under_cursor(pane_tab, pane_type)
-                               is not None)
+                placement = self.pane.drop_placement
+                blocked = bool(rule.on_node and placement.node_under_cursor(pane_tab, pane_type) is not None)
                 target = (None, "", -1)    # a wire under the cursor is an insert, asked only where a chain can take it
-                type_name = ""
-                if not blocked:
-                    if rule.on_space or rule.resolve:
-                        target = dragengine.wire_under_cursor(pane_tab, spot)
-                    type_name = self._preview_node_type(pane_tab.pwd(), row)
+                type_name = "" if blocked else self._preview_node_type(pane_tab.pwd(), row)
+                if rule.holder_node_type and not placement.holds_node_type(pane_tab.pwd(), type_name):
+                    blocked = True    # the release would make no node here
+                if not blocked and (rule.on_space or rule.resolve):
+                    target = dragengine.wire_under_cursor(pane_tab, spot)
                 dragengine.set_ghost_tick_results(blocked, target, type_name)
                 dragengine.wire_highlight(pane_tab, target)
             blocked, target, type_name = dragengine.ghost_tick_results()
             if blocked:
-                dragengine.ghost_clear()    # Houdini's own node highlight shows this case
+                dragengine.ghost_clear()    # over a node Houdini's own highlight shows it; elsewhere none
                 return
             dragengine.ghost_show(pane_tab, spot, type_name, connection=target[0])
         except (AttributeError, hou.OperationFailed):

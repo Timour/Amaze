@@ -521,6 +521,7 @@ def pane_tab_under_cursor():
     from PySide6 import QtGui
 
     cursor = QtGui.QCursor.pos()
+    front = QtGui.QGuiApplication.topLevelAt(cursor)    # None over another application's window
     for pane_tab in ui.paneTabs():
         try:
             if not pane_tab.isCurrentTab():
@@ -529,6 +530,9 @@ def pane_tab_under_cursor():
         except AttributeError:
             continue
         if geo is not None and geo.contains(cursor):
+            if front is None or front != pane_tab.qtParentWindow().window().windowHandle():    # covered: a miss
+                _dbg("pane under a window in front - no target", pane=pane_tab.name())
+                return None
             _dbg("paneTabUnderCursor missed - geometric fallback hit",
                  pane=pane_tab.name())
             return pane_tab

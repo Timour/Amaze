@@ -149,6 +149,15 @@ class SetTest(_Snippets):
                 del said[:]
                 self.assertEqual(made_there, click._apply_click_rule(section, rule, index))
             self.assertEqual(not made_there, bool(said), "a refusal shown though the node was made")
+        with self.subTest("a code parameter known by its node type"):
+            from amaze.helpers import helpers
+            tops, cops = hou.node("/obj").createNode("topnet"), hou.node("/obj").createNode("copnet")
+            for network in (tops, cops):
+                self.addCleanup(test_support.drop_node, network)
+            made = (tops.createNode("pythonscript"), cops.createNode("wrangle"))
+            parms = [helpers.find_code_parm(node) for node in made]
+            self.assertEqual([("script", "Python"), ("vexsnippet", "VEX")], [
+                (parm.name() if parm else None, helpers.code_parm_language(parm)) for parm in parms])
 
 
 if __name__ == "__main__":

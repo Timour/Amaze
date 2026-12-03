@@ -98,6 +98,7 @@ NODE_SAVE_FAILED = "\"%s\" could not be saved."
 SAVED_NODE_GONE = "\"%s\" was deleted or changed while the Save window was open, so it was not saved."
 OBJECT_HAS_NO_MATERIAL_PARM = "\"%s\" has no material parameter, so nothing was imported."
 NOTHING_TO_SWAP = "No material is bound to \"%s\", so nothing was swapped."
+SWAP_NOT_BOUND = "Houdini refused the new binding, so nothing was swapped: %s"
 DROP_CANCELED = 'The action was canceled.'
 
 MOVE_DONE = 'Moved %s to %s.'

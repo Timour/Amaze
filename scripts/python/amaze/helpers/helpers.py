@@ -1,6 +1,7 @@
 """Utility functions used in and around Houdini."""
 
 import contextlib
+import fnmatch
 import functools
 import sys
 
@@ -48,6 +49,25 @@ def find_file_parm(node: hou.Node) -> hou.Parm | None:
                    and t.stringType() == hou.stringParmType.FileReference))
 
 
+def find_reading_file_parm(node: hou.Node, name: str, file_type) -> hou.Parm | None:
+    """The node's first file parm that reads the file `name` of hou.fileType `file_type`, or None."""
+    return _first_parm_where(node, lambda t: _reads_file(t, name, file_type))
+
+
+def _reads_file(template, name: str, file_type) -> bool:
+    """Whether a file parm reads `name`: no output, by its chooser pattern, else by its file type."""
+    if template.type() != hou.parmTemplateType.String or \
+            template.stringType() != hou.stringParmType.FileReference:
+        return False
+    tags = template.tags()
+    if tags.get("filechooser_mode") == "write":    # an output, as a ROP's Output File
+        return False
+    pattern = tags.get("filechooser_pattern", "")    # the endings its file chooser offers
+    if pattern:
+        return any(fnmatch.fnmatch(name.lower(), each.strip().lower()) for each in pattern.split(","))
+    return template.fileType() == file_type    # Any, as a script parm has, reads no kind
+
+
 def _first_parm_where(node: hou.Node, matches) -> hou.Parm | None:
     """The node's first parm, in definition order, whose template satisfies `matches`, or None."""
     for parm in node.parms():
@@ -58,17 +78,27 @@ def _first_parm_where(node: hou.Node, matches) -> hou.Parm | None:
 
 CODE_PARM_NAMES = ("snippet", "vexpression", "kernelcode", "python", "code")  # code parms are known by name only, most common first
 
+CODE_PARM_BY_TYPE = {    # a node type whose code parm is not, or not first, in CODE_PARM_NAMES
+    "Top/pythonscript": "script",    # Python Code; its `python` is the Custom Python Bin
+    "Cop/wrangle": "vexsnippet",
+}
+
 CODE_PARM_LANGUAGE = {
     "snippet": "VEX",
     "vexpression": "VEX",
+    "vexsnippet": "VEX",
     "kernelcode": "OpenCL",
     "python": "Python",
+    "script": "Python",
     "code": "Code",
 }
 
 
 def find_code_parm(node: hou.Node) -> hou.Parm | None:
-    """The node's code parm, the first of CODE_PARM_NAMES it has, or None."""
+    """The node's code parm: by its type in CODE_PARM_BY_TYPE, else the first of CODE_PARM_NAMES."""
+    by_type = CODE_PARM_BY_TYPE.get(node.type().nameWithCategory())
+    if by_type is not None:
+        return node.parm(by_type)
     for name in CODE_PARM_NAMES:
         parm = node.parm(name)
         if parm is not None:

@@ -86,7 +86,7 @@ def _bind(stock, lopnet, anchor, pattern, matpath, parms):
 
 
 def swap_assignments(stock, lopnet, liblop, anchor, targets, vop):
-    """Rebind `targets` to `vop`'s material, drop unreferenced old ones; None, or a reason string."""
+    """Rebind `targets` to `vop`'s material, drop unused old ones; None or a reason. A refusal raises."""
     try:
         matpath = str(stock.getMaterialPrimPathForNode(liblop, vop))
     except Exception as exc:
@@ -94,12 +94,8 @@ def swap_assignments(stock, lopnet, liblop, anchor, targets, vop):
         return "imported, but the swap failed: %s" % exc
     for _old, purpose, places in sorted(targets, key=lambda target: bool(target[1])):
         for pattern, parms in places:    # all-purpose first: assignMat adds to the last entry naming it
-            try:
-                anchor = _bind(stock, lopnet, anchor, pattern, matpath,
-                               parms + ((("bindpurpose", purpose),) if purpose else ()))
-            except Exception as exc:
-                debug.event("drag", "swap assign failed",
-                            prim=pattern, purpose=purpose, error=str(exc))
+            anchor = _bind(stock, lopnet, anchor, pattern, matpath,    # hou.Error: Houdini refused the binding
+                           parms + ((("bindpurpose", purpose),) if purpose else ()))
     olds = list(dict.fromkeys(old for old, _purpose, _prims in targets))
     removed = [old for old in olds if remove_unreferenced_material(lopnet, liblop, old)]
     debug.event("drag", "swap", new=matpath, old=olds, removed=removed)
@@ -145,9 +141,10 @@ def _branch_ends(node) -> list:
 
 
 def used_by_a_node(vop) -> bool:
-    """Whether a node outside the material libraries refers to `vop`, as an object's material does."""
+    """Whether a node other than `vop`'s own library refers to it: an object, a Material Library LOP."""
     return any(node != vop    # a VOP in a Material Library LOP lists itself ▸r/material-self-dependent
-               and node.type().name() != "materiallibrary" and not node.path().startswith(vop.path() + "/")
+               and not vop.path().startswith(node.path() + "/")    # and the library that holds it
+               and not node.path().startswith(vop.path() + "/")
                for node in vop.dependents())
 
 

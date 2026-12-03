@@ -198,7 +198,8 @@ class _Drops(unittest.TestCase):
         self.pane.material_model = _Snippets([types.SimpleNamespace(mat_id=aid, name=aid) for aid in self.ids])
         self.pane.material_sorted_model = QtCore.QIdentityProxyModel()
         self.pane.material_sorted_model.setSourceModel(self.pane.material_model)
-        self.pane.category_model = self.pane.material_selection_model = object()
+        self.pane.category_model = object()
+        self.pane.material_selection_model = QtCore.QItemSelectionModel(self.pane.material_sorted_model)
         self.placement = drop_placement.DropPlacement(self.pane)
         self.pane.drop_placement = self.placement
         self.pane.code_model = _Snippets([types.SimpleNamespace(
@@ -373,6 +374,14 @@ class ASwapKeepsAUsedMaterialTest(_Drops):
                 self.assertEqual(["mat_a", "mat_b"], self.names(scene.library))
         self.geo.parm("shop_materialpath").set("")
         self.assertTrue(_Library(self).removed(), "a material nothing uses was kept")
+        with self.subTest("a /mat material a Material Library LOP loads"):
+            old = nodes.make_karma_builder(hou.node("/mat"), "dd03_old")
+            self.addCleanup(test_support.drop_node, old)
+            reads = _Library(self).lopnet.createNode("materiallibrary", "reads_mat")
+            reads.parm("materials").set(1)
+            reads.parm("matnode1").set(old.path())    # its Material VOP names the /mat material
+            reads.cook(force=True)
+            self.assertTrue(lop_assign.used_by_a_node(old), "a material Solaris loads counted as unused")
 
 
 def _digest(*roots) -> list:
@@ -523,6 +532,23 @@ class SwapMaterialTest(_Drops):
         self.assertEqual((1, [], before), (self.drag(viewer, _MenuHost("Set as Material on ball")),
                                            [lit for lit in viewer.lit if lit], self.names(self.lopnet)),
                          "a viewer on a LOP network that shows no USD stage took a drag")
+        with self.subTest("Houdini refuses the new binding"):
+            def registered(asset_id, library):    # entered in the library, as the real import enters it
+                made = _Drops.material_into(self, asset_id, library)
+                nodes.register_in_materiallibrary(library, made)
+                return made
+            scene = _Library(self)
+            scene.shown.parm("primpattern1").lock(True)
+            del self.refused[:]
+            with mock.patch.object(self, "material_into", registered):
+                self.swap(_Viewer(scene.lopnet, chosen=["/sphere_a"]))
+            stage = scene.lopnet.displayNode().stage()
+            self.assertEqual((["mat_a", "mat_b"], 2, "/materials/mat_b"), (
+                self.names(scene.library), scene.library.parm("materials").eval(),
+                str(api(stage.GetPrimAtPath("/sphere_a")).ComputeBoundMaterial()[0].GetPath())),
+                "the material imported for a refused swap was left")
+            self.assertEqual(1, len(self.refused), "a refused swap said nothing")
+            self.assertTrue(self.refused[0].startswith(messages.SWAP_NOT_BOUND.split("%")[0]), self.refused)
 
 
 class WhereADropGoesTest(_Drops):
@@ -545,6 +571,44 @@ class WhereADropGoesTest(_Drops):
                                   return_value=(False, "the network is locked", [])):
             self.assertFalse(setups.drop_cop_at_release(self.pane.material_sorted_model.index(0, 0)),
                              "a refused Node drop shows no miss")
+        with self.subTest("a miss is said on the status line"):
+            del self.refused[:]
+            self.assertFalse(self.release(network=hou.node("/obj")))
+            self.assertEqual([messages.DROP_CANCELED], self.refused)
+
+        def outlined(network) -> bool:
+            """The snippet dragged over network space of `network`: whether the outline was drawn."""
+            drawn, kind = [], hou.paneTabType.NetworkEditor
+            editor = types.SimpleNamespace(pwd=lambda: network, cursorPosition=lambda: hou.Vector2(0, 0))
+            session = drag_session.DragSession(QtWidgets.QWidget(), _Marks())
+            with mock.patch.object(dragengine, "pane_under_cursor_tracked", return_value=(editor, kind, True)), \
+                    mock.patch.object(self.placement, "node_under_cursor", return_value=None), \
+                    mock.patch.object(dragengine, "wire_under_cursor", return_value=(None, "", -1)), \
+                    mock.patch.object(dragengine, "wire_highlight", lambda *args: None), \
+                    mock.patch.object(dragengine, "ghost_show", lambda *args, **kwargs: drawn.append(args)):
+                session.begin(self.pane, "code", self.pane.code_sorted_model.index(0, 0), "tint")
+                session.move()
+                session.cancel()
+            return bool(drawn)
+        with self.subTest("the outline only where the release makes a node"):
+            self.assertEqual((True, False), (outlined(self.geo), outlined(hou.node("/obj"))))
+        with self.subTest("a pane covered by another window is no target"):
+            houdini, cursor = QtGui.QWindow(), QtCore.QPoint(50, 50)    # the main window's own window
+            main = types.SimpleNamespace(window=lambda: types.SimpleNamespace(windowHandle=lambda: houdini))
+            viewer_tab = types.SimpleNamespace(name=lambda: "viewer", isCurrentTab=lambda: True,
+                                               qtScreenGeometry=lambda: QtCore.QRect(0, 0, 500, 500),
+                                               qtParentWindow=lambda: main)
+            ui = types.SimpleNamespace(paneTabUnderCursor=lambda: None, paneTabs=lambda: (viewer_tab,))
+            found = {}
+            for front, window in (("nothing", houdini), ("a window of Houdini's", QtGui.QWindow()),
+                                  ("another application", None)):
+                with mock.patch.object(hou, "ui", ui, create=True), \
+                        mock.patch.object(QtGui.QCursor, "pos", staticmethod(lambda: cursor)), \
+                        mock.patch.object(QtGui.QGuiApplication, "topLevelAt",
+                                          staticmethod(lambda point, window=window: window)):
+                    found[front] = dragengine.pane_tab_under_cursor()
+            self.assertEqual({"nothing": viewer_tab, "a window of Houdini's": None, "another application": None},
+                             found)
 
     def released_by(self, found) -> bool:
         """The snippet released into network space where the editor's drop radius holds `found()`."""
@@ -581,6 +645,18 @@ class WhereADropGoesTest(_Drops):
         self.assertEqual("$HOME/rock.bgeo", loader.parm("file").unexpandedString())
         self.assertFalse(section.drop_file_path_on_node(index, self.geo.createNode("null", "plain")))
         self.assertEqual([messages.NODE_HAS_NO_FILE_PARM % ("plain", "rock.bgeo")], self.refused)
+        with self.subTest("only a parameter that reads that kind of file"):
+            rop = hou.node("/out").createNode("geometry", "dd22_rop")
+            self.addCleanup(test_support.drop_node, rop)
+            picture = types.SimpleNamespace(isValid=lambda: True, data=lambda role: os.path.join(home, "rock.png"))
+            texture = self.geo.createNode("trace")    # its Image Input reads a picture
+            parms = (self.geo.parm("pickscript"), rop.parm("sopoutput"), loader.parm("file"))
+            before = [parm.rawValue() for parm in parms]
+            taken = [section.drop_file_path_on_node(index, self.geo), section.drop_file_path_on_node(index, rop),
+                     section.drop_file_path_on_node(picture, loader), section.drop_file_path_on_node(picture, texture)]
+            self.assertEqual(([False, False, False, True], before, "$HOME/rock.png"), (
+                taken, [parm.rawValue() for parm in parms], texture.parm("file").rawValue()),
+                "a file went into a parameter that does not read it")
 
     def test_dd23_dropped_geometry_becomes_a_loader_a_sop_create_or_a_geo_shown_current_and_selected(self):
         section = file_section.FileSection(types.SimpleNamespace(
@@ -599,6 +675,14 @@ class WhereADropGoesTest(_Drops):
         self.assertEqual([self.sphere], list(hou.node("/stage/dd_lop/cube").inputs()),
                          "the SOP Create is not chained to the display node")
         self.assertEqual("cube", hou.node("/obj/cube").name())
+        with self.subTest("over a network that holds no geometry"):
+            before, spot = set(hou.node("/obj").children()), hou.Vector2(40, 40)
+            with mock.patch.object(self.placement, "context_under_cursor", return_value=hou.node("/mat")), \
+                    mock.patch.object(self.placement, "release_position_in", return_value=spot):
+                self.assertTrue(section.drop_geo_at_release(index))
+            made, = set(hou.node("/obj").children()) - before
+            self.addCleanup(test_support.drop_node, made)
+            self.assertGreater((made.position() - spot).length(), 5, "placed at the pointer's point in /mat")
 
     def test_dd24_a_material_dropped_on_a_prim_offers_its_rows_and_imports_only_on_the_pick(self):
         for at_once in (True, False):    # the menu answered at once, then later
@@ -628,6 +712,25 @@ class WhereADropGoesTest(_Drops):
         host = _MenuHost("Set as Material on ball")
         self.assertEqual(1, self.drag(_Viewer(self.lopnet), host), "empty space is no miss")
         self.assertEqual((before, [], imported), (self.names(self.lopnet), host.offered, len(self.imported)))
+        with self.subTest("the viewer inside a subnet LOP with no display flag in it"):
+            lopnet = hou.node("/stage").createNode("lopnet")
+            self.addCleanup(test_support.drop_node, lopnet)
+            ball = lopnet.createNode("sphere")
+            ball.parm("primpath").set("/world/ball")
+            subnet = lopnet.createNode("subnet")
+            subnet.setFirstInput(ball)
+            later = lopnet.createNode("sphere")
+            later.parm("primpath").set("/world/later")
+            later.setFirstInput(subnet)
+            later.setDisplayFlag(True)    # the viewport shows the LOP network's display node
+            self.assertEqual(0, self.drag(_Viewer(subnet, "/world/later"), _MenuHost("Set as Material on later")))
+            library, = [child for child in lopnet.children() if child.type().name() == "materiallibrary"]
+            self.assertEqual([later], list(library.inputs()), "not after the node the viewport shows")
+        with self.subTest("a selection that cannot be read"):
+            broken = types.SimpleNamespace(selection=mock.Mock(side_effect=RuntimeError("selection unread")))
+            with mock.patch.object(self.pane, "material_selection_model", broken), \
+                    self.assertRaises(RuntimeError, msg="a drop went on with the pressed tile alone"):
+                loading.Loading(self.pane).selected_material_ids(self.pane.material_sorted_model.index(0, 0))
 
     def test_dd25_a_material_dropped_on_an_object_is_imported_into_mat_and_set_as_its_material(self):
         imported = []
