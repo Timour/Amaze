@@ -1,5 +1,6 @@
 """Node interaction with Houdini: save, import, convert. ▸r/node-items"""
 
+import contextlib
 import json
 import os
 import re
@@ -899,7 +900,6 @@ class NodeHandler:
         self._hou_parent = None
         completed = False
         try:
-            self._created_cop_net = self.restore_cop_companion(mat, self._import_path)
             self._hou_parent = hou.node("/obj").createNode("matnet")
             if debug.is_on():
                 debug.event(
@@ -909,12 +909,9 @@ class NodeHandler:
                     targets=sorted(self.import_targets(mat, saved_type)),
                     saved_node_type=saved_type,
                 )
-            rebuilt, refusal = self._load_saved(mat, saved_type)
+            rebuilt, refusal = self._load_saved_with_companion(mat, saved_type)
             if not rebuilt:
                 return (False, refusal)
-            ref_map = self.companion_ref_map(mat)
-            if ref_map and self._builder_node is not None:
-                self.rewrite_cop_refs((self._builder_node,), ref_map)    # the token path to the companion
 
             loaded_ok = True
             if (
@@ -1161,19 +1158,32 @@ class NodeHandler:
             self.load_items_file(mat)
         return (True, "")
 
-    def rebuild_saved(self, mat: material.Material, scratch: hou.Node) -> hou.Node:
-        """Rebuild a saved asset inside `scratch` for reading, never placed; returns its builder."""
+    def _load_saved_with_companion(self, mat: material.Material, saved_type=None) -> tuple:
+        """`_load_saved` with the COP companion restored and the builder's op: paths pointed at it."""
+        self._created_cop_net = self.restore_cop_companion(mat, self._import_path)
+        ok, refusal = self._load_saved(mat, saved_type)
+        if ok and self._builder_node is not None:
+            self.rewrite_cop_refs((self._builder_node,), self.companion_ref_map(mat))
+        return ok, refusal
+
+    @contextlib.contextmanager
+    def rebuild_saved(self, mat: material.Material, scratch: hou.Node):
+        """A saved asset rebuilt in `scratch` to read: yields its builder, then removes its COP companion."""
         self._hou_parent = scratch
         self._import_path = scratch
         self._use_existing_node = True
+        self._created_cop_net = None
         self._builder_cache = {}
         try:
-            ok, refusal = self._load_saved(mat)
+            try:
+                ok, refusal = self._load_saved_with_companion(mat)
+            finally:
+                self._builder_cache = None
+            if not ok:
+                raise hou.OperationFailed(refusal)
+            yield self._builder_node
         finally:
-            self._builder_cache = None
-        if not ok:
-            raise hou.OperationFailed(refusal)
-        return self._builder_node
+            self._undo_cop_companion()    # one already in the scene is shared by name and is kept
 
     def load_interface_mtlx(self, mat: material.Material) -> None:
         """Rebuild the mtlx builder, no exec. ▸p/material-import-entry"""

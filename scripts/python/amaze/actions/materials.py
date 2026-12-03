@@ -160,8 +160,8 @@ def rebuilt_as(preferences, mat, target: str, report):
     with hou.undos.disabler():    # the WHOLE block, the id stamp on the new builder included ▸r/undo-groups
         scratch = hou.node("/obj").createNode("matnet")
         try:
-            source = nodes.NodeHandler(preferences).rebuild_saved(mat, scratch)
-            yield conversion_engine.convert(source, mat.renderer, target, scratch, mat.name, report)
+            with nodes.NodeHandler(preferences).rebuild_saved(mat, scratch) as source:
+                yield conversion_engine.convert(source, mat.renderer, target, scratch, mat.name, report)
         finally:
             scratch.destroy()
 

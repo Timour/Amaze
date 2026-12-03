@@ -114,8 +114,8 @@ class _Convert(unittest.TestCase):
         notes.set_note(self.prefs, self.note_key(self.source), [{"t": "text", "text": "keep"}])
         library_db.flush(self.prefs)
 
-    def saved(self):
-        builder = textured(hou.node("/mat"), self.texture)
+    def saved(self, texture: str = ""):
+        builder = textured(hou.node("/mat"), texture or self.texture)
         self.addCleanup(test_support.drop_node, builder)
         held = test_support.asset_ids(self.model)
         self.assertEqual("Karma", material_actions.add_asset(
@@ -293,6 +293,25 @@ class ConvertTest(_Convert):
         self.assertTrue(own[0].startswith(self.folder(copy) + os.sep), own)
         with open(own[0], "rb") as mine, open(theirs[0], "rb") as source:
             self.assertEqual(source.read(), mine.read())
+        with self.subTest("a texture read from a COP network: the copy saves its own"):
+            cops = hou.node("/obj").createNode("copnet", "mc_cops")
+            self.addCleanup(test_support.drop_node, cops)
+            self.source = self.saved("op:" + cops.createNode("constant", "plate").path())
+            cops.destroy()    # the conversion reads the library's own copy of the network
+            scene = set(hou.node("/obj").children())
+            copy, = self.convert()[2]
+            self.assertEqual(scene, set(hou.node("/obj").children()), "the conversion left a node")
+            self.assertTrue(copy.cop_net, "the copy has no COP network of its own")
+            self.assertTrue(os.path.isfile(os.path.join(
+                self.folder(copy), copy.mat_id + nodes.COMPANION_SUFFIX)))
+            ok, reason, made = nodes.NodeHandler(self.prefs).import_asset_to_scene(copy, target="mat")
+            self.assertTrue(ok, reason)
+            for node in set(hou.node("/obj").children()) - scene:    # the copy's COP network
+                self.addCleanup(test_support.drop_node, node)
+            self.addCleanup(test_support.drop_node, made[0])
+            read = [raw.split("op:", 1)[1] for _parm, raw in nodes.op_path_parms(made)]
+            self.assertTrue(read)
+            self.assertEqual([], [path for path in read if not hou.node(path)], "reads nothing")
 
     def test_mc25_the_copy_keeps_name_categories_tags_and_licence_only(self):
         copy, = self.convert()[2]
