@@ -448,11 +448,11 @@ class Categories(sidebar_model.SidebarModel):
 
 
 class CategoriesSidebarProxy(sidebar_model.RowMoves, QtCore.QSortFilterProxyModel):
-    """Sidebar proxy: stored order, empty categories hidden; never sort() it. ▸r/press-gestures"""
+    """Stored order, empty categories hidden while `hide_empty`; never sort() it. ▸r/press-gestures"""
 
     def __init__(self, parent: QtCore.QObject | None = None) -> None:
         super().__init__(parent)
-        self.hide_empty = True
+        self.hide_empty = False    # its pane sets it from the Hide Empty Categories setting
         self._kind = None    # the folded kind this pane's grid shows, None for every kind
 
     def set_kind(self, value) -> None:

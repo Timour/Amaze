@@ -842,9 +842,8 @@ As](#write-paths-as).
 ### UI
 
 - **Categories**: **Show Counts on Categories** and **Hide Empty
-  Categories**. With a [Filter](#the-panel-at-a-glance) choice other
-  than All, Hide Empty Categories hides the categories that have nothing
-  to show; under All, every category shows.
+  Categories**. Hide Empty Categories hides the categories that have
+  nothing to show under the [Filter](#the-panel-at-a-glance)'s choice.
 - **Grid**: **Step Size** (the size slider moves in steps of 64 px) and
   **Custom Icons Line Width** (Thin, or Regular (Feather)).
 - **File Tab**: **Render RAT Files** (off: RAT files in the File tab
