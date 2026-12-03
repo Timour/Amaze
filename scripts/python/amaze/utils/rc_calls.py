@@ -128,12 +128,6 @@ def convertible(node, target) -> bool:
         and engine.can_convert(renderer, target)    # a target whose plugin is not loaded is not offered
 
 
-def _chosen(node) -> list:
-    """The nodes selected in `node`'s network, the one shown, when `node` is one; else `node` alone."""
-    selected = helpers.selected_in((node.parent(),))
-    return selected if node in selected else [node]
-
-
 def _refusal(node, renderer, target) -> str:
     """Why `node` cannot be converted to `target`, or `""` when it can."""
     from amaze.render.material_conversion import engine
@@ -179,7 +173,7 @@ def convert(node, target, swap=False) -> None:
     from amaze.render.material_conversion import engine
     from amaze.render.material_conversion.report import ConversionReport, summary
     ui = getattr(hou, "ui", None)
-    chosen = _chosen(node)
+    chosen = helpers.chosen_with(node)
     word = renderers.get(target).engine    # the menu item's name, Karma, where the library label shows MaterialX
     label = ("Convert and Swap to %s" if swap else "Convert to %s") % word
     skipped, reports, sources, twins = [], [], set(), []

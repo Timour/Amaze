@@ -17,6 +17,7 @@ from amaze.tests import test_support  # noqa: E402
 
 try:    # without Houdini every test here skips
     import hou
+    from amaze.pane import saving as pane_saving
     from amaze.render import nodes
     from amaze.render.material_conversion import engine
     from amaze.utils import rc_calls
@@ -178,6 +179,12 @@ class ConvertTest(_Menu):
         hidden = self.material("nm23_hidden", hidden_net)
         for node in (a, b, hidden):
             node.setSelected(True, clear_all_selected=node is a)
+        saving, taken = pane_saving.Saving(types.SimpleNamespace()), []
+        with mock.patch.object(saving, "_save_targets", lambda nodes: ["material"]), \
+                mock.patch.object(saving, "save_asset", lambda nodes: taken.append(list(nodes))):
+            saving.save_from_node(b)
+            saving.save_from_node(c)
+        self.assertEqual([[a, b], [c]], taken, "Save took a selection of a network not shown")
         self.converter()
         rc_calls.convert(b, "Redshift")
         self.assertEqual(["nm23_a_redshift", "nm23_b_redshift"],

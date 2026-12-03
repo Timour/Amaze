@@ -241,6 +241,12 @@ def selected_in(networks) -> list:
     return [node for node in hou.selectedNodes() if node.parent() in networks]
 
 
+def chosen_with(node) -> list:
+    """The nodes selected in `node`'s network when it is one of them, else `node` alone."""
+    selected = selected_in((node.parent(),))
+    return selected if node in selected else [node]
+
+
 @contextlib.contextmanager
 def preserving_selection_and_current():
     """Restore the selection and the Network Editors after Amaze's temporary nodes changed them."""

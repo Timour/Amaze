@@ -8,6 +8,7 @@ import hou
 from amaze import branding, messages
 from amaze.actions import materials as material_actions
 from amaze.core import debug, renderers
+from amaze.helpers import helpers
 from amaze.pane import asks
 from amaze import sections
 from amaze.render import nodes as nodes_mod
@@ -23,10 +24,11 @@ class Saving:
                        prefer: str = "", nodes=None) -> None:
         """THE function scene nodes are saved through: a right-click's `node`, a drop's `nodes`."""
         ui = getattr(hou, "ui", None)    # ▸p/save-section-row
-        if nodes is None:    # a right-click: the selection the node is in, else the node alone
-            selected = hou.selectedNodes()
-            node = node or (selected[0] if selected else None)
-            nodes, items = (selected, hou.selectedItems()) if node in selected else ([node], [node])
+        if nodes is None:    # a right-click: the selection of the node's own network, else the node alone
+            node = node or next(iter(hou.selectedNodes()), None)
+            nodes = helpers.chosen_with(node) if node is not None else []
+            items = [node] if node is None or not node.isSelected() else [    # boxes and notes too
+                item for item in hou.selectedItems() if item.parent() == node.parent()]
         else:    # a drop: what was dropped, the selection left as it is
             node, items = nodes[0], list(nodes)
         if node is None:
