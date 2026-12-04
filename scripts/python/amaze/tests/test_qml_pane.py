@@ -229,7 +229,7 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                 soft[item.property("file") or "tile picture"] = (round(read), round(wanted))
         self.assertEqual({}, soft, "at UI scale 1.4, {art: (pixels read, pixels on screen)}")
 
-        panel.state.showComments(True)    # the side band, the comment page and text, the cards, an on button
+        panel.state.showInSidePane("comments")    # the side band, the comment page and text, the cards, an on button
         panel.view.grabFramebuffer()
         fixed = {"#1b1b1b", "#cdc8bc", "#393939", "#a3abc5"}    # dark colours that ignore Houdini's theme
         kept = sorted({(item.metaObject().className().split("_")[0], item.property("color").name())

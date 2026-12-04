@@ -256,7 +256,7 @@ class TwoPanelsTest(_Pane):
     def test_sw05_a_switch_in_one_panel_switches_every_panel_on_that_library(self):
         pane, gold = self.pane, "139888336889814930"
         pane.choose_tab("material")
-        self.panel.state.showComments(True)
+        self.panel.state.showInSidePane("comments")
         QtWidgets.QApplication.processEvents()
         model = pane.material_model
         pane.sidebar.select_key(next(iter(model.assets[model.find_asset_row_by_id(gold)].categories)))
@@ -271,7 +271,7 @@ class TwoPanelsTest(_Pane):
                          "the panel still names the library it was on")
         self.assertEqual(pane.material_sorted_model.filter_value(model.CategoryRole) or "",
                          pane.sidebar.selected_category_name(), "the grid and sidebar differ")
-        self.panel.state.showComments(True)    # the new user's view state, saved by the switch, closed it
+        self.panel.state.showInSidePane("comments")    # the new user's view state, saved by the switch, closed it
         QtWidgets.QApplication.processEvents()
         self.select(gold)
         self.type("typed after")

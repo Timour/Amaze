@@ -14,9 +14,9 @@ MOVES = (    # (name, label, key): each also with Shift, which extends the selec
 )
 SELECT_ALL = "select_all"
 EXTEND = "extend_"
-PANES = (    # (name, label, key, setting): each opens or closes its side pane, as its toolbar button does
-    ("info", "Info", "I", "show_info"),
-    ("comments", "Comments", "C", "show_notes"),
+PANES = (    # (name, label, key): each opens the right pane on its pane, or closes it there
+    ("info", "Info", "I"),
+    ("comments", "Comments", "C"),
 )
 HOME_IMAGE = "home_image"    # H, as Houdini's image viewers home: the maximized image shown whole
 IMAGE_STEPS = {"left": -1, "right": 1}    # the moves that choose the image before or after it
@@ -38,9 +38,9 @@ def _definitions():
     symbol = "%s.%s" % (CONTEXT, SELECT_ALL)
     definitions.addCommand(symbol, "Select All", "Select every item the grid or list shows.")
     definitions.addDefaultBinding(CONTEXT, symbol, ("Ctrl+A",))    # Houdini maps Ctrl to Cmd on a Mac
-    for name, label, key, _setting in PANES:
+    for name, label, key in PANES:
         symbol = "%s.%s" % (CONTEXT, name)
-        definitions.addCommand(symbol, label, "Open or close the %s pane." % label)
+        definitions.addCommand(symbol, label, "Show %s in the right pane, or close the pane." % label)
         definitions.addDefaultBinding(CONTEXT, symbol, (key,))    # a plain letter key
     symbol = "%s.%s" % (CONTEXT, HOME_IMAGE)
     definitions.addCommand(symbol, "Home Image", "Fit the maximized image to the grid area.")

@@ -1,4 +1,4 @@
-// The band over a pane: its icon, a name in bold and a type, then the buttons it is given.
+// The band over the right pane: its switch, a name in bold and a type, then the buttons it is given.
 import QtQuick
 import QtQuick.Layouts
 import houdini.pluto
@@ -7,14 +7,18 @@ import houdini.ui
 Rectangle {
     id: root
 
-    property var drawn: ({})    // the frame's figures: header, pad, gap, icon, right_pad
-    property string icon: ""    // the art's file name in ui/
-    property color iconColor: "transparent"    // fills the art; transparent keeps its own colours
+    property var drawn: ({})    // the frame's figures: header, pad, segment, segment_gap, icon, gap, right_pad
+    property var panes: []    // the switch's buttons in order: each pane's name, art, colour and tip
+    property string shows: ""    // the pane shown, its button checked
+    property bool switchable: true    // false greys the switch out: a world with neither pane, online
+    property color iconColor: "transparent"    // fills every button's art; transparent keeps each pane's own
     property real iconOpacity: 1
     property string name: ""
     property string type: ""
     property real textOpacity: 1
     default property alias buttons: row.data    // the band's buttons, right of the type
+
+    signal switched(string pane)    // a press on another pane's button
 
     implicitHeight: root.drawn.header
 
@@ -25,12 +29,19 @@ Rectangle {
         anchors.rightMargin: root.drawn.right_pad
         spacing: root.drawn.gap
 
-        AmazeIcon {
-            Layout.preferredWidth: root.drawn.icon
-            Layout.preferredHeight: root.drawn.icon
-            file: root.icon
-            color: root.iconColor
-            opacity: root.iconOpacity
+        IconStrip {    // Comments, then Info: N01's and N02J's switch
+            objectName: "sidePaneSwitch"
+            enabled: root.switchable
+            implicitHeight: root.drawn.segment
+            model: root.panes.map(pane => ({ icon: pane.icon }))
+            colors: root.panes.map(pane => root.iconColor.a > 0 ? root.iconColor : pane.color)
+            iconOpacity: root.iconOpacity
+            tips: root.panes.map(pane => pane.tip)
+            currentIndex: root.panes.findIndex(pane => pane.name === root.shows)
+            iconSize: root.drawn.icon
+            minButtonWidth: root.drawn.segment
+            spacing: root.drawn.segment_gap
+            onTapped: index => root.switched(root.panes[index].name)
         }
         Label {
             text: root.name

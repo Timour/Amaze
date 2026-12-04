@@ -10,14 +10,14 @@ from amaze.dialogs import code_window, customize_window, name_window, save_windo
 from amaze.helpers import theme, ui_helpers
 from amaze.pane import (asks, comment_document, drag_session, menus, node_drop, pane as pane_mod,
                         sidebar as pane_sidebar)
+from amaze.prefs import persistence as prefs_persistence
 from amaze.qml import hotkeys, pictures, rows_model
 from amaze.sections import base as section_base
 from amaze.utils import rc_calls
 from hutil.qt.common import qmlviews    # Houdini's own QML panels' base ▸r/houdini-qml-tabs
 
 PANE_QML = amaze.package_file("ui", "pane", "Pane.qml")
-INFO_PICTURE = "amazeinfo"    #: image://amazeinfo/<n>: the info pane's picture, n counting each one
-IMAGE_PICTURE = "amazeimage"    #: image://amazeimage/<n>: the image view's picture, on the same count
+IMAGE_PICTURE = "amazeimage"    #: image://amazeimage/<n>: the image view's picture, n counting each one
 SIZE_SAVE_MS = 500    # the slider's pause before its tile size is saved
 SIDEBAR_ROW_CHANGES = ("modelReset", "layoutChanged", "rowsRemoved")    # each can move the highlight off
 TILE_BUTTONS = (    # the tile's buttons on its picture, by `tile_badges` ID; art in ui/tile/, "" for none
@@ -143,7 +143,7 @@ def drawn_tile() -> dict:
 
 def drawn_side_pane(drawn: dict, right_pad: str, **colours) -> dict:
     """For `SidePane`: a side pane's figures and colours, its band's ending `right_pad` in."""
-    band = {key: drawn[key] for key in ("header", "pad", "gap", "icon")}
+    band = {key: drawn[key] for key in ("header", "pad", "segment", "segment_gap", "icon", "gap")}
     return dict(drawn, band=dict(band, right_pad=drawn[right_pad]), dim_icon=amazetheme.COMMENT_DIM_ICON_COLOR,
                 dim_icon_opacity=amazetheme.COMMENT_DIM_ICON_OPACITY, dim_text_opacity=amazetheme.COMMENT_DIM_TEXT_OPACITY, **colours)
 
@@ -195,22 +195,20 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     listColumns: list = []    # `list_columns` of the shown section
     sortColumn: int = -1    # the column the shown rows are sorted by, the model's own sort
     sortDescending: bool = False
-    info: dict = {}    # frame N02's figures and the info pane's colours
-    sidePaneWidth: float = 0.0    # the Info and Comments panes' one width, in the pane's design px
+    info: dict = {}    # frame N02J's figures and the info pane's colours
+    sidePaneWidth: float = 0.0    # the right pane's width, in the pane's design px
     sidePaneLeast: float = amazetheme.SIDE_PANE_MIN_WIDTH
-    infoShown: bool = False
+    sidePaneShown: bool = False    # the right pane is open, showing Comments or Info
+    sidePanes: list = []    # the right pane's switch, in order: each pane's name, art, colour and tip
+    infoShown: bool = False    # the right pane is open on Info
     infoHeader: dict = {"name": "", "type": "", "dimmed": True}    # the info engine's `header`
     infoRows: QtCore.QObject = None    # an `InfoRows`
-    infoPreviewOffered: bool = False    # an image file: its picture can be hidden
-    infoPreviewShown: bool = True
-    infoPreviewHeight: float = 0.0    # the picture area's height in design px
-    infoPicture: str = ""    # the engine's picture as an `INFO_PICTURE` url, "" for none
     imageViewOffered: bool = False    # the shown section has image files: the strip's image button
     imageViewReady: bool = False    # one image file is selected: the button can maximize it
     imageViewOpen: bool = False    # an image file's picture covers the grid
     imagePicture: str = ""    # that picture as an `IMAGE_PICTURE` url, "" while the file is read
     comments: dict = {}    # frame N01's figures and the Comments pane's colours
-    commentsShown: bool = False
+    commentsShown: bool = False    # the right pane is open on Comments
     commentsHeader: dict = {"name": "", "type": "", "dimmed": True}    # the selected current row, never several
     commentGlyphs: list = []    # each to-do's glyph and click zone, in its document's px
 
@@ -269,7 +267,8 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.tile = drawn_tile()
         self.table = amazetheme.drawn_list()
         tabs = amazetheme.drawn_tabs()
-        self.toolbar = dict(amazetheme.drawn_toolbar(), end_gap=amazetheme.TOOLBAR_SEARCH_END_GAP)
+        self.toolbar = dict(amazetheme.drawn_toolbar(), end_gap=amazetheme.TOOLBAR_SEARCH_END_GAP,
+                            side_pane_turn=amazetheme.SIDE_PANE_ART_TURN)
         buttons = drawn_strip_buttons()
         self.strip = {"height": tabs["height"], "left": tabs["left"], "refresh": buttons["btn_refresh"],
                       "image": dict(buttons["btn_image_view"], art_on=amazetheme.drawn_strip_buttons(
@@ -281,23 +280,22 @@ class PaneState(qmlviews.SharedState, asks.Asks):
                      "minimizeImage": tooltips.PANEL_IMAGE_MINIMIZE,
                      "tileSize": tooltips.PANEL_TILE_SIZE, "tileSizeList": tooltips.PANEL_TILE_SIZE_LIST,
                      "search": tooltips.PANEL_SEARCH, "sidebar": tooltips.PANEL_CATEGORIES,
-                     "info": tooltips.PANEL_INFO, "hidePreview": amazetheme.INFO_HIDE_PREVIEW,
-                     "showPreview": amazetheme.INFO_SHOW_PREVIEW, "comments": tooltips.PANEL_COMMENTS,
-                     "addToComment": tooltips.NOTES_ADD_TODO}
+                     "sidePane": tooltips.PANEL_SIDE_PANE, "addToComment": tooltips.NOTES_ADD_TODO}
         self.words = {"cancel": amazetheme.BTN_CANCEL, "search": "Search",
                       "writeComment": amazetheme.COMMENT_PLACEHOLDER}
         self.sidebar = amazetheme.drawn_sidebar()
-        self.info = drawn_side_pane(
-            amazetheme.drawn_info(), "preview_button_pad", color=amazetheme.INFO_ICON_COLOR,
-            least=amazetheme.INFO_PREVIEW_LEAST, line=amazetheme.DRAG_LINE_COLOR,
-            grab=amazetheme.DRAG_LINE_GRAB)
+        self.info = drawn_side_pane(amazetheme.drawn_info(), "pad", color=amazetheme.INFO_ICON_COLOR)
+        panes = {"comments": ("icon_comments.svg", amazetheme.COMMENT_ICON_COLOR, tooltips.PANEL_COMMENTS),
+                 "info": ("icon_info.svg", amazetheme.INFO_ICON_COLOR, tooltips.PANEL_INFO)}
+        self.sidePanes = [dict(zip(("name", "icon", "color", "tip"), (name,) + panes[name]))
+                          for name in prefs_persistence.SIDE_PANES]
         self.comments = drawn_side_pane(
             amazetheme.drawn_comments(), "chip_pad", color=amazetheme.COMMENT_ICON_COLOR,
             open=amazetheme.COMMENT_OPEN_COLOR, done=amazetheme.COMMENT_DONE_COLOR,
             dim_add=amazetheme.COMMENT_DIM_ADD_COLOR)
         self.infoRows = InfoRows(self)
         self._on_screen = False    # the view is shown: only then are the side panes open
-        self._pictures = 0    # the info pictures shown, which gives each its own url
+        self._pictures = 0    # the image view's pictures shown, which gives each its own url
         self._comment_editor = None    # (the QML editor's QQuickTextDocument, its CommentDocument)
 
     def start(self) -> None:
@@ -322,7 +320,6 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         pane.filter_changed.connect(self._show_filter)
         pane.info.changed.connect(self._show_info)
         pane.info.another.connect(self.infoAnother)
-        pane.info.picture_changed.connect(self._show_info_picture)
         pane.image_view.changed.connect(self._show_image_view)
         pane.image_view.picture_changed.connect(self._show_image_picture)
         pane.comments.changed.connect(self._show_comments)
@@ -446,20 +443,22 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.tipsShown = bool(prefs.show_tooltips)
         drawn = self.sidebar["width"]    # the last dragged width, never wider than drawn
         self.sidebarWidth = min(prefs.sidebar_width / self.uiScale, drawn) if prefs.sidebar_width else drawn
-        self.pane.one_side_pane()
-        self.infoShown, self.commentsShown = bool(prefs.show_info), bool(prefs.show_notes)
         self.sidePaneWidth = (prefs.notes_panel_width / self.uiScale if prefs.notes_panel_width
                               else self.comments["width"])    # the drawn width at the start
-        saved = self.pane.info.preview_height()    # in scaled px, as the drags keep it
-        self.infoPreviewHeight = max(self.info["least"], saved / self.uiScale) if saved else self.info[
-            "preview_height"]
+        self._show_side_pane_state()
+
+    def _show_side_pane_state(self) -> None:
+        """The right pane's saved state: open or not, and which pane it shows; only a shown pane reads."""
+        prefs = self.pane.prefs
+        self.sidePaneShown = bool(prefs.show_side_pane)
+        self.infoShown = self.sidePaneShown and prefs.side_pane == "info"
+        self.commentsShown = self.sidePaneShown and prefs.side_pane == "comments"
         self._open_side_panes()
 
     def _show_info(self) -> None:
-        """The info engine's header, rows and preview button."""
+        """The info engine's header and rows."""
         info = self.pane.info
         self.infoHeader = info.header()
-        self.infoPreviewOffered, self.infoPreviewShown = info.preview_offered(), info.preview_shown()
         rows = [{"label": str(label), "value": str(value)} for label, value in info.rows()]
         if rows != self.infoRows.rows:
             self.infoRows.fill(rows)
@@ -468,9 +467,6 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         """A url of its own for the picture `part` holds, so the QML reads it again; "" for none."""
         self._pictures += 1
         return "image://%s/%d" % (provider, self._pictures) if part.picture() is not None else ""
-
-    def _show_info_picture(self) -> None:
-        self.infoPicture = self._picture_url(INFO_PICTURE, self.pane.info)
 
     def _show_image_picture(self) -> None:
         self.imagePicture = self._picture_url(IMAGE_PICTURE, self.pane.image_view)
@@ -613,9 +609,8 @@ class PaneState(qmlviews.SharedState, asks.Asks):
 
     def run_key(self, name: str, extend: bool) -> None:
         """An Amaze hotkey: select all and a side pane here; a move goes to the shown grid or list."""
-        setting = next((setting for key, _label, _key, setting in hotkeys.PANES if key == name), None)
-        if setting is not None:
-            self._key_side_pane(setting)
+        if name in (pane for pane, _label, _key in hotkeys.PANES):
+            self._key_side_pane(name)
         elif name == hotkeys.HOME_IMAGE:
             self.imageHomed.emit()    # heard only by an open image view
         elif self.imageViewOpen:    # the grid is covered: Left and Right choose another image file
@@ -628,11 +623,12 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         else:
             self.keyStepped.emit(name, extend)
 
-    def _key_side_pane(self, setting: str) -> None:
-        """A side pane's hotkey: its toolbar button's click, and nothing in a section whose button is off."""
-        takes = self.takesInfo if setting == "show_info" else self.takesComments
+    def _key_side_pane(self, pane: str) -> None:
+        """I or C: the right pane opened on that pane, or closed when it shows it; nothing where it is off."""
+        takes = self.takesInfo if pane == "info" else self.takesComments
         if takes:
-            self._show_side_pane(setting, not getattr(self.pane.prefs, setting))
+            shown = self.infoShown if pane == "info" else self.commentsShown
+            self._show_side_pane(not shown, pane)
 
     @QtCore.Slot()
     def selectAllTiles(self) -> None:
@@ -833,21 +829,19 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.sidebarWidth = width
 
     @QtCore.Slot(bool)
-    def showInfo(self, on: bool) -> None:
-        """The toolbar's info button: the pane opened or closed, and remembered."""
-        self._show_side_pane("show_info", on)
+    def showSidePane(self, on: bool) -> None:
+        """The toolbar's right pane button: the pane opened on the pane it showed last, or closed."""
+        self._show_side_pane(on)
 
-    @QtCore.Slot(bool)
-    def showComments(self, on: bool) -> None:
-        """The toolbar's Comments button: the pane opened or closed, and remembered."""
-        self._show_side_pane("show_notes", on)
+    @QtCore.Slot(str)
+    def showInSidePane(self, pane: str) -> None:
+        """The right pane's switch: the pane opened on `pane`, comments or info, and remembered."""
+        self._show_side_pane(True, pane)
 
-    def _show_side_pane(self, setting: str, on: bool) -> None:
-        """Open or close a side pane and remember it; opening one closes the other."""
-        prefs = self.pane.prefs
-        self.pane.show_side_pane(setting, on)
-        self.infoShown, self.commentsShown = bool(prefs.show_info), bool(prefs.show_notes)
-        self._open_side_panes()
+    def _show_side_pane(self, on: bool, pane: str = "") -> None:
+        """Open or close the right pane, on `pane` when one is named, and remember it."""
+        self.pane.show_side_pane(on, pane)
+        self._show_side_pane_state()
 
     @QtCore.Slot(float)
     def keepSidePaneWidth(self, width: float) -> None:
@@ -857,21 +851,6 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.pane.prefs.notes_panel_width = int(round(width * self.uiScale))
         self.pane.prefs.save()
         self.sidePaneWidth = width
-
-    @QtCore.Slot(float)
-    def setPictureWidth(self, pixels: float) -> None:
-        """The info page's width in screen pixels: its picture is read no wider."""
-        self.pane.info.set_width(pixels)
-
-    @QtCore.Slot()
-    def togglePreview(self) -> None:
-        self.pane.info.toggle_preview()
-
-    @QtCore.Slot(float)
-    def keepPreviewHeight(self, height: float) -> None:
-        """A drag of the picture's line ended: its height, in scaled px."""
-        self.pane.info.keep_preview_height(int(round(height * self.uiScale)))
-        self.infoPreviewHeight = height
 
     @QtCore.Slot(bool)
     def setOnline(self, on: bool) -> None:
@@ -1097,7 +1076,6 @@ class PaneView(qmlviews.BaseQmlWidget):
 
     def setupEngine(self) -> None:
         self.engine().addImageProvider(grid_engine.PAINTED, TilePictures(self.sharedState()))
-        self.engine().addImageProvider(INFO_PICTURE, PartPictures(self.sharedState(), "info"))
         self.engine().addImageProvider(IMAGE_PICTURE, PartPictures(self.sharedState(), "image_view"))
 
     def event(self, event) -> bool:

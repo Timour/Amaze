@@ -15,7 +15,6 @@ OIIO_ENDINGS = (".exr", ".hdr", ".tif", ".tiff", ".tga", ".tx")
 ENDINGS = QT_ENDINGS + OIIO_ENDINGS    # .rat and .pic are not here: OpenImageIO has no reader for them
 SCALE_FILTER = "box"    # ten times faster than the default filter on an 8192 px EXR ▸r/image-preview
 MANY_CHANNELS = 4    # above this only the picture's own channels are read ▸r/image-preview
-WHOLE = "whole"    # set on an image narrower than asked: the file has no more to read
 
 
 def can_read(path: str) -> bool:
@@ -122,17 +121,9 @@ def read(path: str, width: int, cancelled=None):
     return None if cancelled() else image
 
 
-def _shown(path: str, width: int, cancelled):
-    """`read` as a Reader's job: an image narrower than asked is marked as the whole file."""
-    image = read(path, width, cancelled)
-    if image is not None and image.width() < width:
-        image.setText(WHOLE, "1")
-    return image
-
-
 class Reader(file_info.Reader):
     """Reads one picture at a time off the UI thread; `ready` is (path, image or None)."""
 
     def ask(self, path: str, width: int) -> None:
         """Start reading `path` at `width`; a read still on its way for an earlier ask is dropped."""
-        self.start(path, functools.partial(_shown, path, width))
+        self.start(path, functools.partial(read, path, width))

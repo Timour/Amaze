@@ -82,16 +82,11 @@ class Pane(QtCore.QObject):
             return self.online_context
         return self.sections.get(self.current_section)
 
-    def one_side_pane(self) -> None:
-        """Comments and Info share one place: with both saved as open, Comments stays open."""
-        if self.prefs.show_notes and self.prefs.show_info:
-            self.prefs.show_info = False
-
-    def show_side_pane(self, setting: str, on: bool) -> None:
-        """Remember the side pane of `setting` as open or closed; opening one closes the other."""
-        setattr(self.prefs, setting, bool(on))
-        if on:
-            setattr(self.prefs, "show_info" if setting == "show_notes" else "show_notes", False)
+    def show_side_pane(self, on: bool, shows: str = "") -> None:
+        """Remember the right pane as open or closed, and which pane it shows when `shows` names one."""
+        self.prefs.show_side_pane = bool(on)
+        if shows:
+            self.prefs.side_pane = shows
         self.prefs.save()
 
     def is_online(self) -> bool:

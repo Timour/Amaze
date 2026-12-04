@@ -14,6 +14,7 @@ ToolButton {
     property real artHeight: button.drawn.icon_heights[button.node] ?? artSize    // art that is not square
     property var artAt: button.drawn.icon_at[button.node]    // the art's place in the button, or centred
     property color artColor: "transparent"
+    property real artTurn: 0    // degrees the art is turned in its place
     property string tip: ""
     property string opens: ""    // the menu a press opens below it, by the name its owner gives it
     property QtObject menu: null    // the pane's menu once it has opened one; open below this button while `under` is it
@@ -73,6 +74,7 @@ ToolButton {
             height: button.artHeight
             x: button.artAt ? button.artAt.x : Math.floor((parent.width - width) / 2)
             y: button.artAt ? button.artAt.y : Math.floor((parent.height - height) / 2)
+            rotation: button.artTurn
             color: button.artColor
         }
     }

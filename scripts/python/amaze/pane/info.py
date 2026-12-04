@@ -2,33 +2,21 @@
 
 from PySide6 import QtCore
 
-from amaze.core import file_info, grid_columns, image_preview
+from amaze.core import file_info, grid_columns
 from amaze.pane import side_pane
-
-WIDER_READ_MS = 150    # a pane dragged wider reads its picture again this long after the last resize
 
 
 class Info(side_pane.SidePane):
-    """The info pane's subject, rows and picture, and their reads; the pane holds it as `info`."""
+    """The info pane's subject and rows, and their reads; the pane holds it as `info`."""
 
     another = QtCore.Signal()    # another selection is shown: its page starts at the top
-    picture_changed = QtCore.Signal()    # `picture()` is another image, or None
 
-    def __init__(self, pane, reader=None, pictures=None) -> None:
+    def __init__(self, pane, reader=None) -> None:
         super().__init__(pane)
         self._reader = reader if reader is not None else file_info.Reader(self)
         self._reader.ready.connect(self._on_ready)
-        self._pictures = pictures if pictures is not None else image_preview.Reader(self)
-        self._pictures.ready.connect(self._on_picture)
-        self._wider = QtCore.QTimer(self)
-        self._wider.setSingleShot(True)
-        self._wider.setInterval(WIDER_READ_MS)
-        self._wider.timeout.connect(self._ask_picture)
         self._subject = None
         self._rows = ()
-        self._picture_path = ""    # the image file the preview is for, "" for none
-        self._picture = None
-        self._width = 0    # the picture's room in screen pixels, 0 until the view gives it
 
     def subject_of(self):
         """What the info pane shows, or None: one selected row's, or several rows' together."""
@@ -45,27 +33,6 @@ class Info(side_pane.SidePane):
     def rows(self) -> tuple:
         """The rows shown: the subject's before rows, a read's rows, then its after rows."""
         return self._rows
-
-    def picture(self):
-        """The picture shown, a QImage, or None."""
-        return self._picture
-
-    def preview_offered(self) -> bool:
-        """Only an image file has a picture to hide."""
-        return bool(self._picture_path)
-
-    def preview_shown(self) -> bool:
-        """Whether an image file's picture is shown: the saved setting, on until switched off."""
-        return bool(self.pane.prefs.info_preview)
-
-    def preview_height(self) -> int:
-        """The picture area's height as last dragged, in scaled px; 0 for none."""
-        return int(self.pane.prefs.info_preview_height or 0)
-
-    def keep_preview_height(self, height: int) -> None:
-        """A drag of the line ended: the picture area's height is remembered."""
-        self.pane.prefs.info_preview_height = int(height)
-        self.pane.prefs.save()
 
     def closed(self) -> None:
         """The pane was closed: every read stops."""
@@ -84,7 +51,6 @@ class Info(side_pane.SidePane):
         self._subject = subject
         self._header = (subject.name, subject.type, False)
         self._rows = tuple(subject.before) + tuple(subject.after)
-        self._show_picture_of(subject)
         self.changed.emit()
         if subject.request is not None:
             self._reader.ask(subject.key, subject.request)
@@ -99,48 +65,6 @@ class Info(side_pane.SidePane):
         self._rows = tuple(subject.before) + tuple(rows) + tuple(subject.after)
         self.changed.emit()
 
-    def toggle_preview(self) -> None:
-        """Hide or show the picture, remember it, and read the picture again when it is shown."""
-        self.pane.prefs.info_preview = not self.preview_shown()
-        self.pane.prefs.save()
-        self._set_picture(None)
-        self.changed.emit()
-        self._ask_picture()
-
-    def set_width(self, width: float) -> None:
-        """The picture's room in screen pixels; wider than the picture read, it is read again."""
-        known, self._width = self._width, max(1, round(width))
-        if not known:    # the picture waited for its room
-            self._ask_picture()
-            return
-        image = self._picture
-        if image is not None and image.width() < self._width and not image.text(image_preview.WHOLE):
-            self._wider.start()    # read it wider once the drag rests
-
-    def _show_picture_of(self, subject) -> None:
-        path = image_preview.path_in(subject.request)
-        if path == self._picture_path and path:
-            return
-        self._picture_path = path
-        self._set_picture(None)    # never another file's picture over these rows
-        self._ask_picture()
-
-    def _ask_picture(self) -> None:
-        self._wider.stop()
-        if not self._picture_path or not self.preview_shown() or not self._width:    # not read
-            self._pictures.stop()
-            return
-        self._pictures.ask(self._picture_path, self._width)
-
-    def _on_picture(self, path: str, image) -> None:
-        """A read's picture is shown; another file's is dropped."""
-        if path == self._picture_path:
-            self._set_picture(image)
-
-    def _set_picture(self, image) -> None:
-        self._picture = image
-        self.picture_changed.emit()
-
     def clear(self) -> None:
         """Nothing selected: the dimmed header, no rows, and no read on its way."""
         self.stop_reading()
@@ -149,12 +73,8 @@ class Info(side_pane.SidePane):
         self.changed.emit()
 
     def stop_reading(self) -> None:
-        """Drop the reads on their way and forget the subject, so the next one is read again."""
+        """Drop the read on its way and forget the subject, so the next one is read again."""
         if self._subject is not None:    # a read is only ever asked for a current subject
             self._reader.stop()
         self._subject = None
-        self._wider.stop()
-        self._pictures.stop()
-        self._picture_path = ""
-        self._set_picture(None)
         self.changed.emit()

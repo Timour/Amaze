@@ -39,19 +39,15 @@ COMMENT_DIM_TYPE = "Type"
 COMMENT_DIM_TEXT_OPACITY = 0.5          # drawn at half their usual opacity
 COMMENT_DIM_ICON_OPACITY = 0.25         # the speech bubble,
 COMMENT_DIM_ICON_COLOR = "#ffffff"        # in white
-COMMENT_DIM_ADD_COLOR = "#565656"         # the + art; Houdini's menu triangle keeps its colour
+COMMENT_DIM_ADD_COLOR = "#565656"         # the + art with its menu triangle
 
-ONLINE_ICON_COLOR = "#598c76"    # ▸ the toolbar's Online button while the online world is open
+ONLINE_ICON_COLOR = "#fdba00"    # ▸ B01c: the toolbar's Online button while the online world is open
 SCENE_ROW_COLOR = "#ff6600"    # ▸ G02b: the File sidebar's `$HIP` name while another row is selected
 ABOUT_REPO = {"row": 55, "mark": {"x": 6, "y": 15, "w": 26, "h": 25}, "gap": 10, "text": "#979797"}    # ▸ P06: GitHub's mark, its address
 TOOLBAR_SEARCH_END_GAP = 6    # the least space between the Search box and the right-end buttons, narrow
 INFO_ICON_COLOR = "#b69c51"      # ▸ the info pane (N02): its header icon, and its toolbar button while open
-INFO_HIDE_PREVIEW = "Hide Preview"    # the header button's tooltip while the picture is shown
-INFO_SHOW_PREVIEW = "Show Preview"    # and while it is hidden
-INFO_PREVIEW_LEAST = 38             # px: the lowest the drag line takes the picture area, two rows
-DRAG_LINE_COLOR = "#202020"         # the line under the picture; dragging it sets the picture area's height
-DRAG_LINE_GRAB = 3                  # px above and below the line that also take the drag
-INFO_DIVIDER_WEIGHT = 2             # px: the stroke of N02's divider line, which its node box omits
+INFO_DIVIDER_WEIGHT = 2             # px: the stroke of N02J's divider line, which its node box omits
+SIDE_PANE_ART_TURN = 180    # ▸ B01: the right pane's button draws the sidebar's art turned round
 
 
 CODE_TEXT_OPACITY = 0.5         # ▸ T05B: a code tile's text at half strength, under its run button
@@ -758,12 +754,10 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
             ("button ▸ btn_menu_view", 28, 3, 24, 24, None),
             ("button ▸ btn_menu_filter", 54, 3, 24, 24, None),
             ("button ▸ btn_online", 80, 3, 24, 24, None),
-            ("button ▸ btn_info", 106, 3, 24, 24, None),
-            ("button ▸ btn_notes", 132, 3, 24, 24, None),
-            ("button ▸ cb_favsonly", 158, 3, 24, 24, None),
-            ("buttons list-grid ▸ cb_viewmode", 184, 3, 50, 24, None),    # Houdini's button strip
-            ("segment 1 ▸ cb_viewmode", 184, 3, 24, 24, None),
-            ("segment 3 ▸ cb_viewmode", 210, 3, 24, 24, None),
+            ("button ▸ cb_favsonly", 106, 3, 24, 24, None),
+            ("buttons list-grid ▸ cb_viewmode", 132, 3, 50, 24, None),    # Houdini's button strip
+            ("segment 1 ▸ cb_viewmode", 132, 3, 24, 24, None),
+            ("segment 3 ▸ cb_viewmode", 158, 3, 24, 24, None),
             ("slider ▸ click_slider (disabled)", 249, 3, 200, 23, None),
             ("groove ▸ click_slider", 249, 13, 200, 3, None),
             ("handle ▸ click_slider", 249, 9, 11, 11, None),
@@ -776,18 +770,18 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
             ("label ▸ filter_label", 469, 0, 40, 30, None),
             ("text ▸ filter_label", 471, 7, 35, 15, "Search"),
             ("field ▸ line_filter", 521, 5, 200, 20, None),
-            ("button ▸ btn_prefs", 814, 3, 24, 24, None),
+            ("button ▸ btn_prefs", 790, 3, 24, 24, None),
+            ("button ▸ btn_side_pane", 814, 3, 24, 24, None),
             ("icon ▸ btn_categories ▸ icon_categories.svg", 6, 7, 16, 16, None),
             ("icon ▸ btn_menu_view ▸ icon_renderer.svg", 31, 6, 18, 18, None),
             ("icon ▸ btn_menu_filter ▸ icon_view.svg", 57, 6, 18, 18, None),
-            ("icon ▸ btn_online ▸ icon_online.svg", 84, 7, 16, 16, None),
-            ("icon ▸ btn_info ▸ icon_info.svg", 109, 6, 18, 18, None),
-            ("icon ▸ btn_notes ▸ icon_comments.svg", 135, 6, 18, 18, None),
-            ("icon ▸ cb_favsonly ▸ favourite_on.svg", 162.5, 7, 15, 15, None),
-            ("icon ▸ cb_viewmode ▸ list.svg", 188, 7, 16, 16, None),
-            ("icon ▸ cb_viewmode ▸ grid.svg", 214, 7, 16, 16, None),
+            ("icon ▸ btn_online ▸ icon_online.svg", 84, 8, 16, 16, None),    # the 14 x 12 layer's ink
+            ("icon ▸ cb_favsonly ▸ favourite_on.svg", 110.5, 7, 15, 15, None),
+            ("icon ▸ cb_viewmode ▸ list.svg", 136, 7, 16, 16, None),
+            ("icon ▸ cb_viewmode ▸ grid.svg", 162, 7, 16, 16, None),
             ("icon ▸ line_filter ▸ icon_search.svg", 525, 8, 13, 13, None),
-            ("icon ▸ btn_prefs ▸ icon_library.svg", 817, 6, 18, 18, None),
+            ("icon ▸ btn_prefs ▸ icon_library.svg", 793, 6, 18, 18, None),
+            ("icon ▸ btn_side_pane ▸ icon_categories.svg", 818, 7, 16, 16, None),    # turned round
         ),
     },
     "S01": {   # the section tab strip - its height and tab icons are read
@@ -852,10 +846,13 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
         "nodes": (
             ("header", 0, 0, 450, 30, None),
             ("body", 0, 30, 450, 180, None),
-            ("text ▸ name", 36, 7, 76, 15, "brushed_steel"),
-            ("text ▸ type", 118, 7, 71, 15, "USD MaterialX"),
+            ("text ▸ name", 66, 7, 76, 15, "brushed_steel"),
+            ("text ▸ type", 148, 7, 71, 15, "USD MaterialX"),
             ("button ▸ add", 419, 1, 28, 27, None),
-            ("houdini checked chip ▸ btn_menu_view", 421, 3, 24, 24, None),
+            ("button ▸ btn_menu_filter", 421, 3, 24, 24, None),    # inside the toolbar's hover look, as drawn
+            ("buttons list-grid ▸ side_pane", 10, 3, 50, 24, None),    # Houdini's button strip
+            ("segment 1 ▸ side_pane", 10, 3, 24, 24, None),
+            ("segment 3 ▸ side_pane", 36, 3, 24, 24, None),
             ("line ▸ 1", 12, 42, 185.36, 16, None),
             ("text ▸ 1", 12, 42.5, 186, 15, "The rust reads too orange in daylight."),
             ("line ▸ 2", 36, 68, 109.41, 16, None),
@@ -864,7 +861,6 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
             ("text ▸ 3", 36, 94.5, 123, 15, "Render a new thumbnail"),
             ("line ▸ 4", 12, 120, 151.94, 16, None),
             ("text ▸ 4", 12, 120.5, 153, 15, "The scale is right at one metre."),
-            ("icon ▸ header ▸ icon_comments.svg", 10, 5, 20, 20, None),
             ("icon ▸ add ▸ icon_comments_add.svg", 424, 6, 18, 18, None),
             ("glyph ▸ 2 ▸ circle.svg", 16, 69, 14, 14, None),
             ("glyph ▸ 3 ▸ check-circle.svg", 16, 95, 14, 14, None),
@@ -875,58 +871,59 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
         "nodes": (
             ("header", 0, 0, 450, 30, None),
             ("body", 0, 30, 450, 180, None),
-            ("text ▸ name", 36, 7, 91, 15, "Nothing Selected"),
-            ("text ▸ type", 133, 7, 25, 15, "Type"),
+            ("text ▸ name", 66, 7, 91, 15, "Nothing Selected"),
+            ("text ▸ type", 163, 7, 25, 15, "Type"),
             ("button ▸ add", 419, 1, 28, 27, None),
-            ("menu marker ▸ Houdini's own, traced", 437, 19, 4.5, 4.5, None),
-            ("icon ▸ header ▸ icon_comments.svg", 10, 5, 20, 20, None),
+            ("buttons list-grid ▸ side_pane", 10, 3, 50, 24, None),    # Houdini's button strip, dimmed
+            ("segment 1 ▸ side_pane", 10, 3, 24, 24, None),
+            ("segment 3 ▸ side_pane", 36, 3, 24, 24, None),
             ("icon ▸ add ▸ icon_comments_add.svg", 424, 6, 18, 18, None),
         ),
     },
-    "N02": {   # the info pane over an image file: header, preview, rows, columns and divider
-        "frame": (450, 621),
+    "N02J": {   # the info pane over an image file: the header, then the rows, their columns and divider
+        "frame": (450, 315),
         "nodes": (
             ("header", 0, 0, 450, 30, None),
-            ("icon ▸ preview ▸ icon_preview_hide.svg", 427, 7, 15, 15, None),
-            ("body", 0, 330, 450, 291, None),
-            ("row ▸ 2", 0, 349, 450, 19, None),
-            ("row ▸ 4", 0, 387, 450, 19, None),
-            ("row ▸ 6", 0, 425, 450, 19, None),
-            ("row ▸ 8", 0, 463, 450, 19, None),
-            ("row ▸ 10", 0, 501, 450, 19, None),
-            ("row ▸ 12", 0, 539, 450, 19, None),
-            ("row ▸ 14", 0, 577, 450, 19, None),
-            ("row ▸ 16", 0, 615, 450, 19, None),
-            ("text ▸ name", 36, 7, 37, 15, "Flower"),
-            ("text ▸ type", 79, 7, 20, 15, "JPG"),
-            ("label ▸ 1", 12, 332, 30, 15, "Name"),
-            ("value ▸ 1", 109, 332, 112, 15, "Name of selected item"),
-            ("label ▸ 2", 12, 351, 40, 15, "Created"),
-            ("value ▸ 2", 109, 351, 56, 15, "2021-08-10"),
-            ("label ▸ 3", 12, 370, 44, 15, "Modified"),
-            ("value ▸ 3", 109, 370, 56, 15, "2024-03-02"),
-            ("label ▸ 4", 12, 389, 21, 15, "Size"),
-            ("label ▸ 5", 12, 408, 37, 15, "Format"),
-            ("label ▸ 6", 12, 427, 59, 15, "Dimensions"),
-            ("label ▸ 7", 12, 446, 60, 15, "Color Space"),
-            ("value ▸ 4", 109, 389, 35, 15, "840 KB"),
-            ("value ▸ 5", 109, 408, 20, 15, "EXR"),
-            ("value ▸ 6", 109, 427, 58, 15, "2048 x 2048"),
-            ("value ▸ 7", 109, 446, 32, 15, "Linear"),
-            ("icon ▸ header ▸ icon_info.svg", 10, 5, 20, 20, None),
-            ("divider", 100, 330, 0, 291, None),
-            ("label ▸ 8", 12, 465, 47, 15, "Bit Depth"),
-            ("value ▸ 8", 109, 465, 54, 15, "16 bit float"),
-            ("label ▸ 9", 12, 484, 47, 15, "Channels"),
-            ("value ▸ 9", 109, 484, 28, 15, "RGBA"),
-            ("label ▸ 10", 12, 503, 67, 15, "Compression"),
-            ("value ▸ 10", 109, 503, 17, 15, "ZIP"),
-            ("label ▸ 11", 12, 522, 48, 15, "MIP Maps"),
-            ("value ▸ 11", 109, 522, 17, 15, "Yes"),
-            ("label ▸ 12", 12, 541, 33, 15, "Folder"),
-            ("value ▸ 12", 109, 541, 160, 15, "/Projects/library/textures/metal"),
-            ("preview", 125, 30, 199, 298, None),
-            ("line ▸ drag", 0, 328, 450, 2, None),
+            ("body", 0, 30, 450, 291, None),
+            ("row ▸ 2", 0, 49, 450, 19, None),
+            ("row ▸ 4", 0, 87, 450, 19, None),
+            ("row ▸ 6", 0, 125, 450, 19, None),
+            ("row ▸ 8", 0, 163, 450, 19, None),
+            ("row ▸ 10", 0, 201, 450, 19, None),
+            ("row ▸ 12", 0, 239, 450, 19, None),
+            ("row ▸ 14", 0, 277, 450, 19, None),
+            ("row ▸ 16", 0, 315, 450, 19, None),
+            ("text ▸ name", 66, 7, 37, 15, "Flower"),
+            ("text ▸ type", 109, 7, 20, 15, "JPG"),
+            ("buttons list-grid ▸ side_pane", 10, 3, 50, 24, None),    # Houdini's button strip
+            ("segment 1 ▸ side_pane", 10, 3, 24, 24, None),
+            ("segment 3 ▸ side_pane", 36, 3, 24, 24, None),
+            ("icon ▸ side_pane ▸ icon_info.svg", 38, 5, 20, 20, None),    # each pane's header art
+            ("label ▸ 1", 12, 32, 30, 15, "Name"),
+            ("value ▸ 1", 109, 32, 112, 15, "Name of selected item"),
+            ("label ▸ 2", 12, 51, 40, 15, "Created"),
+            ("value ▸ 2", 109, 51, 56, 15, "2021-08-10"),
+            ("label ▸ 3", 12, 70, 44, 15, "Modified"),
+            ("value ▸ 3", 109, 70, 56, 15, "2024-03-02"),
+            ("label ▸ 4", 12, 89, 21, 15, "Size"),
+            ("label ▸ 5", 12, 108, 37, 15, "Format"),
+            ("label ▸ 6", 12, 127, 59, 15, "Dimensions"),
+            ("label ▸ 7", 12, 146, 60, 15, "Color Space"),
+            ("value ▸ 4", 109, 89, 35, 15, "840 KB"),
+            ("value ▸ 5", 109, 108, 20, 15, "EXR"),
+            ("value ▸ 6", 109, 127, 58, 15, "2048 x 2048"),
+            ("value ▸ 7", 109, 146, 32, 15, "Linear"),
+            ("divider", 100, 30, 0, 291, None),
+            ("label ▸ 8", 12, 165, 47, 15, "Bit Depth"),
+            ("value ▸ 8", 109, 165, 54, 15, "16 bit float"),
+            ("label ▸ 9", 12, 184, 47, 15, "Channels"),
+            ("value ▸ 9", 109, 184, 28, 15, "RGBA"),
+            ("label ▸ 10", 12, 203, 67, 15, "Compression"),
+            ("value ▸ 10", 109, 203, 17, 15, "ZIP"),
+            ("label ▸ 11", 12, 222, 48, 15, "MIP Maps"),
+            ("value ▸ 11", 109, 222, 17, 15, "Yes"),
+            ("label ▸ 12", 12, 241, 33, 15, "Folder"),
+            ("value ▸ 12", 109, 241, 160, 15, "/Projects/library/textures/metal"),
         ),
     },
 }
@@ -1234,6 +1231,7 @@ def drawn_toolbar(frame_key: str = "B01") -> dict:
         "height": layout["frame"][1],
         "edge": first[1],
         "right_edge": layout["frame"][0] - right(right_end[-1][1]),
+        "right_gap": right_end[-1][1][1] - right(right_end[-2][1]),    # between the right end's two
         "gap": second[1] - right(first),
         "segment": segments[0][3],    # each segment of the grid and list switch
         "segment_gap": segments[1][1] - right(segments[0]),
@@ -1271,6 +1269,20 @@ def drawn_sidebar(frame_key: str = "G01") -> dict:
             "handle": drawn_node(frame_key, "splitter handle")[3]}
 
 
+def drawn_side_band(frame_key: str = "N02J") -> dict:
+    """The right pane's header band, Info's and Comments' alike: its switch, then the name."""
+    header, name = drawn_node(frame_key, "header"), drawn_node(frame_key, "text", "name")
+    first, second = drawn_node(frame_key, "segment 1", "side_pane"), drawn_node(frame_key, "segment 3", "side_pane")
+    return {
+        "header": header[4],
+        "pad": first[1] - header[1],
+        "segment": first[3],    # each pane's button in the switch
+        "segment_gap": second[1] - (first[1] + first[3]),
+        "icon": drawn_node(frame_key, "icon", "side_pane")[3],    # a pane's header art, centred in its button
+        "gap": name[1] - (second[1] + second[3]),
+    }
+
+
 def drawn_comments(frame_key: str = "N01") -> dict:
     """The comments pane's width, header, margins and glyphs, off its frame. ▸r/comments-from-frame"""
     width = DIALOG_LAYOUT[frame_key]["frame"][0]
@@ -1278,16 +1290,12 @@ def drawn_comments(frame_key: str = "N01") -> dict:
     def node(kind, owner=None):
         return drawn_node(frame_key, kind, owner)
 
-    header, icon, name = node("header"), node("icon", "header"), node("text", "name")
     add, glyph = node("button", "add"), node("glyph", "2")
-    chip = node("houdini checked chip", "btn_menu_view")    # the toolbar's chip, drawn on the add button
+    chip = node("button", "btn_menu_filter")    # the toolbar's Filter button, drawn hovered on the add button
     plain, todo, plus = node("line", "1"), node("line", "2"), node("icon", "add")
     return {
+        **drawn_side_band(),
         "width": width,
-        "header": header[4],
-        "pad": icon[1] - header[1],
-        "gap": name[1] - (icon[1] + icon[3]),
-        "icon": icon[3],
         "add": (add[3], add[4]),
         "add_pad": width - (add[1] + add[3]),
         "chip": chip[3],    # the QML pane's add button, the toolbar's chip
@@ -1302,27 +1310,17 @@ def drawn_comments(frame_key: str = "N01") -> dict:
     }
 
 
-def drawn_info(frame_key: str = "N02") -> dict:
-    """The info pane's width, header, row height and label column, off its frame."""
+def drawn_info(frame_key: str = "N02J") -> dict:
+    """The info pane's width, header, row height and label column, off N02J."""
     width = DIALOG_LAYOUT[frame_key]["frame"][0]
 
     def node(kind, owner=None):
         return drawn_node(frame_key, kind, owner)
 
-    header, icon, name = node("header"), node("icon", "header"), node("text", "name")
     row = node("row", "2")
-    button, preview = node("icon", "preview"), node("preview")
     return {
+        **drawn_side_band(frame_key),
         "width": width,
-        "header": header[4],
-        "pad": icon[1] - header[1],
-        "preview_button": button[3],
-        "preview_button_pad": width - (button[1] + button[3]),    # its inset from the header's right
-        "preview_button_top": button[2] - header[2],
-        "preview_height": preview[4],    # the picture area until its line is dragged
-        "drag_line": node("line", "drag")[4],
-        "gap": name[1] - (icon[1] + icon[3]),
-        "icon": icon[3],
         "row": row[4],
         "label_width": node("divider")[1] - row[1],    # the value column starts at the drawn divider
         "label_inset": node("label", "1")[1] - row[1],    # each column's text inside it

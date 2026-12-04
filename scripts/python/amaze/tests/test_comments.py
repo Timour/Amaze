@@ -358,7 +358,7 @@ class TypingTest(unittest.TestCase):
     def setUp(self):
         self.panel = test_support.fixture_qml_pane(self)
         self.panel.pane.choose_tab("material")
-        self.panel.state.showComments(True)
+        self.panel.state.showInSidePane("comments")
         QtWidgets.QApplication.processEvents()
 
     def row(self, asset_id: str) -> int:
@@ -424,11 +424,11 @@ class TypingTest(unittest.TestCase):
         self.assertEqual("three four", self.saved(first, GLASS), "lost by a rename or a hide")
         self.panel.show()
         self.type("five")
-        state.showComments(False)
+        state.showSidePane(False)
         self.assertEqual("three four five", self.saved(first, GLASS), "lost when closed")
         comments = self.panel.pane.comments
         self.assertTrue(_app.aboutToQuit.disconnect(comments.flush), "nothing saves at quit")
-        state.showComments(True)
+        state.showSidePane(True)
         QtWidgets.QApplication.processEvents()
         self.type("six")
         comments.flush()    # what quitting calls; no timer fires after it

@@ -59,26 +59,6 @@ Item {
         }
         IconButton {
             Layout.leftMargin: root.drawn.gap
-            node: "btn_info"
-            art: "icon_info.svg"
-            artColor: SharedState.infoShown ? SharedState.info.color : "transparent"
-            tip: SharedState.tips.info
-            checked: SharedState.infoShown
-            enabled: SharedState.takesInfo
-            onClicked: SharedState.showInfo(!SharedState.infoShown)
-        }
-        IconButton {
-            Layout.leftMargin: root.drawn.gap
-            node: "btn_notes"
-            art: "icon_comments.svg"
-            artColor: SharedState.commentsShown ? SharedState.comments.color : "transparent"
-            tip: SharedState.tips.comments
-            checked: SharedState.commentsShown
-            enabled: SharedState.takesComments
-            onClicked: SharedState.showComments(!SharedState.commentsShown)
-        }
-        IconButton {
-            Layout.leftMargin: root.drawn.gap
             node: "cb_favsonly"
             art: SharedState.favouritesOnly ? "favourite_on.svg" : "favourite.svg"
             tip: SharedState.tips.favourites
@@ -86,34 +66,17 @@ Item {
             enabled: SharedState.takesFavourites
             onClicked: SharedState.showFavouritesOnly(!SharedState.favouritesOnly)
         }
-        ButtonStrip {    // list or grid: Houdini's two-button strip, the shown mode checked
-            id: modes
+        IconStrip {    // list or grid, the shown mode checked
             readonly property var names: ["list", "grid"]    // B01's segments, left to right
             Layout.leftMargin: root.drawn.gap
             implicitHeight: root.drawn.button
             model: [{ icon: "list.svg" }, { icon: "grid.svg" }]
-            passive: true    // checked from the pane's view mode, never by the press itself
             currentIndex: names.indexOf(SharedState.viewMode)
             iconSize: root.drawn.icons.cb_viewmode
             minButtonWidth: root.drawn.segment
-            horizontalPadding: (root.drawn.segment - iconSize) / 2
             spacing: root.drawn.segment_gap
-            contentDelegate: Item {
-                AmazeIcon {
-                    anchors.centerIn: parent
-                    file: iconName    // handed on by the strip's Loader, as its own delegate reads it
-                    width: modes.iconSize
-                    height: width
-                }
-            }
+            tips: [SharedState.tips.viewMode, SharedState.tips.viewMode]
             onTapped: index => SharedState.setViewMode(names[index])
-            ToolTip.text: SharedState.tips.viewMode
-            ToolTip.visible: SharedState.tipsShown && hover.hovered
-            ToolTip.delay: Config.toolTipDelay
-
-            HoverHandler {
-                id: hover
-            }
         }
         Slider {    // Houdini's, with no tick marks on the toolbar
             readonly property var sizes: SharedState.tileSizes
@@ -173,6 +136,15 @@ Item {
             tip: SharedState.tips.prefs
             on: SharedState.prefsOpen
             onClicked: SharedState.showPrefs()
+        }
+        IconButton {    // the right pane, Comments or Info, as the left one shows the sidebar; online too
+            Layout.leftMargin: root.drawn.right_gap
+            node: "btn_side_pane"
+            art: "icon_categories.svg"
+            artTurn: root.drawn.side_pane_turn
+            tip: SharedState.tips.sidePane
+            checked: SharedState.sidePaneShown
+            onClicked: SharedState.showSidePane(!SharedState.sidePaneShown)
         }
     }
 

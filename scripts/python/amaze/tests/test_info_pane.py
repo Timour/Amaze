@@ -344,9 +344,9 @@ class FactsTest(_Info):
         self.assertEqual([("Size", wording.byte_size(whole))], file_info.read(subject.request))
 
 
-class PictureTest(_Info):
+class PictureTest(_Info):    # the image view's picture reader, the File section's FI-36 to FI-39
 
-    def test_in11_reading_a_picture_never_holds_up_houdini(self):
+    def test_fi36_reading_a_picture_never_holds_up_houdini(self):
         names = ["R", "G", "B", "A"] + ["pass%d" % n for n in range(6)]
         path = picture(self.at("passes.exr"), 512, 512, 10, oiio.HALF, names=names, mips=True)
         reads, real = [], oiio.ImageInput
@@ -373,14 +373,14 @@ class PictureTest(_Info):
         reader.ask("/a.exr", 100)
         self.assertTrue(test_support.pump_until(lambda: gate.calls, 2.0))
         reader.ask("/b.exr", 100)
-        self.assertTrue(gate.calls[0][2].wait(2.0), "a changed selection did not stop the read")
+        self.assertTrue(gate.calls[0][2].wait(2.0), "another picture asked for did not stop the read")
         self.assertTrue(test_support.pump_until(lambda: len(gate.calls) == 2, 2.0))
         self.assertIsNot(threading.main_thread(), gate.calls[1][1], "read on the UI thread")
         file_info.engine.shutdown()    # what quitting Houdini runs
         self.assertTrue(gate.calls[1][2].is_set(), "quitting did not stop the read")
         self.assertEqual([], got)
 
-    def test_in29_a_picture_is_read_at_the_width_asked_upright_in_its_own_shape(self):
+    def test_fi37_a_picture_is_read_at_the_width_asked_upright_in_its_own_shape(self):
         shaped = image_preview.read(picture(self.at("a.exr"), 400, 200, kind=oiio.HALF), 100)
         self.assertEqual((100, 50), (shaped.width(), shaped.height()))
         picture(self.at("turned.jpg"), 400, 200, Orientation=6)    # stored lying down, turned by its flag
@@ -395,13 +395,13 @@ class PictureTest(_Info):
         self.assertAlmostEqual(46, shown.pixelColor(4, 4).red(), delta=1)    # 0.18 of 255, as it is
         self.assertGreater(scene.pixelColor(4, 4).red(), 80, "scene values skipped the display view")
 
-    def test_in30_a_late_picture_of_another_file_is_dropped(self):
+    def test_fi38_a_late_picture_of_another_file_is_dropped(self):
         first, second = picture(self.at("a.png"), 8, 8), picture(self.at("b.png"), 8, 8)
         reader = image_preview.Reader()
         self.assertEqual([second], self.late_answer(reader, lambda: reader.ask(first, 8),
                                                     lambda: reader.ask(second, 8)))
 
-    def test_in31_no_decoded_picture_is_kept(self):
+    def test_fi39_no_decoded_picture_is_kept(self):
         path, widths = self.at("a.png"), []
         reader = image_preview.Reader()
         reader.ready.connect(lambda _path, image: widths.append(image.width()))
@@ -410,39 +410,6 @@ class PictureTest(_Info):
             reader.ask(path, 100)
             self.assertTrue(test_support.pump_until(lambda: len(widths) == count, 3.0))
         self.assertEqual([40, 60], widths, "the picture read before was kept")
-        info = test_support.fixture_pane(self).info
-        info.set_width(100)
-        info.set_open(True)
-        info.set_subject(file_info.Subject("a", "a", "", request=file_info.request_for_file(path)))
-        self.assertTrue(test_support.pump_until(lambda: info.picture() is not None, 3.0))
-        info.toggle_preview()
-        self.assertIsNone(info.picture(), "hiding the picture kept it")
-        info.toggle_preview()
-        self.assertTrue(test_support.pump_until(lambda: info.picture() is not None, 3.0))
-        info.set_open(False)
-        self.assertIsNone(info.picture(), "hiding the pane kept the picture")
-
-    def test_in32_a_picture_narrower_than_asked_is_the_whole_file(self):
-        path, marks = picture(self.at("a.exr"), 400, 200, kind=oiio.HALF), []
-        reader = image_preview.Reader()
-        reader.ready.connect(lambda _path, image: marks.append(image.text(image_preview.WHOLE)))
-        for count, width in enumerate((100, 900), 1):
-            reader.ask(path, width)
-            self.assertTrue(test_support.pump_until(lambda: len(marks) == count, 3.0))
-        self.assertEqual(["", "1"], marks, "the whole file is not told from a part of it")
-        info = test_support.fixture_pane(self).info
-        info.set_width(100)
-        info.set_open(True)
-        info.set_subject(file_info.Subject("a", "a", "", request=file_info.request_for_file(path)))
-        self.assertTrue(test_support.pump_until(lambda: info.picture() is not None, 3.0))
-        for width, shown in ((200, 200), (900, 400)):
-            info.set_width(width)    # the pane dragged wider
-            self.assertTrue(test_support.pump_until(lambda: info.picture().width() == shown, 3.0))
-        changed = []
-        info.picture_changed.connect(lambda: changed.append(1))
-        info.set_width(1000)
-        test_support.pump_until(lambda: False, 0.5)
-        self.assertEqual([], changed, "the whole file was read again")
 
 if __name__ == "__main__":
     unittest.main()

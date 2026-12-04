@@ -18,7 +18,7 @@ ANNA, ERIK = "a" * 32, "e" * 32
 STARS, FOLDERS = "favorites", "locations"
 OTHER_VALUES = {"view_mode": "list", "path_style": "absolute", "usd_import": "sublayer", "icon_line_weight": "feather",
                 "geometry_shading_mode": "wire", "geometry_bg": "white",
-                "accent_color": "#123456", "matx_resolution": "4k"}
+                "accent_color": "#123456", "matx_resolution": "4k", "side_pane": "info"}
 
 
 class _Settings(unittest.TestCase):
@@ -126,7 +126,7 @@ class SettingsFileTest(_Settings):
                     "library_user": ANNA, "users": {ANNA: {"file_folders": [home + "//a", home + "//b"]}}})
         one, two = self.prefs(), self.prefs()
         opened, as_user = two.dir, two.library_user    # what pane two's own models show
-        one.dir, one.cache_dir, one.show_info = home + "/new/", home + "/moved", True
+        one.dir, one.cache_dir, one.show_side_pane = home + "/new/", home + "/moved", True
         one.save()
         two.view_mode = "list"
         two.stage_folder_order([home + "/a"])
@@ -138,7 +138,7 @@ class SettingsFileTest(_Settings):
             block = saved["users"][ANNA]
             self.assertEqual((one.dir, one.cache_dir, True, "list", [home + "/a"]), (
                 persistence._decode_path(saved["directory"]), persistence._decode_path(saved["cache_dir"]),
-                block["show_info"], block["view_mode"], persistence._decode_paths(block["file_folders"])),
+                block["show_side_pane"], block["view_mode"], persistence._decode_paths(block["file_folders"])),
                 "after pane two's %s save" % save)
             self.assertEqual((opened, as_user), (two.dir, two.library_user),
                              "a save took another session's library without a switch")

@@ -9,6 +9,7 @@ from amaze.helpers import hostos
 from amaze.prefs.persistence import (
     GEOMETRY_SHADING,
     SHARED_KEYS,
+    SIDE_PANES,
     USER_KEYS,
     _Persistence,
     _default_sections,
@@ -305,38 +306,22 @@ class Prefs(_Persistence):
         locations.set_field(self, path, field, value)
 
     @property
-    def show_notes(self) -> bool:
-        return self._show_notes
+    def show_side_pane(self) -> bool:
+        """Whether the right pane, Comments or Info, is open."""
+        return self._show_side_pane
 
-    @show_notes.setter
-    def show_notes(self, val: bool) -> None:
-        self._show_notes = bool(val)
-
-    @property
-    def show_info(self) -> bool:
-        return self._show_info
-
-    @show_info.setter
-    def show_info(self, val: bool) -> None:
-        self._show_info = bool(val)
+    @show_side_pane.setter
+    def show_side_pane(self, val: bool) -> None:
+        self._show_side_pane = bool(val)
 
     @property
-    def info_preview(self) -> bool:
-        """Whether the Info pane shows an image file's picture."""
-        return self._info_preview
+    def side_pane(self) -> str:
+        """Which pane the right pane shows, one of `SIDE_PANES`."""
+        return self._side_pane
 
-    @info_preview.setter
-    def info_preview(self, val: bool) -> None:
-        self._info_preview = bool(val)
-
-    @property
-    def info_preview_height(self) -> int:
-        """The Info pane's picture area as dragged, in px; 0 until its line is dragged."""
-        return self._info_preview_height
-
-    @info_preview_height.setter
-    def info_preview_height(self, val: int) -> None:
-        self._info_preview_height = max(0, int(val or 0))
+    @side_pane.setter
+    def side_pane(self, val: str) -> None:
+        self._side_pane = val if val in SIDE_PANES else SIDE_PANES[0]
 
     @property
     def notes_panel_width(self) -> int:

@@ -253,9 +253,9 @@ PaneRoot {
                     }
                 }
             }
-            Item {    // right of the grid, at its kept width: the Info or the Comments pane, one at a time
+            Item {    // right of the grid, at its kept width: the right pane, showing Comments or Info
                 id: side
-                visible: SharedState.infoShown || SharedState.commentsShown
+                visible: SharedState.sidePaneShown
                 SplitView.preferredWidth: SharedState.sidePaneWidth
                 SplitView.minimumWidth: SharedState.sidePaneLeast
 

@@ -133,6 +133,8 @@ PANEL_IMAGE_MINIMIZE = 'Minimize the image.'   # ▸ the same button while an im
 
 PANEL_CATEGORIES = 'Show the category sidebar.'
 
+PANEL_SIDE_PANE = 'Show the Comments and Info pane.'   # ▸ the toolbar's right end
+
 PANEL_VIEW_MODE = 'Show tiles as a grid or a list.'
 
 PANEL_SEARCH = 'Search names, or tags with a colon first: :metal.'   # ▸ Panel filter row

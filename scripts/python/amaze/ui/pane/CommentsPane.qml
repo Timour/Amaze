@@ -8,6 +8,7 @@ import "../shared"
 SidePane {
     id: root
 
+    pane: "comments"
     drawn: SharedState.comments    // N01's figures and the Comments pane's colours
     header: SharedState.commentsHeader
     signal menuAsked(var rows, Item under)    // the add menu's rows as a function, for the pane to open below it
@@ -23,17 +24,15 @@ SidePane {
     }
 
     color: Theme.bg    // a pane's ground
-    band.icon: "icon_comments.svg"
     buttons: ToolbarButton {    // the toolbar's own chip, shown while its menu is open
         id: add
         objectName: "commentsAdd"
         implicitWidth: root.drawn.chip
         implicitHeight: root.drawn.chip
-        art: "icon_comments_add.svg"
+        art: "icon_comments_add.svg"    // the plus and its menu triangle, as the toolbar's menu art
         artSize: root.drawn.plus
         artAt: ({ x: root.drawn.plus_at, y: root.drawn.plus_at })
         artColor: root.dimmed ? root.drawn.dim_add : "transparent"
-        hasMenu: true    // Houdini's own menu marker
         enabled: !root.dimmed
         opacity: 1    // N01B dims the art alone
         layer.enabled: false
