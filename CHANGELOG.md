@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.0
+
+- The File section has a Refresh button at the right end of the section tabs. A press lists the folder shown again, so a file that another program saved there shows in the grid.
+
 ## 2.1.4
 
 - Amaze no longer keeps a File tile's converted picture in memory as well as on disk. Before, each one stayed in memory for the session, up to 256 MB in all.
