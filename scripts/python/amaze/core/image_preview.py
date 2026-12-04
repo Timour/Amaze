@@ -23,6 +23,13 @@ def can_read(path: str) -> bool:
     return hostos.has_extension(os.path.basename(path), ENDINGS)
 
 
+def path_in(request) -> str:
+    """The one image file of a `file_info.Request` that this module reads, else ""."""
+    if request is None or request.kind != file_info.KIND_IMAGE or len(request.paths) != 1:
+        return ""
+    return request.paths[0] if can_read(request.paths[0]) else ""
+
+
 def _read_qt(path: str, width: int):
     reader = QtGui.QImageReader(path)
     reader.setAutoTransform(True)    # a camera's rotation flag is applied

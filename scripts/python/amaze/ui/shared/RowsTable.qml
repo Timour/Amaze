@@ -37,6 +37,11 @@ Item {
         if (view.rows > 0)
             view.positionViewAtRow(0, TableView.AlignTop)
     }
+    function reveal() {    // the current row in view and the keys here, as after a move by key
+        if (keys.current >= 0)
+            view.positionViewAtRow(keys.current, TableView.Contain)
+        view.forceActiveFocus()
+    }
 
     Keys.forwardTo: root.ownKeys ? [view] : []    // the table given the keys: the rows take them
 

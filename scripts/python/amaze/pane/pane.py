@@ -7,8 +7,8 @@ from PySide6 import QtCore
 from amaze import amazetheme
 from amaze.core import debug, matx_sources, section_list
 from amaze.helpers import hostos
-from amaze.pane import (assets, comments, drop_placement, empty_state, files, info, library, loading,
-                        online_import, package_import, saving, sidebar, tile_capture, toolbar_menus)
+from amaze.pane import (assets, comments, drop_placement, empty_state, files, image_view, info, library,
+                        loading, online_import, package_import, saving, sidebar, tile_capture, toolbar_menus)
 from amaze.prefs import prefs
 from amaze.render import husk_job
 
@@ -70,6 +70,7 @@ class Pane(QtCore.QObject):
         self.tile_capture = tile_capture.TileCapture(self)
         self.empty_state = empty_state.EmptyState(self)
         self.info = info.Info(self)
+        self.image_view = image_view.ImageView(self)
         self.comments = comments.Comments(self)
         self.toolbar_menus = toolbar_menus.ToolbarMenus(self)
         husk_job.jobs.progressed.connect(self._on_render_progress)    # bound: jobs outlive the pane

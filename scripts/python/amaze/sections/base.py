@@ -94,6 +94,7 @@ class Section:
     takes_capture = True    # Capture saves the Scene View image as a tile's thumbnail ▸r/tile-captures
     exports_categories = False    # the View menu's Export Category is enabled where the sidebar holds categories
     offers_refresh = False    # the strip's Refresh button, which calls its `refresh_shown`; a folder section sets it
+    offers_image_view = False    # the strip's image button, which shows a row's `image_path`; a folder section sets it
 
     empty_noun = "items"  # the noun the shared empty-state texts use for these
 
@@ -428,6 +429,10 @@ class Section:
     def comment_subject(self, index):
         """A CommentSubject for `index` (this section's proxy), or None to clear the pane."""
         return None
+
+    def image_path(self, index) -> str:
+        """The image file the image view shows for `index` (this section's proxy), "" for none."""
+        return ""
 
     def info_subject(self, index):
         """A file_info.Subject for one row (`index` in this section's proxy), or None to clear the pane."""

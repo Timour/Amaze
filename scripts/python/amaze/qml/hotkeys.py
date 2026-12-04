@@ -18,6 +18,8 @@ PANES = (    # (name, label, key, setting): each opens or closes its side pane, 
     ("info", "Info", "I", "show_info"),
     ("comments", "Comments", "C", "show_notes"),
 )
+HOME_IMAGE = "home_image"    # H, as Houdini's image viewers home: the maximized image shown whole
+IMAGE_STEPS = {"left": -1, "right": 1}    # the moves that choose the image before or after it
 _installed = False    # Houdini keeps installed definitions for the session
 
 
@@ -40,6 +42,9 @@ def _definitions():
         symbol = "%s.%s" % (CONTEXT, name)
         definitions.addCommand(symbol, label, "Open or close the %s pane." % label)
         definitions.addDefaultBinding(CONTEXT, symbol, (key,))    # a plain letter key
+    symbol = "%s.%s" % (CONTEXT, HOME_IMAGE)
+    definitions.addCommand(symbol, "Home Image", "Fit the maximized image to the grid area.")
+    definitions.addDefaultBinding(CONTEXT, symbol, ("H",))
     return definitions
 
 

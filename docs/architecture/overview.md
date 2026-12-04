@@ -40,6 +40,7 @@ backed by a **Library** folder on disk.
 | **Grid** | The main area. GRID mode is Qt's GridView of tiles, sized 64-512 by the slider. LIST mode is a table (`RowsTable`) over the same rows, one size, its columns in `core/grid_columns.py` ▸ `COLUMNS`. Both views share the section's own selection model. A selection is read in ROWS: every caller reduces it to one index per row at column 0 through `grid_columns.selected_rows`, and the current index the same way (`live_current_index`). Every grid model reads the column order, and sorts its rows, through the **Grid Engine** (§4i). With nothing to show, `ui/pane/EmptyState.qml` shows the engine's words and button (`pane/empty_state.py`). | `ui/shared/TileGrid.qml`, `ui/shared/RowsTable.qml` |
 | **Tile** | One item in the Grid: picture, name, subtitle, the category strip, its buttons and its marks, as frames T01 and QML T20-T26 draw them. Its picture is painted by the shown model and served by `TilePictures`. | `ui/shared/Tile.qml`; `drawn_tile`, `TilePictures` in `qml/pane.py` |
 | **Tile Badges** | The buttons on a tile's picture (`TILE_BUTTONS`: favourite, and Run on a Python snippet) and the marks on its second line (`TILE_MARKS`: the open scene, a running snippet, a comment), with a material's renderer icon (`RENDERER_MARKS`). The art is in `ui/tile/`. A click goes to `Assets.click_badge`, which runs the section's handler on the selection when the tile is in it. Each section lists the badges it shows in `tile_badges`. | `qml/pane.py` → `badge_rows`, `mark_rows`; `pane/assets.py` |
+| **Image View** | One image file's picture in the Grid's area, in place of the grid or the list, in the File section. The strip's image button, left of Refresh, shows it while the one selected row is an image file the Info pane shows a picture of (`Section.image_path`, by the file's ending), and shows the grid again; another section, a row that is no longer listed and a library switch close it too. The file is read once at its own size on a worker thread (`image_preview.Reader`) and the picture is let go when the view closes; nothing is read while it is closed. The picture opens whole and centred. The wheel zooms around the pointer and a right drag about the press, a left or middle drag pans, and at 100% and above each picture pixel is a square. The hotkey Home Image (`H`) shows the whole picture again; Left and Right choose the image file before and after it, other files skipped. | `ui/pane/ImageView.qml`; `pane/image_view.py`; `toggleImageView` and `run_key` in `qml/pane.py` |
 | **Filter Box** | The search field in the Toolbar. It shows the context's `search_hint`; Esc empties it. | `ui/pane/Toolbar.qml`; `Pane.type_search` |
 
 ---
@@ -1119,6 +1120,8 @@ pane/empty_state.py       EMPTY STATE ENGINE - which empty state the shown
 pane/comments.py          the Comments pane's subject, its saves, its add menu
 pane/comment_document.py  a comment's document: text, to-do and picture blocks
 pane/info.py              what the Info pane shows; it reads only while open
+pane/image_view.py        the image file shown in the grid's area, its one read
+                          and the image file before and after it
 pane/menus.py             a MenuEntry table turned into menu rows
 pane/toolbar_menus.py     the toolbar's View and Filter menus
 qml/pane.py               The Amaze pane, the engine's host: QmlPanel (the
@@ -1146,7 +1149,7 @@ sections/{material,node,code,color,file}.py  one Section each: its GRID_MENU and
                           FolderSection, File's archetype
 sections/online.py        The Online context, a Section's interface, no tab
 ui/pane/*.qml             the pane's QML: Pane, Toolbar, SectionTabs,
-                          InfoPane, CommentsPane, EmptyState
+                          InfoPane, CommentsPane, EmptyState, ImageView
 ui/shared/*.qml           the parts every view shares: TileGrid, Tile,
                           RowsTable, SidebarTree, AmazeMenu, SidePane,
                           DialogRoot and the rest
@@ -1251,7 +1254,8 @@ core/file_info.py         what the Info pane shows: the Subject a section
                           iinfo and ginfo and of a USD stage, and the Reader
                           that runs one read on a worker
 core/image_preview.py     an image file read straight into a picture as wide
-                          as the Info pane shows it: Qt's reader for JPG, PNG,
+                          as the Info pane shows it, or at its own size for
+                          the image view: Qt's reader for JPG, PNG,
                           BMP and GIF, OpenImageIO for the rest, the OCIO
                           display view on float files
 core/{texture,geo}_library.py   per-kind models: image cache/proxy, geometry handling

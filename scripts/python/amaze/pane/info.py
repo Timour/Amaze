@@ -8,14 +8,6 @@ from amaze.pane import side_pane
 WIDER_READ_MS = 150    # a pane dragged wider reads its picture again this long after the last resize
 
 
-def picture_path(subject) -> str:
-    """The file whose picture the pane shows for `subject`: an image file it can read, else ""."""
-    request = subject.request
-    if request is None or request.kind != file_info.KIND_IMAGE or len(request.paths) != 1:
-        return ""
-    return request.paths[0] if image_preview.can_read(request.paths[0]) else ""
-
-
 class Info(side_pane.SidePane):
     """The info pane's subject, rows and picture, and their reads; the pane holds it as `info`."""
 
@@ -126,7 +118,7 @@ class Info(side_pane.SidePane):
             self._wider.start()    # read it wider once the drag rests
 
     def _show_picture_of(self, subject) -> None:
-        path = picture_path(subject)
+        path = image_preview.path_in(subject.request)
         if path == self._picture_path and path:
             return
         self._picture_path = path

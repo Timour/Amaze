@@ -17,6 +17,7 @@ from hutil.qt.common import qmlviews    # Houdini's own QML panels' base ▸r/ho
 
 PANE_QML = amaze.package_file("ui", "pane", "Pane.qml")
 INFO_PICTURE = "amazeinfo"    #: image://amazeinfo/<n>: the info pane's picture, n counting each one
+IMAGE_PICTURE = "amazeimage"    #: image://amazeimage/<n>: the image view's picture, on the same count
 SIZE_SAVE_MS = 500    # the slider's pause before its tile size is saved
 SIDEBAR_ROW_CHANGES = ("modelReset", "layoutChanged", "rowsRemoved")    # each can move the highlight off
 TILE_BUTTONS = (    # the tile's buttons on its picture, by `tile_badges` ID; art in ui/tile/, "" for none
@@ -58,11 +59,15 @@ class TilePictures(pictures.StatePictures):
         return model.paint_tile(int(row)) if model is not None and "%x" % id(model) == token else None
 
 
-class InfoPictures(pictures.StatePictures):
-    """`image://amazeinfo/<n>`: the info pane's picture, as the pane engine holds it."""
+class PartPictures(pictures.StatePictures):
+    """The picture one part of the pane engine holds: `info`'s, or `image_view`'s."""
+
+    def __init__(self, state, part: str) -> None:
+        super().__init__(state)
+        self._part = part
 
     def picture(self, key: str):
-        return self._state.pane.info.picture()
+        return getattr(self._state.pane, self._part).picture()
 
 
 class InfoRows(rows_model.RowsModel):
@@ -116,13 +121,14 @@ def network_background() -> str:
     return QtGui.QColor.fromRgbF(*ui.colorFromName("GraphBackground").rgb()).name()
 
 
-def drawn_strip_button() -> dict:
-    """For the strip's `ToolbarButton`: frame S04's figures, the art at its file's own box."""
-    drawn = amazetheme.drawn_strip_button()
-    node, box = drawn["node"], ui_helpers.art_box(drawn["art"])
-    at = drawn["icon_at"][node]
-    return dict(drawn, icons={node: box.width()}, icon_heights={node: box.height()},
-                icon_at={node: {"x": at["x"] + box.x(), "y": at["y"] + box.y()}})
+def drawn_strip_buttons() -> dict:
+    """For the strip's `ToolbarButton`s, by node: frame S04's figures, the art at its file's own box."""
+    rows = {}
+    for node, drawn in amazetheme.drawn_strip_buttons().items():
+        box, at = ui_helpers.art_box(drawn["art"]), drawn["icon_at"][node]
+        rows[node] = dict(drawn, icons={node: box.width()}, icon_heights={node: box.height()},
+                          icon_at={node: {"x": at["x"] + box.x(), "y": at["y"] + box.y()}})
+    return rows
 
 
 def drawn_tile() -> dict:
@@ -199,12 +205,17 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     infoPreviewShown: bool = True
     infoPreviewHeight: float = 0.0    # the picture area's height in design px
     infoPicture: str = ""    # the engine's picture as an `INFO_PICTURE` url, "" for none
+    imageViewOffered: bool = False    # the shown section has image files: the strip's image button
+    imageViewReady: bool = False    # one image file is selected: the button can maximize it
+    imageViewOpen: bool = False    # an image file's picture covers the grid
+    imagePicture: str = ""    # that picture as an `IMAGE_PICTURE` url, "" while the file is read
     comments: dict = {}    # frame N01's figures and the Comments pane's colours
     commentsShown: bool = False
     commentsHeader: dict = {"name": "", "type": "", "dimmed": True}    # the selected current row, never several
     commentGlyphs: list = []    # each to-do's glyph and click zone, in its document's px
 
     infoAnother = QtCore.Signal()    # another selection is shown: the info page starts at the top
+    imageHomed = QtCore.Signal()    # the Home Image hotkey: the image view shows its whole picture
     gridToTop = QtCore.Signal()    # the engine's: the grid or the list shows its first row
 
     searchCleared = QtCore.Signal()    # the empty state's Clear Search: the QML empties its field
@@ -259,10 +270,15 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.table = amazetheme.drawn_list()
         tabs = amazetheme.drawn_tabs()
         self.toolbar = dict(amazetheme.drawn_toolbar(), end_gap=amazetheme.TOOLBAR_SEARCH_END_GAP)
-        self.strip = {"height": tabs["height"], "left": tabs["left"], "refresh": drawn_strip_button()}
+        buttons = drawn_strip_buttons()
+        self.strip = {"height": tabs["height"], "left": tabs["left"], "refresh": buttons["btn_refresh"],
+                      "image": dict(buttons["btn_image_view"], art_on=amazetheme.drawn_strip_buttons(
+                          "QML S04B")["btn_image_view"]["art"])}    # S04B's art while an image is maximized
         self.tips = {"online": tooltips.PANEL_ONLINE, "favourites": tooltips.PANEL_FAVORITES,
                      "viewMode": tooltips.PANEL_VIEW_MODE, "viewMenu": tooltips.PANEL_VIEW_MENU,
                      "prefs": tooltips.PANEL_PREFERENCES, "refresh": tooltips.PANEL_REFRESH,
+                     "maximizeImage": tooltips.PANEL_IMAGE_MAXIMIZE,
+                     "minimizeImage": tooltips.PANEL_IMAGE_MINIMIZE,
                      "tileSize": tooltips.PANEL_TILE_SIZE, "tileSizeList": tooltips.PANEL_TILE_SIZE_LIST,
                      "search": tooltips.PANEL_SEARCH, "sidebar": tooltips.PANEL_CATEGORIES,
                      "info": tooltips.PANEL_INFO, "hidePreview": amazetheme.INFO_HIDE_PREVIEW,
@@ -307,6 +323,8 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         pane.info.changed.connect(self._show_info)
         pane.info.another.connect(self.infoAnother)
         pane.info.picture_changed.connect(self._show_info_picture)
+        pane.image_view.changed.connect(self._show_image_view)
+        pane.image_view.picture_changed.connect(self._show_image_picture)
         pane.comments.changed.connect(self._show_comments)
         pane.comments.cursor_moved.connect(self.commentCursorMoved)
         self._use_comment_document()
@@ -402,6 +420,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.takesComments = bool(getattr(context, "takes_comments", True))
         self.takesInfo = bool(getattr(context, "takes_info", True))
         self.refreshOffered = bool(getattr(context, "offers_refresh", False))
+        self.imageViewOffered = bool(getattr(context, "offers_image_view", False))
         self.searchHint = getattr(context, "search_hint", "")
         self._show_filter()
 
@@ -445,11 +464,21 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         if rows != self.infoRows.rows:
             self.infoRows.fill(rows)
 
-    def _show_info_picture(self) -> None:
-        """The engine's picture under a url of its own, so the QML reads it again."""
+    def _picture_url(self, provider: str, part) -> str:
+        """A url of its own for the picture `part` holds, so the QML reads it again; "" for none."""
         self._pictures += 1
-        shown = self.pane.info.picture() is not None
-        self.infoPicture = "image://%s/%d" % (INFO_PICTURE, self._pictures) if shown else ""
+        return "image://%s/%d" % (provider, self._pictures) if part.picture() is not None else ""
+
+    def _show_info_picture(self) -> None:
+        self.infoPicture = self._picture_url(INFO_PICTURE, self.pane.info)
+
+    def _show_image_picture(self) -> None:
+        self.imagePicture = self._picture_url(IMAGE_PICTURE, self.pane.image_view)
+
+    def _show_image_view(self) -> None:
+        """Whether the strip's image button can maximize an image, and whether one is maximized."""
+        view = self.pane.image_view
+        self.imageViewReady, self.imageViewOpen = view.offered(), view.is_open()
 
     def _open_side_panes(self) -> None:
         """A side pane follows the selection only while it is shown and the view is on screen."""
@@ -587,6 +616,13 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         setting = next((setting for key, _label, _key, setting in hotkeys.PANES if key == name), None)
         if setting is not None:
             self._key_side_pane(setting)
+        elif name == hotkeys.HOME_IMAGE:
+            self.imageHomed.emit()    # heard only by an open image view
+        elif self.imageViewOpen:    # the grid is covered: Left and Right choose another image file
+            step = 0 if extend else hotkeys.IMAGE_STEPS.get(name, 0)
+            row = self.pane.image_view.row_after(step) if step else -1
+            if row >= 0:
+                self.keyTile(row, 0)
         elif name == hotkeys.SELECT_ALL:
             self.selectAllTiles()
         else:
@@ -890,6 +926,12 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         section.refresh_shown()
 
     @QtCore.Slot()
+    def toggleImageView(self) -> None:
+        """The strip's image button: the selected image file over the grid, or the grid again."""
+        debug.event("section", "image button pressed", maximized=self.imageViewOpen)
+        self.pane.image_view.toggle()
+
+    @QtCore.Slot()
     def pressEmptyButton(self) -> None:
         if self._empty_handler:
             getattr(self, self._empty_handler)()
@@ -1055,7 +1097,8 @@ class PaneView(qmlviews.BaseQmlWidget):
 
     def setupEngine(self) -> None:
         self.engine().addImageProvider(grid_engine.PAINTED, TilePictures(self.sharedState()))
-        self.engine().addImageProvider(INFO_PICTURE, InfoPictures(self.sharedState()))
+        self.engine().addImageProvider(INFO_PICTURE, PartPictures(self.sharedState(), "info"))
+        self.engine().addImageProvider(IMAGE_PICTURE, PartPictures(self.sharedState(), "image_view"))
 
     def event(self, event) -> bool:
         """Qt's shortcut override: the pane claims the keys it acts on, or Houdini's hotkey takes them."""

@@ -30,6 +30,11 @@ ScrollArea {
     function toTop() {    // the first row in view
         view.positionViewAtBeginning()
     }
+    function reveal() {    // the current tile in view and the keys here, as after a move by key
+        if (keys.current >= 0)
+            view.positionViewAtIndex(keys.current, GridView.Contain)
+        view.forceActiveFocus()
+    }
 
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     background: Rectangle {

@@ -127,6 +127,10 @@ PANEL_PREFERENCES = 'Open preferences.'
 
 PANEL_REFRESH = 'Refresh this folder.'   # ▸ the section tab strip, File only
 
+PANEL_IMAGE_MAXIMIZE = 'Maximize the selected image.'   # ▸ the section tab strip, File only
+
+PANEL_IMAGE_MINIMIZE = 'Minimize the image.'   # ▸ the same button while an image is maximized
+
 PANEL_CATEGORIES = 'Show the category sidebar.'
 
 PANEL_VIEW_MODE = 'Show tiles as a grid or a list.'

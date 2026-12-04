@@ -500,5 +500,65 @@ class TheRefreshButtonTest(_Folders):
                          "(offered on Material then File, the late file listed, sidebar reads, Cancel left of it)")
 
 
+@unittest.skipUnless(hou, "Houdini is not loaded")
+class TheImageViewTest(_Folders):
+
+    def test_fi35_the_strips_image_button_shows_the_selected_image_file_over_the_grid(self):
+        from PySide6 import QtGui, QtQuick, QtTest
+        for name, width in (("one.png", 600), ("two.png", 500)):    # plain.txt sorts between them
+            image = QtGui.QImage(width, 300, QtGui.QImage.Format.Format_RGB32)
+            image.fill(QtGui.QColor("red"))
+            self.assertTrue(image.save(self.at("c", name)))
+        test_support.put(self.root, "c/plain.txt", "text")
+        panel = test_support.fixture_qml_pane(self)
+        pane, state, root = panel.pane, panel.state, panel.view.rootObject()
+        button = next(item for item in root.findChildren(QtQuick.QQuickItem)
+                      if item.property("node") == "btn_image_view")
+        offered = [button.property("visible")]    # Material, the section a pane opens on
+        self.assertTrue(pane.file_folders_model.add_folder(self.key(self.c)))
+        pane.choose_tab("file")
+        pane.sections["file"].select_sidebar_key(self.key(self.c))
+        files = test_support.listed(pane.file_files_model)
+        offered.append(button.property("visible"))
+
+        def row(name):
+            return state.gridModel.mapFromSource(files.index(test_support.file_row(files, self.at("c", name)), 0)).row()
+
+        def press():
+            at = button.mapToScene(QtCore.QPointF(button.width() / 2, button.height() / 2)).toPoint()
+            QtTest.QTest.mouseClick(panel.view, QtCore.Qt.MouseButton.LeftButton,
+                                    QtCore.Qt.KeyboardModifier.NoModifier, at)
+
+        def shown():    # the width of the picture the view holds once the file is read, 0 for none
+            test_support.pump_until(lambda: state.imagePicture != "" or not state.imageViewOpen)
+            picture = pane.image_view.picture()
+            return picture.width() if picture is not None else 0
+
+        ready = [button.property("enabled")]
+        state.clickTile(row("plain.txt"), 0)
+        ready.append(button.property("enabled"))
+        state.clickTile(row("one.png"), 0)
+        ready.append(button.property("enabled"))
+        press()
+        widths = [shown()]
+        view = root.findChild(QtQuick.QQuickItem, "imageView")
+        fitted = [view.property("whole")]
+        QtCore.QMetaObject.invokeMethod(view, "zoomAt", QtCore.Q_ARG("QVariant", 10), QtCore.Q_ARG("QVariant", 10),
+                                        QtCore.Q_ARG("QVariant", 3.0))
+        fitted.append(view.property("whole"))
+        state.run_key("home_image", False)
+        fitted.append(view.property("whole"))
+        for name in ("right", "right", "left", "up"):    # no image after two.png; Up is no step
+            state.run_key(name, False)
+            widths.append(shown())
+        press()
+        self.assertEqual(([False, True], [False, False, True], [600, 500, 500, 600, 600], [True, False, True],
+                          (False, "", None)),
+                         (offered, ready, widths, fitted,
+                          (state.imageViewOpen, state.imagePicture, pane.image_view.picture())),
+                         "(offered on Material then File; ready for nothing, a text file, a picture; the file "
+                         "shown after the press and each key; whole at first, zoomed, homed; all gone when closed)")
+
+
 if __name__ == "__main__":
     unittest.main()

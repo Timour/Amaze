@@ -9,7 +9,8 @@ from PySide6 import QtCore
 
 from amaze import messages
 from amaze.actions import files as files_actions
-from amaze.core import debug, file_library, file_moves, grid_columns, locations, notes, scene_captures, section_list, sidebar_model
+from amaze.core import (debug, file_info, file_library, file_moves, grid_columns, image_preview, locations,
+                        notes, scene_captures, section_list, sidebar_model)
 from amaze.helpers import wording
 from amaze.pane import file_imports, files as pane_files
 from amaze.sections import base
@@ -246,6 +247,12 @@ class FolderSection(base.Section):
     def menu_save_scene(self, indexes, current, payload=None) -> None:
         """Save As of the open scene into the folder shown; the file becomes the open scene."""
         self._ask_new_name("Save Scene", files_actions.save_scene_as)
+
+    offers_image_view = True    # an image file's picture in the grid's area
+
+    def image_path(self, index) -> str:
+        """The row's file when the Info pane shows a picture of it, by its ending alone; else ""."""
+        return image_preview.path_in(file_info.request_for_file(self._path_of(index)))
 
     offers_refresh = True    # another program can save into the folder shown
 

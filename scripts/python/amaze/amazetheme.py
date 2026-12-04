@@ -930,12 +930,20 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
         ),
     },
 }
-DIALOG_LAYOUT["QML S04"] = {    # the File section's strip: S01's nodes, and the Refresh button at its right end
+DIALOG_LAYOUT["QML S04"] = {    # the File section's strip: S01's nodes, the image button and Refresh at its right end
     "frame": DIALOG_LAYOUT["S01"]["frame"],
     "nodes": DIALOG_LAYOUT["S01"]["nodes"] + (
+        ("button ▸ btn_image_view", 788, 3, 24, 24, None),
+        ("icon ▸ btn_image_view ▸ icon_maximize.svg", 794, 9, 12, 12, None),
         ("button ▸ btn_refresh", 814, 3, 24, 24, None),
         ("icon ▸ btn_refresh ▸ icon_refresh.svg", 819, 9, 14, 12, None),
     ),
+}
+DIALOG_LAYOUT["QML S04B"] = {    # S04 while an image is maximized: the image button checked, with its other art
+    "frame": DIALOG_LAYOUT["QML S04"]["frame"],
+    "nodes": tuple(("icon ▸ btn_image_view ▸ icon_minimize.svg",) + node[1:]
+                   if node[0].startswith("icon ▸ btn_image_view") else node
+                   for node in DIALOG_LAYOUT["QML S04"]["nodes"]),
 }
 
 SAVE_WIDTH = DIALOG_LAYOUT["D09"]["frame"][0]    # D09 and D13 alike, whatever their labels
@@ -1192,12 +1200,12 @@ def drawn_button_icons(frame_key: str) -> dict:
                         for owner, n in icons.items() if owner in buttons}}
 
 
-def drawn_strip_button(frame_key: str = "QML S04") -> dict:
-    """The strip's right-end button off its frame, in `drawn_toolbar`'s form."""
-    (owner, button), = drawn_by_owner(frame_key, "button").items()
-    return dict(drawn_button_icons(frame_key), node=owner, button=button[3], top=button[2],
-                right=DIALOG_LAYOUT[frame_key]["frame"][0] - (button[1] + button[3]),
-                art=drawn_name(drawn_by_owner(frame_key, "icon")[owner])[2])
+def drawn_strip_buttons(frame_key: str = "QML S04") -> dict:
+    """The strip's right-end buttons off their frame, by owner, each in `drawn_toolbar`'s form."""
+    width, icons = DIALOG_LAYOUT[frame_key]["frame"][0], drawn_by_owner(frame_key, "icon")
+    return {owner: dict(drawn_button_icons(frame_key), node=owner, button=button[3], top=button[2],
+                        right=width - (button[1] + button[3]), art=drawn_name(icons[owner])[2])
+            for owner, button in drawn_by_owner(frame_key, "button").items()}
 
 
 def drawn_toolbar(frame_key: str = "B01") -> dict:

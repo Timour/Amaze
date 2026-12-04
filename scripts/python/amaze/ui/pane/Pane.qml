@@ -115,9 +115,23 @@ PaneRoot {
                 visible: SharedState.refreshOffered && x >= tabs.x + tabs.implicitWidth + 8
                 onClicked: SharedState.refreshSection()
             }
+            ToolbarButton {    // S04's image button left of Refresh; S04B's checked chip and art while maximized
+                id: maximize
+                drawn: SharedState.strip.image
+                node: drawn.node
+                art: SharedState.imageViewOpen ? drawn.art_on : drawn.art
+                tip: SharedState.imageViewOpen ? SharedState.tips.minimizeImage : SharedState.tips.maximizeImage
+                checked: SharedState.imageViewOpen
+                enabled: SharedState.imageViewReady || SharedState.imageViewOpen
+                anchors.right: parent.right
+                anchors.rightMargin: drawn.right
+                y: drawn.top
+                visible: SharedState.imageViewOffered && x >= tabs.x + tabs.implicitWidth + 8
+                onClicked: SharedState.toggleImageView()
+            }
             Button {
-                anchors.right: refresh.visible ? refresh.left : parent.right
-                anchors.rightMargin: 8    // as S03 draws it, from the strip's end or from Refresh
+                anchors.right: maximize.visible ? maximize.left : refresh.visible ? refresh.left : parent.right
+                anchors.rightMargin: 8    // as S03 draws it, from the strip's end or from its leftmost button
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: -line.height / 2
                 visible: SharedState.progressShown && x >= tabs.x + tabs.implicitWidth + 8    // never over a tab
@@ -166,7 +180,7 @@ PaneRoot {
                     }
                 }
             }
-            Item {    // the grid's area: the grid or the list of the same rows and selection, never both
+            Item {    // the grid's area: the grid, the list of the same rows, or one maximized image over them
                 SplitView.fillWidth: true
 
                 Connections {    // a hotkey's move, and a pick that starts at the top, go to the one shown
@@ -177,12 +191,19 @@ PaneRoot {
                     function onGridToTop() {
                         (grid.active ? grid : list).item?.toTop()
                     }
+                    function onImageHomed() {
+                        image.item?.home()
+                    }
+                    function onImageViewOpenChanged() {    // minimized: the image last shown is in view
+                        if (!SharedState.imageViewOpen)
+                            (grid.active ? grid : list).item?.reveal()
+                    }
                 }
                 Loader {    // made only in grid mode, so a hidden grid holds no picture
                     id: grid
                     anchors.fill: parent
                     active: SharedState.viewMode !== "list"
-                    visible: SharedState.emptyHeadline === ""    // an empty category is an empty grid
+                    visible: SharedState.emptyHeadline === "" && !SharedState.imageViewOpen    // an empty category is an empty grid
                     sourceComponent: TileGrid {
                         model: SharedState.gridModel
                         selectionModel: SharedState.gridSelection
@@ -201,7 +222,7 @@ PaneRoot {
                     id: list
                     anchors.fill: parent
                     active: SharedState.viewMode === "list"
-                    visible: SharedState.emptyHeadline === ""    // an empty category is an empty list
+                    visible: SharedState.emptyHeadline === "" && !SharedState.imageViewOpen    // an empty category is an empty list
                     sourceComponent: RowsTable {
                         model: SharedState.gridModel    // first: a selection set before it is cleared by Qt
                         selectionModel: SharedState.gridSelection
@@ -220,6 +241,16 @@ PaneRoot {
                 EmptyState {
                     anchors.centerIn: parent
                     width: parent.width - 48    // the empty page keeps 24 px each side
+                }
+                Loader {    // made only while an image is maximized, so a closed view holds no picture
+                    id: image
+                    anchors.fill: parent
+                    active: SharedState.imageViewOpen
+                    sourceComponent: ImageView {
+                        source: SharedState.imagePicture
+                        ground: SharedState.tile.back    // the grid's own ground
+                        Component.onCompleted: forceActiveFocus()    // Amaze's hotkeys act on the image
+                    }
                 }
             }
             Item {    // right of the grid, at its kept width: the Info or the Comments pane, one at a time
