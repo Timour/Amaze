@@ -9,7 +9,6 @@ import amaze
 from amaze import amazetheme
 from amaze import messages
 from amaze.core import debug, library, library_files, category, material
-from amaze.core import thumbnails
 
 LANGUAGES = ("VEX", "OpenCL", "Python", "Code")
 _STARTER_DEF = "res/def/starter_snippets.json"  # shipped example snippets, seeded once per library
@@ -139,9 +138,7 @@ class CodeLibrary(library.AssetLibrary):
         return self._store_text(asset, code)
 
     def _store_text(self, asset, code: str) -> bool:
-        key_before = self._preview_key(asset)    # the OLD content's key: read after the change, it would not match
         asset.code = code
-        thumbnails.engine.discard(key_before)
         self.rebuild_thumbs()
         return self._saved_rows_changed([asset])
 

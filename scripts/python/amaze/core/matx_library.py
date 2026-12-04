@@ -13,7 +13,7 @@ import hashlib
 
 from PySide6 import QtCore, QtGui
 
-from amaze.core import category, debug, matx_sources, renderers, sidebar_model, thumbnails, workers
+from amaze.core import category, debug, matx_sources, renderers, sidebar_model, workers
 from amaze.core import grid_engine, library, section_list
 
 ONLINE_FACE = "face_online"    # T12: an online material with no picture
@@ -184,7 +184,6 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         self._pending = []           # records awaiting the next dispatch
         self._pending_scheduled = False
         self._preview_workers = []   # bounded download pool
-        thumbnails.signals.ready.connect(self._on_preview_ready)    # the module's `signals` object, not the engine a reload replaces
 
     @property
     def sources(self):
@@ -471,8 +470,8 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
     def _fetched(self, key, fetch, path: str, hosted: bool = False,
                  face: str = ONLINE_FACE) -> grid_engine.Picture:
         """The picture file at `path`, fetched the first time it is asked for; `face` once it failed."""
-        if os.path.exists(path) and not thumbnails.engine.is_missing(key):    # one that does not read
-            return grid_engine.Picture(((path, key, False),))    # goes to the worker, which removes it
+        if os.path.exists(path):
+            return grid_engine.Picture(((path, key, False),))
         if key in self._failed:
             return grid_engine.Picture(art=face)
         if key not in self._requested:    # a fetch that failed keeps its marker until the next reload
@@ -510,17 +509,6 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         row = self._key_rows.get(key)
         if row is not None and 0 <= row < len(self._records):
             self.row_changed(row, [QtCore.Qt.ItemDataRole.DecorationRole])
-
-    def _on_preview_ready(self, key):
-        try:
-            if not (isinstance(key, tuple) and key and key[0] == "matx"):
-                return
-        except Exception:
-            return
-        row = self._key_rows.get(key)
-        if row is None or not 0 <= row < len(self._records):
-            return
-        self.row_changed(row, [QtCore.Qt.ItemDataRole.DecorationRole])
 
     def rowCount(self, parent=None):
         return len(self._records)

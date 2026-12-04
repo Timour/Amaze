@@ -125,8 +125,7 @@ def render_geo_misses(model, misses: list) -> None:
                         image = QtGui.QImage(tmp_path)
                         if not image.isNull():
                             cache.put(full, image)
-                            thumbnails.engine.deposit(
-                                ("geo", full, cache.cache_dir), image)
+                            thumbnails.engine.picture_made(("geo", full, cache.cache_dir))
                             pictured = True
                 finally:  # deleted before the next item, so no later render reads it
                     try:

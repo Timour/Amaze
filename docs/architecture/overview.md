@@ -316,19 +316,21 @@ section below).
 
 ### 4a. The **Thumbnail Engine**
 
-One byte-budgeted image cache + loader for *every* section. Keyed by
-asset identity, never by row, so reloads/reorders can't show an image
-on the wrong tile.
+Makes a file's picture in the background and tells every model when a
+picture changed. It keeps no picture in memory: a tile's picture is a
+file or a painted image that the QML view loads itself. Keyed by asset
+identity, never by row, so a reload or reorder can't show a picture on
+the wrong tile.
 
 - **File:** `core/thumbnails.py` · **Singleton:** `thumbnails.engine`
-- **API:** `request_file(key, path)` · `deposit(key, image)` ·
-  `peek(key)` · `discard(key)` · `is_missing(key)` · `clear()`
-- **Providers** (how an image is produced): **FILE** (materials/cop —
-  load a PNG), **CONVERT** (one call to the **Conversion Engine** per
+- **API:** `request_convert(key, path, size, dest)` · `picture_made(key)` ·
+  `discard(key)` · `generation(key)` · `is_pending(key)` · `is_missing(key)`
+- **Where a picture comes from:** **FILE** (materials/cop — a PNG the
+  view reads), **CONVERT** (one call to the **Conversion Engine** per
   image, off the UI thread), **RENDER** (geometry — Houdini flipbook),
-  **PAINT** (colors/code — drawn in memory).
-- **RAM budget:** 256 MB; evicted images reload from disk on demand. It
-  has no Preferences row.
+  **PAINT** (colors/code — drawn when the view asks).
+- **A replaced picture:** `discard(key)` counts one more replacement. The
+  count is part of the picture's url, so the view loads it again.
 - **Storage rule (no exceptions):** a LIBRARY-OWNED asset's thumbnail is part
   of the library — `<id>.png` in the asset's own folder, copied with it to other
   machines (Material, Node; an online import's preview becomes its
@@ -1148,7 +1150,7 @@ ui/pane/*.qml             the pane's QML: Pane, Toolbar, SectionTabs,
 ui/shared/*.qml           the parts every view shares: TileGrid, Tile,
                           RowsTable, SidebarTree, AmazeMenu, SidePane,
                           DialogRoot and the rest
-core/thumbnails.py        THUMBNAIL ENGINE (cache, budget, loaders)
+core/thumbnails.py        THUMBNAIL ENGINE (conversions, picture changes)
 core/conversion.py        CONVERSION ENGINE (file -> QImage, verified)
 core/guard.py             DATABASE ENGINE: the only module that reads and writes a library's files
 core/documents.py         each database as keyed sections, the merge

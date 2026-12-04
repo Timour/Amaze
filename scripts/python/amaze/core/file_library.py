@@ -472,7 +472,7 @@ class FileFiles(grid_engine.GridEngine,
         return bool(self._progress_keys)
 
     def _on_thumb_key_ready(self, key) -> None:
-        """The engine loaded a key: repaint every row with that key."""
+        """The engine made a key's picture, or could not: repaint every row with that key."""
         rows = self._key_rows.get(key) or ()
         if not rows:
             return
@@ -495,7 +495,7 @@ class FileFiles(grid_engine.GridEngine,
         self._progress_keys.discard(key)
         failed_path = self._pending_writes.pop(key, None)  # no image is a failure, remembered so the next visit skips it
         if (failed_path is not None and self._image_cache is not None
-                and thumbnails.engine.peek(key) is None):
+                and thumbnails.engine.is_missing(key)):
             self._image_cache.remember_failure(    # a converter that did not finish: this session only
                 failed_path, lasting=not thumbnails.engine.unfinished(key))
         self._progress_done += 1
@@ -544,11 +544,10 @@ class FileFiles(grid_engine.GridEngine,
         self._colour_cache = {}
 
     def clear_cache(self) -> None:
-        """Wipe the image and geometry thumbnail caches on disk and in memory; hip captures stay."""
+        """Wipe the image and geometry thumbnail caches on disk; hip captures stay."""
         self._get_image_cache().clear()
         self._geo_cache = None  # the object too: clear() deletes the geo prefix on disk
         self._geo_cache_key = None
-        thumbnails.engine.clear()
 
     def capture_path(self, row: int) -> str:
         """Where this row's capture is stored in the library; `""` for a row that does not exist."""
@@ -699,9 +698,6 @@ class FileFiles(grid_engine.GridEngine,
         if face != "image":
             return grid_engine.Picture(art=self.tile_face_art(row))
         capture = self.capture_path(row)
-        rows = self._key_rows.setdefault(("capture", capture), [])    # repainted once its capture is read
-        if row not in rows:
-            rows.append(row)
         files = ((capture, ("capture", capture), True),) if capture else ()    # a capture fills the tile
         if row >= len(self._row_specs):    # a row listed before its kind is read
             return grid_engine.Picture(files)

@@ -23,6 +23,7 @@ except ImportError:    # without Houdini: the engine modules import it; no test 
     hou = sys.modules["hou"] = types.ModuleType("hou")
     HOUDINI = False
 
+import amaze  # noqa: E402
 from amaze import messages  # noqa: E402
 from amaze.core import guard, library_files, scene_captures, thumbnails, tile_icons  # noqa: E402
 from amaze.core import texture_library, workers  # noqa: E402
@@ -365,7 +366,7 @@ class PicturesTest(_Library):
             cancelled=ctx.cancelled)),)
         with mock.patch.object(conversion, "_FORMAT_ADAPTERS", slow):
             before = thumbnails.engine
-            before.request_convert(("reload", source), source, 64)
+            before.request_convert(("reload", source), source, 64, os.path.join(self.dir, "plate.png"))
             test_support.pump_until(lambda: any(t.isRunning() for t in before._threads))
             loaders = list(before._threads)
             self.assertTrue(loaders, "premise: no loader was running")
@@ -658,22 +659,15 @@ class PicturesTest(_Library):
         self.assertGreater(thumbnails.engine.generation(shown), before, "the old picture stays")
         engine = thumbnails.ThumbnailEngine()
         self.addCleanup(engine.shutdown)
-        key, delivered = ("library", "A1"), []
-        engine.request_file(key, self.picture)
-        old = thumbnails._FileLoader(list(engine._file_queue))
-        engine._file_queue = []
-        old.loaded.connect(lambda *delivery: delivered.append(delivery))
-        test_support.put(self.dir, "materials/Brick__A1/A1.png", FLAT)
-        old.run()    # read the old picture; its delivery waits
-        test_support.put(self.dir, "materials/Brick__A1/A1.png", NEW)
-        engine.discard(key)    # a new picture was written
-        engine.request_file(key, self.picture)
-        fresh = thumbnails._FileLoader(list(engine._file_queue))
-        engine._file_queue = []
-        fresh.loaded.connect(engine._on_loaded)
-        fresh.run()
-        engine._on_loaded(*delivered[0])    # the old one arrives last
-        self.assertEqual(QtGui.QImage.fromData(NEW), engine.peek(key), "a late picture won")
+        key, cached = ("tex", "A1"), os.path.join(self.dir, "cache", "A1.png")
+        with mock.patch.object(engine, "_dispatch_converts"):    # the pictures are handed in below
+            engine.request_convert(key, self.picture, 64, cached)
+            late = (key, engine.generation(key), (test_support.put(self.dir, "cache/old", FLAT), cached))
+            engine.discard(key)    # a new picture was asked for
+            engine.request_convert(key, self.picture, 64, cached)
+            engine._on_made(key, engine.generation(key), (test_support.put(self.dir, "cache/new", NEW), cached))
+            engine._on_made(*late)    # the old one arrives last
+        self.assertEqual(NEW, self.shown(cached), "a late picture won")
         from amaze.core import file_library
         pictures = test_support.scratch_dir("amaze_shown_")
         self.addCleanup(shutil.rmtree, pictures, True)
@@ -724,36 +718,17 @@ class PicturesTest(_Library):
                 mock.patch.object(os, "lstat", counted(os.lstat)), \
                 mock.patch.object(os, "listdir", counted(os.listdir)), \
                 mock.patch.object(os, "scandir", counted(os.scandir)):
-            pictures = [model.tile_picture(row) for row in range(model.rowCount())]
-            for path, key, _fills in (one for picture in pictures for one in picture.files):
-                self.assertIsNone(thumbnails.engine.request_file(key, path), "read while painting")
+            for row in range(model.rowCount()):
+                model.tile_picture(row)
         self.assertEqual([], touched, "painting the tiles touched the disk")
         row = next(n for n, asset in enumerate(model.assets) if asset.name == "Bricks")
         model.set_tile_name(row, "Renamed Brick")    # its folder follows, in the save
         folder = os.path.dirname(model.tile_picture(row).files[0][0])
         self.assertTrue(os.path.basename(folder).startswith("Renamed Brick__"), folder)
         self.assertTrue(os.path.isdir(folder), "the tile names a folder that is gone")
-        engine, gate, read = thumbnails.ThumbnailEngine(), threading.Event(), thumbnails._FileLoader.run
-        self.addCleanup(engine.shutdown)
-        self.addCleanup(gate.set)
-        picture = test_support.put(self.dir, "shown.png", NEW)
-
-        def held(loader):    # every loader but the waiting picture's reads once the gate opens
-            if loader.requests()[0][0] == "waiting" or gate.wait(10):
-                read(loader)
-        with mock.patch.object(thumbnails._FileLoader, "run", held), mock.patch.object(
-                engine, "_dispatch_files", wraps=engine._dispatch_files) as dispatch:
-            for n in range(engine.FILE_LOADER_LIMIT):
-                engine.request_file(("busy", n), picture)
-                self.assertTrue(test_support.pump_until(lambda: len(engine._threads) > n, 5.0))
-            engine.request_file("waiting", picture)
-            test_support.pump_until(lambda: dispatch.call_count > engine.FILE_LOADER_LIMIT, 5.0)
-            asked = dispatch.call_count
-            self.assertFalse(test_support.pump_until(lambda: dispatch.call_count > asked, 0.2),
-                             "the waiting picture was polled for while every loader was busy")
-            gate.set()
-            self.assertTrue(test_support.pump_until(lambda: engine.peek("waiting") is not None, 5.0),
-                            "a picture that waited for a free loader never loaded")
+        with open(amaze.package_file("ui", "shared", "Tile.qml"), encoding="utf-8") as handle:
+            self.assertRegex(handle.read(), r'Image \{[^}]*asynchronous: true[^}]*startsWith\("file:"\)',
+                             "the tile reads its picture file on the main thread")
 
     def test_tp29_a_file_preview_is_kept_in_the_users_cache(self):
         cache = texture_library.ThumbnailCache(size=64)

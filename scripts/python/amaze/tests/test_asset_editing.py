@@ -301,7 +301,7 @@ class AssetEditingTest(_Edits):
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_ed38_in_customize_image_shows_the_picture_the_tile_shows(self):
-        from amaze.core import file_library, thumbnails
+        from amaze.core import file_library
         folder = test_support.scratch_dir("amaze_shown_")
         self.addCleanup(shutil.rmtree, folder, True)
         picture = QtGui.QImage(8, 8, QtGui.QImage.Format.Format_RGB32)
@@ -311,7 +311,6 @@ class AssetEditingTest(_Edits):
         files.set_folder(folder)
         test_support.listed(files)
         self.assertTrue(test_support.pump_until(lambda: not files.converting()), "never converted")
-        thumbnails.engine.clear()    # no picture in memory, as after a restart
         tile = QtGui.QImage(QtCore.QUrl(files.picture_for_view(0)["url"]).toLocalFile())
         self.assertFalse(tile.isNull(), "the tile has no picture")
         opened = []

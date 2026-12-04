@@ -1,45 +1,14 @@
-"""The thumbnail engine: keyed images in one byte-capped LRU; missing stays until `discard()`."""
+"""The thumbnail engine: converts pictures in the background and tells when a picture changed."""
 
 import functools
 import os
-from collections import OrderedDict
 
-from PySide6 import QtCore, QtGui
+from PySide6 import QtCore
 
 from amaze.core import debug, material, workers
 from amaze.helpers import hostos
 
 CACHE_PNG_QUALITY = 80    # the zlib level only - PNG is lossless, so the image is the same at any level
-
-
-class _FileLoader(QtCore.QThread):
-    """Loads image files for a batch of keys off the main thread, emitting `failed` for each failure."""
-
-    loaded = QtCore.Signal(object, QtGui.QImage, int)    # (key, image, the token it was requested with)
-    failed = QtCore.Signal(object, int)
-
-    def __init__(self, items) -> None:
-        super().__init__()
-        self._items = items  # [(key, path, token)]
-        self._canceled = False
-
-    def requests(self):
-        """(key, token) for every item - the requests this loader handles."""
-        return [(item[0], item[-1]) for item in self._items]
-
-    def cancel(self) -> None:
-        """Stop after the current file."""
-        self._canceled = True
-
-    def run(self) -> None:
-        for key, path, token in self._items:
-            if self._canceled:
-                return
-            image = QtGui.QImage(path)
-            if image.isNull():
-                self.failed.emit(key, token)
-            else:
-                self.loaded.emit(key, image, token)
 
 
 def _encoded(image, dest: str, source: str):
@@ -62,20 +31,22 @@ def _encoded(image, dest: str, source: str):
 class _ConvertLoader(QtCore.QThread):
     """The CONVERT worker: converts and encodes each cache PNG off the UI thread, never the manifest."""
 
-    loaded = QtCore.Signal(object, QtGui.QImage, int, object)    # (key, image, token, (scratch, dest) or None)
+    made = QtCore.Signal(object, int, object)    # (key, token, its PNG as (scratch, dest), None if not saved)
     attempted = QtCore.Signal(object, int)    # after EVERY item, or the progress bar stops before 100%
     failed = QtCore.Signal(object, int)
     unfinished = QtCore.Signal(object, int)    # no image, and no converter gave a verdict on the file
 
     def __init__(self, items, hfs) -> None:
         super().__init__()
-        self._items = items  # [(key, full_path, size, dest, token)]; an empty dest means no PNG
+        self._items = items  # [(key, full_path, size, dest, token)]
         self._hfs = hfs
         self._canceled = False    # the one stop flag, read by `_prune_threads` and the run loop
         self._dropped = set()    # keys no requester wants any more: skipped, or stopped if running
         self._key = None    # the key being converted now
 
-    requests = _FileLoader.requests
+    def requests(self):
+        """(key, token) for every item - the requests this loader handles."""
+        return [(item[0], item[-1]) for item in self._items]
 
     def cancel(self, keys=None) -> None:
         """Stop the whole loader, or with `keys` only the conversions of those keys."""
@@ -112,8 +83,7 @@ class _ConvertLoader(QtCore.QThread):
             if key in self._dropped:
                 continue
             if image is not None:
-                self.loaded.emit(key, image, token,
-                                 _encoded(image, dest, full_path) if dest else None)
+                self.made.emit(key, token, _encoded(image, dest, full_path))
             else:
                 if unfinished:
                     self.unfinished.emit(key, token)    # before `failed` and `attempted`, which read it
@@ -124,18 +94,13 @@ class _ConvertLoader(QtCore.QThread):
 
 class ThumbnailEngine(QtCore.QObject):
     converted = QtCore.Signal(object, str)    # (key, png): a conversion's PNG is saved at the requested path
-    ready = QtCore.Signal(object)    # a key's image loaded or failed: repaint it
+    ready = QtCore.Signal(object)    # a key's picture was made, or could not be: repaint it
     convert_attempted = QtCore.Signal(object)    # a convert item was attempted, success or failure - drives the texture progress bar
 
-    def __init__(self, budget_mb: int = 256) -> None:
+    def __init__(self) -> None:
         super().__init__()
-        self._lru = OrderedDict()  # key -> (QImage, nbytes)
-        self._bytes = 0
-        self._budget = int(budget_mb) * 1024 * 1024
-        self._states = {}  # key -> `pending` | `done` | `missing`
+        self._states = {}  # key -> `pending` while it converts, `missing` once its conversion failed
         self._generations = {}  # key -> times discarded; a result is used only under the current count
-        self._file_queue = []  # [(key, path, token)] awaiting dispatch
-        self._dispatch_scheduled = False
         self._convert_queue = []  # [(key, full_path, size, dest, token)]
         self._convert_scheduled = False
         self._convert_hfs = ""    # convert options, set by the texture model per batch
@@ -152,49 +117,6 @@ class ThumbnailEngine(QtCore.QObject):
         if self._current(key, token):
             self._unfinished.add(key)
 
-    def _evict(self) -> None:
-        while self._bytes > self._budget and len(self._lru) > 1:    # the newest entry always stays, so one oversized image cannot evict itself into a reload loop
-            _key, (_image, nbytes) = self._lru.popitem(last=False)
-            self._bytes -= nbytes
-
-    def _cache_get(self, key):
-        item = self._lru.get(key)
-        if item is None:
-            return None
-        self._lru.move_to_end(key)
-        return item[0]
-
-    def _cache_put(self, key, image) -> None:
-        try:
-            nbytes = max(int(image.sizeInBytes()), 1)
-        except AttributeError:
-            nbytes = 1
-        old = self._lru.pop(key, None)
-        if old is not None:
-            self._bytes -= old[1]
-        self._lru[key] = (image, nbytes)
-        self._bytes += nbytes
-        self._evict()
-
-    def request_file(self, key, path):
-        """The cached image, or None with a background load queued; cheap enough for data()."""
-        image = self._cache_get(key)
-        if image is not None:
-            return image
-        state = self._states.get(key)
-        if state == "pending" or state == "missing":
-            return None
-        self._states[key] = "pending"    # never requested - or loaded once and since evicted: load
-        self._file_queue.append((key, path, self._generations.get(key, 0)))
-        if not self._dispatch_scheduled:
-            self._dispatch_scheduled = True
-            QtCore.QTimer.singleShot(0, self._dispatch_files)
-        return None
-
-    def peek(self, key):
-        """The cached image or None, with no request on a miss."""
-        return self._cache_get(key)
-
     def generation(self, key) -> int:
         """How often `key`'s picture was discarded, so replaced; 0 for a key never discarded."""
         return self._generations.get(key, 0)
@@ -203,45 +125,34 @@ class ThumbnailEngine(QtCore.QObject):
         return self._states.get(key) == "pending"
 
     def is_missing(self, key) -> bool:
+        """Whether `key`'s last conversion gave no picture."""
         return self._states.get(key) == "missing"
 
     def _current(self, key, token) -> bool:
         """Whether a result requested with `token` still matches the key's pending request."""
         return self._states.get(key) == "pending" and self._generations.get(key, 0) == token
 
-    def deposit(self, key, image) -> None:
-        """Cache a finished image from the main thread, mark it done and emit `ready`."""
-        self._cache_put(key, image)
-        self._states[key] = "done"
-        QtCore.QTimer.singleShot(0, lambda k=key: self.ready.emit(k))    # deferred: safe from inside data()
+    def picture_made(self, key) -> None:
+        """A picture for `key` was made outside the engine: every model showing it repaints."""
+        self.ready.emit(key)
 
     def discard(self, key) -> None:
-        """Forget a key's image and state, so the next repaint reloads it."""
-        old = self._lru.pop(key, None)
-        if old is not None:
-            self._bytes -= old[1]
+        """Forget a key's state; its picture counts as replaced, so a view loads it again."""
         self._states.pop(key, None)
         self._unfinished.discard(key)
-        self._generations[key] = self._generations.get(key, 0) + 1    # a load already running is now stale
-
-    def clear(self) -> None:
-        self._lru.clear()
-        self._bytes = 0
-        self._states = {
-            k: s for k, s in self._states.items() if s == "pending"
-        }
+        self._generations[key] = self._generations.get(key, 0) + 1    # a conversion already running is now stale
 
     def configure_convert(self, hfs, parallel) -> None:
         self._convert_hfs = hfs
         self._convert_parallel = max(1, min(8, int(parallel)))
 
-    def request_convert(self, key, full_path, size, dest="", owner=None) -> None:
-        """Queue an image for background generation; `owner` is who may cancel it, as one of many."""
+    def request_convert(self, key, full_path, size, dest, owner=None) -> None:
+        """Queue a picture to be made at `dest`; `owner` is who may cancel it, as one of many."""
         self._owners.setdefault(key, set()).add(owner)
         if self._states.get(key) == "pending":
             return
         self._states[key] = "pending"
-        self._convert_queue.append(    # `dest`: where its PNG is saved; `converted` emits it; empty for none
+        self._convert_queue.append(
             (key, full_path, size, dest, self._generations.get(key, 0)))
         if not self._convert_scheduled:
             self._convert_scheduled = True
@@ -285,7 +196,7 @@ class ThumbnailEngine(QtCore.QObject):
         chunks = [c for c in (items[i::parallel] for i in range(parallel)) if c]
         for chunk in chunks:
             loader = _ConvertLoader(chunk, self._convert_hfs)
-            loader.loaded.connect(self._on_loaded)
+            loader.made.connect(self._on_made)
             loader.unfinished.connect(self._on_unfinished)
             loader.failed.connect(self._on_failed)
             loader.attempted.connect(self._on_convert_attempted)
@@ -298,44 +209,21 @@ class ThumbnailEngine(QtCore.QObject):
         if self._generations.get(key, 0) == token:    # an attempt for an older request is ignored
             self.convert_attempted.emit(key)
 
-    FILE_LOADER_LIMIT = 4    # concurrent _FileLoader threads at most
-
-    def _dispatch_files(self) -> None:
-        self._dispatch_scheduled = False
-        items = self._file_queue
-        self._file_queue = []
-        if not items:
-            return
-        live = sum(
-            1 for t in self._threads
-            if isinstance(t, _FileLoader) and not workers.finished(t)
-        )
-        if live >= self.FILE_LOADER_LIMIT:
-            self._file_queue = items + self._file_queue    # it waits for a free slot: a loader's end dispatches it
-            return
-        loader = _FileLoader(items)
-        loader.loaded.connect(self._on_loaded)
-        loader.failed.connect(self._on_failed)
-        loader.finished.connect(
-            functools.partial(self._prune_threads, loader))
-        self._threads.append(loader)
-        loader.start()
-
     def _on_failed(self, key, token) -> None:
-        """A key its loader could not read or convert: missing, until `discard()`."""
+        """A key its loader could not convert: missing, until `discard()`."""
         if not self._current(key, token):
             return
         self._states[key] = "missing"
         self._owners.pop(key, None)
         self.ready.emit(key)
 
-    def _on_loaded(self, key, image, token, written=None) -> None:
-        if not self._current(key, token):    # discarded while loading, or requested again since: stale
+    def _on_made(self, key, token, written) -> None:
+        """A conversion's picture: its PNG is put in place while the request it answers still stands."""
+        if not self._current(key, token):    # discarded while converting, or requested again since: stale
             if written:
                 hostos.discard_scratch(written[0])    # so a stale PNG never replaces a fresh one
             return
-        self._cache_put(key, image)
-        self._states[key] = "done"
+        del self._states[key]
         self._owners.pop(key, None)
         if written:
             self._file_png(key, *written)
@@ -355,25 +243,20 @@ class ThumbnailEngine(QtCore.QObject):
         """Stop every worker and wait for it; safe twice and when idle ▸r/model-contracts"""
         workers.stop(self._threads, "thumbnails")
         self._threads = []
-        self._lru.clear()    # the cache is cleared with the engine
-        self._bytes = 0
         self._states = {}
         self._generations = {}
         self._unfinished.clear()
         self._owners = {}
-        self._file_queue = []
         self._convert_queue = []
-        self._dispatch_scheduled = False
         self._convert_scheduled = False
 
     def _prune_threads(self, finisher=None) -> None:
-        """A loader ended: waiting work starts in its slot, its own unloaded keys are asked for again."""
+        """A loader ended: waiting work starts in its slot, and its keys it never answered are unrequested."""
         if finisher is None:
             finisher = self.sender()    # fallback for a direct call; the connect sites pass the loader explicitly
         self._threads = [t for t in self._threads    # another finished loader stays until its own signal
                          if t is not finisher and not workers.gone(t)]
-        self._dispatch_files()    # the only start of work that waited for a slot; nothing polls
-        self._dispatch_converts()
+        self._dispatch_converts()    # the only start of work that waited for a slot; nothing polls
         if finisher is None:
             return
         try:
@@ -381,18 +264,18 @@ class ThumbnailEngine(QtCore.QObject):
         except RuntimeError:
             return            # a deleted object cannot report its requests
         if getattr(finisher, "_canceled", False):
-            return    # cancelled work is unrequested, not missing - the next repaint queues it again
+            return    # cancelled work is unrequested, not missing
 
         def _forget(requests=tuple(thread_requests)):
             for key, token in requests:
-                if self._current(key, token):    # never a newer request's key, still loading elsewhere
-                    self._states.pop(key, None)    # not loaded, not failed: the next paint requests it again
+                if self._current(key, token):    # never a newer request's key, still converting elsewhere
+                    self._states.pop(key, None)    # neither made nor failed: unrequested
                     self._owners.pop(key, None)
                     try:
                         self.ready.emit(key)
                     except RuntimeError:
                         return   # the engine's C++ object was deleted by a reload between turns; nothing to repaint
-        QtCore.QTimer.singleShot(0, _forget)    # one event-loop turn later: its own queued loads are handled first ▸p/prune-ran-before-deliveries
+        QtCore.QTimer.singleShot(0, _forget)    # a turn later: its own queued results are handled first ▸p/prune-ran-before-deliveries
 
 
 _previous_engine = globals().get("engine")    # its signals are disconnected below; install() stops it

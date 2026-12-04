@@ -62,7 +62,7 @@ class AssetLibrary(grid_engine.GridEngine,
         "date": "DateRole",
         "id": "IdRole",    # list-mode columns ▸p/d03-retired
     }
-    GRID_ROWS = ("_assets", "_mat_paths", "_row_keys")
+    GRID_ROWS = ("_assets", "_mat_paths")
     TILE_FIELDS = ("name", "tags", "category")
     KEEPS_VERSIONS = False    # only Materials keep versions ▸r/version-store
     TILE_FACE = ""      # the section's generic face, `ui/<TILE_FACE>.svg` from its T frame ▸r/tile-faces
@@ -91,8 +91,6 @@ class AssetLibrary(grid_engine.GridEngine,
         self._categories_seen = self._categories_held()
         self._remember_content_state()
 
-        self._thumb_rows = {}  # maps each loaded thumbnail's key back to the row to repaint
-        thumbnails.signals.ready.connect(self._on_thumb_key_ready)  # through the relay, never the engine singleton, which a module reload replaces
         captures.signals.tiles_changed.connect(self._on_tiles_changed)    # from any panel or the shelf
         self.rebuild_thumbs()
         self.order_rows()    # in the grid's order before any view has the rows
@@ -135,7 +133,7 @@ class AssetLibrary(grid_engine.GridEngine,
         """One stored row as one record; every load path uses this."""
         return material.Material.from_dict(row)
 
-    def _tile_image_path(self, row: int, spec=None) -> str:
+    def _tile_image_path(self, row: int) -> str:
         """The file a row's tile loads: its one picture, render or capture; "" if unsafe."""
         return tile_icons.tile_read_path(
             self.preferences, str(self._assets[row].mat_id), self.DB_FILENAME)
@@ -173,21 +171,10 @@ class AssetLibrary(grid_engine.GridEngine,
         finally:  # a raising load must not leave the model stuck mid-reset
             self.endResetModel()
 
-    def flags(
-        self, index: QtCore.QModelIndex | QtCore.QPersistentModelIndex
-    ) -> QtCore.Qt.ItemFlag:
-        default = super().flags(index)
-        return default | QtCore.Qt.ItemFlag.ItemIsDragEnabled
-
     def rebuild_thumbs(self):
-        """Rebuild the row->path and key->row maps; no loading happens here."""
-        specs = [self.tile_icon(row) for row in range(self.rowCount())]    # one store read per row
+        """Every row's picture path, worked out again; nothing is read here."""
         self._folders_stamp = self._current_folders_stamp()
-        self._mat_paths = [self._tile_image_path(row, spec)
-                           for row, spec in enumerate(specs)]
-        self._row_keys = [self._thumb_key(row, spec)
-                          for row, spec in enumerate(specs)]    # row -> its key, the reverse of `_thumb_rows`
-        self.rows_reordered()
+        self._mat_paths = [self._tile_image_path(row) for row in range(self.rowCount())]
 
     def _current_folders_stamp(self) -> int:
         return material.folders_stamp(self.preferences, self.DB_FILENAME)
@@ -202,43 +189,22 @@ class AssetLibrary(grid_engine.GridEngine,
             if row >= len(self._mat_paths) or self._tile_image_path(row) != self._mat_paths[row]:
                 self.repaint_tile(row, base_changed=False)
 
-    def rows_reordered(self) -> None:
-        self._thumb_rows = {key: row for row, key in enumerate(self._row_keys)}
-
     def repaint_tile(self, row: int, base_changed: bool = True):
-        """Refresh one row's thumbnail maps and repaint it, never a whole-model rebuild."""
+        """Refresh one row's picture path and repaint it, never a whole-model rebuild."""
         if not 0 <= row < self.rowCount():
             return
-        mat_id = self._assets[row].mat_id
-        spec = self.tile_icon(row)    # one store read for both the path and the key
-        entry = self._tile_image_path(row, spec)
+        entry = self._tile_image_path(row)
         if row < len(self._mat_paths):
             self._mat_paths[row] = entry
         elif row == len(self._mat_paths):
-            self._mat_paths.append(entry)    # add_asset appends the row first, so the maps grow by one here
+            self._mat_paths.append(entry)    # add_asset appends the row first, so the list grows by one here
         else:
-            self.rebuild_thumbs()    # the maps no longer match the rows - rebuild them all
-        key = self._thumb_key(row, spec)
-        if row < len(self._row_keys):
-            stale = self._row_keys[row]
-            if self._thumb_rows.get(stale) == row:
-                del self._thumb_rows[stale]
-            self._row_keys[row] = key
-        else:
-            self._row_keys.append(key)
-        self._thumb_rows[key] = row
+            self.rebuild_thumbs()    # the list no longer matches the rows - rebuild it
         if base_changed and self.KEEPS_VERSIONS:    # a new base picture also goes to the ACTIVE version
-            versions.record_render(self.preferences, mat_id)
-        thumbnails.engine.discard(key)
+            versions.record_render(self.preferences, self._assets[row].mat_id)
+        thumbnails.engine.discard(self._thumb_key(row))
         self.row_changed(
             row, [QtCore.Qt.ItemDataRole.DecorationRole])
-
-    def _on_thumb_key_ready(self, key) -> None:
-        """The engine loaded (or failed to load) a key: repaint its row if it is in this model."""
-        row = self._thumb_rows.get(key)
-        if row is None or not 0 <= row < self.rowCount():
-            return
-        self.row_changed(row, [QtCore.Qt.ItemDataRole.DecorationRole])
 
     def category_color(self, row: int) -> str:
         """The colour set on this asset's category, "" for none."""
@@ -262,7 +228,7 @@ class AssetLibrary(grid_engine.GridEngine,
         return entry if isinstance(entry, dict) else {}
 
     def _thumb_key(self, row: int, spec=None):
-        """Shared-RAM-cache key for one row's picture; every input to the picture belongs in it."""
+        """The key one row's picture is replaced under; every input to the picture belongs in it."""
         library_key = hostos.canonical_path_key(str(self.preferences.dir or ""))
         if spec is None:
             spec = self.tile_icon(row)
