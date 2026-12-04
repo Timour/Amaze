@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.3
+
+- Customize shows the tile's own picture when **Image** is chosen. Before, a file's tile often showed the generic file icon there instead.
+
 ## 2.1.2
 
 - On Windows, the first click on a section tab after the network editor changed network switches the section. Before, it only marked the tab, and a second click was needed.
