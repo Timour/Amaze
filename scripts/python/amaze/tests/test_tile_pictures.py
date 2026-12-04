@@ -798,6 +798,7 @@ class PicturesTest(_Library):
         image = QtGui.QImage(picture)
         ground = image.pixelColor(0, 0).rgb()
         lit = [(x, y) for y in range(96) for x in range(96) if image.pixelColor(x, y).rgb() != ground]
+        self.assertTrue(lit, "the geometry picture shows nothing")
         xs, ys = [x for x, _y in lit], [y for _x, y in lit]
         middle = ((min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0)
         span = max(max(xs) - min(xs), max(ys) - min(ys)) + 1

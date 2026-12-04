@@ -44,6 +44,24 @@ def shading_token(stored: str) -> str:
     return stored if stored in _shading_menu().menuItems() else prefs.GEOMETRY_SHADING
 
 
+def _framed(corners, slope: float) -> tuple:
+    """Camera x, y, z looking down -Z that shows `corners` centred with a 10% margin."""
+    reach = slope / 1.1
+    fits = [(max(c[axis] + reach * c[2] for c in corners)
+             - min(c[axis] - reach * c[2] for c in corners)) / (2.0 * reach) for axis in (0, 1)]
+    z = max(fits + [max(c[2] for c in corners) + 0.0005])
+
+    def middle(axis):
+        """The camera's place along `axis` that centres the corners' picture, found by halving."""
+        low, high = min(c[axis] for c in corners), max(c[axis] for c in corners)
+        for _ in range(40):
+            mid = (low + high) * 0.5
+            shown = [(c[axis] - mid) / (z - c[2]) for c in corners]
+            low, high = (mid, high) if max(shown) + min(shown) > 0 else (low, mid)
+        return (low + high) * 0.5
+    return middle(0), middle(1), z
+
+
 def _imported_into(handler, mat, refused: list, library) -> list:
     """`mat` imported into the batch stage's `library` LOP: the nodes made, [] with the reason kept."""
     ok, reason, created = handler.import_asset_to_scene(mat, context_node=library, verify=False)
@@ -207,42 +225,30 @@ class ThumbNailRenderer:
                 debug.event("geo", "thumb failed", file=base,
                             reason="no cookable geometry")
                 return False
-            preview.safe_set(geo, "rx", -20.0)  # the 3/4 view rotates the geo container; the camera is only translated
-            preview.safe_set(geo, "ry", 35.0)
-            rot = hou.hmath.buildRotate(hou.Vector3(-20.0, 35.0, 0.0))  # the same rotation as the container parms above
+            preview.safe_set(geo, "rOrd", "yxz")  # turned, then tilted: vertical lines stay vertical
+            preview.safe_set(geo, "rx", 20.0)  # tilted toward the camera, so it is seen from slightly above
+            preview.safe_set(geo, "ry", 35.0)  # the 3/4 view rotates the geo container; the camera only moves
+            rot = hou.hmath.buildRotate(20.0, 35.0, 0.0, "yxz")  # the container's rotation above
 
             cam = hou.node("/obj").createNode("cam")
             preview.safe_set(cam, "resx", size)
             preview.safe_set(cam, "resy", size)
-            min_vec = bbox.minvec()  # fit is axis-aligned in world space: world x/y are the image axes
+            preview.safe_set(cam, "focal", 100.0)  # a long lens: little convergence
+            min_vec = bbox.minvec()  # world x/y are the image axes
             max_vec = bbox.maxvec()
-            world_min = None
-            world_max = None
-            for cx in (min_vec[0], max_vec[0]):
-                for cy in (min_vec[1], max_vec[1]):
-                    for cz in (min_vec[2], max_vec[2]):
-                        corner = hou.Vector3(cx, cy, cz) * rot
-                        if world_min is None:
-                            world_min = hou.Vector3(corner)
-                            world_max = hou.Vector3(corner)
-                        else:
-                            for axis in range(3):
-                                world_min[axis] = min(world_min[axis], corner[axis])
-                                world_max[axis] = max(world_max[axis], corner[axis])
-            world_center = (world_min + world_max) * 0.5
-            half_x = (world_max[0] - world_min[0]) * 0.5
-            half_y = (world_max[1] - world_min[1]) * 0.5
-            half_z = (world_max[2] - world_min[2]) * 0.5
-            ortho_width = max(half_x, half_y, 0.0005) * 2.0 * 1.1  # the larger half-extent, floored, doubled, plus a 10% margin
-            distance = half_z * 2.0 + ortho_width
+            corners = [hou.Vector3(x, y, z) * rot  # the turned box's corners in world space
+                       for x in (min_vec[0], max_vec[0])
+                       for y in (min_vec[1], max_vec[1])
+                       for z in (min_vec[2], max_vec[2])]
+            slope = cam.evalParm("aperture") * 0.5 / cam.evalParm("focal")  # half view width per unit away
+            x, y, z = _framed(corners, slope)
+            distance = z - min(c[2] for c in corners)    # to the farthest corner
 
-            preview.safe_set(cam, "tx", world_center[0])
-            preview.safe_set(cam, "ty", world_center[1])
-            preview.safe_set(cam, "tz", world_center[2] + distance)  # straight in front of the geometry on +Z, translation only
-            preview.safe_set(cam, "projection", "ortho")  # ortho, so framing is one number, orthowidth, under every renderer
-            preview.safe_set(cam, "orthowidth", ortho_width)
+            preview.safe_set(cam, "tx", x)
+            preview.safe_set(cam, "ty", y)
+            preview.safe_set(cam, "tz", z)  # in front of the geometry on +Z, translation only
             preview.safe_set(cam, "near", max(distance * 0.001, 0.00001))  # near/far scale off the fitted distance; Vulkan honours clip planes strictly
-            preview.safe_set(cam, "far", distance + half_z * 4.0 + ortho_width)
+            preview.safe_set(cam, "far", distance * 2.0)
             light = hou.node("/obj").createNode("envlight")
 
             rop = None
