@@ -21,6 +21,11 @@ GEO_EXTENSIONS = (
     ".igs",
     ".ply",
     ".stl",
+    ".vdb",
+    ".off",
+    ".pdb",
+    ".poly",
+    ".bpoly",
 )
 
 

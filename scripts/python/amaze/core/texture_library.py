@@ -27,6 +27,19 @@ IMAGE_EXTENSIONS = (
     ".psd",  # Photoshop; iconvert reads it
     ".gif",
     ".tx",  # tiled textures; iconvert reads them
+    ".psb",  # large Photoshop documents
+    ".sgi",
+    ".rgb",
+    ".cin",
+    ".kdk",
+    ".rla",
+    ".rlb",
+    ".tif3",
+    ".tif16",
+    ".pic.gz",
+    ".vst",
+    ".dds",
+    ".pgm",
 )
 
 

@@ -66,6 +66,12 @@ def _stat_once(known: dict):
 GEO_FAILURE_TAG = "png-scratch"  # untagged failures came from a scratch Qt could not read; retried once
 IMAGE_FAILURE_TAG = "refused"  # untagged failures include converters that only timed out; retried once
 RAT_EXTENSION = ".rat"  # Houdini's own texture format: a generic face unless Render RAT Files is on
+FACE_ART = {    # an ending's own generic file icon; any other file takes the plain file's
+    RAT_EXTENSION: "face_rat", ".vdb": "face_vdb", ".pdb": "face_pdb", ".bgeo.sc": "face_sc",
+    ".off": "face_mesh", ".poly": "face_mesh", ".bpoly": "face_mesh",
+    **dict.fromkeys((".psb", ".sgi", ".rgb", ".cin", ".kdk", ".rla", ".rlb", ".tif3", ".tif16",
+                     ".pic.gz", ".vst", ".dds", ".pgm"), "face_image"),
+}
 
 
 def _is_rat(name: str) -> bool:
@@ -665,10 +671,10 @@ class FileFiles(grid_engine.GridEngine,
         return self._kinds[row] if 0 <= row < len(self._kinds) else ""
 
     def tile_face_art(self, row: int) -> str:
-        """A scene's generic face is T08's Houdini icon, a `.rat` file's the rat, any other the file."""
+        """The generic file icon: a scene's Houdini icon, an ending's own drawing, else the plain file."""
         if self._kind(row) == locations.KIND_HIP:
             return "icon_hip"
-        return "face_rat" if _is_rat(self._files[row][1]) else "face_file"
+        return FACE_ART.get(hostos.matched_extension(self._files[row][1], FACE_ART), "face_file")
 
     def _renders(self, name: str) -> bool:
         """Whether an image file named `name` gets a thumbnail: every one but a `.rat` switched off."""
@@ -704,15 +710,15 @@ class FileFiles(grid_engine.GridEngine,
         key, source, payload = self._row_specs[row]
         if source == "file":
             return grid_engine.Picture(files + ((payload, key, False),))
-        if source in ("convert", "render"):    # made in the background: nothing until its file is
+        if source in ("convert", "render"):    # made in the background
             cache = self._image_cache if source == "convert" else self.geo_cache()
             pending = thumbnails.engine.is_pending(key)
             made = None if cache is None or pending else cache.valid_path(payload)
             if made:
                 return grid_engine.Picture(files + ((made, key, False),))
-            if source == "convert" and not pending:    # no converter read it, or it was stopped
-                return grid_engine.Picture(files, art=self.tile_face_art(row))
-            return grid_engine.Picture(files)
+            if pending:    # a conversion under way: nothing until its file is
+                return grid_engine.Picture(files)
+            return grid_engine.Picture(files, art=self.tile_face_art(row))    # nothing is being made
         if source == "os-icon" and self.preferences.system_file_icons:    # one per type, as Qt gives it
             side = int(getattr(self.preferences, "rendersize", 512) or 512)
             paint = functools.partial(self.os_icon, payload, side) if self.os_icon is not None else None

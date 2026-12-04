@@ -14,6 +14,7 @@ from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
+import amaze  # noqa: E402
 from amaze import messages  # noqa: E402
 from amaze.core import category, file_library, folders, locations, notes, users  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
@@ -33,6 +34,9 @@ except ImportError:
     hou = None
 
 CUBE = os.path.join(test_support.FILES_FIXTURE_DIR, "cube.bgeo")
+GEOMETRY_ADDED = (".vdb", ".off", ".pdb", ".poly", ".bpoly")    # FI-32's endings
+PICTURES_ADDED = (".psb", ".sgi", ".rgb", ".cin", ".kdk", ".rla", ".rlb", ".tif3", ".tif16", ".pic.gz",
+                  ".vst", ".dds", ".pgm")
 
 
 def _tree(root: str) -> dict:
@@ -182,6 +186,25 @@ class LocationsTest(_Folders):
                   for row in range(grid.rowCount())}
         self.assertEqual({"cube.bgeo": locations.KIND_GEO, "notes.txt": locations.KIND_OTHER,
                           "shot.hip": locations.KIND_HIP, "top.png": locations.KIND_IMAGE}, listed)
+
+    def test_fi32_more_formats_houdini_reads_are_geometry_and_image_files(self):
+        kinds = [file_library.kind_for("plate" + ending) for ending in GEOMETRY_ADDED + PICTURES_ADDED]
+        self.assertEqual([locations.KIND_GEO] * 5 + [locations.KIND_IMAGE] * 13, kinds)
+
+    def test_fi33_a_file_with_no_picture_shows_its_kinds_generic_file_icon(self):
+        icons = {"cloud.vdb": "face_vdb", "box.off": "face_mesh", "box.poly": "face_mesh",
+                 "box.bpoly": "face_mesh", "atoms.pdb": "face_pdb", "sim.bgeo.sc": "face_sc",
+                 "box.obj": "face_file"}
+        for name in icons:
+            test_support.put(self.root, "c/" + name, "geometry")
+        grid = file_library.FileFiles(self.prefs)
+        grid.set_folder(self.c)
+        test_support.listed(grid)
+        self.assertEqual(icons, {grid.index(row, 0).data(): grid.picture_for_view(row)["art"]
+                                 for row in range(grid.rowCount())})
+        self.assertEqual({"face_image"}, {file_library.FACE_ART[ending] for ending in PICTURES_ADDED})
+        for art in set(icons.values()) | {"face_image"}:
+            self.assertTrue(os.path.isfile(amaze.package_file("ui", art + ".svg")), art)
 
     def test_fi21_one_id_for_every_user_and_each_users_own_name_colour_and_place(self):
         second = prefs_mod.Prefs()
