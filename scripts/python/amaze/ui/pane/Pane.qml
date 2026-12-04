@@ -83,7 +83,7 @@ PaneRoot {
             onMenuAsked: (rows, under) => under.menu = root.openMenu(rows, under)
         }
 
-        Item {    // the strip: the tabs on its bottom row at S01's left edge, Cancel at the right
+        Item {    // the strip: the tabs on its bottom row at S01's left edge; Cancel and Refresh at the right
             Layout.fillWidth: true
             Layout.preferredHeight: SharedState.strip.height
 
@@ -103,9 +103,21 @@ PaneRoot {
                 height: 1
                 color: Theme.surfaceLowest
             }
-            Button {
+            ToolbarButton {    // S04's Refresh, in a section that offers one; never over a tab
+                id: refresh
+                drawn: SharedState.strip.refresh
+                node: drawn.node
+                art: drawn.art
+                tip: SharedState.tips.refresh
                 anchors.right: parent.right
-                anchors.rightMargin: 8    // as S03 draws it
+                anchors.rightMargin: drawn.right
+                y: drawn.top
+                visible: SharedState.refreshOffered && x >= tabs.x + tabs.implicitWidth + 8
+                onClicked: SharedState.refreshSection()
+            }
+            Button {
+                anchors.right: refresh.visible ? refresh.left : parent.right
+                anchors.rightMargin: 8    // as S03 draws it, from the strip's end or from Refresh
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: -line.height / 2
                 visible: SharedState.progressShown && x >= tabs.x + tabs.implicitWidth + 8    // never over a tab

@@ -125,6 +125,8 @@ PANEL_KIND_FILTER = 'Show one kind of tile.'
 
 PANEL_PREFERENCES = 'Open preferences.'
 
+PANEL_REFRESH = 'Refresh this folder.'   # ▸ the section tab strip, File only
+
 PANEL_CATEGORIES = 'Show the category sidebar.'
 
 PANEL_VIEW_MODE = 'Show tiles as a grid or a list.'

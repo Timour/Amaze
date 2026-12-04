@@ -930,6 +930,13 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
         ),
     },
 }
+DIALOG_LAYOUT["QML S04"] = {    # the File section's strip: S01's nodes, and the Refresh button at its right end
+    "frame": DIALOG_LAYOUT["S01"]["frame"],
+    "nodes": DIALOG_LAYOUT["S01"]["nodes"] + (
+        ("button ▸ btn_refresh", 814, 3, 24, 24, None),
+        ("icon ▸ btn_refresh ▸ icon_refresh.svg", 819, 9, 14, 12, None),
+    ),
+}
 
 SAVE_WIDTH = DIALOG_LAYOUT["D09"]["frame"][0]    # D09 and D13 alike, whatever their labels
 
@@ -1176,6 +1183,23 @@ def drawn_list_rows(frame_key: str = "D15") -> dict:
     }
 
 
+def drawn_button_icons(frame_key: str) -> dict:
+    """A frame's icons by their owner: each one's width, its height and its place in its button."""
+    buttons, icons = drawn_by_owner(frame_key, "button"), drawn_by_owner(frame_key, "icon")
+    return {"icons": {owner: n[3] for owner, n in icons.items()},
+            "icon_heights": {owner: n[4] for owner, n in icons.items()},
+            "icon_at": {owner: {"x": n[1] - buttons[owner][1], "y": n[2] - buttons[owner][2]}
+                        for owner, n in icons.items() if owner in buttons}}
+
+
+def drawn_strip_button(frame_key: str = "QML S04") -> dict:
+    """The strip's right-end button off its frame, in `drawn_toolbar`'s form."""
+    (owner, button), = drawn_by_owner(frame_key, "button").items()
+    return dict(drawn_button_icons(frame_key), node=owner, button=button[3], top=button[2],
+                right=DIALOG_LAYOUT[frame_key]["frame"][0] - (button[1] + button[3]),
+                art=drawn_name(drawn_by_owner(frame_key, "icon")[owner])[2])
+
+
 def drawn_toolbar(frame_key: str = "B01") -> dict:
     """The toolbar's height, edges, gaps and control sizes, off its frame. ▸r/toolbar-from-frame"""
     layout = DIALOG_LAYOUT[frame_key]
@@ -1195,9 +1219,7 @@ def drawn_toolbar(frame_key: str = "B01") -> dict:
     left = [(owner, n) for owner, n in controls if n[1] < slider[1]]
     right_end = [(owner, n) for owner, n in controls if n[1] > field[1]]
     (_, first), (_, second) = left[0], left[1]
-    icons = {owner: n[3] for owner, n in drawn_by_owner(frame_key, "icon").items()}
-    placed = {owner: {"x": n[1] - dict(buttons)[owner][1], "y": n[2] - dict(buttons)[owner][2]}
-              for owner, n in drawn_by_owner(frame_key, "icon").items() if owner in dict(buttons)}
+    art = drawn_button_icons(frame_key)
     return {
         "left": tuple(owner for owner, _n in left),    # the controls left of the slider, in drawn order
         "right": tuple(owner for owner, _n in right_end),    # and those right of the search field
@@ -1214,10 +1236,9 @@ def drawn_toolbar(frame_key: str = "B01") -> dict:
         "label_inset": node("text", "filter_label")[1] - label[1],    # the word inside its label
         "label_gap": field[1] - right(label),
         "button": first[3],
-        "icons": icons,    # each button's own drawn icon, by its object name
-        "icon_at": placed,    # where each icon sits inside its button, as drawn
-        "chip_icon": icons["btn_categories"],    # a toggle the frame does not draw
-        "menu_icon": icons["btn_menu_view"],     # a menu button the frame does not draw
+        **art,
+        "chip_icon": art["icons"]["btn_categories"],    # a toggle the frame does not draw
+        "menu_icon": art["icons"]["btn_menu_view"],     # a menu button the frame does not draw
         "slider_w": slider[3],
         "slider_h": slider[4],
         "track": node("groove", "click_slider")[4],    # the groove's thickness

@@ -93,6 +93,7 @@ class Section:
     kind_filter_glyph = None    # that row's Glyph
     takes_capture = True    # Capture saves the Scene View image as a tile's thumbnail ▸r/tile-captures
     exports_categories = False    # the View menu's Export Category is enabled where the sidebar holds categories
+    offers_refresh = False    # the strip's Refresh button, which calls its `refresh_shown`; a folder section sets it
 
     empty_noun = "items"  # the noun the shared empty-state texts use for these
 

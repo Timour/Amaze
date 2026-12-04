@@ -440,5 +440,33 @@ class IntoTheSceneTest(_Folders):
                 self.assertEqual(extension, scene_captures.scene_extension())
 
 
+@unittest.skipUnless(hou, "Houdini is not loaded")
+class TheRefreshButtonTest(_Folders):
+
+    def test_fi31_the_strips_refresh_button_lists_the_folder_shown_again_in_file_only(self):
+        from PySide6 import QtQuick, QtTest
+        panel = test_support.fixture_qml_pane(self)
+        pane, drawn = panel.pane, panel.view.rootObject().findChildren(QtQuick.QQuickItem)
+        button = next(item for item in drawn if item.property("node") == "btn_refresh")
+        cancel = next(item for item in drawn if item.property("text") == panel.state.words["cancel"])
+        offered = [button.property("visible")]    # Material, the section a pane opens on
+        self.assertTrue(pane.file_folders_model.add_folder(self.key(self.c)))
+        pane.choose_tab("file")
+        pane.sections["file"].select_sidebar_key(self.key(self.c))
+        files = test_support.listed(pane.file_files_model)
+        offered.append(button.property("visible"))
+        test_support.put(self.root, "c/late.txt", "late")    # another program saves a file there
+        at = button.mapToScene(QtCore.QPointF(button.width() / 2, button.height() / 2)).toPoint()
+        with mock.patch.object(pane.file_folders_model, "refresh_counts") as sidebar_read:
+            QtTest.QTest.mouseClick(panel.view, QtCore.Qt.MouseButton.LeftButton,
+                                    QtCore.Qt.KeyboardModifier.NoModifier, at)
+        test_support.listed(files)
+        pane.show_progress(True)    # thumbnails are being made: Cancel shows too
+        self.assertEqual(([False, True], True, 1, True),
+                         (offered, test_support.file_row(files, self.at("c", "late.txt")) >= 0,
+                          sidebar_read.call_count, cancel.x() + cancel.width() <= button.x()),
+                         "(offered on Material then File, the late file listed, sidebar reads, Cancel left of it)")
+
+
 if __name__ == "__main__":
     unittest.main()

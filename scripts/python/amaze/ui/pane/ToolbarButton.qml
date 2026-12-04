@@ -11,6 +11,7 @@ ToolButton {
     property string art: ""
     property string node: ""    // its name in B01, which gives the art's size and place
     property real artSize: button.drawn.icons[button.node] ?? 0
+    property real artHeight: button.drawn.icon_heights[button.node] ?? artSize    // art that is not square
     property var artAt: button.drawn.icon_at[button.node]    // the art's place in the button, or centred
     property color artColor: "transparent"
     property string tip: ""
@@ -69,7 +70,7 @@ ToolButton {
         AmazeIcon {
             file: button.art
             width: button.artSize
-            height: width
+            height: button.artHeight
             x: button.artAt ? button.artAt.x : Math.floor((parent.width - width) / 2)
             y: button.artAt ? button.artAt.y : Math.floor((parent.height - height) / 2)
             color: button.artColor

@@ -31,3 +31,4 @@ are in the [README](README.md).
 - FI-28 Wrong output: Removing a location leaves every other location, one whose path starts the same included.
 - FI-29 Wrong output: A USD file brought into Solaris by Import, double-click or a drop becomes a Reference LOP, or a Sublayer LOP when Import USD As says so, its path spelled as Write Paths As says; never a SOP Create. Reference is the default. By Import, by double-click and dropped on a scene viewer it is chained to the display node and displayed.
 - FI-30 Wrong output: A geometry or USD file dropped on network space is made at the drop point and wired to nothing, and the network's display node stays the one it was.
+- FI-31 Wrong output: In the File section the tab strip ends in a Refresh button. A press lists the folder shown again and reads the sidebar's folders again, so a file another program saved there shows. No other section shows the button, and Cancel stands left of it.

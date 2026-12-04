@@ -116,6 +116,15 @@ def network_background() -> str:
     return QtGui.QColor.fromRgbF(*ui.colorFromName("GraphBackground").rgb()).name()
 
 
+def drawn_strip_button() -> dict:
+    """For the strip's `ToolbarButton`: frame S04's figures, the art at its file's own box."""
+    drawn = amazetheme.drawn_strip_button()
+    node, box = drawn["node"], ui_helpers.art_box(drawn["art"])
+    at = drawn["icon_at"][node]
+    return dict(drawn, icons={node: box.width()}, icon_heights={node: box.height()},
+                icon_at={node: {"x": at["x"] + box.x(), "y": at["y"] + box.y()}})
+
+
 def drawn_tile() -> dict:
     """For `Tile`: the spacing of T01, the strip of QML T20, the gap between marks, each renderer icon."""
     marks = {model_art: dict(amazetheme.drawn_line_mark((frame,), layer), art=art)
@@ -137,7 +146,8 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     """The QML side of the pane's host: what the QML shows, fed by the engine, and the asks it answers."""
 
     toolbar: dict = {}    # frame B01's figures, which place the toolbar's parts
-    strip: dict = {}    # frame S01's height and left edge
+    strip: dict = {}    # frame S01's height and left edge, and frame S04's Refresh button
+    refreshOffered: bool = False    # the shown section can read what it shows again: the strip's button
     tips: dict = {}
     words: dict = {}
     tabs: list = []    # `ui_helpers.section_tab_rows` for the engine's tabs
@@ -249,10 +259,10 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.table = amazetheme.drawn_list()
         tabs = amazetheme.drawn_tabs()
         self.toolbar = dict(amazetheme.drawn_toolbar(), end_gap=amazetheme.TOOLBAR_SEARCH_END_GAP)
-        self.strip = {"height": tabs["height"], "left": tabs["left"]}
+        self.strip = {"height": tabs["height"], "left": tabs["left"], "refresh": drawn_strip_button()}
         self.tips = {"online": tooltips.PANEL_ONLINE, "favourites": tooltips.PANEL_FAVORITES,
                      "viewMode": tooltips.PANEL_VIEW_MODE, "viewMenu": tooltips.PANEL_VIEW_MENU,
-                     "prefs": tooltips.PANEL_PREFERENCES,
+                     "prefs": tooltips.PANEL_PREFERENCES, "refresh": tooltips.PANEL_REFRESH,
                      "tileSize": tooltips.PANEL_TILE_SIZE, "tileSizeList": tooltips.PANEL_TILE_SIZE_LIST,
                      "search": tooltips.PANEL_SEARCH, "sidebar": tooltips.PANEL_CATEGORIES,
                      "info": tooltips.PANEL_INFO, "hidePreview": amazetheme.INFO_HIDE_PREVIEW,
@@ -391,6 +401,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.takesFavourites = bool(getattr(context, "takes_favourites", True))
         self.takesComments = bool(getattr(context, "takes_comments", True))
         self.takesInfo = bool(getattr(context, "takes_info", True))
+        self.refreshOffered = bool(getattr(context, "offers_refresh", False))
         self.searchHint = getattr(context, "search_hint", "")
         self._show_filter()
 
@@ -870,6 +881,13 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     @QtCore.Slot()
     def cancelWork(self) -> None:
         self.pane.cancel_work()
+
+    @QtCore.Slot()
+    def refreshSection(self) -> None:
+        """The strip's Refresh button: the shown section reads what it shows again."""
+        section = self.pane.active_section()
+        debug.event("section", "refresh pressed", section=section.key)
+        section.refresh_shown()
 
     @QtCore.Slot()
     def pressEmptyButton(self) -> None:

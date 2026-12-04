@@ -237,7 +237,7 @@ class FolderSection(base.Section):
             if refusal:
                 debug.refuse(refusal)
             elif name:
-                self._refresh_shown()
+                self.refresh_shown()
         self.pane.ui.ask_name(title, "", typed)
 
     def menu_new_folder(self, indexes, current, payload=None) -> None:
@@ -247,7 +247,9 @@ class FolderSection(base.Section):
         """Save As of the open scene into the folder shown; the file becomes the open scene."""
         self._ask_new_name("Save Scene", files_actions.save_scene_as)
 
-    def _refresh_shown(self) -> None:
+    offers_refresh = True    # another program can save into the folder shown
+
+    def refresh_shown(self) -> None:
         """The grid lists the folder again; the sidebar re-reads it, so a new subfolder gets its row."""
         folders, files = self._p(self.sidebar_attr), self._p(self.files_attr)
         if files is not None:
@@ -377,11 +379,7 @@ class FolderSection(base.Section):
     def _move_finished(self, result) -> None:
         """Refresh the models, offer Undo after a move, and show the result on one line."""
         job = self._move_job
-        for attr in (self.files_attr, self.sidebar_attr):
-            model = self._p(attr)
-            if model is not None:
-                (model.refresh_counts if attr == self.sidebar_attr
-                 else model.refresh_current_folder)()
+        self.refresh_shown()
         paste = job["paste"]
         if not paste:    # a paste leaves the last move undoable
             self._last_move = () if job["undo"] else tuple(result.moved)

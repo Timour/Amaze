@@ -243,6 +243,11 @@ class LogoImages(QtQuick.QQuickImageProvider):
 TAB_ART = amazetheme.drawn_tabs()["icons"]    # a section's art and its drawn box; a tab with no entry has no icon
 
 
+def art_box(art: str) -> QtCore.QRectF:
+    """An art file's own box, its layer's box at 0,0: it reaches past that by what the art overhangs."""
+    return QtSvg.QSvgRenderer(amaze.package_file("ui", art)).viewBoxF()
+
+
 def section_tab_rows(segments) -> list:
     """The tab strip's rows: each name, its art's file, the drawn box and the file's own box."""
     rows = []
@@ -251,7 +256,7 @@ def section_tab_rows(segments) -> list:
                "artX": 0, "artY": 0, "artWidth": 0, "artHeight": 0}
         if key in TAB_ART:
             art, width, height = TAB_ART[key]
-            box = QtSvg.QSvgRenderer(amaze.package_file("ui", art)).viewBoxF()    # past the layer's box by its outline
+            box = art_box(art)
             row.update(icon=art, width=width, height=height, artX=box.x(), artY=box.y(),
                        artWidth=box.width(), artHeight=box.height())
         rows.append(row)
