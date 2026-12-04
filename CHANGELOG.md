@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.0
+
+- An image file in the File section can be maximized. Select one image and press the new button left of Refresh, and the picture fills the grid area. The mouse wheel or a right drag zooms in to the file's own pixels, a left or middle drag pans, and `H` shows the whole picture again. Left and Right show the image before and after it. A second press on the button shows the grid again.
+
 ## 2.3.0
 
 - The File section knows more formats Houdini reads. `.vdb`, `.off`, `.pdb`, `.poly` and `.bpoly` are geometry files, and thirteen picture formats such as `.psb`, `.sgi` and `.dds` are image files. These, `.bgeo.sc` and `.bgeo.gz` have their own generic file icon.
