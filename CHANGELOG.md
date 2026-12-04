@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.0
+
+- The File section knows more formats Houdini reads. `.vdb`, `.off`, `.pdb`, `.poly` and `.bpoly` are geometry files, and thirteen picture formats such as `.psb`, `.sgi` and `.dds` are image files. These, `.bgeo.sc` and `.bgeo.gz` have their own generic file icon.
+- Amaze never renders `.bgeo.sc`, `.bgeo.gz` or `.vdb` files, so a folder of thousands of cache files starts no rendering. Before, `.bgeo.gz` files were rendered one by one, and a `.bgeo.sc` tile was empty.
+- Geometry pictures in the File section are taken by a perspective camera with a 100 mm lens, from slightly above. Before, an orthographic camera took them, and in Houdini 22.0.522 and 22.0.523 they came out black.
+
 ## 2.2.0
 
 - The File section has a Refresh button at the right end of the section tabs. A press lists the folder shown again, so a file that another program saved there shows in the grid.
