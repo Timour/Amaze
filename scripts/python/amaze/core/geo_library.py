@@ -31,6 +31,7 @@ GEO_EXTENSIONS = (
 
 CACHE_EXTENSIONS = (
     ".bgeo.sc",
+    ".bgeo.gz",
     ".vdb",
 )
 

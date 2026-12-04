@@ -67,7 +67,8 @@ GEO_FAILURE_TAG = "png-scratch"  # untagged failures came from a scratch Qt coul
 IMAGE_FAILURE_TAG = "refused"  # untagged failures include converters that only timed out; retried once
 RAT_EXTENSION = ".rat"  # Houdini's own texture format: a generic face unless Render RAT Files is on
 FACE_ART = {    # an ending's own generic file icon; any other file takes the plain file's
-    RAT_EXTENSION: "face_rat", ".vdb": "face_vdb", ".pdb": "face_pdb", ".bgeo.sc": "face_sc",
+    RAT_EXTENSION: "face_rat", ".vdb": "face_vdb", ".pdb": "face_pdb",
+    ".bgeo.sc": "face_sc", ".bgeo.gz": "face_sc",
     ".off": "face_mesh", ".poly": "face_mesh", ".bpoly": "face_mesh",
     **dict.fromkeys((".psb", ".sgi", ".rgb", ".cin", ".kdk", ".rla", ".rlb", ".tif3", ".tif16",
                      ".pic.gz", ".vst", ".dds", ".pgm"), "face_image"),

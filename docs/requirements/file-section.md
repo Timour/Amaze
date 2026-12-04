@@ -18,6 +18,8 @@ are in the [README](README.md).
 - FI-10 Severe: Opening a scene never drops unsaved work in the open scene: Houdini's own save prompt comes first.
 - FI-11 Severe: Save Scene saves the open scene whole under the new name in the folder shown, and the new file becomes the open scene; a typed scene extension is not added twice; a save that fails leaves the open scene as it was and says why.
 
+- FI-34 Severe: Amaze starts no thumbnail render for a `.bgeo.sc`, `.bgeo.gz` or `.vdb` file, since a folder can hold thousands of them.
+
 ## Wrong output
 
 - FI-20 Wrong output: A location lists every file in its own folder, hidden files excepted, and none below it; a file's kind follows its extension.
@@ -33,4 +35,4 @@ are in the [README](README.md).
 - FI-30 Wrong output: A geometry or USD file dropped on network space is made at the drop point and wired to nothing, and the network's display node stays the one it was.
 - FI-31 Wrong output: In the File section the tab strip ends in a Refresh button. A press lists the folder shown again and reads the sidebar's folders again, so a file another program saved there shows. No other section shows the button, and Cancel stands left of it.
 - FI-32 Wrong output: `.vdb`, `.off`, `.pdb`, `.poly` and `.bpoly` files are geometry files, and `.psb`, `.sgi`, `.rgb`, `.cin`, `.kdk`, `.rla`, `.rlb`, `.tif3`, `.tif16`, `.pic.gz`, `.vst`, `.dds` and `.pgm` files are image files.
-- FI-33 Wrong output: A geometry or image file with no picture, and none being made, shows its generic file icon: a `.vdb` its volume, a `.bgeo.sc` its cache, an `.off`, `.poly` or `.bpoly` its mesh, a `.pdb` its particles, a picture format of FI-32 the image file, any other the plain file.
+- FI-33 Wrong output: A geometry or image file with no picture, and none being made, shows its generic file icon: a `.vdb` its volume, a `.bgeo.sc` or `.bgeo.gz` its cache, an `.off`, `.poly` or `.bpoly` its mesh, a `.pdb` its particles, a picture format of FI-32 the image file, any other the plain file.

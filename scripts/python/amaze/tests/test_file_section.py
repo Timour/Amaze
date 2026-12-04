@@ -194,7 +194,7 @@ class LocationsTest(_Folders):
     def test_fi33_a_file_with_no_picture_shows_its_kinds_generic_file_icon(self):
         icons = {"cloud.vdb": "face_vdb", "box.off": "face_mesh", "box.poly": "face_mesh",
                  "box.bpoly": "face_mesh", "atoms.pdb": "face_pdb", "sim.bgeo.sc": "face_sc",
-                 "box.obj": "face_file"}
+                 "sim.bgeo.gz": "face_sc", "box.obj": "face_file"}
         for name in icons:
             test_support.put(self.root, "c/" + name, "geometry")
         grid = file_library.FileFiles(self.prefs)
@@ -205,6 +205,15 @@ class LocationsTest(_Folders):
         self.assertEqual({"face_image"}, {file_library.FACE_ART[ending] for ending in PICTURES_ADDED})
         for art in set(icons.values()) | {"face_image"}:
             self.assertTrue(os.path.isfile(amaze.package_file("ui", art + ".svg")), art)
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi34_no_render_starts_for_a_cache_file(self):
+        grid = file_library.FileFiles(self.prefs)
+        misses = [(row, os.path.join(self.c, "sim.0001" + ending))
+                  for row, ending in enumerate((".bgeo.sc", ".bgeo.gz", ".vdb"))]
+        with mock.patch.object(files_actions.thumbs, "ThumbNailRenderer") as renderer:
+            files_actions.render_geo_misses(grid, misses)
+        renderer.assert_not_called()
 
     def test_fi21_one_id_for_every_user_and_each_users_own_name_colour_and_place(self):
         second = prefs_mod.Prefs()
