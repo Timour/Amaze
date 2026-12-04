@@ -112,31 +112,6 @@ EMPTY_SHARED = {    # ▸ E06 E08 E09, the empty states every section shares, re
 }
 
 DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node, per frame ▸p/one-design-document
-    "D01": {   # Versions: a material's versions, newest first
-        "frame": (269, 344),
-        "nodes": (
-            ("QListWidget", 8, 12, 253, 286, None),
-            ("QListWidget ▸ row ▸ 2", 8, 31, 253, 19, None),
-            ("QListWidget ▸ row ▸ 4", 8, 69, 253, 19, None),
-            ("QListWidget ▸ row ▸ 6", 8, 107, 253, 19, None),
-            ("QListWidget ▸ row ▸ 8", 8, 145, 253, 19, None),
-            ("QListWidget ▸ row ▸ 10", 8, 183, 253, 19, None),
-            ("QListWidget ▸ row ▸ 12", 8, 221, 253, 19, None),
-            ("QListWidget ▸ row ▸ 14", 8, 259, 253, 19, None),
-            ("QListWidget ▸ row ▸ 16", 8, 297, 253, 19, None),
-            ("QListWidget ▸ item ▸ selected", 8, 31, 253, 19, None),
-            ("QPushButton", 130, 311, 60, 21, None),
-            ("QPushButton", 196, 311, 65, 21, None),
-            ("QListWidget ▸ item", 19, 14, 90, 15, "Version 2 with red "),
-            ("QListWidget ▸ item ▸ path", 194, 14, 56, 15, "2026-10-23"),
-            ("QListWidget ▸ item ▸ path", 194, 33, 56, 15, "2026-10-22"),
-            ("QListWidget ▸ item ▸ path", 194, 52, 56, 15, "2026-10-22"),
-            ("QListWidget ▸ item", 19, 33, 168, 15, "Johns version more saturated w..."),
-            ("QListWidget ▸ item", 19, 52, 116, 15, "Look Development test"),
-            ("QPushButton ▸ text", 211, 314, 34, 15, "Cancel"),
-            ("QPushButton ▸ text", 145, 314, 31, 15, "Select"),
-        ),
-    },
     "QML D01": {   # the QML Versions window: Select, Delete and Cancel under the list
         "frame": (269, 344),
         "nodes": (
@@ -587,26 +562,6 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
             ("tile subtitle", 9, 157, 49, 15, "MaterialX"),
         ),
     },
-    "T08": {   # a scene file's tile on its default face
-        "frame": (138, 177),
-        "nodes": (
-            ("tile card", 4, 4, 130, 173, None),
-            ("thumbnail", 4, 4, 130, 130, None),
-            ("face ▸ icon_hip.svg", 4, 4, 130, 130, None),
-            ("tile name", 9, 139, 47, 15, "shot_010"),
-            ("tile subtitle", 9, 157, 18, 15, "HIP"),
-        ),
-    },
-    "T05": {   # the code tile on its generic face
-        "frame": (138, 177),
-        "nodes": (
-            ("tile card", 4, 4, 130, 173, None),
-            ("thumbnail", 4, 4, 130, 130, None),
-            ("face ▸ face_code.svg", 4, 4, 130, 130, None),
-            ("tile name", 9, 139, 52, 15, "Mtxl to RS"),
-            ("tile subtitle", 9, 157, 37, 15, "Python"),
-        ),
-    },
     "T20": {   # the button badges at rest, each in its corner: favourite, comment, versions, Run
         "frame": (138, 177),
         "nodes": (
@@ -621,49 +576,7 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
             ("category strip (example colour)", 4, 134, 130, 4, None),
         ),
     },
-    "T23": {   # the badges that show a state: a favourite, a comment, the open scene
-        "frame": (138, 177),
-        "nodes": (
-            ("tile card", 4, 4, 130, 173, None),
-            ("thumbnail", 4, 4, 130, 130, None),
-            ("tile name", 9, 139, 38, 15, "Badges"),
-            ("tile subtitle", 9, 157, 14, 15, "on"),
-            ("badge favourite (top-right) ▸ badge_favourite", 110, 6, 22, 22, None),
-            ("badge comment (lower-right) ▸ badge_comment", 6, 6, 22, 22, None),
-            ("badge open (top-left) ▸ badge_open", 110, 110, 22, 22, None),
-        ),
-    },
-    "T24": {   # a material's renderer icon, at the right end of the subtitle's line
-        "frame": (138, 177),
-        "nodes": (
-            ("tile card", 4, 4, 130, 173, None),
-            ("thumbnail", 4, 4, 130, 130, None),
-            ("tile name", 9, 139, 120, 15, "Badges, long name te..."),
-            ("tile subtitle", 9, 157, 49, 15, "MaterialX"),
-            ("renderer icon ▸ renderer_materialx", 107, 157, 23, 13, None),
-        ),
-    },
-    "T25": {   # the Redshift icon: its own size and place on the subtitle's line
-        "frame": (138, 177),
-        "nodes": (
-            ("tile card", 4, 4, 130, 173, None),
-            ("thumbnail", 4, 4, 130, 130, None),
-            ("tile name", 9, 139, 120, 15, "Badges, long name te..."),
-            ("tile subtitle", 9, 157, 43, 15, "Redshift"),
-            ("renderer icon ▸ renderer_redshift", 112, 155, 16, 18, None),
-        ),
-    },
-    "T26": {   # the Octane icon
-        "frame": (138, 177),
-        "nodes": (
-            ("tile card", 4, 4, 130, 173, None),
-            ("thumbnail", 4, 4, 130, 130, None),
-            ("tile name", 9, 139, 120, 15, "Badges, long name te..."),
-            ("tile subtitle", 9, 157, 37, 15, "Octane"),
-            ("renderer icon ▸ renderer_octane", 112, 156, 16, 16, None),
-        ),
-    },
-    "QML T08": {   # the QML tile's frames from here; T01-T26 above are design records. A scene, open
+    "QML T08": {   # the QML tile's frames from here. A scene, open
         "frame": (138, 177),
         "nodes": (
             ("tile card", 4, 4, 130, 173, None),
@@ -1018,7 +931,6 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
     },
 }
 
-D02_FORM_WIDTH, D02_FRAME_H = DIALOG_LAYOUT["D02"]["frame"]    # ▸ the OPENING size, read from the drawing; the grid grows
 SAVE_WIDTH = DIALOG_LAYOUT["D09"]["frame"][0]    # D09 and D13 alike, whatever their labels
 
 _NODE_MARK = " ▸ "       # what separates a node's kind from the note after it

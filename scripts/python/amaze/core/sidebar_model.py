@@ -15,25 +15,13 @@ def top_level(index):
 
 
 class RowMoves:
-    """Qt's own drag and drop for reordering top rows; the list answers `movable` and `move_row`."""
+    """Reordering top rows by a drag the pane runs; the list answers `movable` and `move_row`."""
 
     def move_flags(self, index, flags):
-        """`flags` plus what Qt needs for a row that may be dragged, and for a drop between rows."""
-        item = QtCore.Qt.ItemFlag
-        if not index.isValid():
-            return flags | item.ItemIsDropEnabled    # between two top rows
-        if self.movable(index):
-            flags |= item.ItemIsDragEnabled | item.ItemIsDropEnabled
+        """`flags` plus the drag flag for a row that may be moved."""
+        if index.isValid() and self.movable(index):
+            flags |= QtCore.Qt.ItemFlag.ItemIsDragEnabled
         return flags
-
-    def supportedDropActions(self):
-        return QtCore.Qt.DropAction.MoveAction
-
-    def supportedDragActions(self):
-        return QtCore.Qt.DropAction.MoveAction
-
-    def mimeTypes(self):
-        return [MOVE_MIME]
 
     def mimeData(self, indexes):
         """The dragged top row's key: rows may shift while the drag is held, its key does not."""
