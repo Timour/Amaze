@@ -214,9 +214,5 @@ class CodeLibrary(library.AssetLibrary):
         asset = self._assets[row]
         return self._preview_key(asset), functools.partial(self._paint_preview, asset)
 
-    def preview_image(self, row: int):
-        """The painted code, for the Customize preview."""
-        return self._paint_preview(self._assets[row]) if 0 <= row < len(self._assets) else None
-
     def _paint_preview(self, asset) -> QtGui.QImage:
         return paint_code_preview(asset.code)

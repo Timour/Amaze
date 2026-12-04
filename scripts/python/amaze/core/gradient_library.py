@@ -265,13 +265,9 @@ class GradientLibrary(library.AssetLibrary):
 
     def painted_preview(self, row: int):
         """The palette's swatch, painted when it has no capture."""
-        return self._swatch_key(row), functools.partial(self.preview_image, row)
+        return self._swatch_key(row), functools.partial(self._paint_preview, self._assets[row])
 
-    def preview_image(self, row: int):
-        """The painted swatch, for the tile and the Customize preview."""
-        if not 0 <= row < len(self._assets):
-            return None
-        asset = self._assets[row]
+    def _paint_preview(self, asset) -> QtGui.QImage:
         return paint_swatch(self._colors_of(asset), self._ramp_of(asset))
 
     @staticmethod

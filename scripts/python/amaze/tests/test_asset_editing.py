@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import types
 import unittest
 from unittest import mock
@@ -297,6 +298,28 @@ class AssetEditingTest(_Edits):
         ends = (lambda window: _click(window, "Accept"), lambda window: _key(window, QtCore.Qt.Key.Key_Escape),
                 lambda window: window.close())
         self.assertEqual([(1, True), (1, True), (1, True)], [ended(end) for end in ends])
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_ed38_in_customize_image_shows_the_picture_the_tile_shows(self):
+        from amaze.core import file_library, thumbnails
+        folder = test_support.scratch_dir("amaze_shown_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        picture = QtGui.QImage(8, 8, QtGui.QImage.Format.Format_RGB32)
+        picture.fill(QtGui.QColor("#204060"))
+        picture.save(os.path.join(folder, "a.png"))
+        files = file_library.FileFiles(self.prefs)
+        files.set_folder(folder)
+        test_support.listed(files)
+        self.assertTrue(test_support.pump_until(lambda: not files.converting()), "never converted")
+        thumbnails.engine.clear()    # no picture in memory, as after a restart
+        tile = QtGui.QImage(QtCore.QUrl(files.picture_for_view(0)["url"]).toLocalFile())
+        self.assertFalse(tile.isNull(), "the tile has no picture")
+        opened = []
+        pane = types.SimpleNamespace(prefs=self.prefs, ui=types.SimpleNamespace(
+            open_customize=lambda question, apply: opened.append((question, apply))))
+        pane_assets.Assets(pane).edit_tile_icon(files, None, [files.index(0, 0)])
+        window = customize.Customize(*opened[0], ask_colour=None)
+        self.assertEqual(("image", tile), (window.face, window.preview()))
 
     def test_ed32_a_section_never_gets_two_categories_of_one_name(self):
         usds, wood = self.cat("usds"), self.cat("Wood")

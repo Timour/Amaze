@@ -7,7 +7,7 @@ import json
 import os
 import stat
 
-from PySide6 import QtCore, QtGui
+from PySide6 import QtCore
 
 from amaze import messages
 from amaze.core import captures, debug, file_info, file_moves, folders, geo_library, scene_files
@@ -555,12 +555,6 @@ class FileFiles(grid_engine.GridEngine,
         key = self.file_key(row) if 0 <= row < len(self._files) else ""
         return captures.file_path(self.preferences, key) if key else ""
 
-    def capture_image(self, row: int):
-        """The row's capture, read now for the Customize preview; None where there is none."""
-        path = self.capture_path(row)
-        image = QtGui.QImage(path) if captures.exists(path) else QtGui.QImage()
-        return None if image.isNull() else image
-
     def _on_tiles_changed(self, keys, roles) -> None:
         """Files keyed `keys` changed in the library, in any pane: repaint this list's rows of them."""
         if QtCore.Qt.ItemDataRole.DecorationRole in roles:    # a capture's old picture is not shown again
@@ -696,10 +690,6 @@ class FileFiles(grid_engine.GridEngine,
         """Image for every file: a scene's capture, any other file's picture or system icon."""
         return "image"
 
-    def preview_image(self, row: int):
-        """The row's picture on its image face as far as it has loaded, for the Customize preview."""
-        return self.shown_picture(row, "image") if 0 <= row < len(self._row_specs) else None
-
     def tile_picture(self, row: int, face: str = "") -> grid_engine.Picture:
         """Its custom or generic file icon; else its capture over its image, render or system icon."""
         spec = self.tile_icon(row)
@@ -713,26 +703,26 @@ class FileFiles(grid_engine.GridEngine,
         if row not in rows:
             rows.append(row)
         files = ((capture, ("capture", capture), True),) if capture else ()    # a capture fills the tile
-        shown = functools.partial(grid_engine.Picture, blank_while_loading=False)    # shown while it loads
         if row >= len(self._row_specs):    # a row listed before its kind is read
-            return shown(files)
+            return grid_engine.Picture(files)
         key, source, payload = self._row_specs[row]
         if source == "file":
-            return shown(files + ((payload, key, False),))
+            return grid_engine.Picture(files + ((payload, key, False),))
         if source in ("convert", "render"):    # made in the background: nothing until its file is
             cache = self._image_cache if source == "convert" else self.geo_cache()
             pending = thumbnails.engine.is_pending(key)
             made = None if cache is None or pending else cache.valid_path(payload)
             if made:
-                return shown(files + ((made, key, False),))
+                return grid_engine.Picture(files + ((made, key, False),))
             if source == "convert" and not pending:    # no converter read it, or it was stopped
-                return shown(files, art=self.tile_face_art(row))
-            return shown(files)
+                return grid_engine.Picture(files, art=self.tile_face_art(row))
+            return grid_engine.Picture(files)
         if source == "os-icon" and self.preferences.system_file_icons:    # one per type, as Qt gives it
             side = int(getattr(self.preferences, "rendersize", 512) or 512)
             paint = functools.partial(self.os_icon, payload, side) if self.os_icon is not None else None
-            return shown(files, paint=paint, stamp=("os-icon", os.path.splitext(payload)[1].lower(), side))
-        return shown(files, art="face_file" if source == "os-icon" else self.tile_face_art(row))
+            stamp = ("os-icon", os.path.splitext(payload)[1].lower(), side)
+            return grid_engine.Picture(files, paint=paint, stamp=stamp)
+        return grid_engine.Picture(files, art="face_file" if source == "os-icon" else self.tile_face_art(row))
 
     def row_data(self, row, role):
         folder, name = self._files[row]

@@ -31,3 +31,4 @@ tests are in the [README](README.md).
 - ED-35 Wrong output: When two computers rename one category two ways, the one that saves second asks once: use the other name, or keep its own. Esc keeps its own, and it is not asked again.
 - ED-36 Wrong output: After the library refuses an Apply in Customize, the next Apply or Accept writes those edits.
 - ED-37 Wrong output: In Customize, Esc or closing the window writes nothing.
+- ED-38 Wrong output: In Customize, Image shows the picture the tile itself shows.

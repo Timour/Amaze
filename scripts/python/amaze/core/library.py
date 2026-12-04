@@ -3,7 +3,7 @@
 import json
 import os
 from typing import Any
-from PySide6 import QtCore, QtGui
+from PySide6 import QtCore
 
 from amaze.core import asset_files
 from amaze.core import asset_record
@@ -284,13 +284,6 @@ class AssetLibrary(grid_engine.GridEngine,
     def default_face(self, row: int) -> str:
         """Image where the row can have a picture, Generic where it cannot."""
         return "image" if self.can_preview(row) else "generic"
-
-    def preview_image(self, row: int):
-        """The row's own picture, read now for the Customize preview; None where there is none yet."""
-        if not 0 <= row < len(self._assets):
-            return None
-        image = QtGui.QImage(self._tile_image_path(row))
-        return None if image.isNull() else image
 
     def tile_name(self, row: int) -> str:
         """The asset's display name - what the Customize dialog's Name field shows."""

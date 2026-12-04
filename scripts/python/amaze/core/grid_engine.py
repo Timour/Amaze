@@ -37,8 +37,7 @@ def role_name(attr: str) -> str:
     return attr[0].lower() + attr[1:-len("Role")]
 
 
-class Picture(collections.namedtuple("Picture", "files paint stamp art blank_while_loading",
-                                     defaults=((), None, None, "", True))):
+class Picture(collections.namedtuple("Picture", "files paint stamp art", defaults=((), None, None, ""))):
     """What a tile shows: the first of `files` (path, key, crop) that reads, `paint()`, or `art`."""
 
     __slots__ = ()
@@ -125,21 +124,14 @@ class GridEngine:
         return picture.paint() if picture.paint is not None else None
 
     def shown_picture(self, row: int, face: str = ""):
-        """The image `tile_picture` shows on `face`, read through the thumbnail engine; None for none."""
+        """The image `tile_picture` shows on `face`, read or painted now and kept nowhere; None for none."""
         picture = self.tile_picture(row, face)
-        for path, key, _crop in picture.files:
-            image = thumbnails.engine.request_file(key, path)
-            if image is not None:
+        for path, _key, _crop in picture.files:
+            image = QtGui.QImage(path) if path and os.path.isfile(path) else None
+            if image is not None and not image.isNull():
                 return image
-            if picture.blank_while_loading and not thumbnails.engine.is_missing(key):
-                return None    # still being read
         if picture.paint is not None:
-            image = thumbnails.engine.peek(picture.stamp)
-            if image is None:
-                image = picture.paint()
-                if image is not None:
-                    thumbnails.engine.deposit(picture.stamp, image)
-            return image
+            return picture.paint()
         return tile_icons.generic_image(picture.art) if picture.art else None
 
     def picture_for_view(self, row: int) -> dict:

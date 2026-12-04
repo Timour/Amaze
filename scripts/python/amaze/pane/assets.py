@@ -184,9 +184,6 @@ class Assets:
             offered = list(categories)    # the OWNING section's list, passed in by its menu
             shared = {model.tile_category(row) for row in rows}
             tile_category = shared.pop() if len(shared) == 1 else ""    # mixed: the field starts empty
-        capture = getattr(model, "capture_image", None)    # a File row's capture is its image
-        faces = {"image": (capture and capture(rows[0])) or model.preview_image(rows[0]),
-                 "generic": tile_icons.generic_image(model.tile_face_art(rows[0]))}
         question = asks.CustomizeQuestion(
             icon=model.tile_icon(rows[0]),
             stroke=tile_icons.stroke_for(self.pane.prefs),
@@ -196,7 +193,7 @@ class Assets:
             categories=offered,
             tile_category=tile_category,
             face=tile_icons.face_for(model, rows[0]),
-            faces=faces,
+            faces={face: model.shown_picture(rows[0], face) for face in ("image", "generic")},
             can_preview=any(model.can_preview(row) for row in rows),
         )
 
