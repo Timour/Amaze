@@ -135,10 +135,9 @@ class GradientSection(base.AssetSection):
         return bool(name) and not category_list.is_all(name)
 
     def _entry_at(self, index):
-        if index is None or not index.isValid():
-            return None
-        source = self.pane.gradient_sorted_model.mapToSource(index)
-        return self.pane.gradient_model.entry(source.row())
+        """The palette under a grid index, or None."""
+        model, rows = self._model_and_rows([index])
+        return model.entry(rows[0]) if rows else None
 
     def ramp_bases(self, indexes, current) -> tuple:
         """Every interpolation by its stored name, with its ui/ icon; the palette's own checked."""
@@ -162,9 +161,9 @@ class GradientSection(base.AssetSection):
 
     def menu_set_interpolation(self, indexes, current, payload) -> None:
         basis, _checked = payload    # a choice, not a toggle: picking the checked row keeps it
-        if current is not None:
-            row = self.pane.gradient_sorted_model.mapToSource(current).row()
-            self.pane.gradient_model.set_interpolation(row, basis)
+        model, rows = self._model_and_rows([current])
+        if rows:
+            model.set_interpolation(rows[0], basis)
 
     def menu_copy_swatch(self, indexes, current, payload=None) -> None:
         if payload is not None:

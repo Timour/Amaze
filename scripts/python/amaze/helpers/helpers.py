@@ -35,10 +35,7 @@ def houdini_path(path: str, style: str = "home") -> str:
 
 def node_pattern_match(pattern: str, name: str) -> bool:
     """Houdini node-pattern match (`*`, `mat_*`) for matnode-style parm values."""
-    try:
-        return bool(hou.text.patternMatch(pattern, name))
-    except AttributeError:
-        return bool(hou.patternMatch(pattern, name))
+    return bool(hou.text.patternMatch(pattern, name))
 
 
 def find_file_parm(node: hou.Node) -> hou.Parm | None:
@@ -62,9 +59,9 @@ def _reads_file(template, name: str, file_type) -> bool:
     tags = template.tags()
     if tags.get("filechooser_mode") == "write":    # an output, as a ROP's Output File
         return False
-    pattern = tags.get("filechooser_pattern", "")    # the endings its file chooser offers
+    pattern = tags.get("filechooser_pattern", "")    # its chooser's endings: commas or spaces
     if pattern:
-        return any(fnmatch.fnmatch(name.lower(), each.strip().lower()) for each in pattern.split(","))
+        return any(fnmatch.fnmatch(name.lower(), each) for each in pattern.lower().replace(",", " ").split())
     return template.fileType() == file_type    # Any, as a script parm has, reads no kind
 
 
@@ -223,8 +220,8 @@ RAMP_BASES = tuple(_RAMP_BASIS)  # the Interpolation submenu's entries, in Houdi
 
 def get_connected_nodes(node: hou.Node) -> list[hou.Node]:
     """Input and output nodes of `node`, itself included, deduped by path in discovery order."""
-    in_nodes = get_connected_input_nodes([node], selected=[])
-    out_nodes = get_connected_output_nodes([node], selected=[])
+    in_nodes = _walk_connected([node], [], "inputs")
+    out_nodes = _walk_connected([node], [], "outputs")
     seen = set()
     unique = []
     for n in in_nodes + out_nodes:
@@ -250,20 +247,6 @@ def _walk_connected(
         stack.extend(
             n for n in reversed(list(getattr(node, step)())) if n is not None)
     return selected
-
-
-def get_connected_input_nodes(
-    nodes: list[hou.Node], selected: list[hou.Node]
-) -> list[hou.Node]:
-    """Every node reachable through inputs(), seeds included."""
-    return _walk_connected(nodes, selected, "inputs")
-
-
-def get_connected_output_nodes(
-    nodes: list[hou.Node], selected: list[hou.Node]
-) -> list[hou.Node]:
-    """Every node reachable through outputs(), seeds included."""
-    return _walk_connected(nodes, selected, "outputs")
 
 
 def selected_in(networks) -> list:

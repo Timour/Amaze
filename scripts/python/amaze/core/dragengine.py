@@ -52,7 +52,7 @@ def end() -> None:
     _move["release_snap_pos"] = release_snap_pos
 
 
-_move = {
+_MOVE_START = {    # a gesture's starting values; `snap_rects` is only ever replaced, never appended to
     "tick_at": 0.0,
     "editor": None,
     "blocked": False,
@@ -62,24 +62,17 @@ _move = {
     "pane": None,
     "pane_kind": None,
     "pane_rect": None,
-    "snap_pos": None,    # the drawn outline's snapped centre, while one is drawn
-    "release_snap_pos": None,    # the snap point at end(), returned until the next begin()
     "snap_view": None,    # (editor, network, visible bounds) that `snap_rects` were fetched for
     "snap_rects": [],
 }
+_move = dict(_MOVE_START,
+             snap_pos=None,    # the drawn outline's snapped centre, while one is drawn
+             release_snap_pos=None)    # the snap point at end(), returned until the next begin()
 
 
 def _reset_move() -> None:
-    _move["tick_at"] = 0.0
-    _move["editor"] = None
-    _move["blocked"] = False
-    _move["target"] = (None, "", -1)
-    _move["type_name"] = ""
-    _move["pane_at"] = 0.0
-    _move["pane"] = None
-    _move["pane_kind"] = None
-    _move["pane_rect"] = None
-    _forget_snap_rects()
+    """Every gesture value back to its start; the two snap points are set by begin and end."""
+    _move.update(_MOVE_START)
 
 
 def _forget_snap_rects() -> None:

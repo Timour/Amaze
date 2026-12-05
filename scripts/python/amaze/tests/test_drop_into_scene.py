@@ -389,6 +389,10 @@ class ASwapKeepsAUsedMaterialTest(_Drops):
             reads.parm("matnode1").set(old.path())    # its Material VOP names the /mat material
             reads.cook(force=True)
             self.assertTrue(lop_assign.used_by_a_node(old), "a material Solaris loads counted as unused")
+        with self.subTest("a material inside the object that names it"):
+            inner = self.geo.createNode("matnet", "dd03_net").createNode("subnet", "dd03_mat")
+            self.geo.parm("shop_materialpath").set("dd03_net/dd03_mat")
+            self.assertTrue(lop_assign.used_by_a_node(inner), "a material its own object names counted as unused")
 
 
 def _digest(*roots) -> list:
@@ -572,7 +576,8 @@ class WhereADropGoesTest(_Drops):
         self.assertFalse(self.release(), "a release over nothing")
         self.assertEqual(objects, self.names(hou.node("/obj")))
         setups = node_section.CopSection(types.SimpleNamespace(    # a Node tile whose import is refused
-            cop_model=object(), cop_sorted_model=self.pane.material_sorted_model, drop_placement=self.placement))
+            cop_model=self.pane.material_model, cop_category_model=object(),
+            cop_sorted_model=self.pane.material_sorted_model, drop_placement=self.placement))
         with mock.patch.object(self.placement, "context_under_cursor", return_value=self.geo), \
                 mock.patch.object(node_section.node_actions, "import_asset_to_scene",
                                   return_value=(False, "the network is locked", [])):
@@ -700,6 +705,9 @@ class WhereADropGoesTest(_Drops):
             self.assertEqual(([False, False, False, True], before, "$HOME/rock.png"), (
                 taken, [parm.rawValue() for parm in parms], texture.parm("file").rawValue()),
                 "a file went into a parameter that does not read it")
+        with self.subTest("a chooser pattern that lists its endings with spaces"):
+            usd = types.SimpleNamespace(isValid=lambda: True, data=lambda role: os.path.join(home, "proto.usd"))
+            self.assertTrue(section.drop_file_path_on_node(usd, self.lopnet.createNode("assignprototypes")))
 
     def test_dd23_dropped_geometry_becomes_a_loader_a_sop_create_or_a_geo_shown_current_and_selected(self):
         section = file_section.FileSection(types.SimpleNamespace(

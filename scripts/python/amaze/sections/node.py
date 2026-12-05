@@ -45,21 +45,16 @@ class CopSection(base.AssetSection):
         from amaze.core import dragengine
         from amaze.helpers import helpers
         pane = self.pane
-        if not pane.cop_model:
-            return False
-        if index is None or not index.isValid():
+        model, rows = self._model_and_rows([index])
+        if not rows:
             return False    # a drag started on empty grid space has an invalid index
         context = pane.drop_placement.context_under_cursor(
             cop_nodes.is_container)
         if context is None:
             return self.reject_drop()
-        try:
-            source_index = pane.cop_sorted_model.mapToSource(index)
-        except Exception:
-            return False
         with dragengine.drop_group("Amaze Import COP Network"):
             ok, reason, created = node_actions.import_asset_to_scene(
-                pane.cop_model, source_index, context_node=context
+                model, model.index(rows[0], 0), context_node=context
             )
         if not ok and reason:
             debug.refuse(reason, net=context.path())    # the import marks library damage, so a dialog shows, not the status line ▸p/refuse-vs-alert

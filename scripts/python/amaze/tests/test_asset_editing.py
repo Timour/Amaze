@@ -409,6 +409,7 @@ class PaletteInterpolationTest(_Edits):
         proxy = QtCore.QSortFilterProxyModel()
         proxy.setSourceModel(palettes)
         section = color_section.GradientSection(types.SimpleNamespace(gradient_model=palettes,
+                                                                      gradient_categories_model=object(),
                                                                       gradient_sorted_model=proxy))
         entry, = [entry for entry in section.GRID_MENU if entry.label == "Interpolation"]
 

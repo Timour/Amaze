@@ -49,7 +49,8 @@ class _Snippets(unittest.TestCase):
         """The Code section over one snippet, and the index a drop or a double-click gives it."""
         snippet = types.SimpleNamespace(code=code, name="cd snippet", renderer=language)
         pane = types.SimpleNamespace(
-            code_model=types.SimpleNamespace(assets=[snippet]), prefs=types.SimpleNamespace(),
+            code_model=types.SimpleNamespace(assets=[snippet]), code_category_model=object(),
+            prefs=types.SimpleNamespace(),
             code_sorted_model=types.SimpleNamespace(mapToSource=lambda index: index))
         pane.drop_placement = drop_placement.DropPlacement(pane)
         index = types.SimpleNamespace(isValid=lambda: True, row=lambda: 0)

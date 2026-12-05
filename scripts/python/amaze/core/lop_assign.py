@@ -1,5 +1,7 @@
 """LOP material assignment: find, rebind and remove bindings; no Qt here."""
 
+import functools
+
 import hou
 
 from amaze.core import debug
@@ -97,7 +99,7 @@ def swap_assignments(stock, lopnet, liblop, anchor, targets, vop):
             anchor = _bind(stock, lopnet, anchor, pattern, matpath,    # hou.Error: Houdini refused the binding
                            parms + ((("bindpurpose", purpose),) if purpose else ()))
     olds = list(dict.fromkeys(old for old, _purpose, _prims in targets))
-    removed = [old for old in olds if remove_unreferenced_material(lopnet, liblop, old)]
+    removed = remove_unreferenced_material(lopnet, liblop, *olds)
     debug.event("drag", "swap", new=matpath, old=olds, removed=removed)
 
 
@@ -108,22 +110,22 @@ def _assigns_geometry(liblop, index: int) -> bool:
                 and geopath is not None and geopath.eval().strip())
 
 
-def _bound_on_stage(node, matprimpath) -> bool:
-    """Whether any prim on `node`'s cooked stage resolves to `matprimpath`; True if it cannot be read."""
-    try:
-        from pxr import UsdShade
-        prims = list(node.stage().Traverse())
-    except Exception as exc:                         # noqa: BLE001
-        debug.event("lop", "stage unreadable - material kept",
-                    error="%s: %s" % (type(exc).__name__, exc), material=matprimpath)
-        return True
-    api = UsdShade.MaterialBindingAPI
-    for purpose in api.GetMaterialPurposes():
-        _materials, rels = api.ComputeBoundMaterials(prims, purpose)
-        if any(rel and str(api.GetResolvedTargetPathFromBindingRel(rel)) == matprimpath
-               for rel in rels):
-            return True
-    return False
+def _bound_on_stages(nodes):
+    """The materials the prims on the stages of `nodes` resolve to; None if a stage is unreadable."""
+    bound = set()
+    for node in dict.fromkeys(nodes):    # the display node is often a branch end too
+        try:
+            from pxr import UsdShade
+            prims = list(node.stage().Traverse())
+        except Exception as exc:                         # noqa: BLE001
+            debug.event("lop", "stage unreadable - material kept",
+                        error="%s: %s" % (type(exc).__name__, exc), node=node.path())
+            return None
+        api = UsdShade.MaterialBindingAPI
+        for purpose in api.GetMaterialPurposes():
+            bound.update(str(api.GetResolvedTargetPathFromBindingRel(rel))
+                         for rel in api.ComputeBoundMaterials(prims, purpose)[1] if rel)
+    return bound
 
 
 def _branch_ends(node) -> list:
@@ -141,16 +143,22 @@ def _branch_ends(node) -> list:
 
 
 def used_by_a_node(vop) -> bool:
-    """Whether a node other than `vop`'s own library refers to it: an object, a Material Library LOP."""
-    return any(node != vop    # a VOP in a Material Library LOP lists itself ▸r/material-self-dependent
-               and not vop.path().startswith(node.path() + "/")    # and the library that holds it
-               and not node.path().startswith(vop.path() + "/")
+    """Whether a node other than `vop` and the Material Library LOP holding it refers to it."""
+    holder = vop.parent()    # a builder lists itself, and the library that holds it ▸r/material-self-dependent
+    own = {vop, holder} if holder is not None and holder.type().name() == "materiallibrary" else {vop}
+    return any(node not in own and not node.path().startswith(vop.path() + "/")    # nor a node inside it
                for node in vop.dependents())
 
 
-def remove_unreferenced_material(lopnet, liblop,
-                                  matprimpath) -> bool:
-    """Delete a material's explicit entries and VOP when nothing still uses it; whether it did."""
+def remove_unreferenced_material(lopnet, liblop, *matprimpaths) -> list:
+    """Delete each material's explicit entries and VOP when nothing still uses it; those deleted."""
+    stages = functools.cache(lambda: _bound_on_stages(    # read once, when a material gets that far
+        node for node in _branch_ends(liblop) + [lopnet.displayNode()] if node is not None))
+    return [path for path in matprimpaths if _remove_if_unused(lopnet, liblop, path, stages)]
+
+
+def _remove_if_unused(lopnet, liblop, matprimpath, stages) -> bool:
+    """Delete one material when unused, `stages()` the materials the stages bind; whether it did."""
     matsparm = liblop.parm("materials")
     if matsparm is None:
         return False
@@ -190,8 +198,8 @@ def remove_unreferenced_material(lopnet, liblop,
             if spec is not None and spec.eval() == matprimpath \
                     and pat is not None and pat.eval().strip():
                 return False
-    if any(_bound_on_stage(node, matprimpath)    # a file a branch loads may bind it: only its stage shows it
-           for node in _branch_ends(liblop) + [lopnet.displayNode()] if node is not None):
+    bound = stages()    # a file a branch loads may bind it: only its stage shows it
+    if bound is None or matprimpath in bound:
         debug.event("lop", "material kept - a stage still binds it", material=matprimpath)
         return False
     if vop is not None and not vop.path().startswith(

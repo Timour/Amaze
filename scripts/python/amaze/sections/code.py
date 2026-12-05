@@ -8,7 +8,7 @@ from PySide6 import QtGui
 from amaze.actions import code as code_actions
 from amaze.core import debug, section_list
 from amaze.helpers import wording
-from amaze.pane import asks
+from amaze.pane import asks, file_imports
 from amaze.sections import base
 
 
@@ -47,26 +47,18 @@ class CodeSection(base.AssetSection):
 
     def _code_asset(self, index) -> tuple:
         """(row, snippet) under a grid index, or (None, None) where no snippet is."""
-        model = self.pane.code_model
-        if not model or index is None or not index.isValid():
+        model, rows = self._model_and_rows([index])
+        if not rows:
             return None, None
-        row = self.pane.code_sorted_model.mapToSource(index).row()
-        if not 0 <= row < len(model.assets):
-            return None, None
-        return row, model.assets[row]
+        return rows[0], model.assets[rows[0]]
 
     def code_holder_node_type(self, index, dest) -> str:
         """The node type the snippet at `index` becomes in `dest`, or "" where that network has none."""
         asset = self._code_asset(index)[1]
-        if asset is None or dest is None:
+        if asset is None:
             return ""
         language = str(getattr(asset, "renderer", "") or "").lower()
-        try:
-            category = dest.childTypeCategory()
-        except (AttributeError, hou.OperationFailed):
-            return ""
-        return self.CODE_HOLDER_NODE_TYPES.get(language, {}).get(
-            category.name() if category is not None else "", "")
+        return self.CODE_HOLDER_NODE_TYPES.get(language, {}).get(file_imports.category_of(dest), "")
 
     def create_code_node_in(self, index, dest, position=None) -> bool:
         """A holder node for the snippet in `dest`, where that network kind has one, loaded with it."""
@@ -83,17 +75,11 @@ class CodeSection(base.AssetSection):
     def drop_code_at_release(self, index, node: hou.Node) -> bool:
         """Apply a dropped snippet to the node under the cursor; no code parm shows a reason."""
         from amaze.core import dragengine
-        pane = self.pane
-        if not pane.code_model or index is None or node is None:
-            return False
-        try:
-            source_index = pane.code_sorted_model.mapToSource(index)
-        except Exception:
+        row = self._code_asset(index)[0]
+        if row is None or node is None:
             return False
         with dragengine.drop_group("Amaze Apply Code Snippet"):
-            ok, reason = code_actions.apply_to_node(
-                pane.code_model, source_index.row(), node
-            )
+            ok, reason = code_actions.apply_to_node(self.pane.code_model, row, node)
         if not ok:
             if reason:
                 debug.refuse(reason)    # the miss icon shows the failure, the status line the reason ▸p/refuse-vs-alert
