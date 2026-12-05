@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.8.0
+
+- A maximized picture can show its histogram. The pulse button in the bottom-left corner swaps the picture for four lines, blue, green, red and brightness, and the X brings the picture back at the zoom it had. The lines fill the view at any size. They count the file's own values, so an EXR shows how far it goes below 0 or above 1.
+
 ## 2.7.0
 
 - The File section shows the folders inside the folder you are looking at as tiles, before the files. A double-click opens a folder and selects it in the sidebar. Its right-click menu is the sidebar's: Copy Folder, Paste Folder, Copy Path and Show Location. Files dragged onto a folder tile move into that folder. A folder can be a favorite and have comments, and it stays in the grid whichever kind the Filter shows.
