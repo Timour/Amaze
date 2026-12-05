@@ -1219,7 +1219,7 @@ class PaneView(qmlviews.BaseQmlWidget):
 
 
 class DropRows:
-    """Where a dragged tile is: the sidebar row or folder tile it drops on, lit; T27 over the tiles."""
+    """Where a dragged tile is: the sidebar row or folder tile it drops on, lit, and T27 at the cursor."""
 
     def __init__(self, view) -> None:
         self.view = view
@@ -1255,7 +1255,7 @@ class DropRows:
         return None, self._tile_folder(row)
 
     def hover(self) -> None:
-        """The row a drop takes lit, and T27's outline at the cursor while it is over the tiles."""
+        """The row a drop takes lit, and the T27 outline at the cursor over the sidebar or the tiles."""
         at = self._at()
         side, row = self._under(at)
         takes = side.isValid() and self.view.sharedState().pane.sidebar.drop_target(side) != (None, None)

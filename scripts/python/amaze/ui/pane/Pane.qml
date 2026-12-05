@@ -53,10 +53,10 @@ PaneRoot {
         if (view)
             view.dropRow = row
     }
-    function showDragOutline(x, y) {    // QML T27 centred on (x, y) in the pane's widget while it is on the tiles
-        const shown = root.onTiles(x, y) !== null
+    function showDragOutline(x, y) {    // QML T27 centred on (x, y) in the pane's widget over the sidebar or tiles
+        const shown = root.onSidebar(x, y) !== null || root.onTiles(x, y) !== null
         if (shown) {
-            const at = root.mapToItem(tilesArea, x, y)
+            const at = root.mapToItem(dragOutline.parent, x, y)
             dragOutline.x = at.x - dragOutline.width / 2
             dragOutline.y = at.y - dragOutline.height / 2
         }
@@ -204,7 +204,6 @@ PaneRoot {
                 }
             }
             Item {    // the grid's area: the grid, the list of the same rows, or one maximized image over them
-                id: tilesArea
                 SplitView.fillWidth: true
 
                 Connections {    // a hotkey's move, and a pick that starts at the top, go to the one shown
@@ -276,16 +275,6 @@ PaneRoot {
                         Component.onCompleted: forceActiveFocus()    // Amaze's hotkeys act on the image
                     }
                 }
-                Rectangle {    // QML T27: a small tile at the pointer while a drag is over the grid or list
-                    id: dragOutline
-                    objectName: "dragOutline"
-                    visible: false
-                    width: SharedState.tile.drag.width
-                    height: SharedState.tile.drag.height
-                    radius: SharedState.tile.drag.radius
-                    color: SharedState.tile.drag.color
-                    opacity: SharedState.tile.drag.opacity
-                }
             }
             Item {    // right of the grid, at its kept width: the right pane, showing Comments or Info
                 id: side
@@ -313,5 +302,15 @@ PaneRoot {
         from: 0
         to: Math.max(SharedState.progressTotal, 1)
         value: SharedState.progressDone
+    }
+    Rectangle {    // QML T27: a small tile at the pointer while a drag is over the sidebar or the tiles
+        id: dragOutline
+        objectName: "dragOutline"
+        visible: false
+        width: SharedState.tile.drag.width
+        height: SharedState.tile.drag.height
+        radius: SharedState.tile.drag.radius
+        color: SharedState.tile.drag.color
+        opacity: SharedState.tile.drag.opacity
     }
 }

@@ -870,11 +870,15 @@ class ADragShowsWhereItIsTest(unittest.TestCase):
             seen.append(outline.isVisible() and (middle - at).manhattanLength() <= 1)
         rows.clear()
         seen.append(outline.isVisible())
-        self.assertEqual(([True, False, True, False], (50, 65, 4), ("#755400", 0.5)),
-                         (seen, (outline.width(), outline.height(), outline.property("radius")),
+        holder, above = outline.parentItem(), sidebar
+        while above is not None and above.parentItem() != holder:    # the sidebar's ancestor beside it
+            above = above.parentItem()
+        stacked = above is not None and holder.childItems().index(outline) > holder.childItems().index(above)
+        self.assertEqual(([True, True, True, False], True, (50, 65, 4), ("#755400", 0.5)),
+                         (seen, stacked, (outline.width(), outline.height(), outline.property("radius")),
                           (outline.property("color").name(), outline.opacity())),
-                         "(centred on the pointer over the grid, hidden over the sidebar, following it, "
-                         "gone at the end; its size and corner; its fill)")
+                         "(centred on the pointer over the grid, the sidebar, the grid again, gone at the "
+                         "end; drawn above the sidebar; its size and corner; its fill)")
 
 
 if __name__ == "__main__":
