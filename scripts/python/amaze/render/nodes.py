@@ -1087,10 +1087,9 @@ class NodeHandler:
             self.load_items_file(mat)
         return (True, "")
 
-    def _load_saved_with_companion(self, mat: material.Material, saved_type=None,
-                                   reuse: bool = True) -> tuple:
+    def _load_saved_with_companion(self, mat: material.Material, saved_type=None) -> tuple:
         """`_load_saved` with the COP companion restored and the builder's op: paths pointed at it."""
-        self._created_cop_net = self.restore_cop_companion(mat, self._import_path, reuse)
+        self._created_cop_net = self.restore_cop_companion(mat, self._import_path)
         ok, refusal = self._load_saved(mat, saved_type)
         if ok and self._builder_node is not None:
             self.rewrite_cop_refs((self._builder_node,), self.companion_ref_map(mat))
@@ -1098,21 +1097,21 @@ class NodeHandler:
 
     @contextlib.contextmanager
     def rebuild_saved(self, mat: material.Material, scratch: hou.Node):
-        """A saved asset rebuilt in `scratch` to read: yields its builder, then removes its COP companion."""
+        """A saved asset rebuilt in `scratch`, a matnet in a subnet of its own: yields its builder."""
         self._hou_parent = scratch
         self._import_path = scratch
         self._created_cop_net = None
         self._builder_cache = {}
         try:
             try:
-                ok, refusal = self._load_saved_with_companion(mat, reuse=False)    # the library's own
+                ok, refusal = self._load_saved_with_companion(mat)
             finally:
                 self._builder_cache = None
             if not ok:
                 raise hou.OperationFailed(refusal)
             yield self._builder_node
         finally:
-            self._undo_cop_companion()    # one already in the scene for this asset is kept
+            self._undo_cop_companion()
 
     def load_interface_mtlx(self, mat: material.Material) -> None:
         """Rebuild the mtlx builder, no exec. ▸p/material-import-entry"""
@@ -1395,7 +1394,7 @@ class NodeHandler:
 
     @staticmethod
     def _companion_parent_network(beside):
-        """The companion's network: /stage beside a library, /obj for /mat, the geo for a matnet."""
+        """The companion's network: /stage beside a library, /obj for /mat, the geo or subnet of a matnet."""
         obj = hou.node("/obj")
         if beside is None:
             return obj
@@ -1403,8 +1402,8 @@ class NodeHandler:
         parent = beside.parent()
         if "materiallibrary" in type_name and parent is not None:
             return parent
-        if type_name == "matnet" and parent is not None and parent.type().name() == "geo":
-            return parent
+        if type_name == "matnet" and parent is not None and parent.type().name() in ("geo", "subnet"):
+            return parent    # each takes a COP network beside the matnet
         return obj
 
     def companion_ref_map(self, mat) -> dict:
@@ -1415,8 +1414,8 @@ class NodeHandler:
             return {}
         return {"op:" + self.COP_LIB_ROOT + "/" + info["name"]: "op:" + companion_path}
 
-    def restore_cop_companion(self, mat: material.Material, beside, reuse: bool = True):
-        """Restore the COP network beside `beside`, or `reuse` the scene's; returns what it made."""
+    def restore_cop_companion(self, mat: material.Material, beside):
+        """Restore the saved COP network beside `beside`; returns only what THIS call made."""
         from amaze.helpers import helpers
         self._cop_companion_path = None
         info = getattr(mat, "cop_net", {}) or {}
@@ -1432,7 +1431,7 @@ class NodeHandler:
             debug.note("no network for the COP companion of " + mat.name + " - skipped")
             return
         existing = next((child for child in parent_network.children()    # by asset id, never by name
-                         if reuse and child.userData(COMPANION_OF) == str(mat.mat_id)
+                         if child.userData(COMPANION_OF) == str(mat.mat_id)
                          and cop_nodes.context_of(child) in cop_nodes.COP_CATEGORIES), None)
         if existing is not None:
             self._cop_companion_path = existing.path()

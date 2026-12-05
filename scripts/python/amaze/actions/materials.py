@@ -171,9 +171,10 @@ def import_asset_to_scene(
 @contextlib.contextmanager
 def rebuilt_as(preferences, mat, target: str, report):
     """`mat` rebuilt from its files and converted to `target`; all of it is removed afterwards."""
-    with hou.undos.disabler(), nodes.scratch_network() as scratch, \
-            nodes.NodeHandler(preferences).rebuild_saved(mat, scratch) as source:    # the WHOLE block ▸r/undo-groups
-        yield conversion_engine.convert(source, mat.renderer, target, scratch, mat.name, report)
+    with hou.undos.disabler(), nodes.scratch_network("subnet") as holder:    # the WHOLE block ▸r/undo-groups
+        scratch = holder.createNode("matnet")    # its COP network goes beside it in `holder`, away from the scene's
+        with nodes.NodeHandler(preferences).rebuild_saved(mat, scratch) as source:
+            yield conversion_engine.convert(source, mat.renderer, target, scratch, mat.name, report)
 
 
 def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True, report=None):
