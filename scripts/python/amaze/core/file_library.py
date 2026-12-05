@@ -277,6 +277,8 @@ class FileFiles(grid_engine.GridEngine,
     KindRole = QtCore.Qt.ItemDataRole.UserRole + 6  # KIND_* string for the row - the per-type dispatch key for menus, double-click and drag
     NotesRole = library.AssetLibrary.NotesRole    # the library sections' numbers, which the grid reads
     CategoryColorRole = library.AssetLibrary.CategoryColorRole    # the owning location's colour band
+    TILE_MARKS = (grid_engine.MarkRule("open", "OpenSceneRole", "KindRole", locations.KIND_HIP),    # each scene
+                  grid_engine.MarkRule("comment", "NotesRole"))
 
     progress_changed = QtCore.Signal(int, int)  # (done, total) of the current image batch or geometry pass; drives the bar above the grid
 

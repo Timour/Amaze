@@ -152,7 +152,7 @@ class CodeSection(base.AssetSection):
     selection_attr = "code_selection_model"
     category_attr = "code_category_model"
     sidebar_attr = "code_category_sorted_model"
-    tile_badges = ("favourite", "execute", "versions", "comment")
+    tile_badges = ("favourite", "execute")
     list_columns = ("name", "type", "category", "favorite", "comments", "tags", "license", "date",
                     "id")    # no Version column: a snippet's name is its active version's name
     filter_tooltip = "Show snippets in one language."

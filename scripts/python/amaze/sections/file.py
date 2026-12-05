@@ -798,7 +798,7 @@ class FileSection(FolderSection):
 
     proxy_attr = "file_sorted_model"
     selection_attr = "file_selection_model"
-    tile_badges = ("open", "favourite", "comment")
+    tile_badges = ("favourite",)
     list_columns = ("name", "type", "favorite", "open", "comments")
     sidebar_attr = "file_folders_model"
     files_attr = "file_files_model"

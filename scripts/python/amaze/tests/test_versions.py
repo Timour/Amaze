@@ -398,7 +398,7 @@ class TileMarkTest(unittest.TestCase):
                 marks = item.property("lineMarks")
                 if marks is not None and item.property("model").property("display") in names:
                     key, marks, drawn = (names[item.property("model").property("display")],
-                                         marks.toVariant(), item.property("drawn").toVariant())
+                                         marks, item.property("drawn").toVariant())
                     marked[key] = any(mark["file"] == "tile/versions" for mark in marks)
                     line = next(t for t in item.childItems() if t.property("text") == item.property("subtitle"))
                     cut[key] = round(drawn["pad"] + item.property("side") - marks[-1]["right"]

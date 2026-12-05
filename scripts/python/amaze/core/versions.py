@@ -19,6 +19,7 @@ SOURCE_KINDS = dict(zip(("mat", "json", "thumbnail", "cop"),    # `asset_files()
                         library_files.VERSION_SUFFIXES))    # the .json: `_archive_document`
 NETWORK_FIELDS = ("cop_net",)    # the row's fields that describe its network files: per version
 DATE = "%Y-%m-%d %H:%M"    # a ledger row's date
+VERSIONS_TO_PICK = 2    # the fewest versions the Versions row opens on and the tile's mark shows from
 
 
 def versions_dir(preferences, mat_id: str) -> str:

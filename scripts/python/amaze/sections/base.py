@@ -12,7 +12,7 @@ from PySide6 import QtCore
 
 from amaze import amazetheme, messages
 from amaze.core import category, category_list, debug, file_info, grid_columns
-from amaze.core import multifilterproxy_model, notes
+from amaze.core import multifilterproxy_model, notes, versions
 
 AssetStack = collections.namedtuple(
     "AssetStack", "model proxy selection categories")
@@ -53,7 +53,6 @@ ALL_GLYPH = Glyph("list")    # the everything-entry of every filter menu, C12-C1
 
 
 SEPARATOR = MenuEntry("")  # the empty label is what makes it a divider
-VERSIONS_TO_PICK = 2    # the fewest versions the Versions row opens on
 
 
 GRID_MENU_TAIL = (    # the tile's picture rows, Render Image only where one renders, as in C01
@@ -103,7 +102,7 @@ class Section:
     restores_own_sidebar_row = False    # its activate selects the row a setting names; the pane's is not put back
     files_attr = ""       # a folder section's files model, this pane's own; "" elsewhere
     proxy_attr = ""       # the grid's proxy, which `activate` binds to the grid views
-    tile_badges: tuple = ()    # the badge IDs this section's tile shows ▸r/tile-from-frame
+    tile_badges: tuple = ()    # the buttons this section's tile shows, by `TILE_BUTTONS` name ▸r/tile-from-frame
     tile_badge_clicks = True    # its tile badges are buttons; where False they only show a state
     list_columns: tuple = ("name", "type")    # what its list shows where its model fills it ▸p/list-columns
     library_model_attrs: tuple = ()  # re-pointed on a library switch; () is a valid value
@@ -426,7 +425,7 @@ class Section:
         """One tile, whose asset has two versions or more: one version alone has nothing to pick."""
         model = self._p(getattr(self, "model_attr", ""))
         return (len(indexes) == 1 and current is not None and model is not None
-                and int(current.data(model.VersionsRole) or 0) >= VERSIONS_TO_PICK)
+                and int(current.data(model.VersionsRole) or 0) >= versions.VERSIONS_TO_PICK)
 
     def menu_delete(self, indexes, current, payload=None) -> None:
         self.pane.assets.delete(indexes)

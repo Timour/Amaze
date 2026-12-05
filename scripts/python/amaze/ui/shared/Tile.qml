@@ -7,11 +7,12 @@ Item {
     id: root
 
     required property int index
-    required property var model    // the row's roles by name: display, tileSubtitle, picture, the buttons' and marks'
+    required property var model    // the row's roles by name: display, tileSubtitle, picture, the buttons'
     property bool selected: false
     property var drawn: ({})    // `drawn_tile`: T01's spacing, the strip, the mark gap, the renderer icons
     property var badges: []    // `badge_rows`: the section's buttons on the picture
-    property var marks: []    // `mark_rows`: the section's marks on the second line, right to left
+    // its marks on the second line, right to left, each `right` px inside the picture's right edge
+    property var lineMarks: []
     property real nameHeight: 15    // the two lines' heights, by the font, as the cell reserves them
     property real subtitleHeight: 15
     signal clicked(int modifiers)    // the user's click on the tile, away from a button
@@ -24,26 +25,9 @@ Item {
     readonly property real textTop: root.drawn.pad + root.side + root.drawn.img_text_gap
     readonly property real lineBottom: root.textTop + root.nameHeight + root.drawn.line_gap + root.subtitleHeight
     readonly property var picture: root.model.picture || ({})
+    readonly property string pictureUrl: root.picture.url || ""
     readonly property string subtitle: root.model.tileSubtitle || ""
-    // the marks shown on the second line, right to left, each `right` px left of the picture's right edge:
-    // not the tile's size, so a step of the size slider keeps the icons and only moves them
-    readonly property var lineMarks: {
-        const shown = []
-        const icon = (root.drawn.renderers || {})[root.model.rendererIcon || ""]    // Material's alone
-        if (icon)
-            shown.push(Object.assign({file: icon.art}, icon))
-        for (const mark of root.marks) {
-            const value = root.model[mark.role]
-            if (mark.kindRole ? root.model[mark.kindRole] === mark.kind : value >= mark.least)    // houdini.ui's Number type hides JS Number
-                shown.push(Object.assign({file: value ? mark.art : mark.off}, mark))
-        }
-        let right = 0
-        for (let at = 0; at < shown.length; at++) {
-            right += (at === 0 ? shown[at].inset : root.drawn.markGap) + shown[at].width
-            shown[at].right = right
-        }
-        return shown
-    }
+    readonly property string categoryColor: root.model.categoryColor || ""    // asked for once
 
     function place(edge, inset, size) {    // a button's offset in the picture: from its edge, or from the middle
         return edge === "end" ? root.side - size - inset : edge === "centre" ? (root.side - size) / 2 + inset : inset
@@ -88,70 +72,82 @@ Item {
         y: root.drawn.pad + root.side
         width: root.side
         height: root.drawn.strip
-        visible: !root.selected && !!root.model.categoryColor
-        color: root.model.categoryColor || "transparent"
+        visible: !root.selected && root.categoryColor !== ""
+        color: root.categoryColor || "transparent"
     }
 
-    Item {    // the picture's square
+    Loader {    // the picture's square: only the part its picture needs is made
         x: root.drawn.pad
         y: root.drawn.pad
         width: root.side
         height: root.side
-        clip: root.picture.crop === true
-
+        // cut only where the picture reaches past the square: a clip costs as much when it cuts nothing
+        clip: root.picture.crop === true && item !== null
+              && (item.paintedWidth > width + 0.5 || item.paintedHeight > height + 0.5)
+        sourceComponent: root.picture.art ? artPicture : root.pictureUrl.startsWith("file:") ? filePicture
+                         : root.pictureUrl.startsWith("image:") ? paintedPicture : null
+    }
+    Component {
+        id: artPicture
         AmazeIcon {
-            anchors.fill: parent
-            visible: !!root.picture.art
             file: root.picture.art ? root.picture.art + ".svg" : ""
         }
+    }
+    Component {
+        id: filePicture
         Image {    // a picture file, read in the background while the tile is on screen, then let go
-            anchors.fill: parent
             asynchronous: true
             cache: false
-            source: String(root.picture.url || "").startsWith("file:") ? root.picture.url : ""
+            source: root.pictureUrl.startsWith("file:") ? root.pictureUrl : ""
             sourceSize: Qt.size(root.sidePixels, root.sidePixels)
             fillMode: root.picture.crop ? Image.PreserveAspectCrop : Image.PreserveAspectFit
             verticalAlignment: Image.AlignTop    // a wide picture sits at the top
         }
+    }
+    Component {
+        id: paintedPicture
         Image {    // a painted picture: Python paints on the main thread, as on Qt's reader thread it deadlocks
-            anchors.fill: parent
             asynchronous: false
             cache: false
-            source: String(root.picture.url || "").startsWith("image:") ? root.picture.url : ""
+            source: root.pictureUrl.startsWith("image:") ? root.pictureUrl : ""
             sourceSize: Qt.size(root.sidePixels, root.sidePixels)
             fillMode: Image.PreserveAspectFit
             verticalAlignment: Image.AlignTop
         }
     }
 
-    Repeater {    // the buttons, under the pointer; one that is on stays
-        model: root.badges
-        AmazeIcon {
-            id: badge
-            required property var modelData
-            readonly property var value: root.model[modelData.role]
-            readonly property bool on: modelData.on !== "" && !!value
-            readonly property bool offered: !modelData.equals || value === modelData.equals    // Run: Python alone
-            // the drawn size from the drawn picture up, in proportion below it, never under the least
-            readonly property real fit: Math.max(Math.min(1, root.side / modelData.picture),
-                                                 root.drawn.least / Math.min(modelData.width, modelData.height))
-            visible: offered && (on || (modelData.button && hover.hovered))
-            width: modelData.width * fit
-            height: modelData.height * fit
-            x: root.drawn.pad + root.place(modelData.edgeX, modelData.insetX, width)
-            y: root.drawn.pad + root.place(modelData.edgeY, modelData.insetY, height)
-            file: (modelData.button && press.pressed ? modelData.press
-                   : on ? modelData.on : overBadge.hovered ? modelData.hover : modelData.art) + ".svg"
+    Loader {    // the buttons: made under the pointer, and while one is on
+        anchors.fill: parent
+        active: hover.hovered || root.badges.some(badge => badge.on !== "" && !!root.model[badge.role])
+        sourceComponent: Repeater {
+            model: root.badges
+            AmazeIcon {
+                id: badge
+                required property var modelData
+                readonly property var value: root.model[modelData.role]
+                readonly property bool on: modelData.on !== "" && !!value
+                readonly property bool offered: !modelData.equals || value === modelData.equals    // Run: Python alone
+                // the drawn size from the drawn picture up, in proportion below it, never under the least
+                readonly property real fit: Math.max(Math.min(1, root.side / modelData.picture),
+                                                     root.drawn.least / Math.min(modelData.width, modelData.height))
+                visible: offered && (on || (modelData.button && hover.hovered))
+                width: modelData.width * fit
+                height: modelData.height * fit
+                x: root.drawn.pad + root.place(modelData.edgeX, modelData.insetX, width)
+                y: root.drawn.pad + root.place(modelData.edgeY, modelData.insetY, height)
+                file: (modelData.button && press.pressed ? modelData.press
+                       : on ? modelData.on : overBadge.hovered ? modelData.hover : modelData.art) + ".svg"
 
-            HoverHandler {
-                id: overBadge
-                enabled: badge.modelData.button
-            }
-            TapHandler {
-                id: press
-                enabled: badge.modelData.button
-                gesturePolicy: TapHandler.WithinBounds
-                onTapped: root.badgeClicked(badge.modelData.name)
+                HoverHandler {
+                    id: overBadge
+                    enabled: badge.modelData.button
+                }
+                TapHandler {
+                    id: press
+                    enabled: badge.modelData.button
+                    gesturePolicy: TapHandler.WithinBounds
+                    onTapped: root.badgeClicked(badge.modelData.name)
+                }
             }
         }
     }

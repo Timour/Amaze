@@ -11,7 +11,7 @@ ScrollArea {
     property real tileSize: 128    // the slider's size: the picture is this plus T01's width extra, less its pad
     property var drawn: ({})    // `drawn_tile`
     property var badges: []    // `badge_rows`
-    property var marks: []    // `mark_rows`
+    property var placed: ({})    // {a row's `tileMarks`: those marks placed}, asked for as each is first met
     property int dropRow: -1    // the tile a dragged tile would drop on, lit as the selected tiles are
     readonly property bool hotkeysFirst: true    // Amaze's hotkeys before this ScrollView's own arrow scrolling
     signal tileClicked(int row, int modifiers)    // the user's click; row -1 is the grid's empty space
@@ -35,6 +35,11 @@ ScrollArea {
         if (keys.current >= 0)
             view.positionViewAtIndex(keys.current, GridView.Contain)
         view.forceActiveFocus()
+    }
+    function placedMarks(key) {    // the marks of a row's `tileMarks`, placed by `SharedState.placedMarks`
+        if (!(key in root.placed))
+            root.placed[key] = SharedState.placedMarks(key)
+        return root.placed[key]
     }
 
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -122,7 +127,7 @@ ScrollArea {
             height: view.cellHeight
             drawn: root.drawn
             badges: root.badges
-            marks: root.marks
+            lineMarks: root.placedMarks(tile.model.tileMarks || "")
             nameHeight: view.nameHeight
             subtitleHeight: view.subtitleHeight
             selected: index === root.dropRow || view.selectionChanges >= 0 && root.selectionModel !== null

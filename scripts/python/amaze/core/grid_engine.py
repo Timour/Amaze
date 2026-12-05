@@ -43,6 +43,15 @@ class Picture(collections.namedtuple("Picture", "files paint stamp art", default
     __slots__ = ()
 
 
+MARK_OFF = ":off"    #: ends an unlit kind mark's name in a `tile_marks` key
+
+
+class MarkRule(collections.namedtuple("MarkRule", "name role kind_role kind least", defaults=("", "", 1))):
+    """A tile mark: from `least` of `role`, or on every `kind` row and lit by `role`."""
+
+    __slots__ = ()
+
+
 def custom_picture(preferences, spec) -> Picture:
     """A tile's custom icon: composed when shown, for every section."""
     return Picture(paint=functools.partial(tile_icons.compose_for, preferences, spec, False),
@@ -80,8 +89,11 @@ class GridEngine:
 
     DB_FILENAME = ""    #: the database backing this model: its rows' hearts and tile icons, by tile key
 
+    TILE_MARKS: tuple = ()    #: the marks a row can show on its tile's second line, right to left
+
     TileSubtitleRole = QtCore.Qt.ItemDataRole.UserRole + 14    #: the tile's second line; 269 is Category
     PictureRole = QtCore.Qt.ItemDataRole.UserRole + 15    #: `picture_for_view`
+    TileMarksRole = QtCore.Qt.ItemDataRole.UserRole + 18    #: `tile_marks`
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -144,6 +156,18 @@ class GridEngine:
             url = "image://%s/%x/%d/%x" % (PAINTED, id(self), row, hash(picture.stamp) & 0xffffffff)
             return {"url": url, "art": "", "crop": False}
         return {"url": "", "art": picture.art, "crop": False}
+
+    def tile_marks(self, row: int) -> str:
+        """The marks `row` shows on its tile's second line, right to left: "comment,versions"."""
+        shown = []
+        for rule in self.TILE_MARKS:
+            value = self.row_data(row, getattr(self, rule.role))
+            if rule.kind_role:
+                if self.row_data(row, getattr(self, rule.kind_role)) == rule.kind:
+                    shown.append(rule.name if value else rule.name + MARK_OFF)
+            elif value and value >= rule.least:
+                shown.append(rule.name)
+        return ",".join(shown)
 
     def _column_role(self, key):
         """The role this model reads for a column, or None."""
@@ -227,6 +251,9 @@ class GridEngine:
         bottom = self.index(last, self.last_column())
         if roles is not None and DECORATION in roles:
             roles = list(roles) + [self.PictureRole]    # the same picture, for a view that loads it itself
+        if roles is not None and any(getattr(self, name) in roles for rule in self.TILE_MARKS
+                                     for name in (rule.role, rule.kind_role) if name):
+            roles = list(roles) + [self.TileMarksRole]    # the marks those roles decide
         if roles is not None and DISPLAY not in roles and any(
                 self._column_role(key) in roles for key in grid_columns.KEYS[NAME + 1:]):
             roles = list(roles) + [DISPLAY]    # a later column's text is that role, for a view of cells
@@ -242,7 +269,9 @@ class GridEngine:
             return None
         column = index.column()
         if column <= 0:
-            return self.picture_for_view(row) if role == self.PictureRole else self.row_data(row, role)
+            if role == self.PictureRole:
+                return self.picture_for_view(row)
+            return self.tile_marks(row) if role == self.TileMarksRole else self.row_data(row, role)
         return self.cell_data(row, column, role)
 
     def row_data(self, row: int, role):

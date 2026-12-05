@@ -154,7 +154,7 @@ class MaterialSection(base.AssetSection):
     selection_attr = "material_selection_model"
     category_attr = "category_model"
     sidebar_attr = "category_sorted_model"
-    tile_badges = ("favourite", "versions", "comment")
+    tile_badges = ("favourite",)
     list_columns = ("name", "type", "category", "favorite", "version", "comments", "tags",
                     "license", "date", "id")
     filter_tooltip = "Show materials for one renderer."

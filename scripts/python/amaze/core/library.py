@@ -65,6 +65,7 @@ class AssetLibrary(grid_engine.GridEngine,
     GRID_ROWS = ("_assets", "_mat_paths")
     TILE_FIELDS = ("name", "tags", "category")
     KEEPS_VERSIONS = False    # only Materials keep versions ▸r/version-store
+    TILE_MARKS = (grid_engine.MarkRule("comment", "NotesRole"),)
     TILE_FACE = ""      # the section's generic face, `ui/<TILE_FACE>.svg` from its T frame ▸r/tile-faces
     NOTES_SECTION = "" # this model's notes-store key prefix; every subclass names its own
 
@@ -1024,12 +1025,13 @@ class MaterialLibrary(AssetLibrary):
         """The renderer's name alone, `Redshift`: the tile's second line shares its line with the icon."""
         return renderers.label(str(asset.renderer or "").strip())
 
-    RendererIconRole = QtCore.Qt.ItemDataRole.UserRole + 16    # the renderer's art on that line, "" for none
+    TILE_MARKS = AssetLibrary.TILE_MARKS + (
+        grid_engine.MarkRule("versions", "VersionsRole", least=versions.VERSIONS_TO_PICK),)
 
-    def row_data(self, row: int, role: int):
-        if role == self.RendererIconRole:
-            return renderers.tile_icon(self._assets[row].renderer)
-        return super().row_data(row, role)
+    def tile_marks(self, row: int) -> str:
+        """The renderer's icon, the right-most, then the row's marks."""
+        icon = renderers.tile_icon(self._assets[row].renderer)
+        return ",".join(part for part in (icon, super().tile_marks(row)) if part)
 
     def _info_facts(self, row: int, asset) -> tuple:
         """Renderer and Textures, and the read that finds the largest texture."""

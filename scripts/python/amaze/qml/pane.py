@@ -5,7 +5,7 @@ import shiboken6
 
 import amaze
 from amaze import amazetheme, tooltips
-from amaze.core import debug, grid_columns, grid_engine, locations
+from amaze.core import debug, grid_columns, grid_engine
 from amaze.dialogs import code_window, customize_window, name_window, save_window, versions_window
 from amaze.helpers import theme, ui_helpers
 from amaze.pane import (asks, comment_document, drag_session, image_view,menus, node_drop, pane as pane_mod,
@@ -13,7 +13,6 @@ from amaze.pane import (asks, comment_document, drag_session, image_view,menus, 
 from amaze.pane import connections as pane_connections
 from amaze.prefs import persistence as prefs_persistence
 from amaze.qml import hotkeys, pictures, rows_model
-from amaze.sections import base as section_base
 from amaze.utils import rc_calls
 from hutil.qt.common import qmlviews    # Houdini's own QML panels' base ▸r/houdini-qml-tabs
 
@@ -27,20 +26,16 @@ TILE_BUTTONS = (    # the tile's buttons on its picture, by `tile_badges` ID; ar
     {"name": "execute", "role": "RendererRole", "equals": "Python", "handler": "menu_run",
      "art": "tile/run", "hover": "tile/run_hover", "press": "tile/run_press", "on": ""},
 )
-TILE_MARKS = (    # the marks on the tile's second line left of a renderer icon, right to left
-    {"name": "open", "with": "open", "frames": ("QML T08", "QML T08b"), "layer": "CheckCircle",
-     "alone": None, "role": "OpenSceneRole", "art": "tile/open", "off": "tile/open_off",
-     "kindRole": "KindRole", "kind": locations.KIND_HIP},    # on every scene file, grey while not open
-    {"name": "running", "with": "execute", "frames": ("QML T05", "QML T05B"), "layer": "CheckCircle",
-     "alone": None, "role": "RunningRole", "art": "tile/running", "off": "tile/running_off",
-     "kindRole": "RendererRole", "kind": "Python"},    # on every snippet Run runs, green while it runs
-    {"name": "comment", "with": "comment", "frames": ("QML T23",), "layer": "message-circle",
-     "alone": ("QML T24", "renderer_materialx.svg"), "role": "NotesRole", "art": "tile/comment", "off": "",
-     "kindRole": "", "kind": ""},
-    {"name": "versions", "with": "versions", "frames": ("QML T23",), "layer": "Stack",
-     "alone": ("QML T24", "renderer_materialx.svg"), "role": "VersionsRole", "art": "tile/versions",
-     "off": "", "kindRole": "", "kind": "", "least": section_base.VERSIONS_TO_PICK},    # as the Versions row
-)    # with: the `tile_badges` ID showing it; alone: its right edge with nothing right of it; least: 1
+TILE_MARKS = (    # how each mark of a model's `TILE_MARKS` is drawn on the tile's second line
+    {"name": "open", "frames": ("QML T08", "QML T08b"), "layer": "CheckCircle", "alone": None,
+     "art": "tile/open", "off": "tile/open_off"},    # grey while not open
+    {"name": "running", "frames": ("QML T05", "QML T05B"), "layer": "CheckCircle", "alone": None,
+     "art": "tile/running", "off": "tile/running_off"},    # green while it runs
+    {"name": "comment", "frames": ("QML T23",), "layer": "message-circle",
+     "alone": ("QML T24", "renderer_materialx.svg"), "art": "tile/comment", "off": ""},
+    {"name": "versions", "frames": ("QML T23",), "layer": "Stack",
+     "alone": ("QML T24", "renderer_materialx.svg"), "art": "tile/versions", "off": ""},
+)    # alone: its right edge with nothing right of it
 RUN_WAIT_LIMIT_MS = 250    # a hidden pane draws nothing: Run's snippet starts anyway after this
 RENDERER_MARKS = {    # a material's renderer icon on that line, by the art its model names
     "renderer_materialx": ("QML T24", "renderer_materialx.svg", "tile/materialx"),
@@ -80,18 +75,27 @@ def badge_rows(section) -> list:
     return rows
 
 
-def mark_rows(section) -> list:
-    """The section's marks on the tile's second line, right to left, each with its drawn box."""
-    rows = []
+def mark_rows() -> dict:
+    """Each mark of a model's `tile_marks` key by its name: its art and its drawn box."""
+    rows = {name: dict(amazetheme.drawn_line_mark((frame,), layer), file=art)
+            for name, (frame, layer, art) in RENDERER_MARKS.items()}
     for mark in TILE_MARKS:
-        if mark["with"] not in section.tile_badges:
-            continue
         drawn = amazetheme.drawn_line_mark(mark["frames"], mark["layer"])
         alone = amazetheme.drawn_line_mark(mark["alone"][:1], mark["alone"][1]) if mark["alone"] else drawn
-        rows.append(dict(drawn, inset=alone["inset"], role=grid_engine.role_name(mark["role"]),
-                         art=mark["art"], off=mark["off"], kind=mark["kind"], least=mark.get("least", 1),
-                         kindRole=grid_engine.role_name(mark["kindRole"]) if mark["kindRole"] else ""))
+        for name, art in ((mark["name"], mark["art"]), (mark["name"] + grid_engine.MARK_OFF, mark["off"])):
+            if art:
+                rows[name] = dict(drawn, inset=alone["inset"], file=art)
     return rows
+
+
+def placed_marks(key: str) -> list:
+    """A `tile_marks` key's marks right to left, each `right` px inside the picture's right edge."""
+    rows, placed, right = mark_rows(), [], 0
+    gap = amazetheme.drawn_mark_gap("QML T23", "message-circle", "renderer_materialx.svg")
+    for name in key.split(",") if key else ():
+        right += (gap if placed else rows[name]["inset"]) + rows[name]["width"]
+        placed.append(dict(rows[name], right=right))    # by the edge, so a size step only moves the icons
+    return placed
 
 
 def list_columns(section) -> list:
@@ -122,12 +126,9 @@ def drawn_strip_buttons(frame_key: str = "QML S04") -> dict:
 
 def drawn_tile() -> dict:
     """For `Tile` and the drag outline: the figures of T01, QML T20, QML T23 and QML T27."""
-    marks = {model_art: dict(amazetheme.drawn_line_mark((frame,), layer), art=art)
-             for model_art, (frame, layer, art) in RENDERER_MARKS.items()}
     return dict(amazetheme.drawn_tile(), strip=amazetheme.drawn_category_strip("QML T20"),
                 back=network_background(), least=amazetheme.BADGE_LEAST,
-                markGap=amazetheme.drawn_mark_gap("QML T23", "message-circle", "renderer_materialx.svg"),
-                renderers=marks, drag=amazetheme.drawn_drag_outline())
+                drag=amazetheme.drawn_drag_outline())
 
 
 def drawn_side_pane(drawn: dict, right_pad: str, **colours) -> dict:
@@ -179,7 +180,6 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     gridSelection: QtCore.QObject = None    # the section's own selection of them, the engine's
     tile: dict = {}    # `drawn_tile`
     badges: list = []    # `badge_rows` of the shown section
-    marks: list = []    # `mark_rows` of the shown section
     table: dict = {}    # frame L01's figures: the header's height, the text's inset, the tick's box
     listColumns: list = []    # `list_columns` of the shown section
     sortColumn: int = -1    # the column the shown rows are sorted by, the model's own sort
@@ -352,7 +352,6 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         proxy = getattr(self.pane, section.proxy_attr, None) if section.proxy_attr else None
         self._grid_anchor = QtCore.QPersistentModelIndex()
         self.badges = badge_rows(section)
-        self.marks = mark_rows(section)
         self.listColumns = list_columns(section)
         self._show_rows("grid", proxy, section.grid_selection_model() if proxy is not None else None)
         self._show_sort()
@@ -363,6 +362,11 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         sorted_here = isinstance(model, grid_engine.GridEngine)
         self.sortColumn = model.sort_column() if sorted_here else -1
         self.sortDescending = sorted_here and model.sort_order() == grid_engine.DESCENDING
+
+    @QtCore.Slot(str, result="QVariantList")
+    def placedMarks(self, key: str) -> list:
+        """`placed_marks` for the grid, which asks once for each key it meets."""
+        return placed_marks(key)
 
     def _show_rows(self, view: str, rows, selection) -> None:
         """A view's rows, then its selection: Qt's view points any selection it holds at its rows."""

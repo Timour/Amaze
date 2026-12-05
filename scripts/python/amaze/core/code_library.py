@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtGui
 import amaze
 from amaze import amazetheme
 from amaze import messages
-from amaze.core import debug, library, library_files, category, material
+from amaze.core import debug, grid_engine, library, library_files, category, material
 
 LANGUAGES = ("VEX", "OpenCL", "Python", "Code")
 _STARTER_DEF = "res/def/starter_snippets.json"  # shipped example snippets, seeded once per library
@@ -164,6 +164,8 @@ class CodeLibrary(library.AssetLibrary):
         return super().row_data(row, role)
 
     RunningRole = QtCore.Qt.ItemDataRole.UserRole + 17    # True for the snippet Run is running now
+    TILE_MARKS = (grid_engine.MarkRule("running", "RunningRole", "RendererRole", "Python"),    # on each Run runs
+                  ) + library.AssetLibrary.TILE_MARKS
     _running = ""    # that snippet's id, "" while none runs
 
     def running(self) -> str:

@@ -70,7 +70,7 @@ class CopSection(base.AssetSection):
     selection_attr = "cop_selection_model"
     category_attr = "cop_category_model"
     sidebar_attr = "cop_category_sorted_model"
-    tile_badges = ("favourite", "comment")
+    tile_badges = ("favourite",)
     list_columns = ("name", "type", "category", "favorite", "comments", "tags", "license", "date",
                     "id")
     filter_tooltip = "Show setups saved from one context."
