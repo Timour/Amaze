@@ -56,12 +56,9 @@ class ToolbarMenus:
         return bool(getattr(section, "takes_filter_menu", True)) and bool(self.pane.filter_entries())
 
     def filter_choices(self, indexes, current) -> list:
-        """The shown section's entries, the one in force checked; SVG icons after All set it apart (C13)."""
+        """The shown section's entries, the one in force checked (C13-C17)."""
         entries, choice = self.pane.filter_entries(), self.pane.filter_choice()
-        rows = [(entry.label, entry.id, entry.icon or "", True, entry.id == choice) for entry in entries]
-        if len(entries) > 1 and entries[1].icon and not isinstance(entries[1].icon, base.Glyph):
-            rows.insert(1, None)
-        return rows
+        return [(entry.label, entry.id, entry.icon or "", True, entry.id == choice) for entry in entries]
 
     def kind_choices(self, indexes, current) -> list:
         """The online kinds, the one the grid is narrowed to checked."""
