@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.8.1
+
+- A scene without a capture shows its spiral cut out of a square, light while the scene is open in Houdini and dark otherwise. The ball in the file icon and the rat in the `.rat` icon are smaller. The Material Filter menu lists its renderers right under All, like the other Filter menus.
+
 ## 2.8.0
 
 - A maximized picture can show its histogram. The pulse button in the bottom-left corner swaps the picture for four lines, blue, green, red and brightness, and the X brings the picture back at the zoom it had. The lines fill the view at any size. They count the file's own values, so an EXR shows how far it goes below 0 or above 1.
