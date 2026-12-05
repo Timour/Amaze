@@ -680,8 +680,10 @@ class PaneState(qmlviews.SharedState, asks.Asks):
             return
         if self.gridSelection is not None and not self.gridSelection.isSelected(index):
             self._choose(row, modifiers)    # as Qt's views select an unselected row at its press
+        carried = [each for each in self.pane.active_section().grid_selection()
+                   if drag_session.drags(self.pane, key, each)]    # a selected folder tile stays
         self.drag.begin(self.pane, key, index, index.data(QtCore.Qt.ItemDataRole.DisplayRole) or "",
-                        drop_rows=DropRows(self.drag.source))
+                        drop_rows=DropRows(self.drag.source, many=len(carried) > 1))
 
     @QtCore.Slot(QtCore.QModelIndex)
     def dragSidebarRow(self, index: QtCore.QModelIndex) -> None:
@@ -1219,10 +1221,11 @@ class PaneView(qmlviews.BaseQmlWidget):
 
 
 class DropRows:
-    """Where a dragged tile is: the sidebar row or folder tile it drops on, lit, and T27 at the cursor."""
+    """Where a dragged tile is: the row or folder tile it drops on, lit, and the outline at the cursor."""
 
-    def __init__(self, view) -> None:
+    def __init__(self, view, many: bool = False) -> None:
         self.view = view
+        self.many = many    # several tiles dragged: the outline is QML T27B's, else T27's
         self._lit = QtCore.QPersistentModelIndex()
         self._lit_tile = -1
 
@@ -1235,10 +1238,10 @@ class DropRows:
         side = self._ask("sidebarIndexAt", at.x(), at.y())
         return side, (-1 if side.isValid() else int(self._ask("tileRowAt", at.x(), at.y())))
 
-    def _ask(self, function: str, x: int, y: int):
+    def _ask(self, function: str, *values):
         return QtCore.QMetaObject.invokeMethod(
             self.view.rootObject(), function, QtCore.Qt.ConnectionType.DirectConnection,
-            QtCore.Q_RETURN_ARG("QVariant"), QtCore.Q_ARG("QVariant", x), QtCore.Q_ARG("QVariant", y))
+            QtCore.Q_RETURN_ARG("QVariant"), *(QtCore.Q_ARG("QVariant", value) for value in values))
 
     def _tile_folder(self, row: int):
         """The folder files dropped on grid row `row` move into; None for a file and off the tiles."""
@@ -1255,16 +1258,16 @@ class DropRows:
         return None, self._tile_folder(row)
 
     def hover(self) -> None:
-        """The row a drop takes lit, and the T27 outline at the cursor over the sidebar or the tiles."""
+        """The row a drop takes lit, and the outline at the cursor over the sidebar or the tiles."""
         at = self._at()
         side, row = self._under(at)
         takes = side.isValid() and self.view.sharedState().pane.sidebar.drop_target(side) != (None, None)
         self._light(side if takes else QtCore.QModelIndex(), row if self._tile_folder(row) else -1)
-        self._ask("showDragOutline", at.x(), at.y())
+        self._ask("showDragOutline", at.x(), at.y(), self.many)
 
     def clear(self) -> None:
         self._light(QtCore.QModelIndex(), -1)
-        self._ask("showDragOutline", -1, -1)    # off the tiles: hidden
+        self._ask("showDragOutline", -1, -1, self.many)    # off the tiles: hidden
 
     def _light(self, index, row: int) -> None:
         """The tree draws `index`'s row and the grid tile `row` as selected; none: invalid, -1."""

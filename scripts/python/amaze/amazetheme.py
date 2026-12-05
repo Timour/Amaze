@@ -943,13 +943,14 @@ DIALOG_LAYOUT["QML S04B"] = {    # S04 while an image is maximized: the image bu
                    for node in DIALOG_LAYOUT["QML S04"]["nodes"]),
 }
 
-DIALOG_LAYOUT["QML T27"] = {    # what a drag shows at the pointer over the grid or list: a small tile
+DIALOG_LAYOUT["QML T27"] = {    # what a drag of one tile shows at the pointer: a small tile
     "frame": (50, 65),
-    "nodes": (("drag outline", 0, 0, 50, 65, None),),
+    "nodes": (("drag outline ▸ drag_outline.svg", 0, 0, 50, 65, None),),
 }
-DRAG_OUTLINE_COLOUR = "#755400"    # QML T27's fill, at DRAG_OUTLINE_OPACITY
-DRAG_OUTLINE_OPACITY = 0.5
-DRAG_OUTLINE_RADIUS = 4
+DIALOG_LAYOUT["QML T27B"] = {    # what a drag of several tiles shows at the pointer: two, stacked
+    "frame": (50, 65),
+    "nodes": (("drag outline ▸ drag_outline_multi.svg", 0, 0, 50, 65, None),),
+}
 
 SAVE_WIDTH = DIALOG_LAYOUT["D09"]["frame"][0]    # D09 and D13 alike, whatever their labels
 
@@ -1061,10 +1062,11 @@ def drawn_category_strip(frame_key: str = "T20") -> int:
 
 
 def drawn_drag_outline() -> dict:
-    """QML T27, the outline a drag shows at the pointer: its size, corner and fill."""
-    node = drawn_node("QML T27", "drag outline")
-    return {"width": node[3], "height": node[4], "radius": DRAG_OUTLINE_RADIUS,
-            "color": DRAG_OUTLINE_COLOUR, "opacity": DRAG_OUTLINE_OPACITY}
+    """The outline a drag shows at the pointer: QML T27's size and art, and QML T27B's for several."""
+    one, many = drawn_node("QML T27", "drag outline"), drawn_node("QML T27B", "drag outline")
+    if one[3:5] != many[3:5]:
+        raise ValueError("QML T27 and T27B are drawn at two sizes")
+    return {"width": one[3], "height": one[4], "art": drawn_name(one)[-1], "many": drawn_name(many)[-1]}
 
 
 def _badge_edge(at, size, start, span):

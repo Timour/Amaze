@@ -848,7 +848,8 @@ takes a downward drag. Over the sidebar, `Sidebar.drop_target` says which row a 
 on; the tree lights that row as it lights its selected rows. Over the grid, a folder tile takes
 the selected files in the same way, lit as the selected tiles are (`qml/pane.py` `DropRows`).
 Over the sidebar, the grid and the list, the pane draws an outline the size of a small tile
-centred on the pointer, above all three (`Pane.qml` `showDragOutline`, `amazetheme.DRAG_OUTLINE_*`).
+centred on the pointer, above all three, and two stacked tiles when several are dragged (`Pane.qml`
+`showDragOutline`, `ui/drag_outline.svg` and `drag_outline_multi.svg`).
 A row drags only where its section has a drop rule for it, so a folder tile does not drag.
 The name tag is hidden while another application is in front.
 Sections' release handlers call the import code. What a release does is one engine call,

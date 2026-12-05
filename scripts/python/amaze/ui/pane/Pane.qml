@@ -53,8 +53,9 @@ PaneRoot {
         if (view)
             view.dropRow = row
     }
-    function showDragOutline(x, y) {    // QML T27 centred on (x, y) in the pane's widget over the sidebar or tiles
+    function showDragOutline(x, y, many) {    // the outline centred on (x, y) in the pane's widget, as drawn
         const shown = root.onSidebar(x, y) !== null || root.onTiles(x, y) !== null
+        dragOutline.many = many
         if (shown) {
             const at = root.mapToItem(dragOutline.parent, x, y)
             dragOutline.x = at.x - dragOutline.width / 2
@@ -303,14 +304,13 @@ PaneRoot {
         to: Math.max(SharedState.progressTotal, 1)
         value: SharedState.progressDone
     }
-    Rectangle {    // QML T27: a small tile at the pointer while a drag is over the sidebar or the tiles
+    AmazeIcon {    // QML T27 at the pointer while a drag is over the sidebar or the tiles; T27B for several
         id: dragOutline
         objectName: "dragOutline"
+        property bool many: false
         visible: false
         width: SharedState.tile.drag.width
         height: SharedState.tile.drag.height
-        radius: SharedState.tile.drag.radius
-        color: SharedState.tile.drag.color
-        opacity: SharedState.tile.drag.opacity
+        file: many ? SharedState.tile.drag.many : SharedState.tile.drag.art
     }
 }
