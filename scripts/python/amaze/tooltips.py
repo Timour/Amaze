@@ -44,7 +44,6 @@ PREFS_GEOMETRY_BACKGROUND = 'The background behind geometry thumbnails.'
 
 PREFS_RENDER_ON_IMPORT = 'Render thumbnails as soon as materials are imported.'
 
-PREFS_RENDER_RAT_FILES = 'Render a thumbnail for each .rat file in the File tab.'
 PREFS_GENERIC_FILE_ICONS = 'Files without a preview show the generic icon instead of the system icon.'
 
 PREFS_CONVERSION_THREADS = 'How many EXR and HDR thumbnails are made at once.'

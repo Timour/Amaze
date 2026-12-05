@@ -43,6 +43,54 @@ def pump_until(done, timeout=10.0) -> bool:
     return bool(done())
 
 
+@contextlib.contextmanager
+def pixel_reads():
+    """Every pixel read asked of an OpenImageIO ImageBuf while inside, as a list of its arguments."""
+    import OpenImageIO as oiio
+    from unittest import mock
+    reads = []
+
+    class Watched(oiio.ImageBuf):
+        def read(self, *args):
+            reads.append(args)
+            return super().read(*args)
+    with mock.patch.object(oiio, "ImageBuf", Watched):
+        yield reads
+
+
+def noise_png(path: str, side: int = 2048) -> str:
+    """A PNG of random colours, slow to decode for its size; its path."""
+    import numpy
+    from PySide6 import QtGui
+    noise = numpy.random.default_rng(1).integers(0, 256, (side, side, 3), dtype=numpy.uint8)
+    image = QtGui.QImage(noise.tobytes(), side, side, side * 3, QtGui.QImage.Format.Format_RGB888)
+    assert image.save(path, "PNG", 90), "premise: the picture was not written"
+    return path
+
+
+def stopped_share(work, runs: int = 3) -> float:
+    """The least share of `work`'s time on another thread that the main thread could not run."""
+    import threading
+    shares = []
+    for _ in range(runs):
+        done = threading.Event()
+
+        def run():
+            try:
+                work()
+            finally:
+                done.set()
+        last = start = time.perf_counter()
+        longest = 0.0
+        threading.Thread(target=run, daemon=True).start()
+        while not done.is_set():
+            time.sleep(0.0005)    # lets the worker run; waking late means it held Python's lock
+            now = time.perf_counter()
+            longest, last = max(longest, now - last), now
+        shares.append(longest / max(time.perf_counter() - start, 1e-6))
+    return min(shares)
+
+
 def scratch_dir(prefix: str) -> str:
     """Make a directory in the system temp folder, where all test dirs go. ▸p/suite-scratch-folders"""
     return tempfile.mkdtemp(prefix=prefix)

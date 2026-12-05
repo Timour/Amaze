@@ -11,7 +11,7 @@ from PySide6 import QtCore
 
 from amaze import messages
 from amaze.core import captures, debug, file_info, file_moves, folders, geo_library, scene_files
-from amaze.core import grid_engine, library
+from amaze.core import grid_engine, image_preview, library
 from amaze.core import locations
 from amaze.core import texture_library, thumbnails, tile_icons
 from amaze.helpers import hostos
@@ -64,19 +64,14 @@ def _stat_once(known: dict):
 
 
 GEO_FAILURE_TAG = "png-scratch"  # untagged failures came from a scratch Qt could not read; retried once
-IMAGE_FAILURE_TAG = "refused"  # untagged failures include converters that only timed out; retried once
-RAT_EXTENSION = ".rat"  # Houdini's own texture format: a generic face unless Render RAT Files is on
+IMAGE_FAILURE_TAG = "openimageio"  # a failure stored before OpenImageIO read alone is retried once
 FACE_ART = {    # an ending's own generic file icon; any other file takes the plain file's
-    RAT_EXTENSION: "face_rat", ".vdb": "face_vdb", ".pdb": "face_pdb",
+    ".rat": "face_rat", ".vdb": "face_vdb", ".pdb": "face_pdb",
     ".bgeo.sc": "face_sc", ".bgeo.gz": "face_sc",
     ".off": "face_mesh", ".poly": "face_mesh", ".bpoly": "face_mesh",
     **dict.fromkeys((".psb", ".sgi", ".rgb", ".cin", ".kdk", ".rla", ".rlb", ".tif3", ".tif16",
                      ".pic.gz", ".vst", ".dds", ".pgm"), "face_image"),
 }
-
-
-def _is_rat(name: str) -> bool:
-    return name.lower().endswith(RAT_EXTENSION)
 
 
 def _cached_picture(cache_dir: str, path: str) -> str:
@@ -433,13 +428,13 @@ class FileFiles(grid_engine.GridEngine,
             row = len(files)
             files.append((dirpath, name))
             kinds.append(kind)
-            if kind == locations.KIND_IMAGE and not self._renders(name):
-                specs.append((None, "face", full))    # a .rat file while Render RAT Files is off
-            elif kind == locations.KIND_IMAGE:
+            if kind == locations.KIND_IMAGE:
                 key = ("tex", full, image_cache.size)  # no staleness in the key: a requester must discard first or put the mtime in the key
                 cached_png = image_cache.valid_path(full, stat=stat_of)
                 if cached_png is not None:
                     specs.append((key, "file", cached_png))
+                elif not image_preview.can_read(name):
+                    specs.append((None, "face", full))    # no OpenImageIO reader: only Render Image makes it
                 elif image_cache.known_failure(full, stat=stat_of):
                     specs.append((key, "missing", full))  # already failed every converter; Rerender Thumbnail retries
                 else:
@@ -606,8 +601,8 @@ class FileFiles(grid_engine.GridEngine,
                 key = ("tex", full, image_cache.size)
                 thumbnails.engine.discard(key)
                 self._row_specs[row] = (key, "convert", full)
-                thumbnails.engine.request_convert(
-                    key, full, image_cache.size, image_cache.png_path(full), self)
+                thumbnails.engine.request_convert(    # the user's ask: iconvert may make it
+                    key, full, image_cache.size, image_cache.png_path(full), self, render=True)
                 self._pending_writes[key] = full
                 self._progress_keys.add(key)
                 queued.add(key)
@@ -677,16 +672,9 @@ class FileFiles(grid_engine.GridEngine,
             return "icon_hip"
         return FACE_ART.get(hostos.matched_extension(self._files[row][1], FACE_ART), "face_file")
 
-    def _renders(self, name: str) -> bool:
-        """Whether an image file named `name` gets a thumbnail: every one but a `.rat` switched off."""
-        return self.preferences.render_rat_files or not _is_rat(name)
-
     def renders_thumbnail(self, row: int) -> bool:
-        """Whether Render Image has anything to do for `row`: an image or geometry that renders."""
-        kind = self._kind(row)
-        if kind == locations.KIND_IMAGE:
-            return self._renders(self._files[row][1])
-        return kind == locations.KIND_GEO
+        """Whether Render Image has anything to do for `row`: an image or a geometry file."""
+        return self._kind(row) in (locations.KIND_IMAGE, locations.KIND_GEO)
 
     def can_preview(self, row: int) -> bool:
         """Every file has an image: its capture, else a render, the image, or its type's icon."""

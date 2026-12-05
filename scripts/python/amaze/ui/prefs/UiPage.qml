@@ -44,10 +44,6 @@ PrefsPage {
     Group {
         text: "File Tab"
 
-        TogglePref {
-            label: "Render RAT Files"
-            pref: "render_rat_files"
-        }
         // On is `system_file_icons` off: the switch shows the stored setting the other way round
         TogglePref {
             label: "Show Generic File Icons"

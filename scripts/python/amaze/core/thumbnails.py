@@ -38,7 +38,7 @@ class _ConvertLoader(QtCore.QThread):
 
     def __init__(self, items, hfs) -> None:
         super().__init__()
-        self._items = items  # [(key, full_path, size, dest, token)]
+        self._items = items  # [(key, full_path, size, dest, render, token)]
         self._hfs = hfs
         self._canceled = False    # the one stop flag, read by `_prune_threads` and the run loop
         self._dropped = set()    # keys no requester wants any more: skipped, or stopped if running
@@ -56,23 +56,21 @@ class _ConvertLoader(QtCore.QThread):
             self._dropped.update(keys)
 
     def _cancelled(self) -> bool:
-        """True once canceled, interrupted or its key dropped; polled by `conversion._run_process`."""
+        """True once canceled, interrupted or its key dropped; polled by the read and by iconvert."""
         return self._canceled or self._key in self._dropped or self.isInterruptionRequested()
 
     def run(self) -> None:
         """One Conversion Engine call per item, off the UI thread, until canceled."""
         from amaze.core import conversion
-        for key, full_path, size, dest, token in self._items:
+        for key, full_path, size, dest, render, token in self._items:
             if self._canceled:
                 return
             self._key = key
             if key in self._dropped:
                 continue
             try:
-                result = conversion.convert_image(
-                    full_path, size, cancelled=self._cancelled,
-                    hfs=self._hfs)
-                image, unfinished = result.image, result.unfinished
+                image, unfinished = conversion.convert_image(
+                    full_path, size, cancelled=self._cancelled, hfs=self._hfs, render=render)
             except Exception as exc:                          # noqa: BLE001 - a last-resort catch only
                 debug.event(
                     "texture", "thumbnail failed", file=full_path, error=str(exc)
@@ -101,7 +99,7 @@ class ThumbnailEngine(QtCore.QObject):
         super().__init__()
         self._states = {}  # key -> `pending` while it converts, `missing` once its conversion failed
         self._generations = {}  # key -> times discarded; a result is used only under the current count
-        self._convert_queue = []  # [(key, full_path, size, dest, token)]
+        self._convert_queue = []  # [(key, full_path, size, dest, render, token)]
         self._convert_scheduled = False
         self._convert_hfs = ""    # convert options, set by the texture model per batch
         self._convert_parallel = 4
@@ -146,14 +144,14 @@ class ThumbnailEngine(QtCore.QObject):
         self._convert_hfs = hfs
         self._convert_parallel = max(1, min(8, int(parallel)))
 
-    def request_convert(self, key, full_path, size, dest, owner=None) -> None:
-        """Queue a picture to be made at `dest`; `owner` is who may cancel it, as one of many."""
-        self._owners.setdefault(key, set()).add(owner)
+    def request_convert(self, key, full_path, size, dest, owner=None, render=False) -> None:
+        """Queue a picture to be made at `dest`; `render` is the user's Render Image ▸o/conversion"""
+        self._owners.setdefault(key, set()).add(owner)    # who may cancel it, as one of many
         if self._states.get(key) == "pending":
             return
         self._states[key] = "pending"
         self._convert_queue.append(
-            (key, full_path, size, dest, self._generations.get(key, 0)))
+            (key, full_path, size, dest, render, self._generations.get(key, 0)))
         if not self._convert_scheduled:
             self._convert_scheduled = True
             QtCore.QTimer.singleShot(0, self._dispatch_converts)

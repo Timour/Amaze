@@ -411,15 +411,6 @@ class Prefs(_Persistence):
         self._show_tooltips = bool(val)
 
     @property
-    def render_rat_files(self) -> bool:
-        """Whether a `.rat` file gets a rendered thumbnail; off, it shows the rat face."""
-        return self._render_rat_files
-
-    @render_rat_files.setter
-    def render_rat_files(self, val: bool) -> None:
-        self._render_rat_files = bool(val)
-
-    @property
     def system_file_icons(self) -> bool:
         """Whether a file with no preview shows its type's system icon; off, the generic file icon."""
         return self._system_file_icons

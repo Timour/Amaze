@@ -8,35 +8,46 @@ import tempfile
 import threading
 import time
 import unittest
+import zlib
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtWidgets
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
-from amaze.core import conversion, thumbnails, workers  # noqa: E402
+try:
+    import OpenImageIO as oiio
+except ImportError:    # Houdini's OpenImageIO loads only in Houdini's own process
+    oiio = None
+
+from amaze.core import conversion, file_library, houdini_tools, image_preview, thumbnails  # noqa: E402
+from amaze.core import workers  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
 
 SLEEPER = [test_support.plain_python(), "-c", "import time; time.sleep(30)"]
 REFUSER = [test_support.plain_python(), "-c", "raise SystemExit(3)"]
 
 
-def picture(path: str, width: int = 64, height: int = 64, flat: str = "") -> str:
-    """A PNG of one colour when `flat`, else a pattern; its path."""
-    image = QtGui.QImage(width, height, QtGui.QImage.Format.Format_RGB32)
-    image.fill(QtGui.QColor(flat or "#204060"))
-    for x in range(0 if flat else width):
-        image.setPixelColor(x, (x * 7) % height, QtGui.QColor("#f0c020"))
-    assert image.save(path, "PNG"), "premise: the picture was not written"
+def picture(path: str, width: int = 64, height: int = 64, **attributes) -> str:
+    """A checker picture written by OpenImageIO, `attributes` in its header; its path."""
+    spec = oiio.ImageSpec(width, height, 3, oiio.UINT8)
+    for key, value in attributes.items():
+        spec.attribute(key, value)
+    pattern = oiio.ImageBuf(spec)
+    assert oiio.ImageBufAlgo.checker(pattern, 8, 8, 1, (0.1, 0.2, 0.4), (0.9, 0.7, 0.1))
+    assert pattern.write(path), oiio.geterror()
     return path
 
 
-def exr_header(width: int, height: int) -> bytes:
-    """An OpenEXR header with a box2i data window: Qt declares no size for it, the header does."""
-    window = struct.pack("<4i", 0, 0, width - 1, height - 1)
-    return (b"\x76\x2f\x31\x01" + struct.pack("<I", 2) + b"dataWindow\0box2i\0"
-            + struct.pack("<i", len(window)) + window + b"\0" * 65)
+def huge_png(path: str, side: int = 20000) -> str:
+    """A PNG whose header says `side` square and holds no pixels: 1.2 GB once decoded."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    with open(path, "wb") as handle:
+        handle.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", b"\x78\x9c") + chunk(b"IEND", b""))
+    return path
 
 
 def snapshot(folder: str) -> dict:
@@ -48,25 +59,29 @@ def snapshot(folder: str) -> dict:
     return found
 
 
-def writing(width: int = 64, height: int = 64, flat: str = ""):
-    """A converter that writes a picture to its output."""
-    return lambda source, out, ctx: (picture(out, width, height, flat), (True, ""))[1]
+def iconvert(make):
+    """iconvert replaced by `make(source, png, cancelled)`, which returns what it answers."""
+    return mock.patch.object(conversion, "_iconvert",
+                             lambda source, png, hfs, cancelled: make(source, png, cancelled))
 
 
-def running(command):
-    """A converter that runs `command` as its process, as sips, icp and iconvert are run."""
-    return lambda source, out, ctx: conversion._run_process(
-        command[0], command[1:], cancelled=ctx.cancelled)
+def writing(width: int = 64, height: int = 64):
+    """An iconvert that writes a picture of that size."""
+    return lambda source, png, cancelled: (picture(png, width, height), (True, ""))[1]
 
 
-def converters(*adapters):
-    """`adapters` as the FORMAT route's converters, named by their place."""
-    return mock.patch.object(conversion, "_FORMAT_ADAPTERS",
-                             tuple(("converter %d" % n, a) for n, a in enumerate(adapters)))
+def running(command, answers=None):
+    """An iconvert that runs `command` as its process, as the real one runs; `answers` keeps each."""
+    def run(source, png, cancelled):
+        answer = houdini_tools.run(command[0], command[1:], conversion.ICONVERT_TIMEOUT_MS, cancelled)
+        if answers is not None:
+            answers.append(answer)
+        return answer
+    return run
 
 
 class Undying:
-    """A converter stuck in a read of the file: a kill does nothing, every wait times out."""
+    """iconvert stuck in a read of the file: a kill does nothing, every wait times out."""
 
     args = ["stuck converter"]
 
@@ -81,6 +96,7 @@ class Undying:
         return None
 
 
+@unittest.skipUnless(oiio, "OpenImageIO is Houdini's")
 class ConversionTest(unittest.TestCase):
     """The user's files in a folder of their own, and conversion's temp folder apart."""
 
@@ -90,12 +106,11 @@ class ConversionTest(unittest.TestCase):
         self.temp, self.user = os.path.join(self.dir, "temp"), os.path.join(self.dir, "user")
         os.makedirs(self.temp)
         os.makedirs(self.user)
-        for patcher in (mock.patch.object(tempfile, "tempdir", self.temp),
-                        mock.patch.object(conversion, "_ABANDONED", [])):
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(houdini_tools, "_ABANDONED", [])
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
-    def user_file(self, name: str, data: bytes = b"no picture Qt can read") -> str:
+    def user_file(self, name: str, data: bytes = b"no picture OpenImageIO reads") -> str:
         with open(os.path.join(self.user, name), "wb") as handle:
             handle.write(data)
         return os.path.join(self.user, name)
@@ -104,109 +119,118 @@ class ConversionTest(unittest.TestCase):
         works = picture(os.path.join(self.user, "works.png"))
         converted, fails, cancelled = (self.user_file(name) for name in ("a.rat", "b.rat", "c.rat"))
         before, stop = snapshot(self.user), time.monotonic() + 0.3
-        for path, adapter, answer in ((works, writing(), True), (converted, writing(), True),
-                                      (fails, running(REFUSER), False),
-                                      (cancelled, running(SLEEPER), False)):
-            with self.subTest(os.path.basename(path)), converters(adapter):
-                result = conversion.convert_image(
-                    path, 64, cancelled=lambda: path == cancelled and time.monotonic() > stop)
-                self.assertEqual(answer, bool(result), result.attempts)
+        for path, make, answer in ((works, writing(), True), (converted, writing(), True),
+                                   (fails, running(REFUSER), False),
+                                   (cancelled, running(SLEEPER), False)):
+            with self.subTest(os.path.basename(path)), iconvert(make), mock.patch.object(
+                    tempfile, "tempdir", self.temp):
+                image, _unfinished = conversion.convert_image(
+                    path, 64, render=True,
+                    cancelled=lambda: path == cancelled and time.monotonic() > stop)
+                self.assertEqual(answer, image is not None)
         self.assertEqual(before, snapshot(self.user), "a file beside the user's was changed")
         self.assertEqual([], os.listdir(self.temp), "a temporary file was left")
 
     def test_cv10_converting_never_crashes_or_holds_up_houdini(self):
-        asked = []
-        ask = lambda *a: asked.append(a) or (False, "asked")    # noqa: E731
-        declared = mock.patch.object(conversion, "_read_qt", lambda path, size: (
-            None, QtCore.QSize(20000, 16000), ""))    # 1,280 MB decoded
-        fit = mock.patch.object(conversion, "_FIT_ADAPTERS", (("fit", ask),))
-        huge = self.user_file("huge.exr", exr_header(20000, 16000))
-        for path, route in ((huge, mock.MagicMock()), (self.user_file("huge.tif"), declared)):
-            with route, converters(ask), fit:
-                self.assertEqual(conversion.REASON_TOO_LARGE,
-                                 conversion.convert_image(path, 64).reason)
-        self.assertEqual([], asked, "a picture over 1 GB decoded reached a converter")
+        noise = test_support.noise_png(os.path.join(self.user, "noise.png"))
+        share = test_support.stopped_share(lambda: conversion.convert_image(noise, 64))
+        self.assertLess(share, 0.5, "the UI thread could not run for %d%% of a read" % (100 * share))
+        with test_support.pixel_reads() as reads:
+            self.assertEqual((None, False), conversion.convert_image(
+                huge_png(os.path.join(self.user, "huge.png")), 64))
+        self.assertEqual([], reads, "a picture over 1 GB decoded was read")
 
-        decoded = []    # Qt reads no .psd: Pillow opens it by its header, and must decode nothing
-        opened = mock.MagicMock(size=(20000, 16000), width=20000, height=16000)
-        opened.__enter__.return_value = opened
-        opened.reduce.side_effect = opened.copy.side_effect = lambda *a: decoded.append(a)
-        pillow = mock.MagicMock()
-        pillow.Image.open.return_value = opened
-        with converters(conversion._produce_pillow), mock.patch.object(
-                conversion, "_have_pillow", lambda: True), mock.patch.dict(
-                "sys.modules", {"PIL": pillow, "PIL.Image": pillow.Image}):
-            result = conversion.convert_image(self.user_file("huge.psd"), 64)
-        self.assertEqual(([], conversion.REASON_TOO_LARGE), (decoded, result.reason),
-                         "Pillow decoded a picture over 1 GB")
-
-        source, real_spawn = self.user_file("slow.rat"), conversion._spawn
-        for cancel, why in ((False, conversion.TIMED_OUT), (True, conversion.CANCELLED)):
-            children = []
-            with self.subTest(why), converters(running(SLEEPER)), mock.patch.object(
-                    conversion, "CONVERT_TIMEOUT_MS", 300), mock.patch.object(
-                    conversion, "_spawn",
-                    lambda *a: children.append(real_spawn(*a)) or children[-1]):
+        source, real_spawn = self.user_file("slow.rat"), houdini_tools._spawn
+        for cancel, why in ((False, houdini_tools.TIMED_OUT), (True, houdini_tools.CANCELLED)):
+            children, answers = [], []
+            with self.subTest(why), iconvert(running(SLEEPER, answers)), mock.patch.object(
+                    conversion, "ICONVERT_TIMEOUT_MS", 300), mock.patch.object(
+                    houdini_tools, "_spawn", lambda *a: children.append(real_spawn(*a)) or children[-1]):
                 started = time.monotonic()
-                result = conversion.convert_image(source, 64, cancelled=lambda: cancel and children)
-            self.assertIn(("converter 0", why), result.attempts)
-            self.assertLess(time.monotonic() - started, 5.0, "the converter was not stopped")
-            self.assertIsNotNone(children[0].poll(), "the converter outlived its stop")
+                conversion.convert_image(source, 64, cancelled=lambda: cancel and children, render=True)
+            self.assertEqual([(False, why)], answers)
+            self.assertLess(time.monotonic() - started, 5.0, "iconvert was not stopped")
+            self.assertIsNotNone(children[0].poll(), "iconvert outlived its stop")
 
-        ran, spawned = [], threading.Event()
-        with mock.patch.object(conversion, "_spawn", lambda *a: spawned.set() or Undying()), \
-                converters(running(SLEEPER), lambda *a: ran.append(a) or (False, "")):
-            with mock.patch.object(conversion, "CONVERT_TIMEOUT_MS", 300), \
-                    mock.patch.object(conversion, "_reads_promptly", lambda path: False):
-                self.assertEqual(conversion.REASON_STALLED,
-                                 conversion.convert_image(source, 64).reason)
-            self.assertEqual([], ran, "a file whose reads hang got a second converter")
-            spawned.clear()
+        spawned = threading.Event()
+        with mock.patch.object(houdini_tools, "_spawn", lambda *a: spawned.set() or Undying()), \
+                iconvert(running(SLEEPER)), mock.patch.object(conversion, "ICONVERT_TIMEOUT_MS", 300):
             engine = thumbnails.ThumbnailEngine()
-            loader = thumbnails._ConvertLoader([("key", source, 64, "", 0)], None)
+            loader = thumbnails._ConvertLoader([("key", source, 64, "", True, 0)], None)
             engine._threads.append(loader)
             loader.start()
-            self.assertTrue(spawned.wait(10), "premise: the worker never started its converter")
+            self.assertTrue(spawned.wait(10), "premise: the worker never started iconvert")
             started = time.monotonic()
             engine.shutdown()
             waited = time.monotonic() - started
-        self.assertLess(waited, 1.5, "Houdini waited %.1f s on a stuck converter" % waited)
+        self.assertLess(waited, 1.5, "Houdini waited %.1f s on a stuck iconvert" % waited)
         self.assertTrue(loader.isFinished() and loader not in workers._unstoppable,
                         "the worker was not free when Houdini stopped waiting")
 
-    def test_cv20_a_picture_is_no_larger_than_asked_in_its_own_shape(self):
-        wide = picture(os.path.join(self.user, "wide.png"), 400, 100)
-        self.assertEqual(QtCore.QSize(128, 32), conversion.convert_image(wide, 128).image.size())
-        strip = picture(os.path.join(self.user, "strip.png"), 2000, 2)    # scaled after it is read
-        self.assertLessEqual(conversion.convert_image(strip, 128).image.width(), 128)
-        with converters(writing(900, 300)):
-            image = conversion.convert_image(self.user_file("wide.rat"), 128).image
-        self.assertEqual(128, image.width())
-        self.assertAlmostEqual(3.0, image.width() / image.height(), delta=0.1)
-
-    def test_cv21_a_blank_output_is_no_picture_unless_the_file_is_one_colour(self):
-        source = self.user_file("blank.rat")
-        with converters(writing(flat="#000000"), writing()):
-            self.assertEqual("converter 1", conversion.convert_image(source, 64).via,
-                             "a converter's blank output was taken as the picture")
-        with converters(writing(flat="#000000"), writing(flat="#000000")):
-            result = conversion.convert_image(source, 64)
-        self.assertTrue(result.uniform and result.image is not None,
-                        "a file of one colour got no picture")
+    def test_cv20_a_picture_is_no_larger_than_asked_in_its_own_shape_and_upright(self):
+        sizes = {}
+        for name, width, height, flags in (("wide.png", 400, 100, {}), ("tall.png", 100, 400, {}),
+                                           ("strip.png", 2000, 2, {}), ("small.png", 40, 20, {}),
+                                           ("turned.jpg", 400, 200, {"Orientation": 6})):
+            image, _unfinished = conversion.convert_image(
+                picture(os.path.join(self.user, name), width, height, **flags), 128)
+            sizes[name] = image.width(), image.height()
+        with iconvert(writing(900, 300)):
+            image, _unfinished = conversion.convert_image(self.user_file("wide.rat"), 128, render=True)
+            sizes["wide.rat"] = image.width(), image.height()
+        self.assertEqual({"wide.png": (128, 32), "tall.png": (32, 128), "strip.png": (128, 1),
+                          "small.png": (40, 20), "turned.jpg": (64, 128), "wide.rat": (128, 43)}, sizes)
 
     def test_cv22_a_conversion_that_did_not_finish_is_no_verdict(self):
         engine, source = thumbnails.ThumbnailEngine(), self.user_file("tex.rat")
         absent = [os.path.join(self.dir, "no-such-converter")]
         for key, command, cancel in (("timed out", SLEEPER, False), ("cancelled", SLEEPER, True),
                                      ("did not start", absent, False), ("refused", REFUSER, False)):
-            with self.subTest(key), converters(running(command)), mock.patch.object(
-                    conversion, "CONVERT_TIMEOUT_MS", 300):
-                loader = thumbnails._ConvertLoader([(key, source, 64, "", 0)], None)
+            with self.subTest(key), iconvert(running(command)), mock.patch.object(
+                    conversion, "ICONVERT_TIMEOUT_MS", 300):
+                loader = thumbnails._ConvertLoader([(key, source, 64, "", True, 0)], None)
                 loader.unfinished.connect(engine._on_unfinished)
                 engine._states[key] = "pending"
                 with mock.patch.object(loader, "_cancelled", lambda: cancel):
                     loader.run()
                 self.assertEqual(key != "refused", engine.unfinished(key))
+        with mock.patch.object(conversion.hostos, "bundled_binary", lambda hfs, name: None):
+            self.assertEqual((None, True), conversion.convert_image(source, 64, render=True),
+                             "a Houdini without iconvert marked the file unreadable")
+
+    def test_cv23_only_render_image_runs_iconvert_on_a_format_openimageio_cannot_read(self):
+        self.assertEqual((True, False, False), tuple(image_preview.can_read("plate" + ending)
+                                                     for ending in (".exr", ".rat", ".pic")))
+        rat, png, ran = self.user_file("plate.rat"), picture(os.path.join(self.user, "plate.png")), []
+        made = iconvert(lambda source, out, cancelled: ran.append(source) or writing()(source, out, cancelled))
+        with made:
+            self.assertEqual((None, False), conversion.convert_image(rat, 64))
+            self.assertIsNotNone(conversion.convert_image(png, 64, render=True)[0])
+        self.assertEqual([], ran, "iconvert ran without Render Image, or on a file OpenImageIO reads")
+
+        grid, asked = file_library.FileFiles(test_support.fixture_prefs(self)), []
+        real = thumbnails.engine.request_convert
+        with mock.patch.object(thumbnails.engine, "request_convert",
+                               lambda *a, **named: asked.append(a[1]) or real(*a, **named)):
+            grid.set_folder(self.user)
+            row = test_support.file_row(test_support.listed(grid), rat)
+            self.assertTrue(test_support.pump_until(
+                lambda: grid.picture_for_view(test_support.file_row(grid, png))["url"]))
+            self.assertEqual(("face_rat", [png]), (grid.picture_for_view(row)["art"], asked))
+            with made:
+                grid.rerender_thumbnails([row])
+                self.assertTrue(test_support.pump_until(lambda: grid.picture_for_view(row)["url"]),
+                                "Render Image made no picture")
+            self.assertEqual([rat], ran)
+            grid.refresh_current_folder()
+            self.assertTrue(test_support.pump_until(lambda: not grid.reading()))
+            self.assertTrue(grid.picture_for_view(test_support.file_row(grid, rat))["url"],
+                            "the picture Render Image made was not kept")
+            self.user_file("plate.rat", b"a file that changed since")
+            grid.refresh_current_folder()
+            self.assertTrue(test_support.pump_until(lambda: not grid.reading()))
+            self.assertEqual("face_rat", grid.picture_for_view(test_support.file_row(grid, rat))["art"])
+        self.assertEqual([png, rat], asked, "a conversion was asked for without Render Image")
 
 
 if __name__ == "__main__":

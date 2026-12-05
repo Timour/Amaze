@@ -359,14 +359,14 @@ class PicturesTest(_Library):
                     self.assertEqual(taken, bool(calls), "a capture was drawn through " + renderer)
 
     def test_tp14_a_reload_while_pictures_load_frees_no_running_thread(self):
-        from amaze.core import conversion
-        source = test_support.put(self.dir, "plate.rat", b"no picture Qt can read")
-        slow = (("slow", lambda path, out, ctx: conversion._run_process(
-            test_support.plain_python(), ["-c", "import time; time.sleep(30)"],
-            cancelled=ctx.cancelled)),)
-        with mock.patch.object(conversion, "_FORMAT_ADAPTERS", slow):
+        from amaze.core import conversion, houdini_tools
+        source = test_support.put(self.dir, "plate.rat", b"no picture OpenImageIO reads")
+        slow = lambda source, png, hfs, cancelled: houdini_tools.run(    # noqa: E731
+            test_support.plain_python(), ["-c", "import time; time.sleep(30)"], 30000, cancelled)
+        with mock.patch.object(conversion, "_iconvert", slow):
             before = thumbnails.engine
-            before.request_convert(("reload", source), source, 64, os.path.join(self.dir, "plate.png"))
+            before.request_convert(("reload", source), source, 64, os.path.join(self.dir, "plate.png"),
+                                   render=True)
             test_support.pump_until(lambda: any(t.isRunning() for t in before._threads))
             loaders = list(before._threads)
             self.assertTrue(loaders, "premise: no loader was running")

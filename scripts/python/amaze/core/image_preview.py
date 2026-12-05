@@ -1,25 +1,40 @@
-"""A picture file read straight into an image as wide as it is shown."""
+"""A picture file read by OpenImageIO into an image no larger than asked; Qt only draws it."""
 
 from __future__ import annotations
 
 import functools
 import os
 
-from PySide6 import QtCore, QtGui
+from PySide6 import QtGui
 
 from amaze.core import debug, file_info
 from amaze.helpers import hostos
 
-QT_ENDINGS = (".jpg", ".jpeg", ".png", ".bmp", ".gif")    # Qt reads these far faster ▸r/image-preview
-OIIO_ENDINGS = (".exr", ".hdr", ".tif", ".tiff", ".tga", ".tx")
-ENDINGS = QT_ENDINGS + OIIO_ENDINGS    # .rat and .pic are not here: OpenImageIO has no reader for them
+HOUDINI_PIC = ".pic"    # Houdini's own format: the .pic OpenImageIO reads is Softimage's ▸r/image-preview
 SCALE_FILTER = "box"    # ten times faster than the default filter on an 8192 px EXR ▸r/image-preview
-MANY_CHANNELS = 4    # above this only the picture's own channels are read ▸r/image-preview
+TURNED = (5, 6, 7, 8)    # the rotation flags that turn a photo a quarter ▸r/image-view-reads
+FORMS = {1: QtGui.QImage.Format.Format_Grayscale8, 3: QtGui.QImage.Format.Format_RGB888,
+         4: QtGui.QImage.Format.Format_RGBA8888_Premultiplied}    # by channels ▸r/image-preview
+
+
+@functools.cache
+def endings() -> tuple:
+    """Every ending OpenImageIO has a reader for, by its own lists, but Houdini's `.pic`."""
+    import OpenImageIO as oiio
+
+    readers = set(oiio.get_string_attribute("input_format_list").split(","))
+    found = set()
+    for entry in oiio.get_string_attribute("extension_list").split(";"):
+        name, _, listed = entry.partition(":")
+        if name in readers:
+            found.update("." + ending for ending in listed.split(",") if ending)
+    found.discard(HOUDINI_PIC)
+    return tuple(sorted(found))
 
 
 def can_read(path: str) -> bool:
-    """Whether `path` is a picture this module reads, by its ending."""
-    return hostos.has_extension(os.path.basename(path), ENDINGS)
+    """Whether OpenImageIO reads `path`, by its ending."""
+    return hostos.has_extension(os.path.basename(path), endings())
 
 
 def path_in(request) -> str:
@@ -29,68 +44,60 @@ def path_in(request) -> str:
     return request.paths[0] if can_read(request.paths[0]) else ""
 
 
-def _read_qt(path: str, width: int):
-    reader = QtGui.QImageReader(path)
-    reader.setAutoTransform(True)    # a camera's rotation flag is applied
-    size = reader.size()    # as stored: a turned photo's width is its stored height ▸r/image-preview
-    turned = reader.transformation() & QtGui.QImageIOHandler.Transformation.TransformationRotate90
-    shown = size.height() if turned else size.width()
-    if size.isValid() and shown > width:
-        scale = width / shown
-        reader.setScaledSize(QtCore.QSize(max(1, round(size.width() * scale)),
-                                          max(1, round(size.height() * scale))))
-    image = reader.read()
-    return None if image.isNull() else image
+def _fitted(width: int, height: int, wide: int, high: int) -> tuple:
+    """A `width` by `height` picture made to fit `wide` by `high` (any height when 0), never larger."""
+    scale = min(1.0, wide / width, high / height if high else 1.0)
+    return max(1, round(width * scale)), max(1, round(height * scale))
 
 
-def _read_oiio(path: str, width: int, cancelled):
-    """The colour and alpha channels from the smallest MIP level wide enough, scaled to `width`."""
+def _failed(path: str, why: str):
+    debug.event("picture", "OpenImageIO could not read a picture", path=path, error=why)
+
+
+def _read(path: str, wide: int, high: int, cancelled, largest_mb: float):
+    """The colour and alpha of the smallest MIP level big enough, made small, upright and shown."""
     import OpenImageIO as oiio
 
     source = oiio.ImageInput.open(path)
     if source is None:
-        oiio.geterror()    # the reason is kept until it is read
-        return None
+        return _failed(path, oiio.geterror())
     try:
-        level, spec = 0, source.spec()
-        while source.seek_subimage(0, level + 1):
-            if source.spec().width < width:
-                break
+        spec = source.spec()
+        orientation = spec.get_int_attribute("Orientation", 1)
+        turned = orientation in TURNED    # stored lying down: its width is shown as its height
+        stored = (spec.width, spec.height)
+        width, height = _fitted(*(stored[::-1] if turned else stored), wide, high)
+        if turned:
+            width, height = height, width
+        level = 0
+        while source.seek_subimage(0, level + 1) and source.spec().width >= width:
             level, spec = level + 1, source.spec()
-        if spec.deep or spec.width < 1 or spec.height < 1 or cancelled():
-            return None
-        grey = spec.nchannels < 3    # one or two channels: the first is shown as grey
-        channels = 1 if grey else 4 if spec.alpha_channel == 3 else 3    # alpha when it is the fourth
-        linear = spec.format.basetype in (oiio.HALF, oiio.FLOAT, oiio.DOUBLE)    # scene values: view transform
-        values = None
-        if spec.nchannels > MANY_CHANNELS:    # a render with its passes: only the picture's channels are read
-            kind = oiio.HALF if spec.format.basetype == oiio.HALF else oiio.FLOAT if linear else oiio.UINT8
-            values = source.read_image(0, level, 0, channels, kind)
-            if values is None:
-                return None
     finally:
         source.close()
+    if spec.deep or spec.width < 1 or spec.height < 1 or cancelled():
+        return None
+    channels = 1 if spec.nchannels < 3 else 4 if spec.alpha_channel == 3 else 3
+    decoded_mb = spec.width * spec.height * channels * spec.format.size() / 1e6
+    if largest_mb and decoded_mb > largest_mb:
+        debug.event("picture", "a picture too large to read - declined", path=path,
+                    decoded_mb=round(decoded_mb), ceiling_mb=largest_mb)
+        return None
+    picture = oiio.ImageBuf()
+    picture.init_spec(path, 0, level)    # the header: the read below lets other threads run ▸r/image-view-reads
+    if not picture.read(0, level, 0, channels, True, oiio.TypeDesc(oiio.UNKNOWN)):
+        return _failed(path, picture.geterror())
     if cancelled():
         return None
-    if values is None:
-        picture = oiio.ImageBuf(path, 0, level)    # this reads the pixels; a read() after it reads twice
-        if picture.has_error or not picture.pixels_valid:
-            return None
-    else:
-        picture = oiio.ImageBuf(oiio.ImageSpec(spec.width, spec.height, channels, kind))
-        picture.set_pixels(oiio.ROI(0, spec.width, 0, spec.height), values)
-        del values
-    if cancelled():
-        return None
-    if spec.width > width:
-        height = max(1, round(spec.height * width / spec.width))
-        small = oiio.ImageBuf(oiio.ImageSpec(width, height, picture.nchannels,
+    linear = spec.format.basetype in (oiio.HALF, oiio.FLOAT, oiio.DOUBLE)    # scene values
+    if (width, height) != (spec.width, spec.height):
+        small = oiio.ImageBuf(oiio.ImageSpec(width, height, channels,
                                              oiio.FLOAT if linear else oiio.UINT8))
         if not oiio.ImageBufAlgo.resize(small, picture, filtername=SCALE_FILTER) or cancelled():
             return None
         picture = small
-    if picture.nchannels != channels:
-        picture = oiio.ImageBufAlgo.channels(picture, tuple(range(channels)))
+    if orientation != 1:    # the made-small picture lost the flag ▸r/image-view-reads
+        picture.specmod().attribute("Orientation", orientation)
+        picture = oiio.ImageBufAlgo.reorient(picture)
     if linear:
         shown = oiio.ImageBuf()    # the default display and view of the OCIO setup Houdini runs with
         if oiio.ImageBufAlgo.ociodisplay(shown, picture, "", "", ""):
@@ -98,25 +105,17 @@ def _read_oiio(path: str, width: int, cancelled):
     pixels = picture.get_pixels(oiio.UINT8)
     if pixels is None or cancelled():
         return None
-    height, wide = pixels.shape[0], pixels.shape[1]
-    form = {1: QtGui.QImage.Format.Format_Grayscale8, 3: QtGui.QImage.Format.Format_RGB888,
-            4: QtGui.QImage.Format.Format_RGBA8888_Premultiplied}[channels]    # ▸r/image-preview
-    data = pixels.tobytes()
-    return QtGui.QImage(data, wide, height, wide * channels, form).copy()    # its own memory, not `data`'s
+    high, wide, kept = pixels.shape[0], pixels.shape[1], picture.nchannels
+    return QtGui.QImage(pixels.tobytes(), wide, high, wide * kept, FORMS[kept]).copy()    # its own memory
 
 
-def read(path: str, width: int, cancelled=None):
-    """`path` as a QImage at most `width` px wide, or None when it cannot be read."""
+def read(path: str, width: int, cancelled=None, height: int = 0, largest_mb: float = 0):
+    """`path` at most `width` by `height` px (any height when 0), or None; declines past `largest_mb`."""
     cancelled = cancelled or (lambda: False)
-    width = max(1, int(width))
     try:
-        image = None
-        if hostos.has_extension(os.path.basename(path), QT_ENDINGS):
-            image = _read_qt(path, width)
-        if image is None and not cancelled():    # also a Qt picture over Qt's size limit
-            image = _read_oiio(path, width, cancelled)
-    except Exception as exc:                                  # noqa: BLE001 - the pane shows no picture
-        debug.event("info", "a picture could not be read", path=path, error=str(exc))
+        image = _read(path, max(1, int(width)), max(0, int(height)), cancelled, largest_mb)
+    except Exception as exc:                                  # noqa: BLE001 - the picture is left out
+        _failed(path, str(exc))
         return None
     return None if cancelled() else image
 

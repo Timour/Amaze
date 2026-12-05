@@ -21,12 +21,12 @@ IMAGE_EXTENSIONS = (
     ".tga",
     ".bmp",
     ".hdr",
-    ".rat",  # Houdini's own texture format; iconvert reads it
-    ".dng",  # camera raw; sips reads it on macOS
-    ".pic",  # Houdini's own picture format; iconvert reads it
-    ".psd",  # Photoshop; iconvert reads it
+    ".rat",  # Houdini's own texture format
+    ".dng",  # camera raw
+    ".pic",  # Houdini's own picture format
+    ".psd",  # Photoshop
     ".gif",
-    ".tx",  # tiled textures; iconvert reads them
+    ".tx",  # tiled textures
     ".psb",  # large Photoshop documents
     ".sgi",
     ".rgb",

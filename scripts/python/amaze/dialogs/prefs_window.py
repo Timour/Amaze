@@ -97,7 +97,6 @@ SETTINGS = {    # a row's `pref` -> (the Prefs value as Houdini's rows' text, th
     "show_tooltips": SWITCH,
     "hide_empty_categories": SWITCH,
     "step_size": SWITCH,
-    "render_rat_files": SWITCH,
     "system_file_icons": NOT_SWITCH,    # the Show Generic File Icons switch
     "path_style": WORD,
     "usd_import": WORD,
@@ -143,7 +142,6 @@ TIPS = {    # a row's or a button's `tipID` -> the text Houdini's tip window sho
     "show_tooltips": tooltips.PREFS_SHOW_TOOLTIPS,
     "hide_empty_categories": tooltips.PREFS_HIDE_EMPTY_CATEGORIES,
     "step_size": tooltips.PREFS_STEP_SIZE,
-    "render_rat_files": tooltips.PREFS_RENDER_RAT_FILES,
     "system_file_icons": tooltips.PREFS_GENERIC_FILE_ICONS,
     "path_style": tooltips.PREFS_WRITE_PATHS_AS,
     "usd_import": tooltips.PREFS_IMPORT_USD_AS,
@@ -166,7 +164,7 @@ SAMPLES_ROWS = [    # the Render page's samples row per renderer, in RENDER_TAB'
 RENDERER_SWITCHES = [{"label": renderer.label, "pref": renderer.switch} for renderer in renderers.ALL]
 SECTION_SWITCHES = [{"label": label, "pref": SECTION + key} for key, label in section_list.SECTIONS]
 
-FILE_TAB_SWITCHES = frozenset(("render_rat_files", "system_file_icons"))    # applied: File relists
+FILE_TAB_SWITCHES = frozenset(("system_file_icons",))    # applied: File relists
 CHECK_BUTTONS = {check_library.REPAIR: amazetheme.BTN_REPAIR, check_library.FIX: amazetheme.BTN_FIX,
                  check_library.CHECK: amazetheme.BTN_CHECK}    # by `check_library.summary`
 LIGHT_FILLS = {check_library.FOUND: amazetheme.P01_LIGHT_FOUND,    # the light, by the same

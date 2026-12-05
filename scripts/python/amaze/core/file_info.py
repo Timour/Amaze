@@ -11,7 +11,7 @@ import time
 
 from PySide6 import QtCore
 
-from amaze.core import conversion, debug, geo_library, scene_files, workers
+from amaze.core import debug, geo_library, houdini_tools, scene_files, workers
 from amaze.helpers import hostos, wording
 
 KIND_IMAGE = "image"
@@ -120,11 +120,11 @@ PRIM_CHECK_EVERY = 1000    # prims counted between two reads of the cancel callb
 def run_tool(program: str, args: list, cancelled) -> str | None:
     """The tool's stdout at any exit code; None if it did not start, timed out or was cancelled."""
     with tempfile.TemporaryFile() as output:    # a file, so a tool that writes much never blocks
-        _ok, why = conversion._run_process(program, args, TOOL_TIMEOUT_MS, cancelled, output)
-        if why == conversion.CANCELLED or why in conversion.UNFINISHED:
+        _ok, why = houdini_tools.run(program, args, TOOL_TIMEOUT_MS, cancelled, output)
+        if why == houdini_tools.CANCELLED or why in houdini_tools.UNFINISHED:
             return None
         output.seek(0)
-        return conversion.text_of(output.read())
+        return houdini_tools.text_of(output.read())
 
 
 def _lines(text: str):

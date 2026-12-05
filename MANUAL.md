@@ -413,15 +413,16 @@ Browses folders on disk.
 
 <img src="docs/images/file_grid.png" width="820">
 
-- **Images** (PNG, JPG, EXR, HDR, TGA, RAT, PSD, PIC and more) get cached
-  thumbnails. **Double-click** or **Load Asset** sets the file on the
-  selected node's image parameter, and a drag sets it on any parameter
-  field. Formats Qt cannot read are converted in the background, and
-  Preferences ▸ Render sets how many convert at once. **Cancel**, at the
-  right end of the tab row, stops the conversion and keeps the
-  thumbnails already made. A RAT file shows a rat until **Render RAT
-  Files** is switched on in Preferences ▸ UI; then it gets a thumbnail
-  like any other image.
+- **Images** (PNG, JPG, EXR, HDR, TGA, TIFF, PSD and more) get cached
+  thumbnails, made in the background by OpenImageIO. **Conversion
+  Threads** in Preferences ▸ Render sets how many are made at once.
+  **Double-click** or **Load Asset** sets the file on the selected node's
+  image parameter, and a drag sets it on any parameter field. **Cancel**,
+  at the right end of the tab row, stops the conversion and keeps the
+  thumbnails already made. EXR, HDR and other float files are shown with
+  the OCIO display view. A format OpenImageIO cannot read, such as RAT,
+  PIC, GIF or DNG, shows its file icon until **Render Image** in the
+  tile's right-click menu makes its thumbnail with Houdini's iconvert.
 - **Geometry** (.bgeo, .obj, .fbx, .abc, .usd, .usdz, .glb and more) gets
   viewport-rendered thumbnails, wireframe over shaded. **Double-click**,
   **Load Asset**, or a drag into a network, imports it in context. Esc interrupts a long
@@ -846,9 +847,8 @@ As](#write-paths-as).
   nothing to show under the [Filter](#the-panel-at-a-glance)'s choice.
 - **Grid**: **Step Size** (the size slider moves in steps of 64 px) and
   **Custom Icons Line Width** (Thin, or Regular (Feather)).
-- **File Tab**: **Render RAT Files** (off: RAT files in the File tab
-  show a rat and are not converted) and **Show Generic File Icons** (on:
-  files with no preview show the generic file icon).
+- **File Tab**: **Show Generic File Icons** (on: files with no preview
+  show the generic file icon).
 - **Renderer** has a switch for each renderer. A renderer that is
   switched off is removed from the [Filter](#the-panel-at-a-glance)
   menu, Convert, Import to Materials and Import to Scene, its Samples

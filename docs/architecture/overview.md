@@ -346,50 +346,44 @@ the wrong tile.
 
 ### 4b. The **Conversion Engine** {#o/conversion}
 
-One code path from a file on disk to a thumbnail-sized image, for every
-section that shows a picture. It returns an image OR a **reason** —
-never a bare None that hides which.
+A user's picture file to a tile-sized image. Amaze reads pictures with two
+engines only: **OpenImageIO** reads every picture, the tile and the image
+view's alike, and **iconvert** is used only when the user picks Render Image
+on a file whose format OpenImageIO has no reader for. Qt only draws.
 
 - **File:** `core/conversion.py` · **Entry point:**
-  `convert_image(path, size, cancelled) -> Conversion`
-- **Adapter API:** `produce(source, out_path, ctx) -> (wrote, why)`.
-  An adapter writes a PNG into a scratch file the engine gives it and
-  returns whether it worked. It does not set the order, does not verify
-  output and does not log.
-- **Adapters:** Qt-native (in-process, scaled decode), **sips**
-  (macOS/ImageIO — registered TWICE, see below), **iconvert**
-  (Houdini's own, correct for everything Houdini reads, `.rat`
-  included), **Pillow** (in Houdini's own Python, so Windows and Linux
-  have a converter).
-- **The engine handles:** the order, the size contract, VERIFICATION of
-  every adapter's output, the scratch-file lifetime, and one log line
-  naming which adapter succeeded and why the one before it failed.
-- **No preference.** There was a `Force iconvert only` preference, and a
-  second adapter order to serve it; it was the manual workaround for a
-  converter that returned a wrong picture and reported success, which
-  is what the verification below now catches by itself. Removed
-  2026-08-03. A control that reorders the adapters is a second adapter
-  order in the engine, set from a preference.
-
-**FORMAT and FIT are two different problems.** **FIT** is an image Qt
-can read whose whole decode would pass its 256MB allocation limit —
-the fix is another process, and it MUST resample while converting,
-because a full-size temp file would pass the same limit again. **FORMAT** is
-an image Qt cannot read at all (exr, hdr, rat) — not oversized, just
-unsupported, so any converter may return any size and the engine scales
-the result. **Which one applies is measured per FILE and is never a
-property of the format**, which is why there is no `.hdr` special case
-anywhere: `sips -Z` on a Radiance .hdr returns exit 0 and a solid
-black picture, and `-Z` is used for FIT only. An unsupported
-format that is ALSO oversized gets both steps, by the same
-measurement applied to the converted temp.
-
-Above a **1GB decoded ceiling** Amaze does not convert and returns the reason,
-because every converter decodes the whole image before shrinking it.
-
-**AN ENGINE VERIFIES ITS OWN OUTPUT; AN ADAPTER IS NEVER TRUSTED.** A
-uniform result is treated as possibly wrong, not as a failure: try the next
-adapter, and return the uniform one if no adapter does better.
+  `convert_image(path, size, cancelled, hfs, render) -> (image or None, unfinished)`,
+  run by the convert workers of `core/thumbnails.py`, its PNG kept in the
+  thumbnail cache of `core/texture_library.py`.
+- **The reader is `core/image_preview.py`** (`read(path, width, cancelled, height,
+  largest_mb)`): the smallest MIP level big enough, only the colour and alpha
+  channels, made small with the box filter, turned upright by the photo's
+  rotation flag (`reorient`), scene values through the display view of the
+  OCIO setup Houdini runs with. Its pixel read lets other threads run, so
+  Houdini's UI thread is not stopped while a folder converts.
+- **Which files OpenImageIO reads** is its own list, read while Houdini runs
+  (`image_preview.endings()`), less Houdini's `.pic`, whose name the
+  Softimage format shares. In 22.0.508 that leaves out `.rat .dng .gif .kdk
+  .rlb .tif3 .tif16 .pic.gz .vst .pic`: such a file shows its generic file
+  icon, and the File section asks no conversion for it.
+- **iconvert runs only on Render Image**: the tile menu's request carries
+  `render=True` through `ThumbnailEngine.request_convert` to the worker, and
+  only then does `convert_image` hand a format OpenImageIO has no reader for
+  to iconvert, which writes a scratch PNG that OpenImageIO reads. The picture
+  is cached like any other and stays until the file changes.
+- **The engine keeps** the cache and its manifest, the workers and their
+  Parallel Conversions count, and cancel. iconvert runs through
+  `core/houdini_tools.py` (`run`), which starts a Houdini tool, stops it at
+  its caller's time limit (iconvert 30 s) or on cancel, and kills it;
+  `file_info`'s iinfo and ginfo run through it too. A tool that will not die
+  is set aside in `_ABANDONED`, never waited for.
+- **Above a 1 GB decoded ceiling** (width × height × channels × bytes, as
+  OpenImageIO holds it) a tile picture is declined before any pixel is read;
+  the image view has no ceiling. A JPG is decoded whole before it is made
+  small, as OpenImageIO has no scaled decode.
+- **Unfinished is not a verdict**: a cancel, or an iconvert that timed out or
+  did not start, leaves the file to be tried again; a file OpenImageIO could
+  not read is remembered as failed until it changes or Render Image.
 
 ### 4c. The **Database Engine**: guard, documents, library_db {#o/keyed-store}
 
@@ -1155,7 +1149,7 @@ ui/shared/*.qml           the parts every view shares: TileGrid, Tile,
                           RowsTable, SidebarTree, AmazeMenu, SidePane,
                           DialogRoot and the rest
 core/thumbnails.py        THUMBNAIL ENGINE (conversions, picture changes)
-core/conversion.py        CONVERSION ENGINE (file -> QImage, verified)
+core/conversion.py        CONVERSION ENGINE (file -> tile QImage: OpenImageIO, iconvert on Render Image)
 core/guard.py             DATABASE ENGINE: the only module that reads and writes a library's files
 core/documents.py         each database as keyed sections, the merge
 core/library_db.py        one Library per open library, the save timer
@@ -1254,10 +1248,9 @@ core/file_info.py         what the Info pane shows: the Subject a section
                           header through OpenImageIO, the reads of Houdini's
                           iinfo and ginfo and of a USD stage, and the Reader
                           that runs one read on a worker
-core/image_preview.py     an image file read straight into a picture as wide
-                          as asked, at its own size for the image view:
-                          Qt's reader for JPG, PNG,
-                          BMP and GIF, OpenImageIO for the rest, the OCIO
+core/image_preview.py     THE picture reader: OpenImageIO reads an image file
+                          into a picture no larger than asked, a tile's or at
+                          its own size for the image view, upright, the OCIO
                           display view on float files
 core/{texture,geo}_library.py   per-kind models: image cache/proxy, geometry handling
 render/thumbs.py          Thumbnail SCENE building (shaderball, flipbook)

@@ -172,7 +172,7 @@ class FolderSection(base.Section):
         return locations.KIND_HIP in self.selected_kinds(indexes)
 
     def menu_offers_preview(self, indexes, current) -> bool:
-        files, rows = self._model_and_rows(indexes)    # a capture, an OS icon and a .rat not rendered cannot re-render
+        files, rows = self._model_and_rows(indexes)    # a scene and any other file cannot re-render
         return bool(self.offers_preview_update and files is not None
                     and any(files.renders_thumbnail(row) for row in rows))
 
@@ -251,7 +251,7 @@ class FolderSection(base.Section):
     offers_image_view = True    # an image file's picture in the grid's area
 
     def image_path(self, index) -> str:
-        """The row's file when the Info pane shows a picture of it, by its ending alone; else ""."""
+        """The row's file when the image view shows a picture of it, by its ending alone; else ""."""
         return image_preview.path_in(file_info.request_for_file(self._path_of(index)))
 
     offers_refresh = True    # another program can save into the folder shown

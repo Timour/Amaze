@@ -20,7 +20,7 @@ import hou  # noqa: E402
 import numpy  # noqa: E402
 import OpenImageIO as oiio  # noqa: E402
 
-from amaze.core import code_library, conversion, cop_library, file_info, gradient_library  # noqa: E402
+from amaze.core import code_library, cop_library, file_info, gradient_library, houdini_tools  # noqa: E402
 from amaze.core import image_preview, library, library_files, material, texstore, versions  # noqa: E402
 from amaze.helpers import wording  # noqa: E402
 from amaze.sections import code as code_section, color as color_section  # noqa: E402
@@ -172,7 +172,7 @@ class FactsTest(_Info):
             start = time.monotonic()
             self.assertIsNone(file_info.run_tool(hung[0], hung[1:], lambda: False))
         self.assertLess(time.monotonic() - start, 3.0, "a hung tool held the read up")
-        self.assertFalse([p for p in conversion._ABANDONED if list(p.args) == hung], "not killed")
+        self.assertFalse([p for p in houdini_tools._ABANDONED if list(p.args) == hung], "not killed")
         rows = dict(file_info.read(file_info.request_for_file(self.usd_with_payload())))
         self.assertEqual("1", rows["Prims"], "the USD file was opened with its payload")
 
@@ -349,23 +349,12 @@ class PictureTest(_Info):    # the image view's picture reader, the File section
     def test_fi36_reading_a_picture_never_holds_up_houdini(self):
         names = ["R", "G", "B", "A"] + ["pass%d" % n for n in range(6)]
         path = picture(self.at("passes.exr"), 512, 512, 10, oiio.HALF, names=names, mips=True)
-        reads, real = [], oiio.ImageInput
-
-        class Opened:
-            def __init__(self, source):
-                self.source = source
-
-            def __getattr__(self, name):
-                return getattr(self.source, name)
-
-            def read_image(self, *args):
-                reads.append(args)
-                return self.source.read_image(*args)
-
-        with mock.patch.object(oiio, "ImageInput", types.SimpleNamespace(
-                open=lambda name: Opened(real.open(name)))):
+        with test_support.pixel_reads() as reads:
             self.assertIsNotNone(image_preview.read(path, 100))
-        self.assertEqual([(0, 2, 0, 4, oiio.HALF)], reads, "512, 256, 128: level 2, RGBA only")
+        self.assertEqual([(0, 2, 0, 4)], [read[:4] for read in reads], "512, 256, 128: level 2, RGBA only")
+        noise = test_support.noise_png(self.at("noise.png"))
+        share = test_support.stopped_share(lambda: image_preview.read(noise, 64))
+        self.assertLess(share, 0.5, "the UI thread could not run for %d%% of a read" % (100 * share))
 
         gate = self.gated(image_preview, None)
         got, reader = [], image_preview.Reader()
