@@ -426,7 +426,8 @@ Browses folders on disk.
   **Double-click** or **Load Asset** sets the file on the selected node's
   image parameter, and a drag sets it on any parameter field. With
   **Double-Click Maximizes Images** on in Preferences ▸ UI, a double-click
-  shows the picture across the grid area instead. **Cancel**,
+  shows the picture across the grid area instead, and a double-click on
+  the picture shows the grid again. **Cancel**,
   at the right end of the tab row, stops the conversion and keeps the
   thumbnails already made. EXR, HDR and other float files are shown with
   the OCIO display view. A format OpenImageIO cannot read, such as RAT,

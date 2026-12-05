@@ -115,6 +115,10 @@ Item {
                 held = Qt.NoButton
         }
         onCanceled: held = Qt.NoButton
+        onDoubleClicked: mouse => {    // a left double-click shows the grid again, as G does
+            if (mouse.button === Qt.LeftButton)
+                SharedState.toggleImageView()
+        }
         onPositionChanged: mouse => {
             if (held === Qt.RightButton) {    // right or up zooms in, 0.5% a pixel, as Houdini's
                 const moved = (mouse.x - pressX) + (pressY - mouse.y)

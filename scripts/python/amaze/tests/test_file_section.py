@@ -620,6 +620,7 @@ class TheImageViewTest(_Folders):
                          "OpenImageIO turns it)")
 
     def test_fi44_with_double_click_maximizes_images_on_a_double_click_shows_an_image_file(self):
+        from PySide6 import QtQuick, QtTest
         image = QtGui.QImage(600, 300, QtGui.QImage.Format.Format_RGB32)
         image.fill(QtGui.QColor("red"))
         self.assertTrue(image.save(self.at("c", "one.png")))
@@ -630,20 +631,37 @@ class TheImageViewTest(_Folders):
         pane.choose_tab("file")
         section.select_sidebar_key(self.key(self.c))
         files = test_support.listed(pane.file_files_model)
-        maximized, own = [], []    # the view after each double-click; the files the section's own action took
+
+        def row(name):
+            return state.gridModel.mapFromSource(files.index(test_support.file_row(files, self.at("c", name)), 0)).row()
+
+        def double_click_picture(button):    # in the middle of the maximized picture; the view open after it
+            view = panel.view.rootObject().findChild(QtQuick.QQuickItem, "imageView")
+            at = view.mapToScene(QtCore.QPointF(view.width() / 2, view.height() / 2)).toPoint()
+            QtTest.QTest.mouseDClick(panel.view, button, QtCore.Qt.KeyboardModifier.NoModifier, at)
+            return state.imageViewOpen
+
+        maximized, own, back = [], [], []    # the view after each double-click; the section's own action; the picture's
+        left, right = QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.MouseButton.RightButton
         with mock.patch.object(section, "double_click", lambda index: own.append(index.data())):
             for on in (False, True):
                 pane.prefs.double_click_maximizes = on
                 for name in ("one.png", "plain.txt"):
-                    row = state.gridModel.mapFromSource(
-                        files.index(test_support.file_row(files, self.at("c", name)), 0)).row()
-                    state.clickTile(row, 0)
-                    state.doubleClickTile(row)
+                    state.clickTile(row(name), 0)
+                    state.doubleClickTile(row(name))
                     maximized.append(state.imageViewOpen)
-                    pane.image_view.close()
-        self.assertEqual(([False, False, True, False], ["one.png", "plain.txt", "plain.txt"]), (maximized, own),
+                    if state.imageViewOpen:
+                        back.append((double_click_picture(right), double_click_picture(left)))
+        pane.prefs.double_click_maximizes = False
+        state.clickTile(row("one.png"), 0)
+        state.toggleImageView()    # the image button, with the switch off
+        back.append((state.imageViewOpen, double_click_picture(left)))
+        self.assertEqual(([False, False, True, False], ["one.png", "plain.txt", "plain.txt"],
+                          [(True, False), (True, False)]), (maximized, own, back),
                          "(maximized after each double-click, the switch off then on, on the image file then the "
-                         "text file; the files the File section's own double-click took)")
+                         "text file; the files the File section's own double-click took; the picture still shown "
+                         "after a right double-click and gone after a left one, opened by a double-click and by "
+                         "the image button)")
 
 
 class FolderTilesTest(_Folders):
