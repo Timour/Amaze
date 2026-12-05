@@ -28,6 +28,12 @@ def _file_count(count: int) -> str:
     return messages.MOVE_ONE_FILE if count == 1 else messages.MOVE_FILES % count
 
 
+class MenuFiles(list):
+    """The files a Grid menu acts on, with their `kinds`, read once as the menu opens."""
+
+    kinds: set = frozenset()
+
+
 class FolderSection(base.Section):
     """A folder list and a files model behind TextureFilterProxyModel; stack() is None."""
 
@@ -152,13 +158,8 @@ class FolderSection(base.Section):
         return self._p(self.files_attr), self._p(self.proxy_attr)
 
     def selected_kinds(self, indexes) -> set:
-        """Every kind in the selection, read once per Grid menu: kept for the list it was read for."""
-        cached = self._kinds_cache
-        if cached is None or cached[0] is not indexes:
-            self._kinds_cache = (indexes, set(self._kinds_of(indexes)))
-        return self._kinds_cache[1]
-
-    _kinds_cache = None    # (indexes, their kinds) of the last menu
+        """Every kind in the selection: a Grid menu's own files know theirs, any other list is read."""
+        return indexes.kinds if isinstance(indexes, MenuFiles) else set(self._kinds_of(indexes))
 
     def _kinds_of(self, indexes) -> list:
         files = self._p(self.files_attr)
@@ -310,9 +311,9 @@ class FolderSection(base.Section):
         """A folder tile's menu is its sidebar row's, on that folder; the grid's menu takes the files."""
         if self.tile_folder(current):
             return self.SIDEBAR_MENU, [current], current
-        kinds = self._kinds_of(indexes)    # read once: the files kept, and the kinds the menu asks for
-        files = [index for index, kind in zip(indexes, kinds) if kind != locations.KIND_FOLDER]
-        self._kinds_cache = (files, {kind for kind in kinds if kind != locations.KIND_FOLDER})
+        kinds = self._kinds_of(indexes)    # read once: the files kept, and the kinds the menu's rows ask for
+        files = MenuFiles(index for index, kind in zip(indexes, kinds) if kind != locations.KIND_FOLDER)
+        files.kinds = {kind for kind in kinds if kind != locations.KIND_FOLDER}
         return self.GRID_MENU, files, current
 
     def move_files_to(self, folder: str) -> bool:
