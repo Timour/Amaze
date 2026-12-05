@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.0
+
+- OpenImageIO reads the pictures of the File section, the tiles and the maximized picture alike. Tiles of EXR, HDR and other float files are shown with the OCIO display view, as the maximized picture is.
+- A file OpenImageIO cannot read, such as `.rat`, `.pic`, `.gif` or `.dng`, shows its file icon. Render Image on its tile makes its thumbnail with Houdini's iconvert. The Render RAT Files switch is gone from Preferences.
+- Thumbnails made by earlier versions stay until their file changes or Render Image makes them again.
+
 ## 2.5.1
 
 - Tiles with no picture show new icons. A file is a page with a ball, a `.rat` file is a rat in a page, and the page outline of the file icons is 2 px. An Online material is a filled ball, and the Colors and material icons have a shadow.
