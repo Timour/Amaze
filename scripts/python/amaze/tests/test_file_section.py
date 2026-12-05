@@ -618,6 +618,18 @@ class TheImageViewTest(_Folders):
         self.assertEqual([((40, 20), flag, True) for flag in range(1, 9)], drawn,
                          "(per Orientation flag: the picture held as its file stores it, its flag, drawn as "
                          "OpenImageIO turns it)")
+        self.assertTrue(oiio.ImageBuf(oiio.ImageSpec(30, 20, 3, oiio.UINT8)).write(self.at("c", "z.sgi")))
+        state.refreshSection()    # an ending OpenImageIO reads that the Info pane does not measure
+        test_support.listed(files)
+        state.clickTile(row("z.sgi"), 0)
+        sgi = [button.property("enabled")]
+        press()
+        sgi.append(shown())
+        for name in ("left", "right"):
+            state.run_key(name, False)
+            sgi.append(shown())
+        press()
+        self.assertEqual([True, 30, 500, 30], sgi, "(an SGI file: ready, shown, Left to two.png, Right back)")
 
     def test_fi46_the_histogram_shows_the_files_values_in_four_bands_in_the_pictures_place(self):
         from PySide6 import QtQuick, QtTest

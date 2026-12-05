@@ -1,6 +1,7 @@
 """The pane engine object: what one pane shows, its sections, and the signals its host follows."""
 
 import contextlib
+import functools
 
 from PySide6 import QtCore
 
@@ -13,6 +14,36 @@ from amaze.prefs import prefs
 from amaze.render import husk_job
 
 FILTER_DEBOUNCE_MS = 180    #: the search box's pause before it filters ▸p/filter-pass-cost
+ROW_CHANGES = ("modelReset", "layoutChanged", "rowsRemoved")    # each can move a selection off its row
+BEFORE_CHANGE = {"modelReset": "modelAboutToBeReset", "layoutChanged": "layoutAboutToBeChanged",
+                 "rowsRemoved": "rowsAboutToBeRemoved"}
+
+
+class KeptSelection:
+    """A selection put back by key after its rows change; follow rows after the selection's own slots."""
+
+    def __init__(self, put_back, held=lambda: None, changes=ROW_CHANGES) -> None:
+        self._put_back, self._held_now, self._changes = put_back, held, changes    # put_back(held)
+        self._rows, self._held = None, None
+
+    def follow(self, rows) -> None:
+        """Follow the changes of `rows`, None for none, in place of the rows followed before."""
+        for name in self._changes:
+            for signal, slot in ((BEFORE_CHANGE[name], self._hold), (name, self._restore)):
+                try:
+                    getattr(self._rows, signal).disconnect(slot)
+                except (AttributeError, RuntimeError, TypeError):    # none yet, or deleted with its library
+                    pass
+                if rows is not None:
+                    getattr(rows, signal).connect(slot)
+        self._rows = rows
+
+    def _hold(self, *_change) -> None:
+        self._held = self._held_now()
+
+    def _restore(self, *_change) -> None:
+        held, self._held = self._held, None
+        self._put_back(held)
 
 
 class Pane(QtCore.QObject):
@@ -35,6 +66,7 @@ class Pane(QtCore.QObject):
     progress_shown = QtCore.Signal(bool)    # background work's bar shown or hidden
     progress = QtCore.Signal(int, int)    # background work done, of total
     empty_changed = QtCore.Signal()    # the shown grid's rows changed: `empty_state.verdict()` may differ
+    grid_selection_changed = QtCore.Signal()    # a grid's selection changed, or its rows were reset
 
     ALL_SECTIONS = section_list.SECTIONS    # (key, label) in order; keys are stored, never rename one
 
@@ -58,6 +90,8 @@ class Pane(QtCore.QObject):
         self._search_timer.setSingleShot(True)
         self._search_timer.setInterval(FILTER_DEBOUNCE_MS)
         self._search_timer.timeout.connect(self._apply_search)
+        self._grid_selections = {}    # each section's grid selection -> its KeptSelection
+        self.models_built.connect(self._follow_grid_selections)
         self.library = library.Library(self)
         self.sidebar = sidebar.Sidebar(self)
         self.assets = assets.Assets(self)
@@ -81,6 +115,24 @@ class Pane(QtCore.QObject):
         if self.online_mode:
             return self.online_context
         return self.sections.get(self.current_section)
+
+    def _follow_grid_selections(self) -> None:
+        """Each grid's selection changes and listings reach `grid_selection_changed`, once each."""
+        for section in self.sections.values():
+            selection = section.grid_selection_model()
+            if selection is None or selection in self._grid_selections:
+                continue
+            selection.selectionChanged.connect(self.grid_selection_changed)
+            kept = section.keeps_grid_selection
+            self._grid_selections[selection] = KeptSelection(    # Qt clears a selection on a reset, unsaid
+                functools.partial(self._grid_listed, section), section.grid_keys if kept else (lambda: None),
+                changes=("modelReset",))
+            self._grid_selections[selection].follow(selection.model())
+
+    def _grid_listed(self, section, held) -> None:
+        """A grid's rows were reset: the rows held selected again if still there, else its followers told."""
+        if not (held and section.select_grid_keys(held)):    # a selection made emits for itself
+            self.grid_selection_changed.emit()
 
     def show_side_pane(self, on: bool, shows: str = "") -> None:
         """Remember the right pane as open or closed, and which pane it shows when `shows` names one."""

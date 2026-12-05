@@ -28,6 +28,23 @@ def kind_for(name: str) -> str:
     return locations.KIND_OTHER
 
 
+ENDING_OF = {    # each kind's own recogniser, longest ending first; any other file's is its last suffix
+    locations.KIND_GEO: geo_library.matched_extension,
+    locations.KIND_HIP: scene_files.matched_extension,
+    locations.KIND_IMAGE: texture_library.matched_extension,
+}
+
+
+def name_and_format(name: str, kind: str = "") -> tuple:
+    """(name without its ending, format text) by `kind_for`'s endings: ("x", "PIC.GZ"), ("a", "Hip")."""
+    kind = kind or kind_for(name)
+    if kind == locations.KIND_FOLDER:
+        return name, FOLDER_TYPE
+    ending = ENDING_OF.get(kind, lambda each: os.path.splitext(each)[1])(name)
+    text = ending.lstrip(".")    # a scene ending is a word: capitalized, not upper-cased
+    return name[:len(name) - len(ending)], text.capitalize() if kind == locations.KIND_HIP else text.upper()
+
+
 def new_name_refusal(name: str) -> str:
     """Why `name` cannot name a new folder or scene in one folder, or "": a slash divides folders."""
     return messages.NEW_NAME_HAS_A_SLASH % name if "/" in name or os.sep in name else ""
@@ -269,6 +286,7 @@ class FileFiles(grid_engine.GridEngine,
         self._folder = ""
         self._asked = 0    # the number of the last listing asked for: an older one's answer is dropped
         self._reading = False    # the folder shown is being listed
+        self._listing = None    # the worker of the last listing asked for
         self._files: list = []          # (folder, filename) pairs
         self._kinds: list = []          # KIND_* per row, same order
         self._file_key_cache: dict = {}  # full path -> its store key, filled per row per load, so paint skips the lookup
@@ -356,8 +374,11 @@ class FileFiles(grid_engine.GridEngine,
         """A worker lists the folder shown; only the answer to the last listing asked for is taken."""
         self._asked += 1
         self._reading = bool(self._folder)
+        if self._listing is not None:
+            self._listing.cancel()    # its answer would be dropped: it stops instead of reading on
+            self._listing = None
         if self._folder:
-            folders.reads.start((self._folder, self._asked, list_folder), self._on_listed)
+            self._listing = folders.reads.start((self._folder, self._asked, list_folder), self._on_listed)
 
     def _on_listed(self, folder: str, asked: int, result) -> None:
         if asked != self._asked:
@@ -470,10 +491,20 @@ class FileFiles(grid_engine.GridEngine,
 
     def mark_missing(self, key, full: str) -> None:
         """Every row of `key` whose render made no image shown as missing, found by key, not row."""
-        for row in list(self._key_rows.get(key) or ()):
-            if 0 <= row < len(self._row_specs) and self._row_specs[row][0] == key:
-                self._row_specs[row] = (key, "missing", full)
-                self.row_changed(row, [QtCore.Qt.ItemDataRole.DecorationRole])
+        for row in self._respec(key, "missing", full):
+            self.row_changed(row, [QtCore.Qt.ItemDataRole.DecorationRole])
+
+    def picture_made(self, key, png: str) -> None:
+        """`key`'s picture is `png` in its cache: its rows read that file alone, never their source again."""
+        self._respec(key, "file", png)
+
+    def _respec(self, key, source: str, payload: str) -> list:
+        """Every row of `key` given the spec (key, source, payload), found by key; the rows changed."""
+        rows = [row for row in self._key_rows.get(key) or ()
+                if 0 <= row < len(self._row_specs) and self._row_specs[row][0] == key]
+        for row in rows:
+            self._row_specs[row] = (key, source, payload)
+        return rows
 
     def converting(self) -> bool:
         """Whether the image batch is still converting, so it still uses the progress bar."""
@@ -495,6 +526,8 @@ class FileFiles(grid_engine.GridEngine,
             return
         if not self._image_cache.record_png(full_path, png):    # another cache's PNG, or the file was removed
             debug.event("file", "converted image not cached", png=png, path=full_path)
+            return
+        self.picture_made(key, png)    # the engine's `ready`, which comes next, repaints its rows
 
     def _on_convert_attempted(self, key) -> None:
         """Advance the bar for every attempted item; flush the manifest once the batch completes."""
@@ -653,18 +686,27 @@ class FileFiles(grid_engine.GridEngine,
         """A file row is keyed by its path, the key its icon is stored under."""
         return self.file_key(row)
 
+    def files_of(self, rows) -> list:
+        """The (folder, name) of each of `rows`, in their order: what `rows_of` finds again."""
+        return [self._files[row] for row in rows if 0 <= row < len(self._files)]
+
+    def rows_of(self, files) -> list:
+        """The rows listing `files`, (folder, name) each, in their order; a file not listed is left out."""
+        listed = {file: row for row, file in enumerate(self._files)}
+        return [listed[file] for file in files if file in listed]
+
     def info_header(self, row: int) -> tuple:
         """(name, type) heading a row in the info pane: its Name row without the stat, and its format."""
-        path = self._full_path(row) or ""
-        name = os.path.basename(path) if self._is_folder(row) else file_info.name_text(path)
-        return name, str(self.row_data(row, self.FormatRole) or "")
+        if not 0 <= row < len(self._files):
+            return "", ""
+        return name_and_format(self._files[row][1], self._kinds[row])
 
     def info_rows(self, row: int) -> tuple:
         """(before, after, request) the info pane shows for one file or folder, from one `os.stat`."""
         path = self._full_path(row) or ""
         if self._is_folder(row):
             return (*file_info.folder_rows(path), None)
-        before, after = file_info.file_rows(path)
+        before, after = file_info.file_rows(path, *self.info_header(row))
         return before, after, file_info.request_for_file(path)
 
     def info_paths(self, row: int) -> list:
@@ -741,18 +783,7 @@ class FileFiles(grid_engine.GridEngine,
         if role == QtCore.Qt.ItemDataRole.DisplayRole:
             return name
         if role in (self.FormatRole, self.TileSubtitleRole):
-            if kind == locations.KIND_FOLDER:
-                return FOLDER_TYPE
-            if kind == locations.KIND_GEO:
-                return geo_library.matched_extension(
-                    name).lstrip(".").upper()
-            if kind == locations.KIND_HIP:
-                return scene_files.matched_extension(  # capitalized, not upper-cased - a scene extension is a word
-                    name).lstrip(".").capitalize()
-            if kind == locations.KIND_IMAGE:
-                return texture_library.matched_extension(  # its own recogniser; the splitext fallback below is for KIND_OTHER
-                    name).lstrip(".").upper()
-            return os.path.splitext(name)[1].lstrip(".").upper()
+            return name_and_format(name, kind)[1]
         if role in (self.PathRole, QtCore.Qt.ItemDataRole.ToolTipRole):
             return hostos.canonical_path_key(os.path.join(folder, name))
         if role == self.FavoriteRole:

@@ -16,8 +16,7 @@ class SidePane(QtCore.QObject):
         self.pane = pane
         self._open = False    # the pane is shown: only then does it follow the selection
         self._header = self.NOTHING    # name, type, dimmed
-        self._followed = []    # the selections whose changes point the pane at the selection
-        pane.models_built.connect(self._follow_selections)
+        pane.grid_selection_changed.connect(self.refresh)
         pane.context_shown.connect(self.refresh)
         pane.library_switching.connect(self.clear)
 
@@ -37,13 +36,6 @@ class SidePane(QtCore.QObject):
             self.refresh()
         else:
             self.closed()
-
-    def _follow_selections(self) -> None:
-        for section in self.pane.sections.values():
-            selection = section.grid_selection_model()
-            if selection is not None and selection not in self._followed:
-                self._followed.append(selection)
-                selection.selectionChanged.connect(self.refresh)
 
     def refresh(self, *_args) -> None:
         """Point the pane at the current selection; returns at once while it is closed."""

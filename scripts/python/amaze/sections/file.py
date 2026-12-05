@@ -9,7 +9,7 @@ from PySide6 import QtCore
 
 from amaze import messages
 from amaze.actions import files as files_actions
-from amaze.core import (debug, file_info, file_library, file_moves, grid_columns, image_preview, locations,
+from amaze.core import (debug, file_library, file_moves, grid_columns, image_preview, locations,
                         notes, scene_captures, section_list, sidebar_model)
 from amaze.helpers import wording
 from amaze.pane import file_imports, files as pane_files
@@ -151,12 +151,42 @@ class FolderSection(base.Section):
     def tile_models(self):
         return self._p(self.files_attr), self._p(self.proxy_attr)
 
+    keeps_grid_selection = True    # a listing again selects the files still listed
+
+    def grid_keys(self) -> list:
+        """The current file, then the selected ones, as `select_grid_keys` takes them after a listing."""
+        selection = self.grid_selection_model()
+        current = grid_columns.selected_current_in(selection, selection)    # what Comments shows
+        files, rows = self._model_and_rows(([current] if current is not None else []) + self.grid_selection())
+        return files.files_of(rows) if files is not None else []
+
+    def select_grid_keys(self, held) -> bool:
+        """Select the files of `held` still listed, the first current; whether any is."""
+        files, proxy = self.tile_models()
+        indexes = [proxy.mapFromSource(files.index(row, 0)) for row in files.rows_of(held)]
+        indexes = [index for index in indexes if index.isValid()]    # one the filter hides stays unselected
+        if not indexes:
+            return False
+        selection, flag = self.grid_selection_model(), QtCore.QItemSelectionModel.SelectionFlag
+        chosen = QtCore.QItemSelection()
+        for index in indexes:
+            chosen.select(index, index)
+        selection.setCurrentIndex(indexes[0], flag.NoUpdate)
+        selection.select(chosen, flag.Select | flag.Rows)
+        return True
+
     def selected_kinds(self, indexes) -> set:
-        """Every kind in the selection, read once for the whole Grid menu."""
+        """Every kind in the selection, read once per Grid menu: kept for the list it was read for."""
+        cached = self._kinds_cache
+        if cached is None or cached[0] is not indexes:
+            self._kinds_cache = (indexes, set(self._kinds_of(indexes)))
+        return self._kinds_cache[1]
+
+    _kinds_cache = None    # (indexes, their kinds) of the last menu
+
+    def _kinds_of(self, indexes) -> list:
         files = self._p(self.files_attr)
-        if files is None:
-            return set()
-        return {index.data(files.KindRole) or "" for index in indexes}
+        return [index.data(files.KindRole) or "" for index in indexes] if files is not None else []
 
     def _path_of(self, index) -> str:
         files = self._p(self.files_attr)
@@ -220,15 +250,11 @@ class FolderSection(base.Section):
 
     def menu_new_enabled(self, indexes, current) -> bool:
         """New Folder and Save Scene act on the folder shown: none while no folder is shown."""
-        return bool(self._shown_folder())
-
-    def _shown_folder(self) -> str:
-        files = self._p(self.files_attr)
-        return files.browsing() if files is not None else ""
+        return bool(self.shown_sidebar_key())
 
     def _ask_new_name(self, title: str, make) -> None:
         """`make(folder shown, typed name)`, its refusal shown; a cancel or a cleared field makes nothing."""
-        folder = self._shown_folder()
+        folder = self.shown_sidebar_key()
         if not folder:
             return
 
@@ -251,10 +277,12 @@ class FolderSection(base.Section):
     offers_image_view = True    # an image file's picture in the grid's area
 
     def image_path(self, index) -> str:
-        """The row's file when the image view shows a picture of it, by its ending alone; else ""."""
-        if self.tile_folder(index):    # a folder named `x.png` is still a folder
-            return ""
-        return image_preview.path_in(file_info.request_for_file(self._path_of(index)))
+        """The row's image file when OpenImageIO reads it, the rule its tile picture follows; else ""."""
+        files = self._p(self.files_attr)
+        if files is None or index is None or index.data(files.KindRole) != locations.KIND_IMAGE:
+            return ""    # a folder named `x.png` is still a folder
+        path = self._path_of(index)
+        return path if image_preview.can_read(path) else ""
 
     offers_refresh = True    # another program can save into the folder shown
 
@@ -306,7 +334,10 @@ class FolderSection(base.Section):
         """A folder tile's menu is its sidebar row's, on that folder; the grid's menu takes the files."""
         if self.tile_folder(current):
             return self.SIDEBAR_MENU, [current], current
-        return self.GRID_MENU, [index for index in indexes if not self.tile_folder(index)], current
+        kinds = self._kinds_of(indexes)    # read once: the files kept, and the kinds the menu asks for
+        files = [index for index, kind in zip(indexes, kinds) if kind != locations.KIND_FOLDER]
+        self._kinds_cache = (files, {kind for kind in kinds if kind != locations.KIND_FOLDER})
+        return self.GRID_MENU, files, current
 
     def move_files_to(self, folder: str) -> bool:
         """Move the grid's selected files into `folder`, on a worker; True when a move started."""
@@ -344,12 +375,12 @@ class FolderSection(base.Section):
 
     def menu_paste_enabled(self, indexes, current) -> bool:
         """A folder is shown, the clipboard holds a file, and no move or paste is running."""
-        return bool(self._shown_folder() and self._clipboard(folders=False)
+        return bool(self.shown_sidebar_key() and self._clipboard(folders=False)
                     and not file_moves.mover.busy())
 
     def menu_paste(self, indexes, current, payload=None) -> None:
         """The clipboard's files into the folder shown: the grid pastes what it shows."""
-        self._paste(self._clipboard(folders=False), self._shown_folder())
+        self._paste(self._clipboard(folders=False), self.shown_sidebar_key())
 
     def can_paste_folder(self, indexes, current) -> bool:
         """A row with a folder, the clipboard holds a folder, and no move or paste is running."""

@@ -20,9 +20,10 @@ import hou  # noqa: E402
 import numpy  # noqa: E402
 import OpenImageIO as oiio  # noqa: E402
 
-from amaze.core import code_library, cop_library, file_info, gradient_library, houdini_tools  # noqa: E402
+from amaze.core import code_library, cop_library, file_info, file_library, gradient_library  # noqa: E402
+from amaze.core import houdini_tools  # noqa: E402
 from amaze.core import image_preview, library, library_files, material, texstore, versions  # noqa: E402
-from amaze.helpers import wording  # noqa: E402
+from amaze.helpers import hostos, wording  # noqa: E402
 from amaze.sections import code as code_section, color as color_section  # noqa: E402
 from amaze.sections import material as material_section, node as node_section  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
@@ -230,6 +231,30 @@ class FactsTest(_Info):
         reader, sizes = file_info.Reader(), file_info.Request(file_info.KIND_SIZES, (self.box(),))
         self.assertEqual(["b"], self.late_answer(reader, lambda: reader.ask("a", sizes),
                                                  lambda: reader.ask("b", sizes)))
+        for name in ("one.png", "two.png"):
+            picture(self.at(name), 8, 8)
+        panel = test_support.fixture_qml_pane(self)
+        pane, state, folder = panel.pane, panel.state, hostos.canonical_path_key(self.dir).rstrip("/") + "/"
+        self.assertTrue(pane.file_folders_model.add_folder(folder))
+        pane.choose_tab("file")
+        pane.sections["file"].select_sidebar_key(folder)
+        files = test_support.listed(pane.file_files_model)
+        pane.info.set_open(True)
+        pane.comments.set_open(True)
+        one = files.index(test_support.file_row(files, self.at("one.png")), 0)
+        state.clickTile(state.gridModel.mapFromSource(one).row(), 0)
+        state.toggleImageView()
+        seen = []
+        for gone in (False, True):    # Refresh with the file still there, then with it deleted
+            if gone:
+                os.remove(self.at("one.png"))
+            state.refreshSection()
+            test_support.listed(files)
+            seen.append((len(pane.sections["file"].grid_selection()), pane.info.header()["name"],
+                         pane.comments.header()["name"], pane.image_view.is_open()))
+        nothing = pane.info.NOTHING[0]
+        self.assertEqual([(1, "one", "one.png", True), (0, nothing, nothing, False)], seen,
+                         "(after each Refresh: selected tiles, Info's name, Comments' name, the image view open)")
 
     def test_in21_a_materials_or_nodes_size_is_its_whole_folder(self):
         model, materials = self.materials()
@@ -301,7 +326,7 @@ class FactsTest(_Info):
 
     def test_in25_a_file_shows_its_name_dates_size_format_and_folder(self):
         path = put(self.dir, "cache.bgeo.sc", b"g" * 1536)
-        before, after = file_info.file_rows(path)
+        before, after = file_info.file_rows(path, *file_library.name_and_format("cache.bgeo.sc"))
         dated = [("Created", datetime.date.today().isoformat())] if hasattr(os.stat(path),
                                                                          "st_birthtime") else []
         self.assertEqual([("Name", "cache")] + dated + [
@@ -309,7 +334,7 @@ class FactsTest(_Info):
             ("Format", "BGEO.SC")], list(before))
         self.assertEqual((("Folder", self.dir),), after)
         self.assertEqual(((("Name", "gone"), ("Format", "PNG")), (("Folder", self.dir),)),
-                         file_info.file_rows(self.at("gone.png")))
+                         file_info.file_rows(self.at("gone.png"), *file_library.name_and_format("gone.png")))
 
     def test_in26_a_picture_adds_its_header_facts(self):
         exr = picture(self.at("a.exr"), 16, 8, kind=oiio.HALF, compression="zip")

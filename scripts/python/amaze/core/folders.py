@@ -69,14 +69,15 @@ class _FolderReads(QtCore.QObject):
         super().__init__()
         self._threads = []    # a running QThread must keep a reference until it ends ▸r/model-contracts
 
-    def start(self, job, on_done, ended=None) -> None:
-        """One worker over one folder: `on_done(path, token, result)`, then `ended(worker)`."""
+    def start(self, job, on_done, ended=None):
+        """One worker over one folder: `on_done(path, token, result)`, then `ended(worker)`; the worker."""
         worker = _FolderWorker(*job)
         worker.done.connect(on_done)
         worker.finished.connect(    # bound here, never sender(): ordering is per sender ▸r/model-contracts
             functools.partial(self._finished, worker, ended))
         self._threads.append(worker)
         worker.start()
+        return worker
 
     def _finished(self, worker, ended) -> None:
         self._threads = [t for t in self._threads

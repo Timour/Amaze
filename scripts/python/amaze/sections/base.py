@@ -95,6 +95,7 @@ class Section:
     exports_categories = False    # the View menu's Export Category is enabled where the sidebar holds categories
     offers_refresh = False    # the strip's Refresh button, which calls its `refresh_shown`; a folder section sets it
     offers_image_view = False    # the strip's image button, which shows a row's `image_path`; a folder section sets it
+    keeps_grid_selection = False    # a listing again selects what was selected, by `grid_keys`; a folder section sets it
 
     empty_noun = "items"  # the noun the shared empty-state texts use for these
 

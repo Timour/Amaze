@@ -5,7 +5,6 @@ from PySide6 import QtCore
 from amaze.core import grid_columns, image_preview
 
 WHOLE_FILE = 1 << 30    # wider than any file: the reader scales nothing ▸r/image-view-reads
-ROW_CHANGES = ("rowsRemoved", "modelReset", "layoutChanged")    # each can take the shown row away
 SPIKES = 0.02    # the share of the tallest steps the height leaves out, as Houdini's ▸r/image-histogram
 
 
@@ -38,20 +37,9 @@ class ImageView(QtCore.QObject):
         self._counting = False    # the histogram box is open: each read counts its picture's values
         self._counts = None
         self._offered = False
-        self._followed = []    # the selections whose changes, and whose rows' changes, reach `follow`
-        pane.models_built.connect(self._follow_sections)
+        pane.grid_selection_changed.connect(self.follow)
         pane.context_shown.connect(self.close)    # another section, or online: the grid again
         pane.library_switching.connect(self.close)
-
-    def _follow_sections(self) -> None:
-        for section in self.pane.sections.values():
-            selection = section.grid_selection_model() if section.offers_image_view else None
-            if selection is None or selection in self._followed:
-                continue
-            self._followed.append(selection)
-            selection.selectionChanged.connect(self.follow)
-            for name in ROW_CHANGES:    # Qt clears a selection on a reset without a signal
-                getattr(selection.model(), name).connect(self.follow)
 
     def _selected(self):
         """(context, index) of the one selected row; the index is None for none or several."""
@@ -82,6 +70,10 @@ class ImageView(QtCore.QObject):
     def histogram(self):
         """The shown file's values counted, as `image_preview.counts_of` gives them, or None."""
         return self._counts
+
+    def counting(self) -> bool:
+        """Whether the histogram box is open, so each read counts its picture's values."""
+        return self._counting
 
     def count(self, on: bool) -> None:
         """Whether each read counts its picture's values; turned on, the file shown is read again."""

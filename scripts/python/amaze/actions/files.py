@@ -131,6 +131,7 @@ def render_geo_misses(model, misses: list) -> None:
                 finally:  # deleted before the next item, so no later render reads it
                     hostos.discard_scratch(tmp_path)
                 if pictured:
+                    model.picture_made(("geo", full, cache.cache_dir), png)    # its rows read the PNG alone
                     thumbnails.engine.picture_made(("geo", full, cache.cache_dir))
                 else:
                     operation.updateProgress(done / total)    # a render stopped by Esc has no image either; this raises

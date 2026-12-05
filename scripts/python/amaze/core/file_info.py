@@ -11,7 +11,7 @@ import time
 
 from PySide6 import QtCore
 
-from amaze.core import debug, geo_library, houdini_tools, scene_files, workers
+from amaze.core import debug, geo_library, houdini_tools, workers
 from amaze.helpers import hostos, wording
 
 KIND_IMAGE = "image"
@@ -23,9 +23,6 @@ KIND_SIZES = "sizes"
 IMAGE_ENDINGS = (".exr", ".hdr", ".jpg", ".jpeg", ".png", ".pic", ".rat",    # each read measured;
                  ".tif", ".tiff", ".tga", ".bmp", ".gif", ".tx")    # another ending: file rows only
 GEOMETRY_ENDINGS = (".bgeo.sc", ".bgeo.gz", ".bgeo", ".geo", ".obj")
-
-_KNOWN_ENDINGS = (geo_library.GEO_EXTENSIONS + geo_library.CACHE_EXTENSIONS    # the two-part ones
-                  + scene_files.HIP_EXTENSIONS)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -53,23 +50,6 @@ def date_text(timestamp: float) -> str:
     return time.strftime("%Y-%m-%d", time.localtime(timestamp))
 
 
-def _ending(path: str) -> str:
-    """The file's ending, lower case with its dot: the longest known one, else the last suffix."""
-    name = os.path.basename(path)
-    return hostos.matched_extension(name, _KNOWN_ENDINGS) or os.path.splitext(name)[1].lower()
-
-
-def format_text(path: str) -> str:
-    """The file's format from its ending, upper case: "EXR", "BGEO.SC", "HIPLC"; "" for none."""
-    return _ending(path)[1:].upper()
-
-
-def name_text(path: str) -> str:
-    """The file's name without its ending, as the pane's header and Name row show it."""
-    name, ending = os.path.basename(path), _ending(path)
-    return name[:len(name) - len(ending)] if ending else name
-
-
 def _stat_rows(path: str, size: bool) -> list:
     """Created, Modified, and Size if asked, from one `os.stat`; none for a path it cannot read."""
     try:
@@ -86,12 +66,11 @@ def _stat_rows(path: str, size: bool) -> list:
     return rows
 
 
-def file_rows(path: str) -> tuple:
-    """(before, after) for a file, from one `os.stat`: Name, Created, Modified, Size, Format; Folder."""
-    ending = _ending(path)
-    before = [("Name", name_text(path))] + _stat_rows(path, size=True)
-    if ending:
-        before.append(("Format", format_text(path)))
+def file_rows(path: str, name: str, form: str) -> tuple:
+    """(before, after) for a file named and formatted by the caller: Name, dates, Size, Format; Folder."""
+    before = [("Name", name)] + _stat_rows(path, size=True)    # one `os.stat`
+    if form:
+        before.append(("Format", form))
     return tuple(before), (("Folder", os.path.dirname(path)),)
 
 
@@ -200,10 +179,8 @@ _FLOAT_FORMATS = ("half", "float", "double")    # OpenImageIO's names for its fl
 
 def open_header(path: str):
     """The picture opened by OpenImageIO, which reads its header only; None when it has no reader."""
-    try:
-        import OpenImageIO
-    except ImportError:
-        return None
+    import OpenImageIO
+
     source = OpenImageIO.ImageInput.open(path)
     if source is None:
         OpenImageIO.geterror()    # the reason is kept until it is read

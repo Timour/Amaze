@@ -43,13 +43,6 @@ def can_read(path: str) -> bool:
     return hostos.has_extension(os.path.basename(path), endings())
 
 
-def path_in(request) -> str:
-    """The one image file of a `file_info.Request` that this module reads, else ""."""
-    if request is None or request.kind != file_info.KIND_IMAGE or len(request.paths) != 1:
-        return ""
-    return request.paths[0] if can_read(request.paths[0]) else ""
-
-
 def _fitted(width: int, height: int, wide: int, high: int) -> tuple:
     """A `width` by `height` picture made to fit `wide` by `high` (any height when 0), never larger."""
     scale = min(1.0, wide / width, high / height if high else 1.0)
