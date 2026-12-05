@@ -267,6 +267,13 @@ class Guard:
             return ""
         return relative
 
+    def relative(self, path: str) -> str:
+        """`path` relative to the library, as `inside`; Refused for one outside it."""
+        relative = self.inside(path)
+        if not relative:
+            raise Refused("%s is outside the library" % path)
+        return relative
+
     def recover(self) -> bool:
         """Finish a change a crash left half applied; True when there was one."""
         journal = self.path(JOURNAL)
@@ -370,7 +377,7 @@ class Guard:
         try:
             raw = self.disk.read(path)
         except OSError as exc:
-            return Reading(name, HELD, why=hostos.why_failed(exc, path)[1])
+            return Reading(name, HELD, why=hostos.why_not_read(exc, path))
         document, why = _parse(raw, kind)
         if document is None:
             self._keep_unreadable(name, raw)
@@ -431,12 +438,13 @@ class Guard:
                 continue
         return sorted(found, key=lambda one: one[1], reverse=True)
 
-    def _plain_backups(self, name: str) -> list:
+    def plain_backups(self, name: str) -> list:
+        """The backups of one database, newest first, without the undo copies a restore leaves."""
         return [one for one in self.backups(name) if not one[0].endswith(UNDO_TAIL)]
 
     def _shrunk(self, name: str, kind: Kind, document: dict):
         """(holds, backup holds) when a database holds under half of its newest backup."""
-        newest = self._plain_backups(name)
+        newest = self.plain_backups(name)
         if not kind.counted or not newest:
             return None
         path = self.path(BACKUP_DIR, newest[0][0])
@@ -456,7 +464,7 @@ class Guard:
                       written=None) -> list:
         """Write the old bytes of a database as a new backup's scratch; its swap step, or none."""
         now = self._now()
-        newest = self._plain_backups(name)
+        newest = self.plain_backups(name)
         if spaced and newest:
             if 0 <= (now - newest[0][1]).total_seconds() < BACKUP_SPACING_S:    # a backup dated in the future means a clock change, not a recent backup
                 return []
@@ -476,7 +484,7 @@ class Guard:
         """Keep the newest few backups and one a day for DAILY_BACKUP_DAYS; remove the rest."""
         now = self._now()
         keep, days = set(), set()
-        for index, (entry, when) in enumerate(self._plain_backups(name)):
+        for index, (entry, when) in enumerate(self.plain_backups(name)):
             age = (now.date() - when.date()).days
             if index < RECENT_BACKUPS or (age < DAILY_BACKUP_DAYS and when.date() not in days):
                 keep.add(entry)
@@ -492,11 +500,9 @@ class Guard:
 
     def put_whole(self, target: str, written: str = "", data=None, user: str = "") -> None:
         """One file as its own change: `written`, a finished file, or `data`; OSError when refused."""
-        relative = self.inside(target)
-        if not relative:
-            raise OSError("%s is outside the library %s" % (target, self.dir))
-        change = Change(self, user)
         try:
+            relative = self.relative(target)
+            change = Change(self, user)
             if data is None:
                 change.take(relative, written)
             else:

@@ -6,6 +6,7 @@ import hou
 from amaze import messages
 from amaze.actions import materials as material_actions
 from amaze.core import captures, debug, grid_columns, guard, tile_icons, versions
+from amaze.helpers import wording
 from amaze.pane import asks
 
 
@@ -132,12 +133,8 @@ class Assets:
         self.pane.ui.open_versions(mat.name, listed, active, chosen)
 
     def select_version(self, model, row: int, number: int) -> None:
-        """Version `number` put on `row`; when that could not be done, a message names the version."""
-        listed = model.version_list(row)[0]
-        entry = next((entry for entry in listed if int(entry.get("n", 0)) == number), {"n": number})
-        if not model.switch_version(row, number):
-            hou.ui.displayMessage(messages.VERSION_NOT_SELECTED % versions.version_label(entry),
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+        """Version `number` put on `row`; a refused switch says so on the status line itself."""
+        model.switch_version(row, number)
 
     def delete_version(self, model, row: int, number: int) -> dict:
         """Version `number` of `row` deleted once the question is answered Delete; the versions left."""
@@ -216,9 +213,8 @@ class Assets:
         ui = getattr(hou, "ui", None)
         if failed and ui is not None:
             ui.displayMessage(
-                messages.TILE_ICON_SAVE_FAILED
-                % (failed, "" if failed == 1 else "s"),
-                title=messages.TITLE_AMAZE, severity=hou.severityType.Warning    # a real plural
+                messages.TILE_ICON_SAVE_FAILED % wording.count(failed, "tile icon"),
+                title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
             )
 
     def exportable_selection(self) -> tuple:

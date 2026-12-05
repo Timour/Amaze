@@ -322,13 +322,8 @@ def override_for(preferences, key: str, database: str) -> dict:
                       if field not in (documents.BY, documents.AT)})    # the stamps are set by documents.py
 
 
-def set_override(preferences, key: str, spec, database: str) -> bool:
-    """Store one tile's face, or forget it with an empty spec."""
-    return set_overrides(preferences, {key: spec}, database)[str(key)]
-
-
 def set_overrides(preferences, specs: dict, database: str) -> dict:
-    """`set_override` for many tiles as one change; {key: whether the database now holds that choice}."""
+    """Each tile's face stored, or dropped for an empty spec, as one change; {key: whether held}."""
     from amaze.core import library_db
     if not library_db.accepts(preferences, database):
         return {str(key): False for key in specs}

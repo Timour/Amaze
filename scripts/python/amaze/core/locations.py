@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import uuid
 
-from amaze.core import debug, documents, library_db, library_files
+from amaze.core import debug, library_db, library_files
 from amaze.helpers import hostos
 
 FILES = library_files.FILES
@@ -255,14 +255,13 @@ def set_record(preferences, path: str, value) -> bool:
     if not lid:
         return not value
     held = _files(preferences)
-    with library_db.library_for(preferences).holding():
+    with library_db.saving(preferences, FILES) as done:
         held.put_mine(LOCATIONS, LOC_PREFIX + lid, normalise(value) or None)
-    saved = library_db.save(preferences, FILES)
     _generation += 1
     _keep_order(preferences)
-    if saved and not known:
+    if done.saved and not known:
         _rekey_into_new_location(preferences, path, lid)
-    return bool(saved) or saved.reason == documents.UNCHANGED
+    return bool(done.saved)
 
 
 def _rekey_into_new_location(preferences, path: str, lid: str) -> None:
@@ -328,7 +327,7 @@ def relocate_record(preferences, old: str, new: str) -> bool:
     old_edge, new_edge = _boundary(old), _boundary(new)
     order = _copy_order(preferences)
     moved = False
-    with library_db.library_for(preferences).holding():
+    with library_db.saving(preferences, FILES) as done:
         for lid, row in list(held.table(PATHS).items()):
             path = str((row or {}).get("path") or "")
             if path_identity(path) == path_identity(old):
@@ -336,12 +335,11 @@ def relocate_record(preferences, old: str, new: str) -> bool:
             elif path.startswith(old_edge):
                 moved = held.put(PATHS, lid, dict(row, path=new_edge + path[len(old_edge):])) \
                     or moved
-    saved = library_db.save(preferences, FILES)
     _generation += 1
-    if moved and saved:
+    if moved and done.saved:
         _keep_order(preferences, [new if path_identity(p) == path_identity(old) else p
                                   for p in order if path_identity(p) != path_identity(new)])
-    return moved and bool(saved)
+    return moved and bool(done.saved)
 
 
 def _stars(preferences, database: str) -> dict:
@@ -381,12 +379,11 @@ def set_favourites(preferences, wanted: dict, database: str = FILES) -> bool:
     if not library_db.accepts(preferences, database):
         return False
     held = library_db.document(preferences, database)
-    with library_db.library_for(preferences).holding():
+    with library_db.saving(preferences, database) as done:
         for key, on in wanted.items():
             star_key = str(key) if database != FILES else _file_star_key(preferences, key)
             held.put_mine(FAVORITES, star_key, True if on else None)
-    saved = library_db.save(preferences, database)
-    return bool(saved) or saved.reason == documents.UNCHANGED
+    return bool(done.saved)
 
 
 def _everyones_favorite_keys(held) -> list:
@@ -434,19 +431,18 @@ def fold_duplicate_ids(preferences) -> int:
     keys = _file_keys(held) + [key for own in held.everyones(LOCATIONS).values() for key in (own or {})]
     moves = {key: new + key[len(old):] for old, new, _loser in pairs for key in keys
              if key == old or key.startswith(old + "/")}
-    with library_db.library_for(preferences).holding():
+    with library_db.saving(preferences, FILES) as done:
         for old, new in moves.items():
             _rekey(held, old, new)
             held.rekey_everyones(LOCATIONS, old, new)
         for _old, _new, loser in pairs:
             held.drop(PATHS, loser)
-    saved = library_db.save(preferences, FILES)
     _generation += 1
-    if saved:
+    if done.saved:
         _move_captures(preferences, moves)
     debug.event("file", "two ids of one folder made one", folders=len(pairs), keys=len(moves),
-                saved=bool(saved))
-    return len(pairs) if saved else 0
+                saved=bool(done.saved))
+    return len(pairs) if done.saved else 0
 
 
 def files_moved(preferences, keys: dict) -> bool:
@@ -454,11 +450,10 @@ def files_moved(preferences, keys: dict) -> bool:
     held = _files(preferences)
     if not keys or not held.writable or not held.user():
         return not keys
-    with library_db.library_for(preferences).holding():
+    with library_db.saving(preferences, FILES) as done:
         for old, new in keys.items():
             _rekey(held, str(old), str(new))
-    saved = library_db.save(preferences, FILES)
-    return bool(saved) or saved.reason == documents.UNCHANGED
+    return bool(done.saved)
 
 
 def _under(key: str, lid: str, prefix: str) -> bool:
@@ -480,7 +475,7 @@ def retire_prefix(preferences, path: str) -> bool:
     prefix = hostos.storage_path_key(str(path))
     lids = [lid for lid, row in held.table(PATHS).items()
             if path_identity(str((row or {}).get("path") or "")) == path_identity(prefix)]
-    with library_db.library_for(preferences).holding():
+    with library_db.saving(preferences, FILES) as done:
         for lid in lids or [""]:
             for section in (COMMENTS, ICONS):
                 for key in [k for k in held.table(section) if _under(k, lid, prefix)]:
@@ -493,9 +488,8 @@ def retire_prefix(preferences, path: str) -> bool:
                       if user != held.user() and LOC_PREFIX + lid in (own or {})]
             if lid and not others:
                 held.drop(PATHS, lid)
-    saved = library_db.save(preferences, FILES)
     _generation += 1
-    return bool(saved) or saved.reason == documents.UNCHANGED
+    return bool(done.saved)
 
 
 def rekey_to_covering_location(preferences, path: str) -> bool:

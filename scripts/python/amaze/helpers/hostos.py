@@ -327,7 +327,8 @@ def preserve_unreadable(path: str, why: str = "") -> str:
                 "that holds the original", path=path, kept=keep, why=why)
         return keep
     try:
-        shutil.copy2(path, keep)
+        with scratch_beside(keep) as scratch:    # whole or not at all: a cut copy is never kept
+            shutil.copyfile(path, scratch)    # bytes only: a read-only mode stops the write open
     except OSError as exc:
         _record("rescue", "nothing preserved - the copy itself failed",
                 path=path, why=why, error=str(exc))
@@ -458,16 +459,23 @@ def file_lock(path: str):
                 pass
 
 
+HELD_WAITS = (0.05, 0.15, 0.35)    # seconds between tries at a file another program holds a moment
+
+
+def while_held(call, *args, retry: bool = True):
+    """`call(*args)`, tried again after each wait on PermissionError; the last try raises."""
+    for wait in HELD_WAITS if retry else ():
+        try:
+            return call(*args)
+        except PermissionError:  # Windows: a scanner or a thumbnail read holds the file open
+            time.sleep(wait)
+    return call(*args)
+
+
 def replace_file(src: str, dst: str) -> None:
     """`os.replace` with a brief retry, then a final attempt that raises to the caller."""
     check_sandbox(dst)
-    for wait in (0.05, 0.15, 0.35):
-        try:
-            os.replace(src, dst)
-            return
-        except PermissionError:  # Windows raises for a destination held open for a moment
-            time.sleep(wait)
-    os.replace(src, dst)
+    while_held(os.replace, src, dst)
 
 
 class NoExclusiveRename(OSError):
@@ -620,12 +628,7 @@ def discard_scratch(scratch: str) -> None:
     if not scratch or not os.path.exists(scratch):
         return
     try:
-        os.remove(scratch)
-        return
-    except OSError:
-        _set_mode(scratch, stat.S_IREAD | stat.S_IWRITE)    # Windows will not delete a read-only file
-    try:
-        os.remove(scratch)
+        remove_file(scratch)
     except OSError as exc:
         _record("write", "a scratch file could not be removed",
                 path=scratch, error=str(exc))
@@ -781,6 +784,12 @@ def why_failed(exc: OSError, path: str = "") -> tuple:
         sentence = ("the disk reported: %s."
                     % (getattr(exc, "strerror", None) or exc))
     return cause, sentence
+
+
+def why_not_read(exc: OSError, path: str) -> str:
+    """The sentence for a read that raised: a permission names the file, else as `why_failed`."""
+    cause, sentence = why_failed(exc, path)
+    return "the file cannot be read:\n%s." % path if cause == FAILED_READ_ONLY else sentence
 
 
 def disk_state(path: str):

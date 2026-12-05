@@ -27,7 +27,7 @@ def show(library_dir: str, preferences=None, changed=None, report_only: bool = F
     """The report of one library and its fixes; `changed()` after a fix; True when one ran."""
     findings = check_library.survey(library_dir, preferences)
     lines = check_library.report_lines(findings)
-    trash = check_library.trash_line(findings)
+    trash = check_library.trash_line(library_dir)
     if not lines or report_only:
         _say("\n".join([messages.CHECK_FOUND_HEAD, ""] + (lines or [messages.CHECK_NOTHING_TO_REPAIR])
                        + ([messages.CHECK_LIBRARY_ONLY_A_REPORT] if report_only and lines else [])),
@@ -68,14 +68,17 @@ def show(library_dir: str, preferences=None, changed=None, report_only: bool = F
         _say(messages.NOTHING_CHANGED_REASON % str(exc).rstrip("."), warn=True)
         return False
     lines, refused = done_lines(done), str(done.get("refused") or "").rstrip(".")
-    if refused and not lines:
-        _say(messages.NOTHING_CHANGED_REASON % refused, warn=True)
+    left = [library_files.section_label(name) for name in done.get("left") or ()]
+    if not lines and (refused or left):    # nothing was written
+        _say(messages.NOTHING_CHANGED_REASON % (
+            refused or (messages.CHECK_DATABASE_MISSING % left[0]).rstrip(".")), warn=True)
         return False
     if changed is not None:
         changed()    # the library read again: the panel shows the change without a restart
+    lines += [messages.FIX_LEFT_MISSING % label for label in left]
     if refused:
         lines.append(messages.FIX_REST_REFUSED % refused)
-    _say("\n".join(lines) or messages.LIBRARY_CHANGED_SINCE_CHECK, warn=bool(refused))
+    _say("\n".join(lines) or messages.LIBRARY_CHANGED_SINCE_CHECK, warn=bool(refused or left))
     return True
 
 
@@ -123,13 +126,13 @@ def run(preferences=None) -> None:
 
 def repair_failed(library_dir: str, preferences) -> None:
     """A library whose Material or Node database cannot be read: restore or rebuild, as picked."""
-    findings = check_library.survey(library_dir)
+    findings, held = check_library.survey(library_dir), guard.Guard(library_dir)
     user = str(getattr(preferences, "library_user", "") or "")
     for entry in findings["databases"]:
         name, label = entry["name"], library_files.section_label(entry["name"])
         if name not in library_files.ASSET_SECTIONS or entry["state"] not in ("unreadable", "missing"):
             continue
-        backup = entry["backups"][0] if entry["backups"] else None
+        backup = check_library.restorable(held, name)
         try:
             if backup is not None:
                 answer = _ask(messages.CHECK_PICK_REPAIR % (label, backup[1].strftime("%Y-%m-%d %H:%M")),

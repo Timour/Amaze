@@ -263,6 +263,16 @@ class NothingIsLostTest(_Library):
                                  (shown, closing[0], closing[-1]))
                 changed.assert_called_once_with()
                 self.assertIn("A2", self.rows())
+        os.remove(self.at(MATERIALS))    # left with Leave Them: its section skipped, the rest done
+        put(self.dir, "materials/Brick__A1/versions/A1_7.mat", b"not in the list")
+        houdini, changed = Houdini(0, 1, 0), mock.Mock()
+        with mock.patch.object(check_dialog, "hou", houdini):
+            self.assertTrue(check_dialog.show(self.dir, prefs, changed), houdini.asked[-1][0])
+        changed.assert_called_once_with()
+        closing = houdini.asked[-1][0].split("\n")
+        self.assertEqual([messages.FIXED_RELISTED % "1 version", messages.FIX_LEFT_MISSING
+                          % "Materials"], closing[:2])
+        self.assertFalse(os.path.exists(self.at(MATERIALS)))
 
     def test_cl09_a_library_this_houdini_has_open_is_only_reported(self):
         prefs = self.prefs()
@@ -390,7 +400,7 @@ class WhatTheReportSaysTest(_Library):
             self.assertIn(line, lines)
         self.assertIn(said.CHECK_UNKNOWN_FOUND % "stuff and materials/notes.txt", lines)
         self.assertEqual(said.CHECK_TRASH_HOLDS % ("1 file", "7 bytes", "2026-12-21"),
-                         check_library.trash_line(found))
+                         check_library.trash_line(self.dir))
 
     def test_cl22_fix_all_recovers_each_folder_from_its_record_or_as_recovered(self):
         self.assertEqual(2, self.fix_all(named=True)["recovered"])
@@ -554,6 +564,12 @@ class InThePaneTest(unittest.TestCase):
         self.assertEqual([messages.BUTTONS_REPAIR_OR_CANCEL, messages.BUTTONS_RESTORE_OR_REBUILD],
                          self.asked)
         self.assertEqual(set(kept["assets"]), test_support.asset_ids(self.pane.material_model))
+        put(other, MATERIALS, b"{ not a database")    # the restore's undo copy is the newest file
+        houdini = Houdini(0)    # Restore Backup
+        with mock.patch.object(check_dialog, "hou", houdini):
+            check_dialog.repair_failed(other, self.pane.prefs)
+        self.assertEqual((1, guard.FINE), (len(houdini.asked), guard.Guard(other).read(
+            MATERIALS).verdict), "the backup offered does not read: %s" % houdini.asked[-1][0])
         put(other, NODES, b"{ not a database")
         opening = type(self.pane)(type(self.pane.ui)())    # a second pane, opening at start
         self.addCleanup(test_support.dispose_panel, opening)

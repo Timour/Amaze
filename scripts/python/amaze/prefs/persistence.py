@@ -85,6 +85,14 @@ def _through_setter(target, name, value, default):
         setattr(target, name, default)
 
 
+def _set_shared(target, prop, attr, value, fallback) -> None:
+    """One shared setting: a key with no property set from a string only, else by its setter."""
+    if prop is None:    # the folder layout: paths are built from it, so only a string is set
+        setattr(target, attr, value if isinstance(value, str) else fallback)
+    else:
+        _through_setter(target, prop, value, fallback)
+
+
 RENDERER_DEFAULTS = {"_" + r.switch: True for r in renderers.ALL}  # every renderer offered at first
 
 RENDERER_KEYS = {"_" + r.switch: r.switch_stored for r in renderers.ALL}  # keys in files on disk: never rename them
@@ -216,13 +224,7 @@ class _Persistence:
                 continue
             if unchanged_only and getattr(self, attr) != seen.get(stored, _NEVER_SYNCED):
                 continue    # changed here since last read or written: the next push writes it
-            value = values[stored]
-            if prop is None:
-                if isinstance(value, str):  # the three layout keys take strings only
-                    setattr(self, attr, value)
-            else:
-                _through_setter(self, prop, value,
-                                getattr(self, attr, None))
+            _set_shared(self, prop, attr, values[stored], getattr(self, attr, None))
             seen[stored] = getattr(self, attr)
 
     def apply_shared_changes(self) -> None:
@@ -417,12 +419,7 @@ class _Persistence:
             self._apply_user_block(self._users_blocks.get(self._library_user, {}))
         self._directory = _decode_path(data.get("directory", ""))
         for stored, (prop, attr, default) in SHARED_KEYS.items():
-            value = shared.get(stored, default)
-            if prop is None:    # the folder layout: paths are built from it, so only a string is set
-                setattr(self, attr,
-                        value if isinstance(value, str) else default)
-            else:
-                _through_setter(self, prop, value, default)
+            _set_shared(self, prop, attr, shared.get(stored, default), default)
         self._cache_dir = _decode_path(data.get("cache_dir", ""))
         self._libraries = _listed_libraries(data.get("libraries"))
         self._directory = _normalised_dir(self._directory)    # a folder saved without its slash runs into the file names joined to it

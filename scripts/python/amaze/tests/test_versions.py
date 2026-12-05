@@ -360,12 +360,13 @@ class StoreTest(unittest.TestCase):
         return said
 
     def test_vs31_a_select_that_could_not_be_done_says_so_and_names_the_version(self):
-        with mock.patch.object(library_db.debug, "alert") as alert:
+        with mock.patch.object(library_db.debug, "alert") as alert, \
+                mock.patch.object(library_db.debug, "status") as status:
             said = self.said_on_a_full_disk(
                 lambda pane, model, row: pane.select_version(model, row, 1))
-        self.assertEqual([messages.VERSION_NOT_SELECTED % "Hero"], said)
-        alert.assert_called_once_with(messages.LIBRARY_WRITE_FAILED % "the disk is full.",
-                                      key=mock.ANY)
+        self.assertEqual(([], []), (alert.call_args_list, said), "the save alert was shown")
+        status.assert_called_once_with(messages.VERSION_NOT_SELECTED_BECAUSE
+                                       % ("Hero", "the disk is full"))
         self.assertEqual(2, versions.active_version(self.prefs, GOLD))
 
     def test_vs32_a_delete_that_could_not_be_done_says_so_and_lists_the_versions_as_they_are(self):

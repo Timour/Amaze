@@ -102,8 +102,13 @@ class AFileIsNeverLostTest(_Folders):
         self.assertNotIn(True, half, "a crash mid-copy would leave a half file under the real name")
 
     def test_fm03_a_move_across_drives_keeps_both_files_when_the_original_cannot_go(self):
-        with mock.patch.object(hostos, "remove_file",
-                               side_effect=PermissionError(errno.EACCES, "in use")):
+        real = hostos.remove_file
+
+        def held(path):    # the original alone is held; Amaze's own scratch files still go
+            if path == self.plate:
+                raise PermissionError(errno.EACCES, "in use")
+            return real(path)
+        with mock.patch.object(hostos, "remove_file", held):
             with self.assertRaises(OSError) as raised:
                 file_moves.copy_across(self.plate, self.moved_to)
         self.assertIn(messages.MOVE_KEPT_BOTH.split("%s")[0], str(raised.exception))

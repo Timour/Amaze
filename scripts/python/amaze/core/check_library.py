@@ -26,7 +26,7 @@ class Refused(guard.Refused):
 
 def held_here(library_dir: str) -> bool:
     """Whether this Houdini has the library open in a panel: a fix then runs only from there."""
-    return hostos.canonical_path_key(str(library_dir or "")) in library_db.held_libraries()
+    return library_db.folder_key(library_dir) in library_db.held_libraries()
 
 
 
@@ -45,7 +45,7 @@ def survey(library_dir: str, preferences=None, walked=None) -> dict:
     findings = {"directory": library_dir, "databases": databases, "unreadable_folders": unreadable,
                 "missing_files": {}, "no_network": set(), "no_record": {}, "no_category": {},
                 "unlisted": [], "orphans": orphans,
-                "unlisted_versions": unlisted_versions, "trash": held.trash_held()}
+                "unlisted_versions": unlisted_versions}
     for section in LISTS:
         if section in ASSET_SECTIONS:
             _assets(findings, section, rows.get(section, {}), listed.get(section, set()), listing,
@@ -396,9 +396,9 @@ def files_and_folders(files: int, folders: int) -> str:
                              in ((files, "file"), (folders, "folder")) if number])
 
 
-def trash_line(findings: dict) -> str:
-    """What the library's trash holds, and when its oldest day is deleted."""
-    held = findings["trash"]
+def trash_line(library_dir: str) -> str:
+    """What the library's trash holds, and when its oldest day is deleted; counted only here."""
+    held = guard.Guard(str(library_dir)).trash_held()
     if not held["files"]:
         return messages.CHECK_TRASH_EMPTY
     return messages.CHECK_TRASH_HOLDS % (wording.count(held["files"], "file"),
@@ -510,10 +510,10 @@ def recover(library_dir: str, user: str = "", walked=None) -> int:
     """Each unlisted asset folder listed in its section's database from its record; how many."""
     held, added = _guard(library_dir), 0
     for section in ASSET_SECTIONS:    # surveyed per section: the next one reads the rows this adds
-        found = [one for one in recoverable(survey(library_dir, walked=walked))
-                 if one["section"] == section]
-        if not found:
-            continue
+        fresh = survey(library_dir, walked=walked)
+        found = [one for one in recoverable(fresh) if one["section"] == section]
+        if not found or section in _missing(fresh["databases"]):
+            continue    # a missing database is written only by Fix All's mend, when asked
         reading = _section_reading(held, section)
         rows, wanted = dict((reading.document or {}).get("assets") or {}), {}
         for one in found:
@@ -721,18 +721,38 @@ def relist(library_dir: str, shown: dict, user: str = "") -> int:
     return guard.retried(attempt)
 
 
-def fix_safe(library_dir: str, preferences, shown: dict, user: str = "", walked=None) -> dict:
+def fix_safe(library_dir: str, preferences, shown: dict, user: str = "") -> dict:
     """What loses nothing: recover, relist versions, the light fixes, set aside, gone favorites."""
-    walked = walked or _walk(library_dir)    # one walk: these fixes write databases and records
-    done = {"recovered": recover(library_dir, user, walked),
-            "relisted": relist(library_dir, shown, user),
-            "records": rewrite_records(library_dir, user, walked)}
-    done.update(fix_light(library_dir, user, walked))
-    if preferences is not None and hostos.canonical_path_key(str(getattr(preferences, "dir", ""))) \
-            == hostos.canonical_path_key(library_dir):    # the Files section is the open library's
-        done["folders"] = set_aside(preferences, shown)
-        done["favorites"] = drop_favorites(preferences, shown)
+    return _run(_safe_fixes(library_dir, preferences, shown, user, _walk(library_dir)))
+
+
+def _safe_fixes(library_dir: str, preferences, shown: dict, user: str, walked: tuple):
+    """Fix Safe's fixes in turn as (key, what it did), over one walk of the library."""
+    yield "left", _missing(_databases(guard.Guard(library_dir)))
+    yield "recovered", recover(library_dir, user, walked)
+    yield "relisted", relist(library_dir, shown, user)
+    yield "records", rewrite_records(library_dir, user, walked)
+    yield "uncategorized", uncategorized(library_dir, user, walked)
+    if preferences is not None and library_db.key_of(preferences) \
+            == library_db.folder_key(library_dir):    # the Files section is the open library's
+        yield "folders", set_aside(preferences, shown)
+        yield "favorites", drop_favorites(preferences, shown)
+
+
+def _run(fixes) -> dict:
+    """What each fix `fixes` yields did, by its key; a refusal ends the rest, kept as `refused`."""
+    done = {}
+    try:
+        for key, did in fixes:
+            done[key] = did
+    except (guard.Refused, OSError) as exc:    # what was done stays done; `refused` says why
+        done["refused"] = str(exc)
     return done
+
+
+def _missing(databases: list) -> list:
+    """The databases found missing: left as they are by every fix but Fix All's mend."""
+    return [entry["name"] for entry in databases if entry["state"] == "missing"]
 
 
 def _mends(held) -> list:
@@ -742,7 +762,7 @@ def _mends(held) -> list:
         name = entry["name"]
         if entry["state"] not in MENDS:
             continue
-        backup = next((one for one in held.backups(name) if _reads(held, name, one[0])), None)
+        backup = restorable(held, name)
         how = "restored" if backup else "rebuilt" if name in ASSET_SECTIONS else "emptied"
         found.append((name, entry["state"], how, backup))
     return found
@@ -760,9 +780,21 @@ def mend_lines(library_dir: str) -> list:
     return lines
 
 
-def _mend(library_dir: str, user: str, write_missing: bool) -> dict:
-    """Each unreadable database, and each missing one when asked: a backup, a rebuild, or empty."""
-    held, done = _guard(library_dir), {}
+def _all_fixes(library_dir: str, preferences, shown: dict, keys: list, user: str,
+               write_missing: bool):
+    """Fix All's fixes in turn as (key, what it did), the mend first."""
+    mended = {}
+    yield "mended", mended    # filled as it goes: a refused mend keeps the ones before it
+    _mend(library_dir, user, write_missing, mended)
+    walked = _walk(library_dir)    # after the mend, once: remove_rows takes out what it trashes
+    yield from _safe_fixes(library_dir, preferences, shown, user, walked)
+    yield "removed", remove_rows(library_dir, keys, user, walked)
+    yield "trashed", trash(library_dir, shown, keys, user, walked)
+
+
+def _mend(library_dir: str, user: str, write_missing: bool, done: dict) -> None:
+    """Each unreadable database, and each missing one when asked, into `done` as it is mended."""
+    held = _guard(library_dir)
     for name, state, how, backup in _mends(held):
         if state == "missing" and not write_missing:
             continue    # a file late from a sync service: written only once the user said so
@@ -773,7 +805,11 @@ def _mend(library_dir: str, user: str, write_missing: bool) -> dict:
         else:
             start_empty(library_dir, name, user)
         done[name] = how
-    return done
+
+
+def restorable(held, name: str):
+    """(file name, date) of a database's newest plain backup that reads; None when none does."""
+    return next((one for one in held.plain_backups(name) if _reads(held, name, one[0])), None)
 
 
 def _reads(held, name: str, backup: str) -> bool:
@@ -787,14 +823,7 @@ def _reads(held, name: str, backup: str) -> bool:
 def fix_all(library_dir: str, preferences, shown: dict, keys: list, user: str = "",
             write_missing: bool = False) -> dict:
     """Mend, run the safe fixes, remove the named rows, trash what was shown; see `mend_lines`."""
-    done = {"mended": _mend(library_dir, user, write_missing)}
-    walked = _walk(library_dir)    # after the mend, once: remove_rows takes out what it trashes
-    done.update(fix_safe(library_dir, preferences, shown, user, walked))
-    try:
-        done["removed"] = remove_rows(library_dir, keys, user, walked)
-        done["trashed"] = trash(library_dir, shown, keys, user, walked)
-    except Refused as exc:    # what was done stays done; `refused` says why the rest was not
-        done["refused"] = str(exc)
+    done = _run(_all_fixes(library_dir, preferences, shown, keys, user, write_missing))
     debug.event("check", "fix all", **{key: value for key, value in done.items()
                                         if key != "mended"}, mended=sorted(done["mended"]))
     return done

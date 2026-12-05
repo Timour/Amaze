@@ -638,6 +638,12 @@ class LibraryFilesTest(_Library):
             with mock.patch.object(library_db.debug, "alert") as alert:
                 library_db.report_save(failed, MATERIALS)
             self.assertEqual(messages.LIBRARY_WRITE_FAILED % said, alert.call_args[0][0])
+        held = guard.Guard(self.dir, now=self.clock)
+        path = held.path(MATERIALS)
+        with mock.patch.object(held.disk, "read", side_effect=PermissionError(13, "denied", path)):
+            reading = held.read(MATERIALS)    # this account may not read the file
+        self.assertEqual((guard.HELD, "the file cannot be read:\n%s." % path),
+                         (reading.verdict, reading.why))
 
 
 class _TwoUsers(unittest.TestCase):

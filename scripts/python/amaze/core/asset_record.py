@@ -55,9 +55,7 @@ def put_sections(change, held, path: str, sections: dict) -> bool:
     for section in sections:
         if section not in SECTIONS:
             raise ValueError("an asset record has no %r section" % section)
-    relative = held.inside(path)
-    if not relative:
-        raise ValueError("%s is outside the library" % path)
+    relative = held.relative(path)
     found, why, raw = _load(path)
     if why:    # an unreadable record is never written over: its metadata is the database's backup
         raise ValueError("%s does not read (%s), so it is not written over" % (path, why))
@@ -105,10 +103,7 @@ def add_staged(change, held, staged: list, sections=None) -> None:
         if kind != TAKE:
             put_sections(change, held, target, dict(what, **(sections or {})))
             continue
-        relative = held.inside(target)
-        if not relative:
-            raise ValueError("%s is outside the library" % target)
-        change.take(relative, what)
+        change.take(held.relative(target), what)
 
 
 def discard(staged: list) -> None:

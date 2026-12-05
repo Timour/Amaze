@@ -70,8 +70,7 @@ def _put(preferences, uid: str, record: dict, library: str = "") -> bool:
     if not library and str(getattr(preferences, "library_user", "") or "") in all_users(preferences):
         if not held.put(SECTION, uid, record):
             return False
-        saved = library_db.save(preferences, library_files.MASTER)
-        return bool(saved) or saved.reason == documents.UNCHANGED
+        return bool(library_db.save(preferences, library_files.MASTER))
     if not os.path.isdir(held.guard.dir):
         return False
     reading = held.guard.read(library_files.MASTER)

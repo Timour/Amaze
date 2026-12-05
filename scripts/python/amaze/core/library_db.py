@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
+import types
 
 from amaze import messages
 from amaze.core import debug, documents, guard, library_files
@@ -21,7 +23,12 @@ TROUBLE = (guard.CORRUPT, guard.MISSING, guard.NEWER)
 
 def key_of(preferences) -> str:
     """The key a library is stored under in this module: its folder, canonical."""
-    return hostos.canonical_path_key(str(getattr(preferences, "dir", "") or ""))
+    return folder_key(getattr(preferences, "dir", ""))
+
+
+def folder_key(folder: str) -> str:
+    """`key_of` for the library in `folder`."""
+    return hostos.canonical_path_key(str(folder or ""))
 
 
 def _user_of(key: str) -> str:
@@ -218,8 +225,8 @@ def _record(change, held, own: str, asset_id: str, row: dict) -> bool:
     return True
 
 
-def _save_one(key: str, held: documents.Document, also=None) -> documents.Saved:
-    """Save one database, its comments' pictures, its records' metadata and the caller's files."""
+def _save_one(key: str, held: documents.Document, also=None, report=True) -> documents.Saved:
+    """Save one database, its records and the caller's files; `report` False: the caller tells."""
     from amaze.core import notes
     moved = []    # the asset folders this save renames
     _read_again(key, held)
@@ -231,7 +238,7 @@ def _save_one(key: str, held: documents.Document, also=None) -> documents.Saved:
         for step in steps:
             step(change)
     saved = held.save(also=every if steps else None)
-    report_save(saved, held.name)
+    report_save(saved, held.name, report)
     alert_database_problem(key, held)
     if saved.merged or (saved and moved):    # rows the models lack, or folders their tiles name
         _call_listeners(key, held.name)
@@ -252,23 +259,39 @@ def flush(preferences=None) -> dict:
     return done
 
 
-def save(preferences, name: str, also=None) -> documents.Saved:
-    """Save one database now, `also(change)` adding the files that belong with it."""
-    return _save_one(key_of(preferences), document(preferences, name), also)
+def save(preferences, name: str, also=None, report=True) -> documents.Saved:
+    """Save one database now, `also(change)` adding its files; `report` False: no failure alert."""
+    return _save_one(key_of(preferences), document(preferences, name), also, report)
 
 
-def report_save(saved, name: str = "") -> None:
-    """Report a save: a failed disk write alerts; a read-only one by `alert_database_problem`."""
+@contextlib.contextmanager
+def saving(preferences, name: str):
+    """The library held while the block edits, then `name` saved unless it raised; `.saved`."""
+    done = types.SimpleNamespace(saved=None)
+    with library_for(preferences).holding():
+        yield done
+    done.saved = save(preferences, name)
+
+
+def report_save(saved, name: str = "", failure=True) -> None:
+    """Report a save: a failed disk write alerts unless `failure` is False; collisions always."""
     for key, found in list(_libraries.items()):
         for held in found.opened().values():
             alert_collisions(key, held)
-    if saved or saved.reason in (documents.NO_USER,) + TROUBLE:
+    if saved or not failure or saved.reason in (documents.NO_USER,) + TROUBLE:
         return
     debug.event("database", "save failed", file=name, reason=saved.reason,
                 detail=saved.detail)
-    told = (messages.SAVE_KEPT_MOVING % library_files.section_label(name)
-            if saved.reason == documents.MOVED else saved.detail or saved.reason)
-    debug.alert(messages.LIBRARY_WRITE_FAILED % told, key="database-write-failed-%s" % saved.reason)
+    debug.alert(messages.LIBRARY_WRITE_FAILED % why_not_saved(saved, name),
+                key="database-write-failed-%s" % saved.reason)
+
+
+def why_not_saved(saved, name: str) -> str:
+    """The sentence for a failed save of database `name`: what the user can act on."""
+    if saved.reason == documents.MOVED:
+        return messages.SAVE_KEPT_MOVING % library_files.section_label(name)
+    return saved.detail or (messages.NO_USER_PICKED if saved.reason == documents.NO_USER
+                            else saved.reason)
 
 
 def is_rename(collision) -> bool:

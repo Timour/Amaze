@@ -4,7 +4,6 @@ import collections
 import errno
 import os
 import shutil
-import time
 
 from PySide6 import QtCore
 
@@ -15,7 +14,6 @@ from amaze.helpers import hostos
 Result = collections.namedtuple("Result", "moved skipped failed")    # pairs, pairs, (source, why)
 PART = ".amaze-part"    # suffix of a cross-drive copy until it is complete and renamed to its name
 CHUNK = 4 << 20    # bytes per read: one stop check and one progress tick between reads
-HELD_WAITS = (0.05, 0.15, 0.35)    # seconds between tries at a file Windows says is in use
 move_hooks = globals().get("move_hooks", {})    # name -> fn(preferences, pairs), set by higher-level modules
 
 
@@ -45,12 +43,7 @@ def same_drive(path: str, folder: str) -> bool:
 
 def _patiently(call, *args):
     """`call(*args)`, retried while Windows says the file is in use, then a last try that raises."""
-    for wait in HELD_WAITS if hostos.is_windows() else ():
-        try:
-            return call(*args)
-        except PermissionError:    # a thumbnail read or a sync scanner has it open for a moment
-            time.sleep(wait)
-    return call(*args)
+    return hostos.while_held(call, *args, retry=hostos.is_windows())
 
 
 def place(source: str, dest: str) -> bool:
@@ -100,7 +93,7 @@ def _unclaim(dest: str, mine) -> None:
     except OSError:
         return
     if (now.st_dev, now.st_ino, now.st_size) == (mine.st_dev, mine.st_ino, 0):
-        _remove(dest)
+        hostos.discard_scratch(dest)
 
 
 def write_copy(source: str, dest: str, tick=None, stopped=lambda: False, replace=False) -> bool:
@@ -134,8 +127,8 @@ def write_copy(source: str, dest: str, tick=None, stopped=lambda: False, replace
             return False
         made = False
     finally:
-        if made:
-            _remove(part)
+        if made:    # a part that stays is never reused: the next copy to that name uses a new one
+            hostos.discard_scratch(part)
     return True
 
 
@@ -151,13 +144,6 @@ def copy_across(source: str, dest: str, tick=None, stopped=lambda: False) -> boo
     except OSError as exc:
         raise OSError(exc.errno, messages.MOVE_KEPT_BOTH % (exc.strerror or exc)) from exc
     return True
-
-
-def _remove(path: str) -> None:
-    try:
-        hostos.remove_file(path)
-    except OSError as exc:    # the hidden part file stays; the next copy to that name uses a new one
-        debug.event("move", "a part could not be removed", file=path, error=str(exc))
 
 
 def _move_one(source: str, dest: str, tick, stopped) -> bool:

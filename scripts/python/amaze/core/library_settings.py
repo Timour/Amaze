@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import types
 
-from amaze.core import category_conversion, debug, documents, guard, library_db, library_files
+from amaze.core import category_conversion, debug, guard, library_db, library_files
 from amaze.core import library_policy
 
 POLICY, SETTINGS, MARKS = "policy", "settings", "marks"
@@ -117,11 +117,10 @@ def set_values(preferences, mapping: dict) -> bool:
             raise TypeError("a shared setting is a scalar, not %s" % type(value).__name__)
     if not held.writable or not held.user():
         return False
-    with library_db.library_for(preferences).holding():
+    with library_db.saving(preferences, library_files.MASTER) as done:
         for key, value in (mapping or {}).items():
             held.put(SETTINGS, str(key), {"value": value})
-    saved = library_db.save(preferences, library_files.MASTER)
-    return bool(saved)
+    return bool(done.saved)
 
 
 def takes_writes(preferences) -> bool:
@@ -140,10 +139,10 @@ def all_values(preferences) -> dict:
 def clear(preferences, keys) -> bool:
     """Reset the named settings by removing them."""
     held = _master(preferences)
-    with library_db.library_for(preferences).holding():
+    with library_db.saving(preferences, library_files.MASTER) as done:
         for key in keys:
             held.drop(SETTINGS, str(key))
-    return bool(library_db.save(preferences, library_files.MASTER))
+    return bool(done.saved)
 
 
 def marked(preferences, mark: str) -> bool:
@@ -158,5 +157,4 @@ def mark(preferences, mark: str, **facts) -> bool:
         return True
     if not held.put(MARKS, mark, dict(facts, offered=True)):
         return False    # the database refused the change: nothing recorded, so return False
-    saved = library_db.save(preferences, library_files.MASTER)
-    return bool(saved) or saved.reason == documents.UNCHANGED
+    return bool(library_db.save(preferences, library_files.MASTER))

@@ -155,8 +155,7 @@ def set_notes(preferences, pages: dict, read=None) -> bool:
                            (read or {}).get(key)) and taken
             touched.add(database)
     for database in touched:
-        saved = library_db.save(preferences, database)
-        taken = taken and (bool(saved) or saved.reason == documents.UNCHANGED)
+        taken = bool(library_db.save(preferences, database)) and taken
     return taken
 
 

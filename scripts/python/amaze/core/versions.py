@@ -7,6 +7,7 @@ import json
 import os
 import time
 
+from amaze import messages
 from amaze.core import asset_files, asset_record, debug, guard, library_files, material, users
 from amaze.core.material import RECORD_SUFFIX
 from amaze.helpers import hostos
@@ -63,17 +64,9 @@ def _ledger_bytes(ledger: dict) -> bytes:
     return json.dumps(ledger, indent=1).encode("utf-8")
 
 
-def _inside(held, path: str) -> str:
-    """`path` relative to the library `held` guards; Refused for one outside it."""
-    relative = held.inside(path)
-    if not relative:
-        raise guard.Refused("%s is outside the library" % path)
-    return relative
-
-
 def _put_ledger(change, held, path: str, ledger: dict, raw) -> None:
     """The ledger at `path` into `change`; the commit refuses it if the file moved since `raw`."""
-    change.put_file(_inside(held, path), _ledger_bytes(ledger), was=raw)
+    change.put_file(held.relative(path), _ledger_bytes(ledger), was=raw)
 
 
 def _commit(preferences, fill, why: str) -> bool:
@@ -174,10 +167,10 @@ def _put_set(change, held, sources: dict, targets: dict, new: bool) -> None:
             if required:
                 raise guard.Refused("no %s to copy from %s" % (kind, source))
             if os.path.exists(targets[kind]):    # the targets match the sources: it goes too
-                change.trash(_inside(held, targets[kind]))
+                change.trash(held.relative(targets[kind]))
             continue
         with open(source, "rb") as handle:    # a new version's file is refused once one is there
-            change.put_file(_inside(held, targets[kind]), handle.read(),
+            change.put_file(held.relative(targets[kind]), handle.read(),
                             None if new else guard.UNCHECKED)
 
 
@@ -211,7 +204,7 @@ def create_version(preferences, mat_id: str, name: str = "", source_paths: dict 
         ledger["active"] = ledger["highest"] = number
         targets = _archive_paths(preferences, mat_id, number)
         _put_set(change, held, sources, targets, new=True)
-        change.put_file(_inside(held, targets[RECORD_SUFFIX]),
+        change.put_file(held.relative(targets[RECORD_SUFFIX]),
                         asset_record.encode(_archive_document(sources)), was=None)
         _put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
         made[:] = [number]
@@ -266,23 +259,23 @@ def switch_active(preferences, mat_id: str, number: int, base_paths: dict = None
     library_db.flush(preferences)    # every pending change is saved to the base's record before it is read
     ledger = read_ledger(preferences, mat_id)
     if ledger.get("unreadable"):
-        return False
+        return _not_selected({"n": number})
     row = _row_for(ledger, number)
     if row is None:
         debug.event("versions", "switch not made - no such version",
                     mat_id=str(mat_id), n=number)
-        return False
+        return _not_selected({"n": number})
     base = base_paths or _base_paths(preferences, mat_id)
     if not keep_base(preferences, mat_id, base, base_name):
         debug.event("versions", "switch not made - the base holds "
                                 "unarchived content and could not "
                                 "be archived",
                     mat_id=str(mat_id), n=number)
-        return False
+        return _not_selected(row)
     held, mat_id = library_db.document(preferences, library_files.MATERIALS), str(mat_id)
     was = held.get("assets", mat_id)
     if not isinstance(was, dict):
-        return False
+        return _not_selected(row)
     kept = _archive_document(_archive_paths(preferences, mat_id, number)).get(
         asset_record.METADATA, {})
     with library_db.library_for(preferences).holding():    # saved below with the files, at once
@@ -290,17 +283,25 @@ def switch_active(preferences, mat_id: str, number: int, base_paths: dict = None
             field: kept.get(field) or {} for field in NETWORK_FIELDS
             if (was.get(field) or {}) != (kept.get(field) or {})})
     saved = library_db.save(preferences, library_files.MATERIALS, also=lambda change: _restore(
-        change, held, preferences, mat_id, int(number), base))    # merged rows reach the models
+        change, held, preferences, mat_id, int(number), base), report=False)    # told below
     if not saved:
         if edited:
             with library_db.library_for(preferences).holding():
                 held.put("assets", mat_id, was)    # the row as it was, the files not switched
         debug.event("versions", "switch not made - nothing changed", mat_id=mat_id,
                     n=int(number), reason=saved.reason, detail=saved.detail)
-        return False
+        return _not_selected(row, library_db.why_not_saved(saved, library_files.MATERIALS))
     debug.event("versions", "active version switched",
                 mat_id=mat_id, n=number)
     return True
+
+
+def _not_selected(entry: dict, why: str = "") -> bool:
+    """False, the status line saying the version could not be selected, and why when known."""
+    label = version_label(entry)
+    debug.status(messages.VERSION_NOT_SELECTED_BECAUSE % (label, why.rstrip(".")) if why
+                 else messages.VERSION_NOT_SELECTED % label)
+    return False
 
 
 def _restore(change, held, preferences, mat_id: str, number: int, base: dict) -> None:
@@ -323,12 +324,7 @@ def _restore(change, held, preferences, mat_id: str, number: int, base: dict) ->
 
 def record_render(preferences, mat_id: str) -> bool:
     """Copy the base thumbnail into the active archive: a version is made before its render exists."""
-    return record_base(preferences, mat_id, ".png")
-
-
-def record_base(preferences, mat_id: str, kind: str, source: str = "") -> bool:
-    """Copy one kind of the base over the ACTIVE version's archive while that version holds the base."""
-    active = 0
+    active, kind = 0, ".png"
     try:
         ledger = read_ledger(preferences, mat_id)
         if ledger.get("unreadable") or not ledger.get("versions"):
@@ -340,7 +336,7 @@ def record_base(preferences, mat_id: str, kind: str, source: str = "") -> bool:
         base = _base_paths(preferences, mat_id)
         if not _base_is_archived(preferences, mat_id, ledger, base):    # saved over with Versions off
             return False
-        source = source or base.get(kind)
+        source = base.get(kind)
         if not source or not os.path.exists(source):
             return False
         target = _archive_paths(preferences, mat_id, active)[kind]
@@ -350,7 +346,7 @@ def record_base(preferences, mat_id: str, kind: str, source: str = "") -> bool:
         with open(source, "rb") as handle:
             data = handle.read()
         if not _commit(preferences, lambda change, held: change.put_file(
-                _inside(held, target), data), "active slot"):
+                held.relative(target), data), "active slot"):
             return False
     except (OSError, hostos.PathOutsideBase) as exc:    # best-effort: it follows a save, never raises
         debug.event("versions", "base not recorded to the active slot",
@@ -388,7 +384,7 @@ def delete_version(preferences, mat_id: str, number: int) -> bool:
         ledger["versions"].remove(row)
         for path in _archive_paths(preferences, mat_id, number).values():
             if os.path.exists(path):
-                change.trash(_inside(held, path))
+                change.trash(held.relative(path))
         _put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
     if not _commit(preferences, fill, "delete version"):
         return False
