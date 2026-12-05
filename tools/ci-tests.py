@@ -24,6 +24,12 @@ check_requirements = _tool("check-requirements")
 _code = _tool("check-code")
 HOUDINI = _code.HOUDINI | _code.HOUDINI_LIBS    # the modules only a Houdini install has
 MISSING = re.compile(r"No module named '(\w+)")
+PROBE = r"""import sys
+for name in sys.argv[1:]:
+    try:
+        __import__(name)
+    except ImportError as error:
+        print(name, str(error).partition("\n")[0])"""
 
 
 def environment():
@@ -46,12 +52,21 @@ def environment():
     return env if probe.returncode == 0 else None
 
 
-def needs_houdini(out) -> list:
-    """The modules only Houdini has that a run reached and this Python lacks, on import or in a test."""
-    return sorted(set(MISSING.findall(out)) & HOUDINI)
+def import_errors(env) -> dict:
+    """{Houdini library: the first line of its import error} for each this Python cannot import."""
+    proc = subprocess.run([sys.executable, "-c", PROBE] + sorted(_code.HOUDINI_LIBS),
+                          capture_output=True, text=True, env=env, timeout=60)
+    lines = (line.partition(" ") for line in proc.stdout.splitlines())
+    return {name: error for name, _, error in lines if name in _code.HOUDINI_LIBS and error}
 
 
-def run_module(names, env):
+def needs_houdini(out, errors) -> list:
+    """The modules only Houdini has that a run reached and this Python lacks or cannot load."""
+    unloaded = {name for name, error in errors.items() if error in out}
+    return sorted((set(MISSING.findall(out)) & HOUDINI) | unloaded)
+
+
+def run_module(names, env, errors):
     """(verdict, tests run, output) for test ids of one module: green, skipped, houdini or fail."""
     proc = subprocess.run(
         [sys.executable, "-m", "unittest", "-q"] + ["amaze.tests." + name for name in names],
@@ -61,7 +76,7 @@ def run_module(names, env):
     ran = int(match.group(1)) if match else 0
     if proc.returncode == 0 and ran:
         return ("skipped" if "skipped=" in out else "green"), ran, out
-    if needs_houdini(out):
+    if needs_houdini(out, errors):
         return "houdini", 0, out
     return "fail", ran, out
 
@@ -83,15 +98,16 @@ def main(argv):
     if env is None and modules:
         print("ci-tests: this Python has no PySide6 to run the tests with")
         return 1
+    errors = import_errors(env) if modules else {}
     status = total = 0
     for module, ids in modules.items():
-        verdict, ran, out = run_module(ids, env)
+        verdict, ran, out = run_module(ids, env, errors)
         if rest_file and verdict in ("houdini", "skipped"):    # hython runs it whole, nothing skipped
             rest.extend(ids)
             continue
         if verdict == "houdini":
             print("%-34s needs Houdini (%s): not run here, hython runs it"
-                  % (module, ", ".join(needs_houdini(out))))
+                  % (module, ", ".join(needs_houdini(out, errors))))
             continue
         print("%-34s %s  (%d tests)" % (module, verdict, ran))
         if verdict == "fail":
