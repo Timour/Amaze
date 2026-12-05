@@ -47,3 +47,4 @@ are in the [README](README.md).
 - FI-42 Wrong output: Files dropped on a folder tile move into that folder, as on its sidebar row. A folder tile does not drag, and moving the selected files leaves the selected folders where they are.
 - FI-43 Wrong output: A folder tile takes a heart and comments as a file does, and Favorites only shows it while it is hearted. It has no custom icon, capture or Render Image. The Info pane shows its Name, Created, Modified and the folder it is in.
 - FI-44 Wrong output: With Double-Click Maximizes Images on in Preferences ▸ UI, a double-click on an image file shows its picture in the grid's area, as the image button does. On any other tile, and on every tile while the switch is off, a double-click does the section's own action.
+- FI-45 Wrong output: A scene with no captured picture shows the spiral: light while it is the scene open in Houdini, dark otherwise. Opening, saving or clearing a scene changes the spiral on its tile at once.

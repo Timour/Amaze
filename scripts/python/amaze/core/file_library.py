@@ -327,9 +327,10 @@ class FileFiles(grid_engine.GridEngine,
                 self._key_rows.setdefault(spec[0], []).append(row)
 
     def open_scene_changed(self) -> None:
-        """Houdini opened, saved or cleared a scene: every row's open-scene mark is read again."""
-        if self.rowCount():
-            self._repaint_rows(0, self.rowCount() - 1, [self.OpenSceneRole])
+        """Houdini opened, saved or cleared a scene: each scene row's mark and generic icon are read again."""
+        for row, kind in enumerate(self._kinds):
+            if kind == locations.KIND_HIP:
+                self.row_changed(row, [self.OpenSceneRole, QtCore.Qt.ItemDataRole.DecorationRole])
 
     def set_folder(self, path: str) -> None:
         """Show `path`: another folder's tiles go at once, its own come when a worker has listed it."""
@@ -685,8 +686,8 @@ class FileFiles(grid_engine.GridEngine,
         """The generic icon: a folder's, a scene's Houdini icon, an ending's own drawing, else the file."""
         if self._is_folder(row):
             return FOLDER_FACE
-        if self._kind(row) == locations.KIND_HIP:
-            return "icon_hip"
+        if self._kind(row) == locations.KIND_HIP:    # the scene open in Houdini has the light spiral
+            return "icon_hip_open" if self._full_path(row) == self.open_scene() else "icon_hip"
         return FACE_ART.get(hostos.matched_extension(self._files[row][1], FACE_ART), "face_file")
 
     def renders_thumbnail(self, row: int) -> bool:

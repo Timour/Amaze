@@ -572,18 +572,18 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
             ("category strip (example colour)", 4, 134, 130, 4, None),
         ),
     },
-    "QML T08": {   # the QML tile's frames from here. A scene, open
+    "QML T08": {   # the QML tile's frames from here. A scene, open: its spiral light
         "frame": (138, 177),
         "nodes": (
             ("tile card", 4, 4, 130, 173, None),
             ("CheckCircle", 113, 155, 16, 16, None),
             ("thumbnail", 4, 4, 130, 130, None),
-            ("face ▸ icon_hip.svg", 4, 4, 130, 130, None),
+            ("face ▸ icon_hip_open.svg", 4, 4, 130, 130, None),
             ("tile name", 9, 139, 47, 15, "shot_010"),
             ("tile subtitle", 9, 157, 18, 15, "HIP"),
         ),
     },
-    "QML T08b": {   # the same tile, the scene not open: the check circle in dark grey
+    "QML T08b": {   # the same tile, the scene not open: the check circle and the spiral dark
         "frame": (138, 177),
         "nodes": (
             ("tile card", 4, 4, 130, 173, None),

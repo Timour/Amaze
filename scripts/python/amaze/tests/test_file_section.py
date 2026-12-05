@@ -211,6 +211,22 @@ class LocationsTest(_Folders):
         for art in set(icons.values()) | {"face_image"}:
             self.assertTrue(os.path.isfile(amaze.package_file("ui", art + ".svg")), art)
 
+    def test_fi45_a_scene_with_no_capture_shows_the_spiral_light_while_it_is_open(self):
+        test_support.put(self.root, "c/shot.hip", "hip")
+        grid, opened, repainted = file_library.FileFiles(self.prefs), [""], []
+        grid.open_scene = lambda: opened[0]
+        grid.set_folder(self.c)
+        test_support.listed(grid)
+        grid.dataChanged.connect(lambda _top, _bottom, roles: repainted.append(grid.PictureRole in roles))
+        arts = [grid.picture_for_view(0)["art"]]
+        opened[0] = hostos.canonical_path_key(self.at("c", "shot.hip"))
+        grid.open_scene_changed()    # Houdini opened it
+        arts.append(grid.picture_for_view(0)["art"])
+        self.assertEqual((["icon_hip", "icon_hip_open"], [True]), (arts, repainted),
+                         "(the spiral not open, then open; its picture repainted when the scene opened)")
+        for art in arts:
+            self.assertTrue(os.path.isfile(amaze.package_file("ui", art + ".svg")), art)
+
     @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fi34_no_render_starts_for_a_cache_file(self):
         grid = file_library.FileFiles(self.prefs)
