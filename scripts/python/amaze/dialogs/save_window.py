@@ -73,5 +73,5 @@ def ask(owner, question, then) -> SaveWindow:
             return
         name = str(fields["name"]).strip() if question.name_enabled else (question.name or "")
         then(asks.SaveAnswer(section=fields["section"], name=name, categories=str(fields["category"]),
-                             tags=str(fields["tags"]), fav=False, language=str(fields["language"])))
+                             tags=str(fields["tags"]), language=str(fields["language"])))
     return SaveWindow.ask(owner, "Save to " + branding.APP_NAME, question, answered)

@@ -8,6 +8,7 @@ from amaze.actions import materials as material_actions
 from amaze.core import captures, debug, grid_columns, guard, tile_icons, versions
 from amaze.helpers import wording
 from amaze.pane import asks
+from amaze.utils import rc_calls
 
 
 class Assets:
@@ -78,20 +79,14 @@ class Assets:
                for index in indexes]    # by ID, with no layout pair: each converted copy inserts and saves
         before = {str(mat.mat_id) for mat in model.assets}    # the converted copies are the rows added after this
         done = material_actions.convert_rows(model, ids, target)
-        ui = getattr(hou, "ui", None)
-        if done is not None and ui is not None:
-            for refusal in done[3]:    # each refused save's message, before the pictures and the summary
-                ui.displayMessage(refusal, title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
         self.render_new_thumbnails(before)
         if done is None:
             return
-        message, details, complete, _refused = done
+        message, details, complete = done
         if complete:    # every copy converted whole: the status line, as the node menu does
             debug.status(message)
             return
-        if ui is not None:
-            ui.displayMessage(message, details=details, title=messages.TITLE_AMAZE,
-                              severity=hou.severityType.Warning)
+        rc_calls.warn(message, details)    # refused saves and image sequences are lines in it
 
     def render_new_thumbnails(self, before: set) -> None:
         """ONE render batch for the materials saved since `before` that have no thumbnail yet."""
@@ -106,9 +101,8 @@ class Assets:
             if path and not captures.exists(path):    # a hosted image is already the thumbnail
                 rows.append(row)
         said = material_actions.render_thumbnails(model, rows)    # one husk per renderer ▸r/husk-startup
-        ui = getattr(hou, "ui", None)
-        if said and ui is not None:
-            ui.displayMessage(said, title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+        if said:
+            rc_calls.warn(said)
 
     def open_versions(self, index, proxy, model) -> None:
         """The Versions dialog over `model`'s row at `index`: Select makes the picked one active."""
@@ -146,8 +140,7 @@ class Assets:
                 buttons=messages.BUTTONS_DELETE, default_choice=1, close_choice=1,
                 title=messages.TITLE_AMAZE, severity=hou.severityType.Warning) == 0:
             if not model.delete_version(row, number):
-                hou.ui.displayMessage(messages.VERSION_NOT_DELETED % versions.version_label(entry),
-                                      title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+                rc_calls.warn(messages.VERSION_NOT_DELETED % versions.version_label(entry))
         listed, active = model.version_list(row)
         return {"listed": listed, "active": active}
 
@@ -210,12 +203,8 @@ class Assets:
         """One icon-store write for the selection's new icons; a failed write is shown once."""
         failed = model.set_tile_icons(rows, spec)    # one icon-store write for the whole selection
         model.commit_tile_icons(rows)    # once per selection, never per row
-        ui = getattr(hou, "ui", None)
-        if failed and ui is not None:
-            ui.displayMessage(
-                messages.TILE_ICON_SAVE_FAILED % wording.count(failed, "tile icon"),
-                title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-            )
+        if failed:
+            rc_calls.warn(messages.TILE_ICON_SAVE_FAILED % wording.count(failed, "tile icon"))
 
     def exportable_selection(self) -> tuple:
         """(the shown context, its grid selection) when that selection can be exported."""

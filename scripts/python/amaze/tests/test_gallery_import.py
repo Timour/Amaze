@@ -109,7 +109,7 @@ class GalleryImportTest(unittest.TestCase):
         entries[1][0].canCreateChildNode.return_value = False
         summary = gallery_import.import_entries(lambda *args: saved.append(args[1:]) or "ok",
                                                 entries)
-        self.assertEqual([("Wood", "gallery", False)], saved)
+        self.assertEqual([("Wood", "gallery")], saved)
         self.assertEqual((1, 1), (summary["imported"], summary["skipped"]))
         entry = mock.Mock()
         entry.categories.return_value = ["Materials/Metals/", ""]
@@ -120,7 +120,7 @@ class GalleryImportTest(unittest.TestCase):
             saved = []
             with gallery_import.opened(self.gallery("amaze_gi21_library", _material_library)) as entries:
                 summary = gallery_import.import_entries(lambda node, *args, **how: saved.append(
-                    (node.name(), nodes.NodeHandler(None).get_renderer_from_node(node))) or "ok", entries)
+                    (node.name(), nodes.renderer_of(node))) or "ok", entries)
             self.assertEqual(([("library_metal", "Karma"), ("library_wood", "Karma")], 2, 0), (
                 saved, summary["imported"], summary["skipped"]))
         with self.subTest("a LOP entry that holds no material is skipped"):
@@ -178,6 +178,28 @@ class GalleryImportTest(unittest.TestCase):
                                       side_effect=nodes.SaveRefused("refused")):
                 pane.saving._import_gallery("presets.gal", [(entry, type_name, "Refused Gallery")])
             self.assertEqual(names, [categories.name_of(key) for key in categories.top_keys()])
+        with self.subTest("each material that reads an image sequence is named at the end alone"):
+            def sequenced(name):
+                made = hou.node("/stage").createNode("materiallibrary", name)
+                for each in ("seq_a", "seq_b"):
+                    def produce(builder, each=each):
+                        surface = builder.createNode("mtlxstandard_surface", "surface")
+                        image = builder.createNode("mtlximage")
+                        image.parm("signature").set("color3")
+                        image.parm("file").set("/textures/%s.$F4.png" % each)
+                        surface.setNamedInput("base_color", image, 0)
+                        return surface
+                    nodes.build_material(made, each, nodes.make_karma_builder, produce)
+                return made
+            said = []
+            with mock.patch.object(hou, "ui", types.SimpleNamespace(
+                    displayMessage=lambda text, details="", **how: said.append((text, details)) or 0),
+                    create=True), mock.patch.object(debug, "alert") as alert, \
+                    gallery_import.opened(self.gallery("amaze_gi22_sequence", sequenced)) as entries:
+                pane.saving._import_gallery("presets.gal", entries)
+            alert.assert_not_called()
+            self.assertEqual(['"seq_a"', '"seq_b"'], [name for name in ('"seq_a"', '"seq_b"')
+                                                      if name in said[-1][1]], said[-1])
 
     def test_gi24_one_render_batch_at_the_end_after_esc_too_and_none_when_off(self):
         def esc_at_third(index, total, name):

@@ -948,7 +948,7 @@ class ThroughThePreferencesTest(_Settings):
         """(the Code model on a fixture library, the row and the id of a new snippet `name`)."""
         from amaze.core import code_library
         model = code_library.CodeLibrary(preferences=test_support.fixture_prefs(self))
-        model.add_asset("print(1)", name, "Python", "", "", False)
+        model.add_asset("print(1)", name, "Python", "", "")
         row = next(row for row, asset in enumerate(model.assets) if asset.name == name)
         return model, row, str(model.assets[row].mat_id)
 

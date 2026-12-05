@@ -8,6 +8,9 @@ from amaze import messages
 from amaze.core import debug
 from amaze.helpers import hostos
 from amaze import sections
+from amaze.utils import rc_calls
+
+
 class PackageImport:
     """One pane's package import commands; the pane holds it as `package_import`."""
 
@@ -29,9 +32,7 @@ class PackageImport:
         from amaze.core import packages
         ui = getattr(hou, "ui", None)
         if not self.pane.prefs.dir or getattr(self.pane, "material_model", None) is None:
-            if ui is not None:    # no library open, whether none is set or it was left closed
-                ui.displayMessage(messages.NO_LIBRARY_CONFIGURED,
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+            rc_calls.warn(messages.NO_LIBRARY_CONFIGURED)    # no library open, none set or left closed
             return
         picked = ui.selectFile(
             title=messages.TITLE_IMPORT_PACKAGE,
@@ -46,9 +47,7 @@ class PackageImport:
             summary = self.import_file(
                 hou.text.expandString(picked))
         except packages.PackageError as exc:
-            if ui is not None:
-                ui.displayMessage(str(exc),
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+            rc_calls.warn(str(exc))
             return
         if ui is not None:
             held_back = summary.get("refused") or summary.get("skipped")    # the reasons go in the details

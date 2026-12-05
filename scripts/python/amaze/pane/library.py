@@ -18,6 +18,7 @@ from amaze.core import (category, debug, documents, file_library, gradient_libra
                         multifilterproxy_model, texstore, texture_library, users)
 from amaze.helpers import hostos
 from amaze import sections
+from amaze.utils import rc_calls
 from amaze.sections import color as color_section
 from amaze.sections import online as online_section
 _FOLDERS_GIVEN_ICONS = globals().get("_FOLDERS_GIVEN_ICONS", set())    # library folders given their icon this session
@@ -122,9 +123,8 @@ class Library(QtCore.QObject):
         check_dialog.repair_failed(folder, self.pane.prefs)    # the user picks the fix there
         if library_actions.index_unreadable(folder, name):
             debug.event("session", "index still unreadable after Check Library", dir=folder)
-            ui.displayMessage(messages.DATABASE_STILL_UNREADABLE_SWITCHING % label if switching
-                              else messages.DATABASE_STILL_UNREADABLE % label,
-                              severity=hou.severityType.Warning, title=messages.TITLE_AMAZE)
+            rc_calls.warn(messages.DATABASE_STILL_UNREADABLE_SWITCHING % label if switching
+                          else messages.DATABASE_STILL_UNREADABLE % label)
             return False
         debug.event("session", "index repaired", dir=folder)
         return True
@@ -144,12 +144,7 @@ class Library(QtCore.QObject):
         """Accept a picked folder only once its index reads: Repair first, or nothing is written."""
         if library_actions.folder_not_empty_without_library(folder):
             debug.event("session", "library not opened - the folder is not empty and holds no library", dir=folder)
-            ui = getattr(hou, "ui", None)
-            if ui is not None:
-                ui.displayMessage(
-                    messages.LIBRARY_FOLDER_NOT_EMPTY,
-                    severity=hou.severityType.Warning,
-                    title=messages.TITLE_AMAZE)
+            rc_calls.warn(messages.LIBRARY_FOLDER_NOT_EMPTY)
             return False
         return not library_actions.index_unreadable(folder) or self._repaired(folder)
 
@@ -429,10 +424,7 @@ class Library(QtCore.QObject):
     def open_folder(self) -> None:
         """Open the Library Folder in the system's file browser."""
         if not self.pane.material_model:
-            ui = getattr(hou, "ui", None)
-            if ui is not None:
-                ui.displayMessage(messages.NO_LIBRARY_OPEN,
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+            rc_calls.warn(messages.NO_LIBRARY_OPEN)
             return
         hostos.open_path(self.pane.prefs.dir)
 

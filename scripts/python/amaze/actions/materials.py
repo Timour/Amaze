@@ -20,16 +20,17 @@ def connect(model) -> None:
         model.renders_connected = True
 
 
-def add_asset(model, node: hou.Node, cats: str, tags: str, fav: bool,
+def add_asset(model, node: hou.Node, cats: str, tags: str,
               name: str | None = None, picture: str = "", render: bool = True,
-              about: str | None = None, license: str | None = None, sources=()) -> str:
+              about: str | None = None, license: str | None = None, sources=(),
+              sequences=None) -> str:
     """Save `node` and `sources` as one material: its renderer or empty; raises SaveRefused."""
     handler = nodes.NodeHandler(model.preferences)
     handler.supplied_thumbnail = picture    # a hosted picture, which replaces the render
     handler.render_after_save = render    # False: the caller renders its rows in one batch
-    renderer = handler.get_renderer_from_node(node)
+    renderer = nodes.renderer_of(node)
     new_mat = material.Material()
-    new_mat.set_data(name or node.name(), cats, tags, fav, renderer, about=about, license=license)
+    new_mat.set_data(name or node.name(), cats, tags, renderer, about=about, license=license)
     new_mat.node_color = nodes.custom_node_color(node)
 
     def save(staging, own):
@@ -41,19 +42,23 @@ def add_asset(model, node: hou.Node, cats: str, tags: str, fav: bool,
         keep_textures(new_mat, handler.texture_inventory)
         return True
     saved = model.save_new(new_mat, save)    # per row, so each tile appears as soon as it is saved
-    debug.event("save", "save_node result", ok=saved, name=new_mat.name, renderer=handler._renderer,
+    debug.event("save", "save_node result", ok=saved, name=new_mat.name, renderer=renderer,
                 node=node.path(), node_type=node.type().name(), mat_id=new_mat.mat_id)
     if not saved:
         return ""
     nodes.stamp_asset_id(node, new_mat.mat_id)    # a later save can offer Update Existing
-    tell_image_sequence(new_mat.name, handler.sequence_paths)
+    tell_image_sequence(new_mat.name, handler.sequence_paths, sequences)
     return renderer
 
 
-def tell_image_sequence(name: str, paths) -> None:
-    """One message after a save whose material reads an image sequence, which was not copied."""
-    if paths:
-        text = messages.MATERIAL_USES_IMAGE_SEQUENCE % (name, "\n".join(dict.fromkeys(paths)))
+def tell_image_sequence(name: str, paths, told=None) -> None:
+    """A saved material reading an image sequence: one window, or its text in a batch's `told`."""
+    if not paths:
+        return
+    text = messages.MATERIAL_USES_IMAGE_SEQUENCE % (name, "\n".join(dict.fromkeys(paths)))
+    if told is not None:    # the batch names it in its one closing message
+        told.append(text)
+    else:
         debug.alert(text, key=text)    # the same material and paths are told once a session
 
 
@@ -87,7 +92,7 @@ def update_asset_content(model, row: int, node: hou.Node) -> str:
                     mat_id=str(mat.mat_id), name=mat.name)
         raise UpdateRefused(messages.UPDATE_REFUSED_CHANGED_ON_DISK)
     handler = nodes.NodeHandler(model.preferences)
-    renderer = handler.get_renderer_from_node(node)
+    renderer = nodes.renderer_of(node)
     if not nodes.ocio_set():    # the two checks `save_node` makes, run before a version is kept
         raise UpdateRefused(messages.OCIO_NOT_SET)
     if not renderer:
@@ -171,7 +176,8 @@ def rebuilt_as(preferences, mat, target: str, report):
         yield conversion_engine.convert(source, mat.renderer, target, scratch, mat.name, report)
 
 
-def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True, report=None):
+def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True, report=None,
+            sequences=None):
     """Convert this row to a `target` material, saved as a new row, same name: (ok, report)."""
     mat = model.assets[index.row()]
     report = report if report is not None else conversion_report.ConversionReport(mat.name)
@@ -183,14 +189,15 @@ def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True, 
         if made.shader is None:
             return False, report
         saved = add_asset(
-            model, made.builder, ",".join(mat.categories), ",".join(mat.tags), False,
-            name=mat.name, render=render, about=mat.about, license=mat.license)
+            model, made.builder, ",".join(mat.categories), ",".join(mat.tags),
+            name=mat.name, render=render, about=mat.about, license=mat.license,
+            sequences=sequences)
         return bool(saved), report    # a refused save leaves nothing
 
 
 def convert_rows(model, ids, target: str):
-    """Convert to for the rows `ids` with a route: (message, details, all whole, refused saves' texts)."""
-    lines, converted, eligible, sources, clean, refused = [], 0, 0, set(), True, []
+    """Convert to for the rows `ids` with a route: (message, details, all whole), or None."""
+    lines, converted, eligible, sources, clean, told = [], 0, 0, set(), True, []
     for row in (model.find_asset_row_by_id(mat_id) for mat_id in ids):
         if row < 0:
             continue
@@ -201,10 +208,11 @@ def convert_rows(model, ids, target: str):
         sources.add(renderers.normalized(mat.renderer))
         report = conversion_report.ConversionReport(mat.name)
         try:
-            ok, report = convert(model, model.index(row, 0), target, render=False, report=report)
-        except nodes.SaveRefused as refusal:    # shown by the caller; the row counts as not converted
-            ok = False
-            refused.append(str(refusal))
+            ok, report = convert(model, model.index(row, 0), target, render=False, report=report,
+                                 sequences=told)
+        except nodes.SaveRefused as refusal:    # nothing was saved: its reason is its line
+            lines.append(messages.MATERIAL_NOT_UPDATED_LINE % (mat.name, refusal))
+            continue
         except Exception as exc:                              # noqa: BLE001 - one crash costs its row
             lines.append(messages.CONVERSION_CRASHED_LINE % (mat.name, exc))
             continue
@@ -214,4 +222,4 @@ def convert_rows(model, ids, target: str):
     if not eligible:
         return None
     message = conversion_report.summary(converted, eligible, sources, renderers.label(target))
-    return message, "\n".join(lines), converted == eligible and clean, refused
+    return message, "\n".join(lines + told), converted == eligible and clean and not told

@@ -669,6 +669,21 @@ def ocio_set() -> bool:
     return bool(hou.getenv("OCIO"))
 
 
+def renderer_of(node: hou.Node) -> str:
+    """The renderer key a node's type implies, `""` when it is no material Amaze saves."""
+    kind = node.type().name()
+    for each in renderers.ALL:    # before the MaterialX walk: a marked builder may hold MaterialX
+        if ((each.classic_container and kind == each.classic_container)
+                or (each.usd_builder and each.usd_builder in kind)
+                or is_marked_builder(node, each)):
+            return each.key
+    if (is_loose_surface(node)
+            or (kind == "subnet" and node.type().category() == hou.vopNodeTypeCategory()
+                and _holds_materialx(node))):    # a VOP subnet: an object subnet is no material
+        return renderers.KARMA.key
+    return ""
+
+
 class SaveRefused(Exception):
     """Raised by a save that wrote nothing; its text is the message the interface shows."""
 
@@ -779,7 +794,6 @@ class NodeHandler:
         self.supplied_thumbnail = ""    # an image an import supplied, saved instead of a render
         self.render_after_save = True    # False: a new save skips its render, a batch follows
         self._builder_node = None
-        self._renderer = ""
         self._import_path = None
         self._hou_parent = None
         self._cop_info = {}
@@ -820,25 +834,6 @@ class NodeHandler:
     @property
     def builder_node(self) -> hou.Node:
         return self._builder_node
-
-    @property
-    def renderer(self) -> str:
-        return self._renderer
-
-    def get_renderer_from_node(self, node: hou.Node) -> str:
-        """The renderer a node's type implies, else `_renderer` unchanged: `""` on a new handler."""
-        kind = node.type().name()
-        for each in renderers.ALL:    # before the MaterialX walk: a marked builder may hold MaterialX
-            if ((each.classic_container and kind == each.classic_container)
-                    or (each.usd_builder and each.usd_builder in kind)
-                    or is_marked_builder(node, each)):
-                self._renderer = each.key
-                return self._renderer
-        if (is_loose_surface(node)
-                or (kind == "subnet" and node.type().category() == hou.vopNodeTypeCategory()
-                    and _holds_materialx(node))):    # a VOP subnet: an object subnet is no material
-            self._renderer = renderers.KARMA.key
-        return self._renderer
 
     def import_targets(self, mat: material.Material, saved_type=None) -> set:
         """Which of {"mat", "lop"} this material can be imported into; `saved_type` saves a read."""
@@ -1681,7 +1676,7 @@ class NodeHandler:
         self.sequence_paths = []    # the paths that change over time, left as written and not copied
         if not ocio_set():
             raise SaveRefused(messages.OCIO_NOT_SET)
-        renderer = renderers.get(self._renderer)
+        renderer = renderers.get(renderer_of(node))
         if renderer is None:
             raise SaveRefused(messages.NODE_IS_NOT_A_MATERIAL_BUILDER)
         try:

@@ -426,9 +426,9 @@ DELETE_MANY = 'Delete %d %s? %s deleted permanently. %s not affected.'
 DELETE_ROW_NAMED = '"%s"'    # the row a delete prompt names
 
 STATUS_LINE = 'Amaze: %s'    # every status line names its sender
-STATUS_GENERATED = 'Amaze: generated %s in %s'
-STATUS_BUILT_IN = 'Amaze: %s in %s'
-STATUS_COLOR_COPIED = 'Amaze: copied %s (%s)'
+STATUS_GENERATED = 'generated %s in %s'
+STATUS_BUILT_IN = '%s in %s'
+STATUS_COLOR_COPIED = 'copied %s (%s)'
 
 
 BUTTONS_REPAIR_OR_OPEN_WITHOUT = ('Repair', 'Open Without Library')

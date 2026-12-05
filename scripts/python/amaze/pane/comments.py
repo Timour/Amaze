@@ -9,6 +9,7 @@ from amaze import amazetheme, messages
 from amaze.core import debug, grid_columns, notes
 from amaze.pane import menus, side_pane
 from amaze.sections import base
+from amaze.utils import rc_calls
 
 SAVE_DELAY_MS = 600       # a crash loses a sentence at most, and typing is not a write per key
 
@@ -174,11 +175,9 @@ class Comments(side_pane.SidePane):
             return -1
         src = notes.copy_image_into_library(self.pane.prefs, chosen, self._key)
         if not src:
-            ui.displayMessage(messages.PICTURE_NOT_COPIED_TO_LIBRARY, title=messages.TITLE_AMAZE,
-                              severity=hou.severityType.Warning)
+            rc_calls.warn(messages.PICTURE_NOT_COPIED_TO_LIBRARY)
             return -1
         at = self.document.insert_image(position, src)
         if at < 0:
-            ui.displayMessage(messages.PICTURE_COPIED_BUT_UNREADABLE, title=messages.TITLE_AMAZE,
-                              severity=hou.severityType.Warning)
+            rc_calls.warn(messages.PICTURE_COPIED_BUT_UNREADABLE)
         return at

@@ -1,9 +1,7 @@
 """The tile capture: the Scene View as a tile's picture, for one pane."""
 
-import hou
-
-from amaze import messages
 from amaze.core import debug, library_db, scene_captures
+from amaze.utils import rc_calls
 
 
 class TileCapture:
@@ -42,11 +40,6 @@ class TileCapture:
             capture()
         except scene_captures.CaptureRefused as exc:
             debug.event("hip", "capture failed", file=label, reason=str(exc))
-            self.show_capture_warning(str(exc))
+            rc_calls.warn(str(exc))
             return False
         return True
-
-    def show_capture_warning(self, text: str) -> None:
-        ui = getattr(hou, "ui", None)
-        if ui is not None:
-            ui.displayMessage(text, title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)

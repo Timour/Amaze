@@ -357,7 +357,6 @@ def import_record(record, source, resolution, library, preferences,
                 builder,
                 record.category,
                 ",".join(record.tags or []),
-                False,
                 **({"picture": picture} if picture else {}),
                 **({"sources": sources} if sources else {}),
                 **({} if render else {"render": False}),    # its caller renders the batch once

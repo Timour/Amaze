@@ -47,7 +47,7 @@ class Accepting(asks.Asks):
     """The window a pane engine is shown in, accepting each Save dialog as it opens."""
 
     def open_save(self, question, then) -> None:
-        then(asks.SaveAnswer(question.section, question.name, "", "", False, ""))
+        then(asks.SaveAnswer(question.section, question.name, "", "", ""))
 
 
 class Holding(asks.Asks):
@@ -59,7 +59,7 @@ class Holding(asks.Asks):
     def ok(self) -> str:
         """OK as the window's slot runs it: what it raised, which Qt would swallow, or nothing."""
         try:
-            self.then(asks.SaveAnswer(self.question.section, self.question.name, "", "", False, ""))
+            self.then(asks.SaveAnswer(self.question.section, self.question.name, "", "", ""))
         except Exception as exc:    # noqa: BLE001
             return "%s: %s" % (type(exc).__name__, exc)
         return ""
@@ -102,7 +102,7 @@ class SavingTest(unittest.TestCase):
         return made
 
     def add(self):
-        return material_actions.add_asset(self.model, self.node, "", "", False)
+        return material_actions.add_asset(self.model, self.node, "", "")
 
     def saved(self) -> tuple:
         """(the id, the row, the files) of the asset the scene node was saved as."""
@@ -397,7 +397,7 @@ class SavingTest(unittest.TestCase):
             setup.createStickyNote()
             setup.createNetworkBox().addItem(box)
         self.addCleanup(test_support.drop_node, setup)
-        self.assertEqual("SOP", node_actions.add_asset(model, setup, "", "", False))
+        self.assertEqual("SOP", node_actions.add_asset(model, setup, "", ""))
         loose = hou.node("/obj").createNode("geo", "sl_loose")
         self.addCleanup(test_support.drop_node, loose)
         for where in (loose, hou.node("/obj")):
@@ -525,7 +525,7 @@ class SavingTest(unittest.TestCase):
                 shown = hou.node("/obj").createNode("geo", "sl_shown")
             for made in (setup, shown):
                 self.addCleanup(test_support.drop_node, made)
-            self.assertEqual("SOP", node_actions.add_asset(networks, setup, "", "", False))
+            self.assertEqual("SOP", node_actions.add_asset(networks, setup, "", ""))
             payload = networks.asset_files(setup.userData("assetlib_id"))["mat"]
             with open(payload, "rb") as handle:    # as a session without the plugin reads it
                 held = handle.read()
@@ -602,7 +602,7 @@ class ImportIsTheDoubleClickTest(unittest.TestCase):
         pane.gradient_model.add_user_gradient("dusk", "", {"keys": [0.0, 1.0], "values": [[1, 0, 0], [0, 0, 1]],
                                                             "bases": ["Linear", "Linear"]})
         plate = material.Material()
-        plate.set_data("plate", "", "", False, "Cop")
+        plate.set_data("plate", "", "", "Cop")
         pane.cop_model.add_saved(plate)
         pane.file_files_model.set_folder(pane.prefs.file_folders[0])    # the fixture's files
         test_support.listed(pane.file_files_model)

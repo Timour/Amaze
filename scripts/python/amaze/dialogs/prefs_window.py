@@ -16,6 +16,7 @@ from amaze.pane import files as pane_files
 from amaze.prefs import prefs as prefs_mod
 from amaze.qml import rows_model
 from amaze.render import thumbs
+from amaze.utils import rc_calls
 from hutil.qt.common import qmlviews    # Houdini's own QML windows' base ▸r/qml-widget-blackout
 from hutil.qt.prefs import mainprefs    # Houdini's Preferences window: its state is the base here
 
@@ -542,8 +543,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         if ui is None:
             return
         if len(self._prefs.libraries) >= prefs_mod.LIBRARY_LIST_LIMIT:
-            ui.displayMessage(messages.LIBRARY_LIST_FULL % prefs_mod.LIBRARY_LIST_LIMIT,
-                              severity=hou.severityType.Warning, title=branding.APP_NAME)
+            rc_calls.warn(messages.LIBRARY_LIST_FULL % prefs_mod.LIBRARY_LIST_LIMIT)
             return
         path = ui.selectFile(file_type=hou.fileType.Directory,
                              title=messages.TITLE_CHOOSE_LIBRARY_FOLDER)
@@ -551,13 +551,11 @@ class AmazePrefsState(mainprefs.PrefsState):
             return
         folder = _chooser_path(hou.text.expandString(path))
         if not prefs_mod.can_hold_a_library(folder):
-            ui.displayMessage(messages.LIBRARY_PATH_INVALID,
-                              severity=hou.severityType.Warning, title=branding.APP_NAME)
+            rc_calls.warn(messages.LIBRARY_PATH_INVALID)
             return
         if library_actions.folder_not_empty_without_library(folder):
             debug.event("prefs", "library not added - the folder is not empty and holds no library", dir=folder)
-            ui.displayMessage(messages.LIBRARY_FOLDER_NOT_EMPTY,
-                              severity=hou.severityType.Warning, title=messages.TITLE_AMAZE)
+            rc_calls.warn(messages.LIBRARY_FOLDER_NOT_EMPTY)
             return
         self.pick_library(folder)
 
@@ -604,14 +602,7 @@ class AmazePrefsState(mainprefs.PrefsState):
                 and users.name_taken(self._prefs, name, besides=besides, library=folder))
 
     def _show_name_taken(self, name: str) -> None:
-        try:
-            import hou
-        except ImportError:
-            hou = None
-        ui = getattr(hou, "ui", None)
-        if ui is not None:
-            ui.displayMessage(messages.USER_NAME_TAKEN % name.strip(),
-                              severity=hou.severityType.Warning, title=branding.APP_NAME)
+        rc_calls.warn(messages.USER_NAME_TAKEN % name.strip())
 
     def create_user(self, name: str) -> None:
         """Name a new user for the picked library; Apply creates them."""
@@ -772,9 +763,7 @@ class AmazePrefsState(mainprefs.PrefsState):
     def _set_overwrite(self, on: bool) -> None:
         """Versions applied: written to the library's policy; a failed write says so."""
         if not library_settings.set_allow_overwrite(self._prefs, on):
-            import hou
-            hou.ui.displayMessage(messages.LIBRARY_SETTING_NOT_WRITTEN,
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+            rc_calls.warn(messages.LIBRARY_SETTING_NOT_WRITTEN)
 
     def _fill_addon_rows(self) -> None:
         """A row per group of each installed add-on, from its package alone."""

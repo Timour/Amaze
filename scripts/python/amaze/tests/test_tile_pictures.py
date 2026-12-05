@@ -272,7 +272,7 @@ class PicturesTest(_Library):
             box = hou.node("/obj").createNode("geo", "user_box")
             box.createNode("box").setDisplayFlag(True)
         held = test_support.asset_ids(nodes_model)
-        node_actions.add_asset(nodes_model, box, "", "", False, name="user_box")
+        node_actions.add_asset(nodes_model, box, "", "", name="user_box")
         sop, = test_support.arrived(nodes_model, held)
         with hou.undos.disabler():
             own = hou.node("/mat").createNode("subnet", wording.sanitize_usd_path(material.name))
@@ -485,7 +485,7 @@ class PicturesTest(_Library):
             orange.setDisplayFlag(True)
         for node in made.values():
             self.addCleanup(test_support.drop_node, node)
-            node_actions.add_asset(networks, node, "", "", False)    # each renders its picture
+            node_actions.add_asset(networks, node, "", "")    # each renders its picture
         geometry = os.path.join(prefs.path, "cube.png")
         self.assertTrue(thumbs.ThumbNailRenderer(prefs).create_thumb_geo_file(os.path.join(
             test_support.FILES_FIXTURE_DIR, "cube.bgeo"), geometry, prefs.rendersize))
@@ -562,11 +562,11 @@ class PicturesTest(_Library):
 
         def save_each() -> dict:
             """Each network saved anew: {kind: its id}; the empty one is refused."""
-            material_actions.add_asset(materials, made["material"], "", "", False)
+            material_actions.add_asset(materials, made["material"], "", "")
             for kind in ("SOP", "COP"):
-                node_actions.add_asset(networks, made[kind], "", "", False)
+                node_actions.add_asset(networks, made[kind], "", "")
             with self.assertRaises(nodes.SaveRefused):
-                node_actions.add_asset(networks, made["other"], "", "", False)
+                node_actions.add_asset(networks, made["other"], "", "")
             return {kind: node.userData("assetlib_id") for kind, node in made.items()}
 
         for on in (1, 0):
@@ -577,7 +577,7 @@ class PicturesTest(_Library):
         hosted = test_support.put(self.dir, "hosted.png", NEW)
         prefs.render_on_import, rendered[:] = 1, []
         before = test_support.asset_ids(materials)
-        material_actions.add_asset(materials, made["material"], "", "", False, picture=hosted)
+        material_actions.add_asset(materials, made["material"], "", "", picture=hosted)
         online, = test_support.arrived(materials, before)
         self.assertEqual([], rendered, "rendered over the hosted picture")
         self.assertTrue(self.shown(tile_icons.thumbnail_path(prefs, str(online.mat_id),

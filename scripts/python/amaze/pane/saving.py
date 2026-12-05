@@ -13,6 +13,7 @@ from amaze.helpers import helpers
 from amaze.pane import asks
 from amaze import sections
 from amaze.render import nodes as nodes_mod
+from amaze.utils import rc_calls
 
 
 class Saving:
@@ -24,26 +25,21 @@ class Saving:
     def save_from_node(self, node: hou.Node | None = None,
                        prefer: str = "", nodes=None) -> None:
         """THE function scene nodes are saved through: a right-click's `node`, a drop's `nodes`."""
-        ui = getattr(hou, "ui", None)    # ▸p/save-section-row
         if nodes is None:    # a right-click: the selection of the node's own network, else the node alone
-            node = node or next(iter(hou.selectedNodes()), None)
+            node = node or next(iter(hou.selectedNodes()), None)    # ▸p/save-section-row
             nodes = helpers.chosen_with(node) if node is not None else []
             items = [node] if node is None or not node.isSelected() else [    # boxes and notes too
                 item for item in hou.selectedItems() if item.parent() == node.parent()]
         else:    # a drop: what was dropped, the selection left as it is
             node, items = nodes[0], list(nodes)
         if node is None:
-            if ui is not None:
-                ui.displayMessage(messages.NO_NODE_TO_SAVE,
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+            rc_calls.warn(messages.NO_NODE_TO_SAVE)
             return
         keys = self._save_targets(nodes)
         debug.event("save", "save_from_node", node=node.path(), offered=keys,
                     prefer=prefer)
         if not keys:
-            if ui is not None:
-                ui.displayMessage(messages.NODE_CANNOT_BE_SAVED % node.name(),
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+            rc_calls.warn(messages.NODE_CANNOT_BE_SAVED % node.name())
             return
         key = sections.save_guess(keys, nodes, prefer)
         if key == "material":
@@ -114,16 +110,10 @@ class Saving:
         sel = list(nodes) if nodes is not None else hou.selectedNodes()
         debug.event("save", "save_asset entry", selected=len(sel))
         if not sel:
-            if ui is not None:
-                ui.displayMessage(messages.NO_MATERIAL_SELECTED,
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+            rc_calls.warn(messages.NO_MATERIAL_SELECTED)
             return
         if not model:
-            if ui is not None:
-                ui.displayMessage(
-                    messages.NO_LIBRARY_CONFIGURED_2,
-                    title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                )
+            rc_calls.warn(messages.NO_LIBRARY_CONFIGURED_2)
             return
         existing = []    # (asset id, node) per node in the library: ONE choice for all; ids, as saves move rows
         new_nodes = []
@@ -178,11 +168,8 @@ class Saving:
 
     def _update_existing_assets(self, existing: list) -> None:
         """Save over each (id, node); failures are shown once, after the batch."""
-        ui = getattr(hou, "ui", None)
         if not nodes_mod.ocio_set():    # every material would fail the same way, so it is shown once
-            if ui is not None:
-                ui.displayMessage(messages.OCIO_NOT_SET,
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+            rc_calls.warn(messages.OCIO_NOT_SET)
             return
         model = self.pane.material_model
 
@@ -194,15 +181,11 @@ class Saving:
             messages.UPDATING_MATERIALS, existing, self._update_existing_asset,
             material_actions.UpdateRefused, name_of)
         self.pane.sidebar.refresh()    # a re-detected renderer can shift counts and hiding
-        if refused and ui is not None:    # once the progress window is gone
-            if len(refused) == 1:
-                name, reason = refused[0]
-                ui.displayMessage(messages.MATERIAL_NOT_UPDATED % (name, reason),
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
-            else:
-                ui.displayMessage(messages.MATERIALS_NOT_UPDATED, details="\n".join(
-                    messages.MATERIAL_NOT_UPDATED_LINE % (name, reason) for name, reason in refused),
-                    title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+        if len(refused) == 1:    # once the progress window is gone
+            rc_calls.warn(messages.MATERIAL_NOT_UPDATED % (refused[0][0], refused[0][1]))
+        elif refused:
+            rc_calls.warn(messages.MATERIALS_NOT_UPDATED, "\n".join(
+                messages.MATERIAL_NOT_UPDATED_LINE % (name, reason) for name, reason in refused))
 
     @staticmethod
     def save_batch(title: str, steps, save, refusal, name_of=None) -> tuple:
@@ -265,12 +248,7 @@ class Saving:
         """New File: the code editor, empty; its first Apply adds the snippet."""
         pane = self.pane
         if not pane.code_model:
-            ui = getattr(hou, "ui", None)
-            if ui is not None:
-                ui.displayMessage(
-                    messages.NO_LIBRARY_CONFIGURED_2,
-                    title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                )
+            rc_calls.warn(messages.NO_LIBRARY_CONFIGURED_2)
             return
         question = asks.CodeQuestion(
             categories=self.pane.code_category_model.choices(), name="", language="VEX",
@@ -305,9 +283,7 @@ class Saving:
         pane = self.pane
         ui = getattr(hou, "ui", None)
         if not pane.material_model:
-            if ui is not None:
-                ui.displayMessage(messages.NO_LIBRARY_CONFIGURED,
-                                  title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+            rc_calls.warn(messages.NO_LIBRARY_CONFIGURED)
             return
         picked = ui.selectFile(
             start_directory=gallery_import.default_gallery_dir(),    # opens where Houdini keeps its galleries
@@ -329,11 +305,7 @@ class Saving:
         pane = self.pane
         ui = getattr(hou, "ui", None)
         if not entries:
-            if ui is not None:
-                ui.displayMessage(
-                    messages.MATERIAL_PRESETS_FOUND % picked,
-                    title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                )
+            rc_calls.warn(messages.MATERIAL_PRESETS_FOUND % picked)
             return
         types = {}
         for _entry, type_name, _cat in entries:
@@ -374,9 +346,8 @@ class Saving:
             interrupted = True
             debug.event("gallery", "import interrupted", **summary)
         not_rendered = summary.pop("not_rendered", "")
-        if not_rendered and ui is not None:
-            ui.displayMessage(not_rendered, title=messages.TITLE_AMAZE,
-                              severity=hou.severityType.Warning)
+        if not_rendered:
+            rc_calls.warn(not_rendered)
         pane.sidebar.refresh()
         imported, skipped, failed = (summary.get(key, 0) for key in ("imported", "skipped", "failed"))
         if interrupted:
@@ -386,7 +357,7 @@ class Saving:
             text = messages.GALLERY_IMPORT_FINISHED_RENDERING % (imported, skipped, failed)
         else:
             text = messages.GALLERY_IMPORT_FINISHED_IMPORTED_SKIPPED % (imported, skipped, failed)
-        if ui is not None:    # the one message, naming every failure
-            ui.displayMessage(text, details="\n".join(summary.get("failures") or ()),
-                              title=messages.TITLE_AMAZE,
-                              severity=hou.severityType.Warning if failed else hou.severityType.Message)
+        told = (summary.get("failures") or []) + (summary.get("sequences") or [])
+        if ui is not None:    # the one message, naming every failure and image sequence
+            ui.displayMessage(text, details="\n".join(told), title=messages.TITLE_AMAZE,
+                              severity=hou.severityType.Warning if told else hou.severityType.Message)

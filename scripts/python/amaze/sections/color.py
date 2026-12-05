@@ -105,9 +105,7 @@ class GradientSection(base.AssetSection):
         clipboard.setText(hex_code)
         debug.event("gradient", "colour copied",
                     name=color.get("name"), hex=hex_code)
-        ui = getattr(hou, "ui", None)
-        if ui is not None:
-            ui.setStatusMessage(messages.STATUS_COLOR_COPIED % (hex_code, color.get("name", "")))
+        debug.status(messages.STATUS_COLOR_COPIED % (hex_code, color.get("name", "")))
 
     def accepts_category_drop(self, index, name: str) -> bool:
         return name in dict(self.pane.gradient_model.user_categories())    # no synthetic row

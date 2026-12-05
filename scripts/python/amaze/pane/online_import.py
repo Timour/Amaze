@@ -6,6 +6,7 @@ import hou
 
 from amaze import messages
 from amaze.core import debug, matx_sources, renderers
+from amaze.utils import rc_calls
 
 
 class OnlineImport:
@@ -58,12 +59,8 @@ class OnlineImport:
                     failures.append("%s: %s" % (rec.title, reason))
         if self.pane.material_model is not None:
             self.pane.assets.render_new_thumbnails(before)
-        ui = getattr(hou, "ui", None)
-        if failures and ui is not None:    # ONE dialog for the batch, never one per record
-            ui.displayMessage(
-                messages.AMAZE_COULD_NOT % (len(failures), total),
-                details="\n".join(failures[:10]),
-                title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+        if failures:    # ONE dialog for the batch, never one per record
+            rc_calls.warn(messages.AMAZE_COULD_NOT % (len(failures), total), "\n".join(failures[:10]))
 
     def import_material(self, record, on_progress=None,
                         renderer=renderers.INTERMEDIATE.key, render=True):
@@ -129,7 +126,6 @@ class OnlineImport:
         if not total:
             return
         built, failures, last, stopped_after = [], [], None, None
-        ui = getattr(hou, "ui", None)
         with self.download_operation(records) as progress_for:
             with hou.undos.group("Amaze Import to Scene"):    # one undo step, the destination included
                 destination = self.pane.loading.scene_material_network()
@@ -164,12 +160,10 @@ class OnlineImport:
                     last.setCurrent(True, True)    # makes the new material the only selected node
         debug.event("import", "to scene finished", built=len(built),
                     failed=len(failures), stopped_after=stopped_after)
-        if ui is not None and failures:
-            ui.displayMessage(
-                messages.SCENE_BUILD_PARTIAL_FAILURE % (len(failures), total),
-                details="\n".join(failures[:10]),
-                title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
-        elif ui is not None and last is not None and stopped_after is None:
-            ui.setStatusMessage(messages.STATUS_BUILT_IN % (", ".join(built[:3]), last.parent().path()))
+        if failures:
+            rc_calls.warn(messages.SCENE_BUILD_PARTIAL_FAILURE % (len(failures), total),
+                          "\n".join(failures[:10]))
+        elif last is not None and stopped_after is None:
+            debug.status(messages.STATUS_BUILT_IN % (", ".join(built[:3]), last.parent().path()))
         if stopped_after is not None:
             debug.status(messages.ONLINE_IMPORT_STOPPED % (stopped_after, total))

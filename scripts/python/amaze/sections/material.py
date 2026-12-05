@@ -9,6 +9,7 @@ from amaze.actions import materials as material_actions
 from amaze.core import debug, renderers, section_list
 from amaze.render import cop_nodes, nodes as nodes_mod
 from amaze.sections import base
+from amaze.utils import rc_calls
 
 
 class MaterialSection(base.AssetSection):
@@ -167,19 +168,16 @@ class MaterialSection(base.AssetSection):
             for renderer in offered)
 
     def can_save(self, nodes) -> bool:
-        return bool(nodes) and all(    # a fresh handler per node: it remembers the last renderer
-            nodes_mod.NodeHandler(self.pane.prefs).get_renderer_from_node(n)
-            for n in nodes)
+        return bool(nodes) and all(nodes_mod.renderer_of(n) for n in nodes)
 
     def commit_save(self, nodes, node, answer, items) -> None:
         renderers = []
-        ui = getattr(hou, "ui", None)
 
         def save(_key, asset) -> str:
             """One node saved as a new material: its renderer, "" when the save did not complete."""
             renderer = material_actions.add_asset(
                 self.pane.material_model, asset, answer.categories, answer.tags,
-                answer.fav, name=answer.name or None)
+                name=answer.name or None)
             if renderer:
                 renderers.append(renderer)
             return renderer
@@ -187,10 +185,8 @@ class MaterialSection(base.AssetSection):
             messages.SAVING_MATERIALS, [(None, asset) for asset in nodes], save, nodes_mod.SaveRefused)
         failures = [messages.MATERIAL_NOT_UPDATED_LINE % (name, why) for name, why in refused] + [
             messages.SAVE_DID_NOT_COMPLETE_LINE % name for name in incomplete]
-        if failures and ui is not None:
-            ui.displayMessage(
-                messages.MATERIALS_SAVE_FAILURES, details="\n".join(failures),
-                title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+        if failures:
+            rc_calls.warn(messages.MATERIALS_SAVE_FAILURES, "\n".join(failures))
         for renderer in renderers:
             self.pane.saving.enable_renderer_on_add(renderer)
         self.pane.prefs.save()
@@ -201,9 +197,8 @@ class MaterialSection(base.AssetSection):
         """Update Render on Material tiles: the whole selection in one render batch."""
         model, rows = self._model_and_rows(indexes)
         said = material_actions.render_thumbnails(model, rows) if rows else ""
-        ui = getattr(hou, "ui", None)
-        if said and ui is not None:
-            ui.displayMessage(said, title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+        if said:
+            rc_calls.warn(said)
 
     @classmethod
     def save_rank(cls, nodes) -> int:

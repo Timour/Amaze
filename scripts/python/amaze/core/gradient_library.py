@@ -207,7 +207,7 @@ class GradientLibrary(library.AssetLibrary):
             )
             colors.append({"name": hex_color, "hex": hex_color})
         mat = material.Material()
-        mat.set_data((name or "Gradient").strip() or "Gradient", category_name, tags, False, "")
+        mat.set_data((name or "Gradient").strip() or "Gradient", category_name, tags, "")
         mat._extra = {"colors": colors, "ramp": ramp_data}
         if not self.add_saved(mat):    # nothing was saved: no row is shown
             debug.refuse(messages.ASSET_NOT_SAVED_DATABASE_REFUSED % mat.name)

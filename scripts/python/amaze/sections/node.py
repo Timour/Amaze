@@ -9,6 +9,7 @@ from amaze.actions import nodes as node_actions
 from amaze.core import debug, section_list
 from amaze.render import cop_nodes, nodes as nodes_mod
 from amaze.sections import base
+from amaze.utils import rc_calls
 
 
 def _parent_of(item):
@@ -90,7 +91,6 @@ class CopSection(base.AssetSection):
 
     def commit_save(self, nodes, node, answer, items) -> None:
         """Works in any context the Nodes section supports; the asset records which one."""
-        ui = getattr(hou, "ui", None)
         net = node.parent()
         items = [i for i in items if _parent_of(i) == net]    # what the window opened with, in one network
         if not any(i == node for i in items):
@@ -106,29 +106,19 @@ class CopSection(base.AssetSection):
                 node,
                 answer.categories,
                 answer.tags,
-                answer.fav,
                 items=items,
                 name=answer.name,
             )
         except nodes_mod.SaveRefused as refusal:    # its message, then the not-saved one below
-            if ui is not None:
-                ui.displayMessage(str(refusal), title=messages.TITLE_AMAZE,
-                                  severity=hou.severityType.Warning)
+            rc_calls.warn(str(refusal))
         except Exception as exc:                        # noqa: BLE001
             debug.exception("_commit_cop_save", exc, node=node.path())
             save_error = str(exc)
         if save_error is not None:
-            if ui is not None:
-                ui.displayMessage(
-                    messages.NODE_SAVE_FAILED_WITH_REASON % (node.name(), save_error),
-                    title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                )
+            rc_calls.warn(messages.NODE_SAVE_FAILED_WITH_REASON % (node.name(), save_error))
             return
-        if not result and ui is not None:
-            ui.displayMessage(
-                messages.NODE_SAVE_FAILED % node.name(),
-                title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-            )
+        if not result:
+            rc_calls.warn(messages.NODE_SAVE_FAILED % node.name())
 
     def update_preview(self, indexes) -> None:
         """Update Render on Node tiles: each network's thumbnail re-rendered by `node_actions`."""

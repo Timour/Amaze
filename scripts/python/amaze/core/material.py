@@ -219,7 +219,6 @@ class Material:
         name: str = "",
         cats: list[str] | None = None,
         tags: list[str] | None = None,
-        fav: bool = False,
         renderer: str = "MatX",
         date: str = "",
         usd: int = 1,
@@ -227,7 +226,6 @@ class Material:
     ):
 
         self._name = name
-        self._fav = fav
         self._renderer = renderer
         self.date = date
         self._usd = usd
@@ -258,13 +256,12 @@ class Material:
         name = material_dict.get("name", "")
         cats = material_dict.get("categories", [])
         tags = material_dict.get("tags", [])
-        fav = False
         mat_id = material_dict.get("id", "")
         date = material_dict.get("date", "")
         renderer = material_dict.get("renderer", "")
         usd = material_dict.get("usd", False)
 
-        mat = cls(name, cats, tags, fav, renderer, date, usd, mat_id)
+        mat = cls(name, cats, tags, renderer, date, usd, mat_id)
         mat.cop_net = material_dict.get("cop_net", {})
         mat.code = material_dict.get("code", "")
         mat.description = material_dict.get("description", "")
@@ -372,15 +369,6 @@ class Material:
         self.date = ""
 
     @property
-    def fav(self) -> bool:
-        """In-memory fallback only; stars are stored per user in the section's database."""
-        return self._fav
-
-    @fav.setter
-    def fav(self, fav: bool) -> None:
-        self._fav = fav
-
-    @property
     def node_color(self) -> list:
         """[r, g, b] the node was colored with at save time, [] for the default grey."""
         return self._node_color
@@ -431,10 +419,10 @@ class Material:
                 self._cats[index] = new
 
     def set_data(
-        self, name: str | None, cats: str, tags: str, fav: bool, renderer: str | None,
+        self, name: str | None, cats: str, tags: str, renderer: str | None,
         about: str | None = None, license: str | None = None,
     ) -> None:
-        """Apply edited fields and stamp the date; `fav` is ignored, None keeps about/license."""
+        """Apply edited fields and stamp the date; None keeps about/license."""
         self.categories = cats
         self.tags = tags
         if renderer:

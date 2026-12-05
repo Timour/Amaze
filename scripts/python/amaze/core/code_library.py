@@ -101,7 +101,6 @@ class CodeLibrary(library.AssetLibrary):
         language: str,
         cats: str,
         tags: str,
-        fav: bool,
     ) -> str:
         """Register a code snippet: its language on success, "" for empty code."""
         return (language or "Code") if self.add_snippet(code, name, language, cats, tags) else ""
@@ -111,7 +110,7 @@ class CodeLibrary(library.AssetLibrary):
         if not code.strip():
             return ""
         new_mat = material.Material()
-        new_mat.set_data(name.strip() or "Snippet", cats, tags, False, language or "Code")
+        new_mat.set_data(name.strip() or "Snippet", cats, tags, language or "Code")
         new_mat.code = code
         if not self.add_saved(new_mat):    # nothing was saved: no row is shown
             debug.refuse(messages.ASSET_NOT_SAVED_DATABASE_REFUSED % new_mat.name)
@@ -134,7 +133,7 @@ class CodeLibrary(library.AssetLibrary):
 
     def _write_snippet(self, asset, code, name, language, cats, tags) -> bool:
         """Set a snippet's text and fields and save the list; True when the save succeeded."""
-        asset.set_data(name.strip() or asset.name, cats, tags, asset.fav, language or "Code")
+        asset.set_data(name.strip() or asset.name, cats, tags, language or "Code")
         return self._store_text(asset, code)
 
     def _store_text(self, asset, code: str) -> bool:
@@ -188,7 +187,7 @@ class CodeLibrary(library.AssetLibrary):
             for snip in (snip for snip in data.get("snippets", []) if snip.get("code", "").strip()):
                 mat = material.Material()
                 mat.set_data(snip.get("name", "Snippet"), data.get("category", "Examples"), "",
-                             False, snip.get("language", "VEX"))
+                             snip.get("language", "VEX"))
                 mat.code = snip["code"]
                 mat._extra["curated"] = "starter/" + snip.get("name", "Snippet")    # restores match it
                 text = str(snip.get("description", "") or "").strip()

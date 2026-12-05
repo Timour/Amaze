@@ -77,7 +77,9 @@ def import_entries(save, entries, progress=None, summary=None, library=None) -> 
     for key in ("imported", "skipped", "failed"):
         summary.setdefault(key, 0)
     summary.setdefault("failures", [])    # one line per failure, for the closing message
-    asked = {} if library is None else {"render": False}    # `library`: one batch render after
+    summary.setdefault("sequences", [])    # one line per material reading an image sequence, too
+    asked = {} if library is None else {    # `library`: one batch render and one message after
+        "render": False, "sequences": summary["sequences"]}
     saved_ids = []
     if save is None or not entries:
         return summary
@@ -90,8 +92,8 @@ def import_entries(save, entries, progress=None, summary=None, library=None) -> 
                 _import_entry(save, entry, type_name, category, (materials, stages),
                               summary, saved_ids, asked)
     finally:
-        debug.event("gallery", "import finished",
-                    **{key: value for key, value in summary.items() if key != "failures"})
+        debug.event("gallery", "import finished", **{key: value for key, value in summary.items()
+                                                      if key not in ("failures", "sequences")})
         summary["not_rendered"] = _render_saved(library, saved_ids)    # after Esc too: what was saved gets its picture
     return summary
 
@@ -114,7 +116,7 @@ def _import_entry(save, entry, type_name, category, parents, summary, saved_ids,
             name = entry.name() if each is node else "%s/%s" % (entry.name(), each.name())
             try:
                 each.setGenericFlag(hou.nodeFlag.Material, True)
-                saved = save(each, category, "gallery", False, **asked)
+                saved = save(each, category, "gallery", **asked)
                 why = "" if saved else messages.SAVE_DID_NOT_COMPLETE_LINE % name
             except (nodes_mod.SaveRefused, hou.Error) as exc:    # this material fails, the rest go on
                 why = messages.MATERIAL_NOT_UPDATED_LINE % (name, exc)

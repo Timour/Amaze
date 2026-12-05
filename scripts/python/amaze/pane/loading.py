@@ -8,6 +8,7 @@ from amaze.actions import nodes as node_actions
 from amaze.core import debug, grid_columns
 from amaze.sections import base as section_base
 from amaze.render import nodes
+from amaze.utils import rc_calls
 
 
 class Loading:
@@ -59,10 +60,7 @@ class Loading:
         return applied
 
     def _cannot_load_here(self) -> None:
-        ui = getattr(hou, "ui", None)
-        if ui is not None:
-            ui.displayMessage(messages.CANNOT_LOAD_HERE,
-                              title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)  # type: ignore
+        rc_calls.warn(messages.CANNOT_LOAD_HERE)
 
     def _visible_selected_nodes(self) -> list:
         """Selected nodes in a visible editor's network, for the click actions ▸r/matlib-entries"""
@@ -107,7 +105,6 @@ class Loading:
         context = self.pane.active_section()
         selection = context.grid_selection_model() if context is not None else None    # the grid's
         failures = []
-        ui = getattr(hou, "ui", None)
         with hou.undos.group(label):    # the containers and what loads into them revert as one step
             for index in grid_columns.selected_rows(selection):
                 source_index = proxy.mapToSource(index)
@@ -122,12 +119,10 @@ class Loading:
                     continue
                 if not ok and reason:
                     failures.append(reason)
-                elif reason and ui is not None:    # an import's warning, shown as it is made
-                    ui.displayMessage(reason, title=messages.TITLE_AMAZE,
-                                      severity=hou.severityType.Warning)
-        if failures and ui is not None:
-            ui.displayMessage(summary, details="\n".join(failures),
-                              title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+                elif reason:    # an import's warning, shown as it is made
+                    rc_calls.warn(reason)
+        if failures:
+            rc_calls.warn(summary, "\n".join(failures))
 
     def _import_material_builder(self, asset_id, target, context_node=None):
         """Import a library material by id on a drop; the builder VOP, or None once reported."""
@@ -149,9 +144,8 @@ class Loading:
             if reason:
                 debug.refuse(reason)    # the import marks library damage, which shows the dialog ▸p/refuse-vs-alert
             return None
-        ui = getattr(hou, "ui", None)
-        if reason and ui is not None:    # the import's warning
-            ui.displayMessage(reason, title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+        if reason:    # the import's warning
+            rc_calls.warn(reason)
         return handler.builder_node
 
     def import_material_into_container(self, asset_id, container):
@@ -212,9 +206,8 @@ class Loading:
                     debug.refuse(reason, net=context.path())    # library damage shows the dialog ▸p/refuse-vs-alert
                 break    # ONE failure message per multi-drop, never one per asset ▸p/dialogs-interrupt
             made = True
-            ui = getattr(hou, "ui", None)
-            if reason and ui is not None:    # the import's warning
-                ui.displayMessage(reason, title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+            if reason:    # the import's warning
+                rc_calls.warn(reason)
             if position is not None:
                 helpers.place_nodes(created, hou.Vector2(
                     position.x() + offset * 0.6,
@@ -224,10 +217,8 @@ class Loading:
     def scene_material_network(self):
         """The network a new scene material goes in, made if needed; None once a window said why."""
         destination = nodes.NodeHandler(self.pane.prefs).material_network()
-        ui = getattr(hou, "ui", None)
-        if destination is None and ui is not None:
-            ui.displayMessage(messages.NO_MATERIAL_DESTINATION_NETWORK,
-                              title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+        if destination is None:
+            rc_calls.warn(messages.NO_MATERIAL_DESTINATION_NETWORK)
         return destination
 
     def generate_random_material(self) -> None:
@@ -235,7 +226,6 @@ class Loading:
         from amaze.render import generator
         builder = None
         destination = None
-        ui = getattr(hou, "ui", None)
         with hou.undos.group("Amaze Generate Material"):    # ONE undo step with the library it may create ▸r/node-items
             destination = self.scene_material_network()
             if destination is None:
@@ -244,21 +234,13 @@ class Loading:
                 try:
                     builder, spec = generator.generate_random_material(staging)
                     if builder is None:
-                        if ui is not None:
-                            ui.displayMessage(
-                                messages.MATERIAL_GENERATION_FAILED,
-                                title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                            )
+                        rc_calls.warn(messages.MATERIAL_GENERATION_FAILED)
                         return
                     builder, registered = nodes.place_built(builder, destination)    # as an import is
                     if builder is None:
                         debug.event("generate", "move failed",
                                     destination=destination.path())
-                        if ui is not None:
-                            ui.displayMessage(
-                                messages.GENERATED_MATERIAL_MOVE_FAILED % destination.path(),
-                                title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                            )
+                        rc_calls.warn(messages.GENERATED_MATERIAL_MOVE_FAILED % destination.path())
                         return
                     builder.setCurrent(True, True)    # current and selected, as a node from the Tab menu is
                     debug.event("generate", "random material",
@@ -272,18 +254,12 @@ class Loading:
                                     for k, v in spec.items()
                                 },
                                 provenance=builder.comment())
-                    if not registered and ui is not None:
-                        ui.displayMessage(
-                            messages.GENERATED_MATERIAL_NOT_REGISTERED % (builder.name(), destination.path()),
-                            title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                        )
+                    if not registered:
+                        rc_calls.warn(messages.GENERATED_MATERIAL_NOT_REGISTERED % (
+                            builder.name(), destination.path()))
                 except hou.Error as exc:
                     builder = None
                     debug.event("generate", "failed", error=str(exc))
-                    if ui is not None:
-                        ui.displayMessage(
-                            messages.MATERIAL_GENERATION_ERROR % exc,
-                            title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                        )
-        if builder is not None and ui is not None:
-            ui.setStatusMessage(messages.STATUS_GENERATED % (builder.name(), destination.path()))
+                    rc_calls.warn(messages.MATERIAL_GENERATION_ERROR % exc)
+        if builder is not None:
+            debug.status(messages.STATUS_GENERATED % (builder.name(), destination.path()))

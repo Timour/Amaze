@@ -181,7 +181,6 @@ class CodeSection(base.AssetSection):
             answer.language or helpers.code_parm_language(parm),
             answer.categories,
             answer.tags,
-            False,
         )
         self.pane.sidebar.refresh()
 

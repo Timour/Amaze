@@ -8,6 +8,7 @@ import hou
 from amaze import messages
 from amaze.core import debug, folders, locations
 from amaze.helpers import wording
+from amaze.utils import rc_calls
 
 
 def reveal(path: str) -> None:
@@ -83,8 +84,7 @@ class Files:
             return
         path = hou.text.expandString(path)
         if self.pane.file_folders_model.is_location(path):
-            ui.displayMessage(messages.LOCATION_ALREADY_ADDED, title=messages.TITLE_AMAZE,
-                              severity=hou.severityType.Warning)
+            rc_calls.warn(messages.LOCATION_ALREADY_ADDED)
             return
         self.pane.file_folders_model.add_folder(path)
 
@@ -115,11 +115,7 @@ class Files:
         indexes = self.pane.sidebar.rows()
         row = indexes[0].row() if indexes and not indexes[0].parent().isValid() else -1    # top rows
         if row <= 0 or not folders_model.registered_at(row):    # nothing selected, All or the scene row: no location
-            if ui is not None:
-                ui.displayMessage(
-                    messages.NO_FOLDER_SELECTED_TO_RELOCATE,
-                    title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                )
+            rc_calls.warn(messages.NO_FOLDER_SELECTED_TO_RELOCATE)
             return
         path = ui.selectFile(file_type=hou.fileType.Directory) if ui else ""
         if not path:
@@ -127,12 +123,8 @@ class Files:
         rewritten = folders_model.relocate_folder(
             row, hou.text.expandString(path))    # favorites moved; negative: not a folder
         if rewritten < 0:
-            if ui is not None:
-                ui.displayMessage(
-                    messages.LOCATION_ALREADY_ADDED if rewritten == folders.ALREADY_A_LOCATION
-                    else messages.RELOCATE_TARGET_NOT_A_FOLDER,
-                    title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                )
+            rc_calls.warn(messages.LOCATION_ALREADY_ADDED if rewritten == folders.ALREADY_A_LOCATION
+                          else messages.RELOCATE_TARGET_NOT_A_FOLDER)
             return
         if rewritten:
             debug.event("folders", "relocated", favorites=rewritten)

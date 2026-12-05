@@ -6,14 +6,14 @@ from amaze.core import debug, material
 from amaze.render import cop_nodes, nodes
 
 
-def add_asset(model, node: hou.Node, cats: str, tags: str, fav: bool,
+def add_asset(model, node: hou.Node, cats: str, tags: str,
               items: list | None = None, name: str = "") -> str:
     """Save `node`, or `items` in it, with its row as one unit: its label, empty, or nodes.SaveRefused."""
     handler = nodes.NodeHandler(model.preferences)
     new_mat = material.Material()
     context = cop_nodes.context_of(node, items)
     label = (context or "NODE").upper()
-    new_mat.set_data(name.strip() or node.name(), cats, tags, fav, label)
+    new_mat.set_data(name.strip() or node.name(), cats, tags, label)
     new_mat.node_color = nodes.custom_node_color(node)
 
     def save(staging, _own):

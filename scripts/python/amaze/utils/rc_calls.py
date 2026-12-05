@@ -11,19 +11,23 @@ from amaze.core import debug
 from amaze.helpers import helpers, hostver
 
 
+def warn(text: str, details: str | None = None) -> None:
+    """THE plain Amaze warning window, opened at once; nothing in a session without a UI."""
+    ui = getattr(hou, "ui", None)
+    if ui is not None:
+        ui.displayMessage(text, title=messages.TITLE_AMAZE, severity=hou.severityType.Warning,
+                          **({} if details is None else {"details": details}))
+
+
 class HoudiniUI:
     """Shows the log's dialogs and status line in Houdini, and records Houdini's details."""
 
     @staticmethod
     def dialog(text: str) -> None:
         """A warning shown at the top of the event loop, outside any mouse release or pump."""
-        ui = getattr(hou, "ui", None)
-        if ui is None:
+        if getattr(hou, "ui", None) is None:
             raise AttributeError("no hou.ui in this session")
-        helpers.run_at_top_of_loop(lambda: ui.displayMessage(
-            text, severity=hou.severityType.Warning,  # type: ignore
-            title=messages.TITLE_AMAZE,
-        ), "alert dialog")
+        helpers.run_at_top_of_loop(lambda: warn(text), "alert dialog")
 
     @staticmethod
     def status(text: str) -> None:
@@ -88,10 +92,7 @@ def _find_panel():
                   and pane_tab.activeInterface().name() == branding.APP_NAME), None)
     panel = found.activeInterfaceRootWidget() if found is not None else None
     if not panel:
-        ui.displayMessage(
-            messages.PANEL_NOT_OPEN % branding.APP_NAME,
-            title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-        )
+        warn(messages.PANEL_NOT_OPEN % branding.APP_NAME)
     return panel
 
 
@@ -116,7 +117,7 @@ def node_renderer(node) -> str:
     if node is None:
         return ""
     from amaze.render import nodes
-    return nodes.NodeHandler(None).get_renderer_from_node(node)    # the detector reads no preferences
+    return nodes.renderer_of(node)
 
 
 def convertible(node, target) -> bool:
@@ -197,8 +198,7 @@ def convert(node, target, swap=False) -> None:
         return
     made_count = sum(1 for made, _report in reports if made.shader is not None)
     if len(chosen) == 1 and skipped:    # one node refused: its reason is the only message
-        ui.displayMessage(_refusal(node, node_renderer(node), target),
-                          title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+        warn(_refusal(node, node_renderer(node), target))
     elif not skipped and made_count == len(chosen) \
             and all(report.is_clean() for _made, report in reports):    # summary_lines always holds the name line
         if len(chosen) > 1:
@@ -228,8 +228,7 @@ def _shelf_tool(*names):
         for name in names:
             __import__(name)    # what the import statement calls, so a broken install shows a message
     except ImportError as exc:
-        ui.displayMessage(messages.AMAZE_NOT_IMPORTABLE % exc,
-                          title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+        warn(messages.AMAZE_NOT_IMPORTABLE % exc)
         return None
     return (ui,) + tuple(sys.modules[name] for name in names)
 
@@ -239,13 +238,13 @@ def capture() -> None:
     tool = _shelf_tool("amaze.core.scene_captures", "amaze.prefs.prefs")
     if tool is None:
         return
-    ui, scene_captures, prefs_module = tool
+    _ui, scene_captures, prefs_module = tool
     preferences = prefs_module.Prefs()
     preferences.load()
     try:
         scene_captures.capture_open_scene(preferences)
     except scene_captures.CaptureRefused as exc:
-        ui.displayMessage(str(exc), title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+        warn(str(exc))
     else:
         HoudiniUI.status("thumbnail captured for %s"
                               % hou.hipFile.basename())    # "untitled.hip" when unsaved, never ""

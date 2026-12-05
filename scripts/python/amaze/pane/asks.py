@@ -5,7 +5,7 @@ import collections
 SaveQuestion = collections.namedtuple(    # what the Save dialog opens with
     "SaveQuestion", "categories current name name_enabled sections section categories_for "
                     "language language_sections")
-SaveAnswer = collections.namedtuple("SaveAnswer", "section name categories tags fav language")
+SaveAnswer = collections.namedtuple("SaveAnswer", "section name categories tags language")
 
 CodeQuestion = collections.namedtuple(    # what the code editor opens with; None keeps the editor's own
     "CodeQuestion", "categories name language category code versions_on tags title",

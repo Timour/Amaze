@@ -119,7 +119,7 @@ class _Convert(unittest.TestCase):
         self.addCleanup(test_support.drop_node, builder)
         held = test_support.asset_ids(self.model)
         self.assertEqual("Karma", material_actions.add_asset(
-            self.model, builder, "Bricks", "rough,red", False, name="Brick Wall", license="CC0"))
+            self.model, builder, "Bricks", "rough,red", name="Brick Wall", license="CC0"))
         return test_support.arrived(self.model, held)[0]
 
     def row(self, asset) -> int:
@@ -237,7 +237,7 @@ class ConvertTest(_Convert):
         ok, reason, made = handler.import_asset_to_scene(copy, target="mat")
         self.assertTrue(ok, reason)
         self.addCleanup(test_support.drop_node, made[0])
-        self.assertEqual(TARGET, handler.get_renderer_from_node(made[0]))
+        self.assertEqual(TARGET, nodes.renderer_of(made[0]))
         stage = hou.node("/obj").createNode("lopnet", "convert_probe")
         self.addCleanup(test_support.drop_node, stage)
         shelf = stage.createNode("materiallibrary")
@@ -325,7 +325,7 @@ class ConvertTest(_Convert):
                 network = hou.node("/obj").createNode("matnet")    # its own, so the name repeats
                 builder = textured(network, "op:" + plate.path())
                 held = test_support.asset_ids(self.model)
-                material_actions.add_asset(self.model, builder, "", "", False, name=colour)
+                material_actions.add_asset(self.model, builder, "", "", name=colour)
                 for made in (network, cops):
                     made.destroy()
                 return test_support.arrived(self.model, held)[0]
@@ -584,12 +584,27 @@ class ConvertTest(_Convert):
 
         held = test_support.asset_ids(self.model)
         with mock.patch.object(material_actions, "convert", crashing_on_the_first):
-            message, details, complete, _refused = material_actions.convert_rows(
+            message, details, complete = material_actions.convert_rows(
                 self.model, [self.source.mat_id, second.mat_id, "gone"], TARGET)
         self.assertEqual(messages.CONVERSION_SUMMARY % (1, 2, "MaterialX", TARGET), message)
         self.assertFalse(complete)
         self.assertIn(messages.CONVERSION_CRASHED_LINE % ("Brick Wall", "boom"), details)
         self.assertEqual(1, len(test_support.arrived(self.model, held)), "the second was not converted")
+        with self.subTest("an image sequence and a refused save are in that message, no window each"):
+            sequence = self.saved(os.path.join(os.path.dirname(self.texture), "brick.$F4.png"))
+
+            def refusing_the_first(model, index, *args, **kwargs):
+                if model.assets[index.row()].mat_id == self.source.mat_id:
+                    raise nodes.SaveRefused("refused")
+                return real(model, index, *args, **kwargs)
+
+            with mock.patch.object(material_actions, "convert", refusing_the_first), \
+                    mock.patch.object(material_actions.debug, "alert") as alert:
+                details = material_actions.convert_rows(
+                    self.model, [self.source.mat_id, sequence.mat_id], TARGET)[1]
+            alert.assert_not_called()
+            self.assertIn(messages.MATERIAL_NOT_UPDATED_LINE % ("Brick Wall", "refused"), details)
+            self.assertIn("brick.$F4.png", details)
 
 
 class RouteTest(_Convert):
