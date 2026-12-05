@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.1
+
+- Tiles with no picture show new icons. A file is a page with a ball, a `.rat` file is a rat in a page, and the page outline of the file icons is 2 px. An Online material is a filled ball, and the Colors and material icons have a shadow.
+
 ## 2.5.0
 
 - Comments and Info share one pane on the right. The new button at the right end of the toolbar opens and closes it, and the two buttons in its header switch between Comments and Info. Press `I` or `C` to open it on Info or Comments, and again to close it. The Info pane no longer shows a picture of an image file. The Online button has a new icon, and the Favorites heart a new colour.
