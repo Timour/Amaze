@@ -24,4 +24,4 @@ Convert to is its own engine. The levels and the rules for tests are in the [REA
 - MC-24 Wrong output: The copy uses every texture file the source uses, from its own copies in its own folder.
 - MC-25 Wrong output: The copy keeps the source's name, categories, tags and licence; it is not a favorite and has no comments.
 - MC-26 Wrong output: Every input the conversion leaves out or only approximates is named in its report.
-- MC-27 Wrong output: After Convert to, one message says how many selected materials were converted, with each one's report; one that fails does not stop the others.
+- MC-27 Wrong output: After Convert to, one message says how many selected materials were converted, with each one's report, each refused save and each image sequence. One that fails does not stop the others.
