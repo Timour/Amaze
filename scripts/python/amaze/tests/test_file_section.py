@@ -545,22 +545,28 @@ class TheImageViewTest(_Folders):
         press()
         widths = [shown()]
         view = root.findChild(QtQuick.QQuickItem, "imageView")
-        fitted = [view.property("whole")]
-        QtCore.QMetaObject.invokeMethod(view, "zoomAt", QtCore.Q_ARG("QVariant", 10), QtCore.Q_ARG("QVariant", 10),
-                                        QtCore.Q_ARG("QVariant", 3.0))
-        fitted.append(view.property("whole"))
+
+        def zoom(scale):    # whether the view is whole once zoomed about a point to this scale
+            QtCore.QMetaObject.invokeMethod(view, "zoomAt", QtCore.Q_ARG("QVariant", 10), QtCore.Q_ARG("QVariant", 10),
+                                            QtCore.Q_ARG("QVariant", scale))
+            return view.property("whole")
+
+        fitted = [view.property("whole"), zoom(3.0)]
         state.run_key("home_image", False)
-        fitted.append(view.property("whole"))
-        for name in ("right", "right", "left", "up"):    # no image after two.png; Up is no step
+        homed = view.property("zoom")
+        fitted += [view.property("whole"), zoom(3.0), zoom(0.0001), view.property("zoom") == homed]
+        for name in ("right", "right", "left", "up",    # no image after two.png; Up is no step
+                     "maximize_image", "maximize_image"):
             state.run_key(name, False)
             widths.append(shown())
         press()
-        self.assertEqual(([False, True], [False, False, True], [600, 500, 500, 600, 600], [True, False, True],
-                          (False, "", None)),
+        self.assertEqual(([False, True], [False, False, True], [600, 500, 500, 600, 600, 0, 600],
+                          [True, False, True, False, True, True], (False, "", None)),
                          (offered, ready, widths, fitted,
                           (state.imageViewOpen, state.imagePicture, pane.image_view.picture())),
                          "(offered on Material then File; ready for nothing, a text file, a picture; the file "
-                         "shown after the press and each key; whole at first, zoomed, homed; all gone when closed)")
+                         "shown after the press, each key and G twice; whole at first, zoomed, homed, zoomed, "
+                         "zoomed out far below the fit, at the homed zoom; all gone when closed)")
 
 
 class FolderTilesTest(_Folders):

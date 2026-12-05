@@ -613,6 +613,8 @@ class PaneState(qmlviews.SharedState, asks.Asks):
             self._key_side_pane(name)
         elif name == hotkeys.HOME_IMAGE:
             self.imageHomed.emit()    # heard only by an open image view
+        elif name == hotkeys.MAXIMIZE_IMAGE:
+            self.toggleImageView()
         elif self.imageViewOpen:    # the grid is covered: Left and Right choose another image file
             step = 0 if extend else hotkeys.IMAGE_STEPS.get(name, 0)
             row = self.pane.image_view.row_after(step) if step else -1
@@ -907,8 +909,8 @@ class PaneState(qmlviews.SharedState, asks.Asks):
 
     @QtCore.Slot()
     def toggleImageView(self) -> None:
-        """The strip's image button: the selected image file over the grid, or the grid again."""
-        debug.event("section", "image button pressed", maximized=self.imageViewOpen)
+        """The strip's image button and G: the selected image file over the grid, or the grid again."""
+        debug.event("section", "image view toggled", maximized=self.imageViewOpen)
         self.pane.image_view.toggle()
 
     @QtCore.Slot()

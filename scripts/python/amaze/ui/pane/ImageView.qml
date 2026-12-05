@@ -14,29 +14,43 @@ Item {
     // design px a screen pixel: at this scale one picture pixel covers one screen pixel
     readonly property real pixel: 1 / (SharedState.uiScale * Screen.devicePixelRatio)
     readonly property real zoom: picture.factor / root.pixel    // 1 is 100%
-    readonly property real least: 0.01
     readonly property real most: 64
-    property bool whole: true    // shown whole, so a resize fits it again; a zoom or pan ends it
+    property bool whole: true    // shown whole, so a resize fits it again; a zoom in or a pan ends it
 
+    function fitted() {    // design px a picture pixel with the whole picture as large as the area takes
+        return Math.min(root.width / picture.implicitWidth, root.height / picture.implicitHeight)
+    }
     function home() {    // the whole picture, centred, as large as the area takes
         if (picture.status !== Image.Ready || picture.implicitWidth <= 0 || picture.implicitHeight <= 0)
             return
-        picture.factor = Math.min(root.width / picture.implicitWidth, root.height / picture.implicitHeight)
+        picture.factor = root.fitted()
         picture.x = (root.width - picture.implicitWidth * picture.factor) / 2
         picture.y = (root.height - picture.implicitHeight * picture.factor) / 2
         root.whole = true
     }
-    function zoomAt(x, y, scale) {    // zoom so that the picture point under (x, y) stays under it
-        const next = Math.max(root.least, Math.min(root.most, scale / root.pixel)) * root.pixel
+    function fits(factor) {    // whether the picture at this factor fits the area, to within Qt's qFuzzyCompare
+        const least = root.fitted()
+        return (factor - least) * 1e12 <= least
+    }
+    function zoomAt(x, y, scale) {    // zoom so that the picture point under (x, y) stays under it, never below whole
+        const next = Math.min(root.most * root.pixel, scale)
+        if (root.fits(next)) {
+            root.home()
+            return
+        }
         picture.x = x - (x - picture.x) * next / picture.factor
         picture.y = y - (y - picture.y) * next / picture.factor
         picture.factor = next
         root.whole = false
     }
+    function resized() {    // a picture shown whole, or one that now fits the area, is fitted again
+        if (root.whole || root.fits(picture.factor))
+            root.home()
+    }
 
     clip: true
-    onWidthChanged: if (root.whole) root.home()
-    onHeightChanged: if (root.whole) root.home()
+    onWidthChanged: root.resized()
+    onHeightChanged: root.resized()
 
     Rectangle {
         anchors.fill: parent

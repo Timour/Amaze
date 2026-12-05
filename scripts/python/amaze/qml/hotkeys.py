@@ -12,15 +12,23 @@ MOVES = (    # (name, label, key): each also with Shift, which extends the selec
     ("page_up", "Page Up", "PageUp"),
     ("page_down", "Page Down", "PageDown"),
 )
-SELECT_ALL = "select_all"
+SELECT_ALL = "select_all"    # Ctrl+A, which Houdini maps to Cmd on a Mac
 EXTEND = "extend_"
 PANES = (    # (name, label, key): each opens the right pane on its pane, or closes it there
     ("info", "Info", "I"),
     ("comments", "Comments", "C"),
 )
 HOME_IMAGE = "home_image"    # H, as Houdini's image viewers home: the maximized image shown whole
+MAXIMIZE_IMAGE = "maximize_image"    # G, the strip's image button: the selected image, or the grid again
 IMAGE_STEPS = {"left": -1, "right": 1}    # the moves that choose the image before or after it
 _installed = False    # Houdini keeps installed definitions for the session
+
+
+def _add(definitions, name: str, label: str, about: str, key: str) -> None:
+    """One Amaze command: its label and description in Edit > Hotkeys, and its default key."""
+    symbol = "%s.%s" % (CONTEXT, name)
+    definitions.addCommand(symbol, label, about)
+    definitions.addDefaultBinding(CONTEXT, symbol, (key,))
 
 
 def _definitions():
@@ -30,21 +38,14 @@ def _definitions():
     definitions.addCommandCategory(CONTEXT, "Amaze", about)
     definitions.addContext(CONTEXT, "Amaze", about)
     for name, label, key in MOVES:
-        for extend in (False, True):
-            symbol = "%s.%s%s" % (CONTEXT, EXTEND if extend else "", name)
-            definitions.addCommand(symbol, ("Extend %s" if extend else "Move %s") % label,
-                                   ("Extend the selection: %s." if extend else "Choose the item: %s.") % label)
-            definitions.addDefaultBinding(CONTEXT, symbol, (("Shift+" if extend else "") + key,))
-    symbol = "%s.%s" % (CONTEXT, SELECT_ALL)
-    definitions.addCommand(symbol, "Select All", "Select every item the grid or list shows.")
-    definitions.addDefaultBinding(CONTEXT, symbol, ("Ctrl+A",))    # Houdini maps Ctrl to Cmd on a Mac
+        _add(definitions, name, "Move %s" % label, "Choose the item: %s." % label, key)
+        _add(definitions, EXTEND + name, "Extend %s" % label, "Extend the selection: %s." % label, "Shift+" + key)
+    _add(definitions, SELECT_ALL, "Select All", "Select every item the grid or list shows.", "Ctrl+A")
     for name, label, key in PANES:
-        symbol = "%s.%s" % (CONTEXT, name)
-        definitions.addCommand(symbol, label, "Show %s in the right pane, or close the pane." % label)
-        definitions.addDefaultBinding(CONTEXT, symbol, (key,))    # a plain letter key
-    symbol = "%s.%s" % (CONTEXT, HOME_IMAGE)
-    definitions.addCommand(symbol, "Home Image", "Fit the maximized image to the grid area.")
-    definitions.addDefaultBinding(CONTEXT, symbol, ("H",))
+        _add(definitions, name, label, "Show %s in the right pane, or close the pane." % label, key)
+    _add(definitions, HOME_IMAGE, "Home Image", "Fit the maximized image to the grid area.", "H")
+    _add(definitions, MAXIMIZE_IMAGE, "Maximize Image",
+         "Show the selected image in the grid area, or the grid again.", "G")
     return definitions
 
 
