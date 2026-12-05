@@ -6,7 +6,7 @@ import os
 import shutil
 import weakref
 
-from PySide6 import QtCore, QtGui
+from PySide6 import QtCore
 
 from amaze.core import debug, grid_proxy, locations
 from amaze.helpers import hostos
@@ -80,10 +80,6 @@ class ThumbnailCache:
         self._session_failures: dict = {}    # path -> (mtime, size): failures never written to the manifest
         self._dirty = False
         _LIVE.add(self)
-
-    def paths(self) -> list:
-        """Every source path this object holds an entry for, saved or not."""
-        return list(self._manifest)
 
     def forget(self, paths) -> None:
         """Drop entries a cleanup deleted, reading the disk manifest first so no save writes them back."""
@@ -217,33 +213,6 @@ class ThumbnailCache:
                 "every time you open the folder. Your images are "
                 "untouched." % exc, path=self.cache_dir)
             return False
-
-    def put(self, full_path: str, image: QtGui.QImage) -> None:
-        """Write a new thumbnail and record it in the manifest; call save() to flush."""
-        full_path = self._key(full_path)
-        try:
-            st = os.stat(full_path)
-        except OSError:
-            return
-        if not self.ensure_dir():
-            return
-        try:
-            written = image.save(self._cache_path(full_path), "PNG")  # False on failure, rather than raising
-        except Exception as exc:
-            debug.note(  # the BASENAME stays in this sentence: it is the user's own image, in the folder they are looking at
-                "the thumbnail for %s could not be saved (%s), so it "
-                "is made again on every visit. The image itself is "
-                "untouched." % (os.path.basename(full_path), exc))
-            return
-        if not written:
-            debug.note(
-                "the thumbnail for %s could not be saved, so it is "
-                "made again on every visit. The image itself is "
-                "untouched." % os.path.basename(full_path),
-                path=full_path)
-            return
-        self._manifest[full_path] = {"mtime": st.st_mtime, "size": st.st_size}
-        self._dirty = True
 
     def remember_failure(self, full_path: str, lasting: bool = True) -> None:
         """Record that this file gave no thumbnail; `lasting=False` keeps it for this session only."""

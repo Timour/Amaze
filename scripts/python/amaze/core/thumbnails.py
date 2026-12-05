@@ -248,15 +248,11 @@ class ThumbnailEngine(QtCore.QObject):
         self._convert_queue = []
         self._convert_scheduled = False
 
-    def _prune_threads(self, finisher=None) -> None:
+    def _prune_threads(self, finisher) -> None:
         """A loader ended: waiting work starts in its slot, and its keys it never answered are unrequested."""
-        if finisher is None:
-            finisher = self.sender()    # fallback for a direct call; the connect sites pass the loader explicitly
         self._threads = [t for t in self._threads    # another finished loader stays until its own signal
                          if t is not finisher and not workers.gone(t)]
         self._dispatch_converts()    # the only start of work that waited for a slot; nothing polls
-        if finisher is None:
-            return
         try:
             thread_requests = finisher.requests()
         except RuntimeError:

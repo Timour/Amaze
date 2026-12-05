@@ -406,7 +406,7 @@ class OnlineSourceTest(unittest.TestCase):
                          "one undo, or its redo, did not take back or bring back the whole import")
         with self.subTest("only in a material network the editor shows"):
             pane, self.said = test_support.fixture_pane(self), []
-            sources, measuring = pane.matx_online_model.sources, _Measured()
+            sources, measuring = pane.matx_online_model._sources, _Measured()
             sources.append(measuring)
             self.addCleanup(sources.remove, measuring)
             ui = types.SimpleNamespace(displayMessage=lambda text, details="", **how: self.said.append(
@@ -447,7 +447,7 @@ class InThePaneTest(unittest.TestCase):
         test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it
         self.pane = test_support.fixture_pane(self)
         self.pane.prefs.render_on_import = 1
-        sources, source = self.pane.matx_online_model.sources, _Measured()
+        sources, source = self.pane.matx_online_model._sources, _Measured()
         sources.append(source)
         self.addCleanup(sources.remove, source)
         self.model, self.said, self.rendered = self.pane.material_model, [], []

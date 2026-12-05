@@ -121,18 +121,18 @@ def render_geo_misses(model, misses: list) -> None:
                                     file=full, error=str(exc))
                 pictured = False
                 try:
-                    if ok:
-                        image = QtGui.QImage(tmp_path)
-                        if not image.isNull():
-                            cache.put(full, image)
-                            thumbnails.engine.picture_made(("geo", full, cache.cache_dir))
-                            pictured = True
+                    if ok and not QtGui.QImage(tmp_path).isNull():    # a PNG Qt cannot read gets the failed face
+                        png = cache.png_path(full)
+                        hostos.replace_with_scratch(tmp_path, png)
+                        pictured = cache.record_png(full, png)
+                except (OSError, hostos.WriteOutsideSandbox) as exc:    # the cache folder cannot take it
+                    failed.append(full)
+                    debug.event("file", "geo thumbnail not written", file=full, error=str(exc))
                 finally:  # deleted before the next item, so no later render reads it
-                    try:
-                        os.remove(tmp_path)
-                    except OSError:
-                        pass
-                if not pictured:
+                    hostos.discard_scratch(tmp_path)
+                if pictured:
+                    thumbnails.engine.picture_made(("geo", full, cache.cache_dir))
+                else:
                     operation.updateProgress(done / total)    # a render stopped by Esc has no image either; this raises
                     cache.remember_failure(full)
                     model.mark_missing(("geo", full, cache.cache_dir), full)

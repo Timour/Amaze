@@ -75,6 +75,11 @@ def image_src(block) -> str:
     return ""
 
 
+def picture_text(src: str) -> str:
+    """The text a picture item is saved with and shown as while its file is missing."""
+    return "[image: %s]" % os.path.basename(src)
+
+
 def label_format(done: bool) -> QtGui.QTextCharFormat:
     fmt = QtGui.QTextCharFormat()   # strike-through only; the colour is the editor's
     fmt.setFontStrikeOut(bool(done))
@@ -258,7 +263,7 @@ class CommentDocument(QtCore.QObject):
                     cursor.insertBlock(self._block_format(STATE_PLAIN))
                 if not self._make_image(cursor, src):    # not synced yet, or deleted: its text ▸p/comment-images
                     self._insert_unloaded_text(cursor, src,
-                                               item.get("text") or "[image: %s]" % os.path.basename(src))
+                                               item.get("text") or picture_text(src))
                 self._mark(cursor.block(), item.get("id"))
             elif item.get("t") == "todo":
                 done = bool(item.get("done"))
@@ -337,7 +342,7 @@ class CommentDocument(QtCore.QObject):
                 src = image_src(block)
                 if src:    # its text is what a build with no image support shows ▸p/comment-images
                     add({"t": "image", "src": src,
-                         "text": "[image: %s]" % os.path.basename(src)}, [block])
+                         "text": picture_text(src)}, [block])
                 typed = block.text().replace("￼", "")    # text typed in a picture's block; the image is U+FFFC
                 if typed.strip():
                     text_lines.append((None, typed))

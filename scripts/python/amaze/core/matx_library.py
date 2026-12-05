@@ -185,10 +185,6 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         self._pending_scheduled = False
         self._preview_workers = []   # bounded download pool
 
-    @property
-    def sources(self):
-        return self._sources
-
     def source_for(self, record):
         """The online source `record` came from, by name, or None."""
         return next((source for source in self._sources

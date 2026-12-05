@@ -181,8 +181,8 @@ Item {
     Text {    // the subtitle, eliding a text inset before the left-most mark
         x: root.drawn.pad + root.drawn.text_inset
         y: root.textTop + root.nameHeight + root.drawn.line_gap
-        width: Math.max((root.lineMarks.length ? root.lineMarks[root.lineMarks.length - 1].x - root.drawn.text_inset
-                                               : root.drawn.pad + root.side) - x, 1)
+        width: Math.max(root.drawn.pad + root.side - (root.lineMarks.length
+                        ? root.lineMarks[root.lineMarks.length - 1].right + root.drawn.text_inset : 0) - x, 1)
         height: root.subtitleHeight
         visible: root.subtitle !== ""
         verticalAlignment: Text.AlignVCenter

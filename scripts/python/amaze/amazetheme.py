@@ -1276,8 +1276,6 @@ def drawn_toolbar(frame_key: str = "B01") -> dict:
     (_, first), (_, second) = left[0], left[1]
     art = drawn_button_icons(frame_key)
     return {
-        "left": tuple(owner for owner, _n in left),    # the controls left of the slider, in drawn order
-        "right": tuple(owner for owner, _n in right_end),    # and those right of the search field
         "height": layout["frame"][1],
         "edge": first[1],
         "right_edge": layout["frame"][0] - right(right_end[-1][1]),
@@ -1293,8 +1291,6 @@ def drawn_toolbar(frame_key: str = "B01") -> dict:
         "label_gap": field[1] - right(label),
         "button": first[3],
         **art,
-        "chip_icon": art["icons"]["btn_categories"],    # a toggle the frame does not draw
-        "menu_icon": art["icons"]["btn_menu_view"],     # a menu button the frame does not draw
         "slider_w": slider[3],
         "slider_h": slider[4],
         "track": node("groove", "click_slider")[4],    # the groove's thickness
@@ -1340,14 +1336,12 @@ def drawn_comments(frame_key: str = "N01") -> dict:
     def node(kind, owner=None):
         return drawn_node(frame_key, kind, owner)
 
-    add, glyph = node("button", "add"), node("glyph", "2")
+    glyph = node("glyph", "2")
     chip = node("button", "btn_menu_filter")    # the toolbar's Filter button, drawn hovered on the add button
     plain, todo, plus = node("line", "1"), node("line", "2"), node("icon", "add")
     return {
         **drawn_side_band(),
         "width": width,
-        "add": (add[3], add[4]),
-        "add_pad": width - (add[1] + add[3]),
         "chip": chip[3],    # the QML pane's add button, the toolbar's chip
         "chip_pad": width - (chip[1] + chip[3]),
         "plus_at": plus[1] - chip[1],    # the art's inset in the chip

@@ -10,7 +10,6 @@ Rectangle {
     property var drawn: ({})    // the pane's figures and colours: its band, colour and dimmed look
     property var header: ({})    // the engine's header: name, type, dimmed
     readonly property bool dimmed: root.header.dimmed    // nothing selected: the band is dimmed
-    property alias band: band    // the header band: its switch, texts and figures
     property alias buttons: band.buttons    // the band's buttons
     default property alias content: body.data    // the body, filling the room under the band
 

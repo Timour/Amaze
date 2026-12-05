@@ -395,10 +395,24 @@ class AssetLibrary(grid_engine.GridEngine,
         if not 0 <= row < len(self._assets):
             return False
         self._removed_ids.add(str(self._assets[row].mat_id))    # RECORD THE DELETE: a row only removed from the model stays saved
-        self.beginRemoveRows(QtCore.QModelIndex(), row, row)  # del by INDEX: by value drops the first EQUAL one
-        del self._assets[row]
-        self.endRemoveRows()
+        self._take_row(row)
         return True
+
+    def _take_row(self, row: int) -> None:
+        """Remove `row` with its row signals; the caller checks the row and rebuilds the maps."""
+        self.beginRemoveRows(QtCore.QModelIndex(), row, row)
+        try:
+            del self._assets[row]    # by INDEX: by value drops the first EQUAL one
+        finally:
+            self.endRemoveRows()
+
+    def _put_rows(self, at: int, records: list) -> None:
+        """Insert `records` before row `at` with their row signals; the caller rebuilds the maps."""
+        self.beginInsertRows(QtCore.QModelIndex(), at, at + len(records) - 1)
+        try:
+            self._assets[at:at] = records
+        finally:
+            self.endInsertRows()
 
     def renderer_label(self, asset) -> str:
         return str(asset.renderer or "").strip()  # the list's Type column: the kind field as it stands; MaterialLibrary overrides it
@@ -567,11 +581,7 @@ class AssetLibrary(grid_engine.GridEngine,
     def _append_record(self, record) -> int:
         """Add a new record, sorted into place at once; returns its row AFTER the sort."""
         row = len(self._assets)
-        self.beginInsertRows(QtCore.QModelIndex(), row, row)
-        try:
-            self._assets.append(record)
-        finally:
-            self.endInsertRows()
+        self._put_rows(row, [record])
         self.repaint_tile(row)
         moved = self.resort()    # now, so no caller keeps a row number that is about to change
         return moved.get(row, row) if moved else row
@@ -581,11 +591,7 @@ class AssetLibrary(grid_engine.GridEngine,
         row = next((i for i, held in enumerate(self._assets)
                     if held is record), -1)
         if row >= 0:
-            self.beginRemoveRows(QtCore.QModelIndex(), row, row)
-            try:
-                del self._assets[row]
-            finally:
-                self.endRemoveRows()
+            self._take_row(row)
             self.rebuild_thumbs()
         self._content_state.pop(str(record.mat_id), None)
         with library_db.library_for(self.preferences).holding():
@@ -673,13 +679,7 @@ class AssetLibrary(grid_engine.GridEngine,
         """Append records in one block with its row signals, then rebuild the maps, sort once."""
         if not records:
             return
-        start = len(self._assets)
-        self.beginInsertRows(QtCore.QModelIndex(), start,
-                             start + len(records) - 1)
-        try:
-            self._assets.extend(records)
-        finally:
-            self.endInsertRows()
+        self._put_rows(len(self._assets), records)
         self.rebuild_thumbs()
         self.resort()    # now: the save that added them may still hold its own rows
 
@@ -696,11 +696,7 @@ class AssetLibrary(grid_engine.GridEngine,
         for index in range(len(self._assets) - 1, -1, -1):  # one pass, highest row first so indices stay valid
             if str(self._assets[index].mat_id) not in ids:
                 continue
-            self.beginRemoveRows(QtCore.QModelIndex(), index, index)
-            try:
-                del self._assets[index]
-            finally:
-                self.endRemoveRows()
+            self._take_row(index)
             removed = True
         if removed:
             self.rebuild_thumbs()
@@ -844,12 +840,7 @@ class AssetLibrary(grid_engine.GridEngine,
                     held.put("icons", key, icon)
                 held.put_everyones("favorites", key, stars)
         for row, asset in going:    # ascending, so each returns to its old row
-            row = min(max(row, 0), len(self._assets))
-            self.beginInsertRows(QtCore.QModelIndex(), row, row)
-            try:
-                self._assets.insert(row, asset)
-            finally:
-                self.endInsertRows()
+            self._put_rows(min(max(row, 0), len(self._assets)), [asset])
         self.rebuild_thumbs()
         self.resort()
         with library_db.library_for(self.preferences).holding():

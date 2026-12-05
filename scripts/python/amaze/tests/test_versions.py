@@ -391,15 +391,20 @@ class TileMarkTest(unittest.TestCase):
             QtWidgets.QApplication.processEvents()
             model = panel.pane.material_model
             names = {model.data(model.index(model.find_asset_row_by_id(key), 0)): key for key in counts}
-            marked, items = {}, [panel.view.rootObject()]
+            marked, cut, items = {}, {}, [panel.view.rootObject()]
             while items:    # the item tree: a view's delegates have no QObject parent to find them by
                 item = items.pop()
                 items.extend(item.childItems())
                 marks = item.property("lineMarks")
                 if marks is not None and item.property("model").property("display") in names:
-                    marked[names[item.property("model").property("display")]] = any(
-                        mark["file"] == "tile/versions" for mark in marks.toVariant())
-        self.assertEqual({GOLD: True, GLASS: False}, marked)
+                    key, marks, drawn = (names[item.property("model").property("display")],
+                                         marks.toVariant(), item.property("drawn").toVariant())
+                    marked[key] = any(mark["file"] == "tile/versions" for mark in marks)
+                    line = next(t for t in item.childItems() if t.property("text") == item.property("subtitle"))
+                    cut[key] = round(drawn["pad"] + item.property("side") - marks[-1]["right"]
+                                     - drawn["text_inset"] - line.x() - line.width(), 3)
+        self.assertEqual(({GOLD: True, GLASS: False}, {GOLD: 0, GLASS: 0}), (marked, cut),
+                         "(the versions mark; the second line ends a text inset before the left-most mark)")
 
 
 class SavedOverTest(unittest.TestCase):

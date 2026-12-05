@@ -131,7 +131,6 @@ class Categories(sidebar_model.SidebarModel):
         self._asked = set()    # the same-named categories asked about since the library opened
         self._renamed = []    # the collisions on a category's name that the pane has not asked about
         self._removed = set()    # keys this model took out, dropped from the database at its save
-        self._shown = list(self._categories)    # the rows the views last showed; `apply_refresh` compares
         self._counts = {}  # folded kind, None for every kind -> {category: count, `_All`: total}
         self.layoutChanged.connect(self.drop_count_cache)
 
@@ -212,7 +211,6 @@ class Categories(sidebar_model.SidebarModel):
             self._colour_table = self._read_colours()
             self._names, self._named = self._read_names(), set()
             self._removed, self._asked, self._renamed = set(), set(), []
-            self._shown = list(self._categories)    # the model reset has already updated the views
             self.drop_count_cache()
             self._forget_rows()
         finally:
@@ -257,15 +255,10 @@ class Categories(sidebar_model.SidebarModel):
         self.beginResetModel()
         try:
             self._categories[:] = keys
-            self._mark_rows_shown()
             self._forget_rows()
         finally:
             self.endResetModel()
         return True
-
-    def _mark_rows_shown(self) -> None:
-        """Record that the views show these rows: every local change calls this, so only a merge resets."""
-        self._shown = list(self._categories)
 
     def _takes(self) -> bool:
         """Whether its database takes a change now; when not, the user is told why."""
@@ -283,7 +276,6 @@ class Categories(sidebar_model.SidebarModel):
         finally:
             self.endRemoveRows()
         self._removed.add(key)
-        self._mark_rows_shown()
         self._colour_table.pop(key, None)
         self.save()
 
@@ -324,7 +316,6 @@ class Categories(sidebar_model.SidebarModel):
             self._categories.insert(to_row, self._categories.pop(from_row))  # IN PLACE, never a rebuild
         finally:
             self.endMoveRows()
-        self._mark_rows_shown()
         return True
 
     def sort_categories(self) -> None:
@@ -348,7 +339,6 @@ class Categories(sidebar_model.SidebarModel):
             self._forget_rows()
         finally:
             self.endResetModel()
-        self._mark_rows_shown()
 
     def ask_once(self, keys) -> bool:
         """Whether these same-named categories were not asked about yet since the library opened."""
@@ -385,7 +375,6 @@ class Categories(sidebar_model.SidebarModel):
         finally:
             self.endInsertRows()
         self._named.add(key)
-        self._mark_rows_shown()
         self.save()
         return key
 
