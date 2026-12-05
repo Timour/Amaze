@@ -98,6 +98,7 @@ SETTINGS = {    # a row's `pref` -> (the Prefs value as Houdini's rows' text, th
     "hide_empty_categories": SWITCH,
     "step_size": SWITCH,
     "system_file_icons": NOT_SWITCH,    # the Show Generic File Icons switch
+    "double_click_maximizes": SWITCH,
     "path_style": WORD,
     "usd_import": WORD,
     "icon_line_weight": WORD,
@@ -143,6 +144,7 @@ TIPS = {    # a row's or a button's `tipID` -> the text Houdini's tip window sho
     "hide_empty_categories": tooltips.PREFS_HIDE_EMPTY_CATEGORIES,
     "step_size": tooltips.PREFS_STEP_SIZE,
     "system_file_icons": tooltips.PREFS_GENERIC_FILE_ICONS,
+    "double_click_maximizes": tooltips.PREFS_DOUBLE_CLICK_MAXIMIZES,
     "path_style": tooltips.PREFS_WRITE_PATHS_AS,
     "usd_import": tooltips.PREFS_IMPORT_USD_AS,
     "icon_line_weight": tooltips.PREFS_TILE_ICON_LINE,

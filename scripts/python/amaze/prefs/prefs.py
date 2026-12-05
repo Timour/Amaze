@@ -420,6 +420,15 @@ class Prefs(_Persistence):
         self._system_file_icons = bool(val)
 
     @property
+    def double_click_maximizes(self) -> bool:
+        """Whether a double-click on an image file maximizes it; off, the section's own action."""
+        return self._double_click_maximizes
+
+    @double_click_maximizes.setter
+    def double_click_maximizes(self, val: bool) -> None:
+        self._double_click_maximizes = bool(val)
+
+    @property
     def cache_dir(self) -> str:
         """Custom thumbnail-cache root; "" = the per-OS default. Test Mode does not move it."""
         return self._cache_dir

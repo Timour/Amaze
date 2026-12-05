@@ -568,6 +568,32 @@ class TheImageViewTest(_Folders):
                          "shown after the press, each key and G twice; whole at first, zoomed, homed, zoomed, "
                          "zoomed out far below the fit, at the homed zoom; all gone when closed)")
 
+    def test_fi44_with_double_click_maximizes_images_on_a_double_click_shows_an_image_file(self):
+        image = QtGui.QImage(600, 300, QtGui.QImage.Format.Format_RGB32)
+        image.fill(QtGui.QColor("red"))
+        self.assertTrue(image.save(self.at("c", "one.png")))
+        test_support.put(self.root, "c/plain.txt", "text")
+        panel = test_support.fixture_qml_pane(self)
+        pane, state, section = panel.pane, panel.state, panel.pane.sections["file"]
+        self.assertTrue(pane.file_folders_model.add_folder(self.key(self.c)))
+        pane.choose_tab("file")
+        section.select_sidebar_key(self.key(self.c))
+        files = test_support.listed(pane.file_files_model)
+        maximized, own = [], []    # the view after each double-click; the files the section's own action took
+        with mock.patch.object(section, "double_click", lambda index: own.append(index.data())):
+            for on in (False, True):
+                pane.prefs.double_click_maximizes = on
+                for name in ("one.png", "plain.txt"):
+                    row = state.gridModel.mapFromSource(
+                        files.index(test_support.file_row(files, self.at("c", name)), 0)).row()
+                    state.clickTile(row, 0)
+                    state.doubleClickTile(row)
+                    maximized.append(state.imageViewOpen)
+                    pane.image_view.close()
+        self.assertEqual(([False, False, True, False], ["one.png", "plain.txt", "plain.txt"]), (maximized, own),
+                         "(maximized after each double-click, the switch off then on, on the image file then the "
+                         "text file; the files the File section's own double-click took)")
+
 
 class FolderTilesTest(_Folders):
     """Folder `a` holds the folder `sub`; File tiles over it, alone or in the pane."""

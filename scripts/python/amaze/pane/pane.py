@@ -259,12 +259,17 @@ class Pane(QtCore.QObject):
             section.filter_favorites(self.favourites_only)
 
     def double_click(self, index) -> None:
-        """A tile or list row double-clicked: the active section's own action on that row."""
+        """A row double-clicked: the section's action, or an image file maximized if the switch is on."""
         if index is not None and index.isValid():
             index = index.siblingAtColumn(0)    # the row, not the clicked cell ▸r/row-selection
         section = self.active_section()
-        if section is not None:
-            section.double_click(index)
+        if section is None:
+            return
+        if self.prefs.double_click_maximizes and index is not None and section.image_path(index):
+            debug.event("section", "image view toggled", maximized=self.image_view.is_open(), by="double-click")
+            self.image_view.toggle()    # the double-clicked row is the selection, as G shows it
+            return
+        section.double_click(index)
 
     def filter_entries(self) -> tuple:
         """The active section's FilterEntry rows, everything-entry first; () for none."""

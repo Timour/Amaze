@@ -49,6 +49,10 @@ PrefsPage {
             label: "Show Generic File Icons"
             pref: "system_file_icons"
         }
+        TogglePref {
+            label: "Double-Click Maximizes Images"
+            pref: "double_click_maximizes"
+        }
     }
     Group {
         text: "Renderer"
