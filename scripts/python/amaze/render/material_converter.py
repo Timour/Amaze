@@ -6,7 +6,6 @@ from amaze import messages
 from amaze.core import debug
 from amaze.core import texstore
 
-from amaze.helpers import wording
 from amaze.render import nodes
 from amaze.render.material_conversion import walker
 
@@ -952,6 +951,5 @@ def convert_redshift_container(vopnet, builder, report):
         report.skip(messages.CONVERSION_OUTPUT_BUMP_LEFT_OUT % bump[0].name())
     disp = nodes.terminal_feed(vopnet, "displacement", RENDERS)
     displacement = _displacement(reader, *disp) if disp is not None else None
-    shader.setName(    # a library name may hold spaces; setName takes node names only
-        wording.sanitize_usd_path(report.mat_name), unique_name=True)
+    nodes.name_after_material(shader, report.mat_name)
     return shader, displacement[0] if displacement else None    # no collect: the connector refuses one

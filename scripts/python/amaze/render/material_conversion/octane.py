@@ -5,7 +5,6 @@ from __future__ import annotations
 import hou
 
 from amaze.core import debug, renderers
-from amaze.helpers import wording
 from amaze.render import nodes
 from amaze.render.material_conversion import engine, materialx, octane_reader, walker
 
@@ -168,7 +167,7 @@ class OctaneAPI(engine.RendererAPI):
 
     def from_materialx(self, container, parent, name, report):
         copy = hou.copyNodesTo((container,), parent)[0]
-        copy.setName(wording.sanitize_usd_path(name) or "material", unique_name=True)
+        nodes.name_after_material(copy, name)
         resolve(copy, report)
         report_ignored(copy, report)
         mark(copy)

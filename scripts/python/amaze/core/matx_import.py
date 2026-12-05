@@ -244,8 +244,7 @@ def to_renderer(builder, scratch, name: str, renderer: str):
     builder.destroy()
     if made.builder is not None:
         try:
-            made.builder.setName(wording.sanitize_usd_path(name) or "material",
-                                 unique_name=True)    # it was built beside the MaterialX one
+            nodes_mod.name_after_material(made.builder, name)    # it was built beside the MaterialX one
         except hou.Error as exc:
             debug.event("import", "second builder not renamed", error=str(exc))
     report = made.report
@@ -319,22 +318,25 @@ def build_in_scene(record, source, resolution, destination,
         return (builder, "")
 
 
-def hosted_picture(record, source, renderer) -> str:
-    """Amaze's own render of `record` in a temp file, for a MaterialX import; empty when none."""
-    if renderers.normalized(renderer) != conversion_engine.INTERMEDIATE:
-        return ""
-    if not (getattr(record, "payload", None) or {}).get("preview"):
-        return ""
+@contextlib.contextmanager
+def hosted_picture(record, source, renderer):
+    """Yields the hosted render of `record` in a temp file, or ""; the file is removed on exit."""
+    if renderers.normalized(renderer) != conversion_engine.INTERMEDIATE \
+            or not (getattr(record, "payload", None) or {}).get("preview"):
+        yield ""
+        return
     folder = tempfile.mkdtemp(prefix="amaze_hosted_picture_")
     path = os.path.join(folder, "picture.jpg")
     try:
-        source.read_thumb_to(record, path)
-    except Exception as exc:                            # noqa: BLE001
+        try:
+            source.read_thumb_to(record, path)
+        except Exception as exc:                            # noqa: BLE001
+            debug.event("import", "hosted picture not read - rendering instead",
+                        title=record.title, error=str(exc))
+            path = ""
+        yield path
+    finally:
         shutil.rmtree(folder, ignore_errors=True)
-        debug.event("import", "hosted picture not read - rendering instead",
-                    title=record.title, error=str(exc))
-        return ""
-    return path
 
 
 def import_record(record, source, resolution, library, preferences,
@@ -349,19 +351,17 @@ def import_record(record, source, resolution, library, preferences,
                           renderer) as (builder, measurement_note, error):    # all scratch ▸r/undo-groups
         if error:
             return (False, error)
-        picture = hosted_picture(record, source, renderer)
         sources = _downloaded_sources(dest, builder)    # the save copies each file the network reads
-        save(   # the new row is found by its stamped id, never by position
-            builder,
-            record.category,
-            ",".join(record.tags or []),
-            False,
-            **({"picture": picture} if picture else {}),
-            **({"sources": sources} if sources else {}),
-            **({} if render else {"render": False}),    # its caller renders the batch once
-        )
-        if picture:
-            shutil.rmtree(os.path.dirname(picture), ignore_errors=True)
+        with hosted_picture(record, source, renderer) as picture:
+            save(   # the new row is found by its stamped id, never by position
+                builder,
+                record.category,
+                ",".join(record.tags or []),
+                False,
+                **({"picture": picture} if picture else {}),
+                **({"sources": sources} if sources else {}),
+                **({} if render else {"render": False}),    # its caller renders the batch once
+            )
         stamped = builder.userData("assetlib_id") or ""
         row = library.find_asset_row_by_id(stamped) if stamped else -1
         if row == -1:

@@ -232,6 +232,17 @@ class OnlineSourceTest(unittest.TestCase):
         self.assertTrue(ok, why)
         self.assertEqual(scene, [node.path() for node in hou.node("/").allSubChildren()])
         self.assertEqual(undos, hou.undos.undoLabels(), "the import left an undo step")
+        with self.subTest("a refused save leaves no hosted picture behind"):
+            read = []
+            source.read_thumb_to = lambda record, path: read.append(test_support.put(
+                os.path.dirname(path), os.path.basename(path), b"picture"))
+
+            def refuse(*args, **how):
+                raise nodes.SaveRefused("refused")
+            with self.assertRaises(nodes.SaveRefused):
+                matx_import.import_record(self.record("values", preview="picture"), source, None,
+                                          library, None, save=refuse)
+            self.assertEqual([False], [os.path.exists(os.path.dirname(path)) for path in read])
 
     def test_on12_an_import_shows_progress_stops_on_esc_and_reads_nothing_over_the_cap(self):
         source, record, textures = simready(self)

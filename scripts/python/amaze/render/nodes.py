@@ -25,7 +25,7 @@ def make_karma_builder(parent: hou.Node, name: str) -> hou.Node:
     """Make the mtlx builder: default shader nodes removed, connectors KEPT for wiring."""
     import voptoolutils
     builder = parent.createNode(BUILDER_TYPE)
-    builder.setName(wording.sanitize_usd_path(name) or "material", unique_name=True)
+    name_after_material(builder, name)
     builder = voptoolutils._setupMtlXBuilderSubnet(
         subnet_node=builder,
         name=name,
@@ -37,6 +37,17 @@ def make_karma_builder(parent: hou.Node, name: str) -> hou.Node:
         if child.type().name() in ("mtlxstandard_surface", "mtlxdisplacement"):
             child.destroy()
     return builder
+
+
+def name_after_material(node: hou.Node, name: str) -> None:
+    """Name `node` after the material `name`, made unique; an empty name gives "material"."""
+    node.setName(wording.sanitize_usd_path(name) or "material", unique_name=True)
+
+
+def name_as_material(node: hou.Node, name: str) -> None:
+    """`name_after_material`, and the node's Material flag set."""
+    name_after_material(node, name)
+    node.setGenericFlag(hou.nodeFlag.Material, True)
 
 
 @contextlib.contextmanager
@@ -314,15 +325,6 @@ def capture_builder(node) -> dict:
             except (hou.Error, TypeError, ValueError) as exc:
                 debug.event("save", "parm could not be captured",
                             parm=parm.name(), error=str(exc))
-            continue
-        expression = None
-        try:
-            expression = parm.expression()
-            language = parm.expressionLanguage().name()
-        except hou.Error:      # no expression; the exception class matters ▸r/hou-errors
-            expression = None
-        if expression is not None:
-            values[parm.name()] = {"expr": expression, "lang": language}
             continue
         try:
             if parm.isAtDefault():
@@ -678,8 +680,8 @@ class NodeHandler:
                         section=MATERIALS, files=()) -> None:
         """Write `.mat`, `<id>.json`'s builder and the staged `files` as one unit ▸p/asset-write-unit"""
         record_path, builder = "", {}
-        preferences = getattr(self, "_preferences", None)    # a partial handler writes no builder
-        if builder_node is not None and asset_id and preferences is not None:
+        preferences = self._preferences
+        if builder_node is not None and asset_id:
             try:
                 record_path = asset_record.path_for(
                     preferences, str(asset_id), section)
@@ -692,7 +694,7 @@ class NodeHandler:
         tmp_mat, handed = "", False
         try:
             for destination in (mat_path, record_path):
-                if destination and preferences is not None:  # the section folder may not exist yet
+                if destination:  # the section folder may not exist yet
                     ensure_asset_folder(preferences, destination)
             tmp_mat = hostos.unique_scratch(mat_path)
             write_mat(tmp_mat)
@@ -711,11 +713,8 @@ class NodeHandler:
             tmp_mat, handed = "", True    # each staged file is the commit's now, kept or discarded
             if getattr(self, "staging", None) is not None:
                 self.staging.extend(staged)    # the caller commits them with the row
-            elif preferences is not None:
-                asset_record.commit_staged_files(preferences, staged)
             else:
-                for kind, target, held in staged:
-                    hostos.replace_with_scratch(held, target)
+                asset_record.commit_staged_files(preferences, staged)
         finally:
             if tmp_mat:
                 hostos.discard_scratch(tmp_mat)
@@ -911,10 +910,7 @@ class NodeHandler:
 
         saved_type = self._saved_builder(mat).get("type", "")
         if saved_type and not node_type_available(saved_type):
-            return (False,
-                    '"%s" needs the "%s" node type, which is not '
-                    "available in this session - is the %s plugin "
-                    "installed?" % (mat.name, saved_type, mat.renderer))
+            return (False, messages.MATERIAL_NEEDS_NODE_TYPE % (mat.name, saved_type, mat.renderer))
 
         try:
             ok, reason = self.update_context(mat, target, saved_type)
@@ -971,16 +967,15 @@ class NodeHandler:
             debug.event("import", "failed", material=mat.name,
                         phase="load" if not locals().get("loaded_ok")
                         else "placement", error=str(exc))
-            first_line = str(exc).strip().splitlines()[0] if str(exc) else ""
+            reason = exc.instanceMessage().strip() or str(exc).strip()    # str() leads with the class's text
             if locals().get("loaded_ok"):
                 return (False,
                         '"%s" was loaded but could not be placed: %s'
-                        % (mat.name, first_line or exc))
-            return (False,
-                    '"%s" could not be imported - a node type in it is '
-                    "not available in this session (is the %s plugin "
-                    "installed?). %s"
-                    % (mat.name, mat.renderer, first_line))
+                        % (mat.name, reason))
+            missing = missing_node_type(reason)
+            if missing:
+                return (False, messages.MATERIAL_NODE_TYPE_MISSING % (mat.name, mat.renderer, missing))
+            return (False, messages.MATERIAL_COULD_NOT_BE_IMPORTED % (mat.name, reason))
         finally:
             self._hou_parent = None    # removed by `scratch_network`
             if not completed:
@@ -1097,9 +1092,10 @@ class NodeHandler:
             self.load_items_file(mat)
         return (True, "")
 
-    def _load_saved_with_companion(self, mat: material.Material, saved_type=None) -> tuple:
+    def _load_saved_with_companion(self, mat: material.Material, saved_type=None,
+                                   reuse: bool = True) -> tuple:
         """`_load_saved` with the COP companion restored and the builder's op: paths pointed at it."""
-        self._created_cop_net = self.restore_cop_companion(mat, self._import_path)
+        self._created_cop_net = self.restore_cop_companion(mat, self._import_path, reuse)
         ok, refusal = self._load_saved(mat, saved_type)
         if ok and self._builder_node is not None:
             self.rewrite_cop_refs((self._builder_node,), self.companion_ref_map(mat))
@@ -1114,7 +1110,7 @@ class NodeHandler:
         self._builder_cache = {}
         try:
             try:
-                ok, refusal = self._load_saved_with_companion(mat)
+                ok, refusal = self._load_saved_with_companion(mat, reuse=False)    # the library's own
             finally:
                 self._builder_cache = None
             if not ok:
@@ -1143,9 +1139,7 @@ class NodeHandler:
         if known:
             apply_builder(builder, self._saved_builder(mat))
 
-        builder.setName(      # `setName` takes node names only, so a display name is sanitized
-            wording.sanitize_usd_path(mat.name) or "material", unique_name=True)
-        builder.setGenericFlag(hou.nodeFlag.Material, True)
+        name_as_material(builder, mat.name)
 
         self._builder_node = builder
 
@@ -1196,8 +1190,7 @@ class NodeHandler:
         holder = self._builder_node
         self._builder_node = moved
         holder.destroy()
-        moved.setName(wording.sanitize_usd_path(mat.name) or "material", unique_name=True)
-        moved.setGenericFlag(hou.nodeFlag.Material, True)
+        name_as_material(moved, mat.name)
         helpers.auto_place(moved)
         if not surface_terminal_wired(moved):
             debug.note('Amaze: "%s" imported, but nothing is wired to its '
@@ -1215,8 +1208,7 @@ class NodeHandler:
             self._place_whole_builder(mat, loaded[0])
             return
         holder = self._builder_node    # loose nodes: the holder is their container, as before
-        holder.setName(wording.sanitize_usd_path(mat.name) or "material", unique_name=True)
-        holder.setGenericFlag(hou.nodeFlag.Material, True)
+        name_as_material(holder, mat.name)
         self._builder_node = hou.moveNodesTo((holder,), self._import_path)[0]  # type: ignore
         helpers.auto_place(self._builder_node)
 
@@ -1275,10 +1267,10 @@ class NodeHandler:
         n = cop_node
         while n is not None:
             try:
-                cat = n.type().category().name().lower()
+                cat = n.type().category().name()
             except AttributeError:
                 return None
-            if cat not in ("cop2", "cop"):
+            if cat not in cop_nodes.COP_CATEGORIES:
                 return n
             n = n.parent()
         return None
@@ -1292,10 +1284,10 @@ class NodeHandler:
                 if target is None:
                     continue
                 try:
-                    cat = target.type().category().name().lower()
+                    cat = target.type().category().name()
                 except AttributeError:
                     continue
-                if cat not in ("cop2", "cop"):
+                if cat not in cop_nodes.COP_CATEGORIES:
                     continue
                 container = self._find_cop_container(target)
                 if container is None:
@@ -1333,13 +1325,7 @@ class NodeHandler:
             try:
                 staging = staging_parent.createNode(net_type)
             except hou.Error:
-                category = ""
-                try:
-                    category = containers[0].childTypeCategory().name()
-                except (AttributeError, hou.OperationFailed):
-                    pass
-                net_type = cop_nodes.CONTAINER_FOR.get(
-                    category, "copnet")
+                net_type = cop_nodes.CONTAINER_FOR.get(cop_nodes.context_of(containers[0]), "copnet")
                 staging = staging_parent.createNode(net_type)
             for container in containers:
                 items = container.allItems()
@@ -1434,8 +1420,8 @@ class NodeHandler:
             return {}
         return {"op:" + self.COP_LIB_ROOT + "/" + info["name"]: "op:" + companion_path}
 
-    def restore_cop_companion(self, mat: material.Material, beside):
-        """Restore the saved COP network beside `beside`; returns only what THIS call made."""
+    def restore_cop_companion(self, mat: material.Material, beside, reuse: bool = True):
+        """Restore the COP network beside `beside`, or `reuse` the scene's; returns what it made."""
         from amaze.helpers import helpers
         self._cop_companion_path = None
         info = getattr(mat, "cop_net", {}) or {}
@@ -1451,9 +1437,8 @@ class NodeHandler:
             debug.note("no network for the COP companion of " + mat.name + " - skipped")
             return
         existing = next((child for child in parent_network.children()    # by asset id, never by name
-                         if child.userData(COMPANION_OF) == str(mat.mat_id)
-                         and child.childTypeCategory() is not None
-                         and child.childTypeCategory().name() in ("Cop", "Cop2")), None)
+                         if reuse and child.userData(COMPANION_OF) == str(mat.mat_id)
+                         and cop_nodes.context_of(child) in cop_nodes.COP_CATEGORIES), None)
         if existing is not None:
             self._cop_companion_path = existing.path()
             debug.event("import", "cop restored",
@@ -1582,13 +1567,7 @@ class NodeHandler:
             editor = self.get_active_network_editor()
             dest = editor.pwd() if editor is not None else None
 
-        dest_context = ""
-        if dest is not None:
-            try:
-                dest_context = dest.childTypeCategory().name()
-            except (AttributeError, hou.OperationFailed):
-                dest_context = ""
-
+        dest_context = cop_nodes.context_of(dest) if dest is not None else ""
         if dest is not None:
             if dest_context == context:
                 before = set(dest.children())
@@ -1662,9 +1641,7 @@ class NodeHandler:
                 )
         try:
             try:
-                container.setName(
-                    wording.sanitize_usd_path(mat.name), unique_name=True
-                )
+                name_after_material(container, mat.name)
             except hou.OperationFailed:
                 pass
             target = cop_nodes.load_target_in(container, context)    # ▸r/hda-wrappers

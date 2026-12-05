@@ -13,6 +13,8 @@ CONTAINER_FOR = {    # child-type category -> the container type to create; the 
     "Object": "subnet",
 }
 
+COP_CATEGORIES = ("Cop", "Cop2")    # Copernicus and the older compositing network, as Houdini names them
+
 SAVE_CONTEXTS = ("Sop", "Cop", "Lop", "Dop", "Top", "Chop", "Object")
 
 ITEM_CONTEXTS = SAVE_CONTEXTS + ("Vop",)    # a material saves AS ITSELF; OPmenu.xml's KINDS is a copy
@@ -47,20 +49,12 @@ def load_target_in(container: hou.Node, context: str) -> hou.Node:
         if not path:
             continue
         target = container.node(path.split()[0])
-        if target is None:
-            continue
-        try:
-            if target.childTypeCategory().name() == context:
-                return target
-        except (AttributeError, hou.OperationFailed):
-            continue
+        if target is not None and accepts_context(target, context):
+            return target
 
     for child in container.children():    # not an HDA, or it declares nothing useful: one level down
-        try:
-            if child.childTypeCategory().name() == context:
-                return child
-        except (AttributeError, hou.OperationFailed):
-            continue
+        if accepts_context(child, context):
+            return child
     return container
 
 

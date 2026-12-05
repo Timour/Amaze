@@ -187,6 +187,9 @@ TITLE_CHOOSE_LIBRARY_FOLDER = 'Choose a folder for your Amaze library'
 
 IMPORTED_MATERIAL_MAY_NOT_APPEAR = "\"%s\" was imported into %s but may not appear as a material: %s."
 MATERIAL_FAILED_TO_IMPORT = "\"%s\" failed to import."
+MATERIAL_COULD_NOT_BE_IMPORTED = "\"%s\" could not be imported: %s"
+MATERIAL_NEEDS_NODE_TYPE = "\"%s\" needs the \"%s\" node type, which is not available in this session - is the %s plugin installed?"
+MATERIAL_NODE_TYPE_MISSING = "\"%s\" could not be imported - a node type in it is not available in this session (is the %s plugin installed?). %s"
 NO_NODES_SELECTED_TO_SAVE = "No nodes selected — nothing to save."
 NETWORK_EMPTY_NOTHING_TO_SAVE = "The network is empty — nothing to save."
 OCIO_NOT_SET = "Set $OCIO first."

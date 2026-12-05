@@ -8,7 +8,6 @@ from typing import NamedTuple
 import hou
 
 from amaze.core import renderers
-from amaze.helpers import wording
 from amaze.render.material_conversion.report import ConversionReport
 
 INTERMEDIATE = renderers.INTERMEDIATE.key
@@ -138,7 +137,8 @@ def convert(container, source, target, parent, name, report=None) -> Converted:
         with hou.undos.disabler():
             middle.destroy()
     if made.builder is not None:
-        made.builder.setName(wording.sanitize_usd_path(name) or "material", unique_name=True)
+        from amaze.render import nodes    # late: nodes imports this module
+        nodes.name_after_material(made.builder, name)
     return _said_unwired(made, report)
 
 

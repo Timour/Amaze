@@ -312,66 +312,11 @@ def spec_from_fact(fact: dict, rng=None, facts=None):
     return spec, provenance
 
 
-def random_spec_with_provenance(rng=None, from_real=True):
-    """(spec, provenance) from an online fact, else the authored corpus, else invented ranges."""
+def random_spec_with_provenance(rng=None):
+    """(spec, provenance) from one online fact of the tables that ship in `res/`."""
     rng = rng or random.Random()
-    if from_real:
-        facts = online_facts()
-        if facts:
-            return spec_from_fact(rng.choice(facts), rng, facts)
-        entries = real_specs()
-        if entries:
-            entry = rng.choice(entries)
-            return (vary_spec(entry["spec"], rng),
-                    "Generated from an authored material in the library "
-                    "corpus (no online tables installed).")
-    hue = rng.random()
-    sat = rng.uniform(0.05, 0.85)
-    val = rng.uniform(0.15, 0.95)
-    metal = rng.random() < 0.35
-    coated = rng.random() < 0.3
-    transmissive = (not metal) and rng.random() < 0.12
-    emissive = rng.random() < 0.08
-    spec = {
-        "base": rng.uniform(0.7, 1.0),
-        "base_color": colorsys.hsv_to_rgb(hue, sat, val),
-        "metalness": 1.0 if metal else 0.0,
-        "specular": 1.0,
-        "specular_roughness": rng.uniform(0.05, 0.85),
-        "specular_IOR": rng.uniform(1.3, 1.8),
-        "coat": rng.uniform(0.3, 1.0) if coated else 0.0,
-        "coat_roughness": rng.uniform(0.0, 0.35) if coated else 0.1,
-        "transmission": rng.uniform(0.5, 1.0) if transmissive else 0.0,
-        "emission": rng.uniform(0.2, 1.0) if emissive else 0.0,
-        "emission_color": colorsys.hsv_to_rgb(hue, sat * 0.5, 1.0),
-        "sheen": rng.uniform(0.2, 0.8) if rng.random() < 0.15 else 0.0,
-        "sheen_roughness": rng.uniform(0.2, 0.5),
-    }
-    return spec, "Generated from invented ranges (no material data found)."
-
-
-def vary_spec(spec: dict, rng=None) -> dict:
-    """An authored spec varied into a new one; on/off weights such as metalness keep their state."""
-    rng = rng or random.Random()
-    out = {}
-    keep_state = ("metalness", "transmission", "coat", "sheen",
-                  "subsurface", "emission")
-    for key, value in spec.items():
-        if isinstance(value, (list, tuple)) and len(value) == 3:
-            out[key] = _recolour(value, rng)
-        elif isinstance(value, (int, float)):
-            number = float(value)
-            if key in keep_state and (number <= 0.0 or number >= 1.0):
-                out[key] = number          # an on/off state, not a value to vary
-            elif "roughness" in key:
-                out[key] = _clamp(number * rng.uniform(0.6, 1.5))
-            elif key.endswith("IOR"):
-                out[key] = max(1.0, number * rng.uniform(0.95, 1.05))
-            else:
-                out[key] = _clamp(number * rng.uniform(0.8, 1.2))
-        else:
-            out[key] = value
-    return out
+    facts = online_facts()
+    return spec_from_fact(rng.choice(facts), rng, facts)
 
 
 def spec_name(spec, rng=None) -> str:

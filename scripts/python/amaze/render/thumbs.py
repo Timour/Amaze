@@ -228,7 +228,7 @@ class ThumbNailRenderer:
             preview.safe_set(geo, "rOrd", "yxz")  # turned, then tilted: vertical lines stay vertical
             preview.safe_set(geo, "rx", 20.0)  # tilted toward the camera, so it is seen from slightly above
             preview.safe_set(geo, "ry", 35.0)  # the 3/4 view rotates the geo container; the camera only moves
-            rot = hou.hmath.buildRotate(20.0, 35.0, 0.0, "yxz")  # the container's rotation above
+            rot = geo.worldTransform()  # the container's rotation above
 
             cam = hou.node("/obj").createNode("cam")
             preview.safe_set(cam, "resx", size)
@@ -364,49 +364,43 @@ class ThumbNailRenderer:
         if not os.path.exists(file_name):
             debug.note("SOP thumbnail - asset file missing")
             return False
-        temp = None
         tmp_geo = ""
         try:
-            temp = hou.node("/obj").createNode("geo")
-            for child in temp.children():
-                child.destroy()      # the default file SOP
-            try:
-                temp.loadItemsFromFile(file_name)
-            except (OSError, hou.Error) as exc:
-                debug.note("SOP thumbnail - could not load the asset "
-                    "(%s)" % exc)
-                return False
-            children = [c for c in temp.children()
-                        if isinstance(c, hou.SopNode)]
-            if not children:
-                debug.note("SOP thumbnail - no SOP nodes in the asset")
-                return False
-            target = next((c for c in children if c.isDisplayFlagSet()), None)  # the display node if the archive kept one
-            if target is None:
-                terminals = [c for c in children if not c.outputs()]  # else a terminal - nothing consumes its output
-                target = terminals[-1] if terminals else children[-1]  # else simply the last
-            tmp_geo = hostos.unique_scratch(  # a unique name: the scratch directory is shared by every Houdini process
-                os.path.join(hostos.cache_root(),
-                             "sop_thumb_%s.bgeo" % asset_id),
-                suffix=".geo", create=False)
-            try:
-                target.geometry().saveToFile(tmp_geo)
-            except (hou.Error, AttributeError) as exc:
-                debug.note("SOP thumbnail - %s produced no geometry "
-                    "(%s)" % (target.name(), exc))
-                return False
-            size = int(self._preferences.rendersize)    # not thumbsize, the grid's size slider
-            return guard.put_rendered(out_path, lambda scratch: self.create_thumb_geo_file(
-                tmp_geo, scratch, size), self._user())
+            with nodes.scratch_network("geo") as temp:
+                for child in temp.children():
+                    child.destroy()      # the default file SOP
+                try:
+                    temp.loadItemsFromFile(file_name)
+                except (OSError, hou.Error) as exc:
+                    debug.note("SOP thumbnail - could not load the asset "
+                        "(%s)" % exc)
+                    return False
+                children = [c for c in temp.children()
+                            if isinstance(c, hou.SopNode)]
+                if not children:
+                    debug.note("SOP thumbnail - no SOP nodes in the asset")
+                    return False
+                target = next((c for c in children if c.isDisplayFlagSet()), None)  # the display node if the archive kept one
+                if target is None:
+                    terminals = [c for c in children if not c.outputs()]  # else a terminal - nothing consumes its output
+                    target = terminals[-1] if terminals else children[-1]  # else simply the last
+                tmp_geo = hostos.unique_scratch(  # a unique name: the scratch directory is shared by every Houdini process
+                    os.path.join(hostos.cache_root(),
+                                 "sop_thumb_%s.bgeo" % asset_id),
+                    suffix=".geo", create=False)
+                try:
+                    target.geometry().saveToFile(tmp_geo)
+                except (hou.Error, AttributeError) as exc:
+                    debug.note("SOP thumbnail - %s produced no geometry "
+                        "(%s)" % (target.name(), exc))
+                    return False
+                size = int(self._preferences.rendersize)    # not thumbsize, the grid's size slider
+                return guard.put_rendered(out_path, lambda scratch: self.create_thumb_geo_file(
+                    tmp_geo, scratch, size), self._user())
         except Exception as exc:                        # noqa: BLE001
             debug.note("SOP thumbnail failed (%s)" % exc)
             return False
         finally:
-            if temp is not None:
-                try:
-                    temp.destroy()
-                except hou.Error:
-                    pass
             if tmp_geo and os.path.exists(tmp_geo):
                 try:
                     os.remove(tmp_geo)
@@ -419,9 +413,7 @@ class ThumbNailRenderer:
         out_path = tile_icons.thumbnail_path(self._preferences, asset_id, nodes.NODES)
         file_name = material.payload_path(
             self._preferences, str(asset_id), library_files.NETWORK_SUFFIX, nodes.NODES)
-        temp = None
-        try:
-            temp = hou.node("/obj").createNode("copnet")
+        with nodes.scratch_network("copnet") as temp:
             temp.loadItemsFromFile(file_name, ignore_load_warnings=True)
 
             out = temp.node(source_name) if source_name else None    # the node the save recorded, by name
@@ -475,6 +467,3 @@ class ThumbNailRenderer:
                     "no image at " + out_path)
                 return False
             return True
-        finally:
-            if temp is not None:
-                temp.destroy()

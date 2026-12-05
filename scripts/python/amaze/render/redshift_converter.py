@@ -8,7 +8,6 @@ import hou
 
 from amaze import messages
 from amaze.core import debug, renderers, texstore
-from amaze.helpers import wording
 from amaze.render import nodes
 from amaze.render.material_conversion import materialx, walker
 from amaze.render.material_conversion.report import ConversionReport
@@ -30,7 +29,7 @@ SPLITTER = "redshift::RSColorSplitter"    # outR, outG, outB, outA: one output p
 def make_redshift_builder(parent: hou.Node, name: str) -> hou.Node:
     """An `rs_usd_material_builder` holding one `redshift_usd_material` terminal. ▸r/redshift-nodes"""
     builder = parent.createNode(renderers.REDSHIFT.usd_builder)    # a classic one is refused by the LOP import
-    builder.setName(wording.sanitize_usd_path(name), unique_name=True)
+    nodes.name_after_material(builder, name)
     for child in list(builder.children()):
         if child.type().name() not in nodes.REDSHIFT_TERMINALS + ("suboutput",):    # the stock terminal and the suboutput it feeds are kept; the stock shader is removed
             child.destroy()

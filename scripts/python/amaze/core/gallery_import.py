@@ -116,8 +116,8 @@ def _import_entry(save, entry, type_name, category, parents, summary, saved_ids,
                 each.setGenericFlag(hou.nodeFlag.Material, True)
                 saved = save(each, category, "gallery", False, **asked)
                 why = "" if saved else messages.SAVE_DID_NOT_COMPLETE_LINE % name
-            except nodes_mod.SaveRefused as refusal:    # counted and named, the rest go on
-                why = messages.MATERIAL_NOT_UPDATED_LINE % (name, refusal)
+            except (nodes_mod.SaveRefused, hou.Error) as exc:    # this material fails, the rest go on
+                why = messages.MATERIAL_NOT_UPDATED_LINE % (name, exc)
             if why:
                 summary["failed"] += 1    # a refused save counts as failed ▸r/gallery-entries
                 summary["failures"].append(why)
@@ -142,7 +142,7 @@ def _materials_in(node) -> list:
     """The materials a made entry holds: a VOP entry itself, each material in a Material Library."""
     if node.type().category().name() != "Lop":
         return [node]
-    return [child for child in node.children() if child.isMaterialFlagSet()]
+    return [child for child in node.children() if child.isGenericFlagSet(hou.nodeFlag.Material)]
 
 
 def _render_saved(library, saved_ids) -> str:

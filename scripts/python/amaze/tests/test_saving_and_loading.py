@@ -499,6 +499,14 @@ class SavingTest(unittest.TestCase):
                 self.model, self.model.index(row, 0), target="mat")
             self.assertEqual((False, [], before), (ok, created, scene()))
             self.assertIn(why, str(reason))
+            return str(reason)
+        with open(own["mat"], "rb") as handle:
+            held = handle.read()
+        with open(own["mat"], "wb") as handle:
+            handle.write(b"not a material file")
+        self.assertNotIn("node type", refused(messages.MATERIAL_COULD_NOT_BE_IMPORTED % (asset.name, "")))
+        with open(own["mat"], "wb") as handle:
+            handle.write(held)
         test_support.write_section(own["json"], asset_record.BUILDER, {
             "type": "a_builder_no_plugin_here", "interface": "", "values": {}})
         refused("a_builder_no_plugin_here")

@@ -342,6 +342,11 @@ class ConvertTest(_Convert):
             copy, = self.convert()[2]
             self.assertEqual(("blue", "blue"), (plate_read_by(copy), plate_read_by(blue)),
                              "(the copy, then the import)")
+            in_scene = next(node for node in hou.node("/obj").children()
+                            if node.userData(nodes.COMPANION_OF) == str(blue.mat_id))
+            in_scene.node("plate").setComment("edited in the scene")
+            copy, = self.convert()[2]
+            self.assertEqual("blue", plate_read_by(copy), "the copy holds the network edited in the scene")
 
     def test_mc25_the_copy_keeps_name_categories_tags_and_licence_only(self):
         copy, = self.convert()[2]

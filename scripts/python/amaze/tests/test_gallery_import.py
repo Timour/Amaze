@@ -44,6 +44,15 @@ def _library(count, render_on_import=1):
             (n for n, row in enumerate(rows) if row.mat_id == key), -1))
 
 
+def _material_library(name, materials=("library_metal", "library_wood")):
+    """A Material Library in /stage, one Karma material in it per name in `materials`."""
+    made = hou.node("/stage").createNode("materiallibrary", name)
+    for each in materials:
+        nodes.build_material(made, each, nodes.make_karma_builder, lambda builder: (
+            builder.createNode("mtlxstandard_surface", "surface")))
+    return made
+
+
 class GalleryImportTest(unittest.TestCase):
 
     def gallery(self, name, make=lambda name: hou.node("/mat").createNode("subnet", name)) -> str:
@@ -108,18 +117,22 @@ class GalleryImportTest(unittest.TestCase):
         entry.categories.return_value = []
         self.assertEqual("Gallery", gallery_import._category_of(entry))
         with self.subTest("each material in a Material Library entry becomes one material"):
-            def library(name):
-                made = hou.node("/stage").createNode("materiallibrary", name)
-                for each in ("library_metal", "library_wood"):
-                    nodes.build_material(made, each, nodes.make_karma_builder, lambda builder: (
-                        builder.createNode("mtlxstandard_surface", "surface")))
-                return made
             saved = []
-            with gallery_import.opened(self.gallery("amaze_gi21_library", library)) as entries:
+            with gallery_import.opened(self.gallery("amaze_gi21_library", _material_library)) as entries:
                 summary = gallery_import.import_entries(lambda node, *args, **how: saved.append(
                     (node.name(), nodes.NodeHandler(None).get_renderer_from_node(node))) or "ok", entries)
             self.assertEqual(([("library_metal", "Karma"), ("library_wood", "Karma")], 2, 0), (
                 saved, summary["imported"], summary["skipped"]))
+        with self.subTest("a LOP entry that holds no material is skipped"):
+            def lop_subnet(name):
+                made = hou.node("/stage").createNode("subnet", name)
+                made.createNode("sphere")
+                return made
+            saved = []
+            with gallery_import.opened(self.gallery("amaze_gi21_lop", lop_subnet)) as entries:
+                summary = gallery_import.import_entries(lambda node, *args, **how: saved.append(node), entries)
+            self.assertEqual(([], 0, 1, 0), (saved, summary["imported"], summary["skipped"],
+                                             summary["failed"]), summary["failures"])
 
     def test_gi22_a_failed_entry_is_counted_and_the_rest_go_on(self):
         answers = iter(["", "ok", "ok"])
@@ -139,6 +152,20 @@ class GalleryImportTest(unittest.TestCase):
             self.assertEqual([messages.GALLERY_IMPORT_FINISHED_IMPORTED_SKIPPED % (2, 0, 1)],
                              [text for text, _details in said[1:]], "not one closing message")
             self.assertIn("the node is no material", said[-1][1])
+        with self.subTest("a failed save in a Material Library entry fails that material alone"):
+            tried = []
+
+            def save(node, *args, **how):
+                tried.append(node.name())
+                if len(tried) == 2:
+                    raise hou.OperationFailed("no room")
+                return "ok"
+            path = GalleryImportTest.gallery(self, "amaze_gi22_library", lambda name: _material_library(
+                name, ("library_metal", "library_wood", "library_stone")))
+            with gallery_import.opened(path) as entries:
+                summary = gallery_import.import_entries(save, entries)
+            self.assertEqual((["library_metal", "library_wood", "library_stone"], 2, 1),
+                             (tried, summary["imported"], summary["failed"]))
 
     def test_gi24_one_render_batch_at_the_end_after_esc_too_and_none_when_off(self):
         def esc_at_third(index, total, name):

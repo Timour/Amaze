@@ -283,28 +283,22 @@ def write_batch(scaffold, items, out_dir: str) -> dict:
 
 def exr_to_png(exr_path: str, png_path: str, ocio, asset_id: str = "") -> bool:
     """Convert husk's ACEScg EXR to the tile's PNG, through the viewer's OCIO display and view."""
+    from amaze.render import nodes    # late, as above
     display, view = ocio
-    copnet = None
-    with hou.undos.disabler():    # a create/destroy pair on the undo stack comes back on Ctrl+Z
-        try:
-            copnet = hou.node("/obj").createNode("copnet")
-            copnet.setName("amaze_exr_to_png", unique_name=True)
-            cop_file = copnet.createNode("file")
-            cop_file.parm("filename").set(exr_path)
-            cop_file.parm("aovs").set(1)
-            cop_file.parm("aov1").set("C")
-            cop_out = copnet.createNode("rop_image")
-            cop_out.parm("trange").set(0)
-            cop_out.setInput(0, cop_file)
-            cop_out.parm("colorconversion").set(1)    # Bake OpenColorIO
-            cop_out.parm("ociodisplay").set(display)
-            cop_out.parm("ocioview").set(view)
-            cop_out.parm("copoutput").set(png_path)
-            with debug.timed("batch", "exr->png conversion", asset_id=str(asset_id)):
-                cop_out.parm("execute").pressButton()
-        finally:
-            if copnet is not None:
-                copnet.destroy()
+    with hou.undos.disabler(), nodes.scratch_network("copnet") as copnet:    # off the undo stack
+        cop_file = copnet.createNode("file")
+        cop_file.parm("filename").set(exr_path)
+        cop_file.parm("aovs").set(1)
+        cop_file.parm("aov1").set("C")
+        cop_out = copnet.createNode("rop_image")
+        cop_out.parm("trange").set(0)
+        cop_out.setInput(0, cop_file)
+        cop_out.parm("colorconversion").set(1)    # Bake OpenColorIO
+        cop_out.parm("ociodisplay").set(display)
+        cop_out.parm("ocioview").set(view)
+        cop_out.parm("copoutput").set(png_path)
+        with debug.timed("batch", "exr->png conversion", asset_id=str(asset_id)):
+            cop_out.parm("execute").pressButton()
 
     if debug.is_on():
         debug.event("thumb", "karma thumbnail written",    # a black, empty or stale PNG look alike
