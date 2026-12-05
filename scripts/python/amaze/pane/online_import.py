@@ -40,7 +40,7 @@ class OnlineImport:
         if not len(records):
             return
         total = len(records)
-        failures = []
+        failures, sequences = [], []
         before = {str(mat.mat_id) for mat in getattr(self.pane.material_model, "assets", ())}
         with self.download_operation(records) as progress_for:
             for i, rec in enumerate(records):
@@ -57,14 +57,16 @@ class OnlineImport:
                     ok, reason = False, str(exc)
                 if not ok:
                     failures.append("%s: %s" % (rec.title, reason))
+                elif reason:
+                    sequences.append(reason)
         if self.pane.material_model is not None:
             self.pane.assets.render_new_thumbnails(before)
-        if failures:    # ONE dialog for the batch, never one per record
-            rc_calls.warn(messages.AMAZE_COULD_NOT % (len(failures), total), "\n".join(failures[:10]))
+        self.pane.saving.tell_batch(    # ONE dialog for the batch, never one per record
+            messages.AMAZE_COULD_NOT % (len(failures), total) if failures else "", failures[:10], sequences)
 
     def import_material(self, record, on_progress=None,
                         renderer=renderers.INTERMEDIATE.key, render=True):
-        """Download and save one online material as `renderer`, calling on_progress(0..1): (ok, reason)."""
+        """Download and save one online material as `renderer`: (ok, why not, or the save's note)."""
         from amaze.core import matx_import
         if record is None or not self.pane.material_model:
             return (False, messages.NO_LIBRARY_TO_IMPORT_INTO)
@@ -85,7 +87,7 @@ class OnlineImport:
         if not ok:
             return (False, reason or messages.ONLINE_IMPORT_FAILED)
         self.pane.sidebar.refresh()
-        return (True, "")
+        return (True, reason)
 
     def source_for(self, record):
         """The record's source and the resolution to fetch it at: (source, resolution, error)."""

@@ -177,28 +177,39 @@ class Saving:
             """The library's name of the material, else the node's."""
             row = model.find_asset_row_by_id(mat_id)
             return model.assets[row].name if row >= 0 else node.name()    # read first: a save can remove the row
-        refused, _silent = self.save_batch(    # a save that did not complete showed its own message
+        refused, _silent, sequences = self.save_batch(    # a save that did not complete showed its own message
             messages.UPDATING_MATERIALS, existing, self._update_existing_asset,
             material_actions.UpdateRefused, name_of)
         self.pane.sidebar.refresh()    # a re-detected renderer can shift counts and hiding
+        lines = [messages.MATERIAL_NOT_UPDATED_LINE % (name, reason) for name, reason in refused]
         if len(refused) == 1:    # once the progress window is gone
-            rc_calls.warn(messages.MATERIAL_NOT_UPDATED % (refused[0][0], refused[0][1]))
-        elif refused:
-            rc_calls.warn(messages.MATERIALS_NOT_UPDATED, "\n".join(
-                messages.MATERIAL_NOT_UPDATED_LINE % (name, reason) for name, reason in refused))
+            self.tell_batch(messages.MATERIAL_NOT_UPDATED % (refused[0][0], refused[0][1]), [], sequences)
+        else:
+            self.tell_batch(messages.MATERIALS_NOT_UPDATED if refused else "", lines, sequences)
+
+    @staticmethod
+    def tell_batch(failed: str, lines: list, sequences: list) -> None:
+        """A batch's one closing window: `failed` over `lines` and its image sequences, or those alone."""
+        if failed:
+            rc_calls.warn(failed, "\n".join(lines + sequences) or None)
+        elif sequences:
+            debug.alert("\n\n".join(sequences), key="\n".join(sequences))    # the same ones once a session
 
     @staticmethod
     def save_batch(title: str, steps, save, refusal, name_of=None) -> tuple:
-        """`save(key, node)` per (key, node) in one progress window: ([(name, reason)], [incomplete])."""
-        total, done, refused, incomplete = len(steps), 0, [], []
+        """`save(key, node)` per (key, node) in one progress window: (refused, incomplete, sequences)."""
+        total, done, refused, incomplete, sequences = len(steps), 0, [], [], []
         try:
             with hou.InterruptableOperation(title, open_interrupt_dialog=True) as op:    # type: ignore
                 for key, node in steps:
                     op.updateLongProgress(done / total, "%d/%d  %s" % (done + 1, total, node.name()))
                     name = name_of(key, node) if name_of is not None else node.name()    # before the save
                     try:
-                        if not save(key, node):    # falsy: a save that did not complete and told why itself
+                        saved = save(key, node)
+                        if not saved:    # falsy: a save that did not complete and told why itself
                             incomplete.append(name)
+                        elif saved.sequence:
+                            sequences.append(saved.sequence)
                     except hou.OperationInterrupted:
                         raise
                     except refusal as refused_save:
@@ -209,7 +220,7 @@ class Saving:
                     done += 1
         except hou.OperationInterrupted:
             debug.status(messages.SAVE_STOPPED % (done, total))
-        return refused, incomplete
+        return refused, incomplete, sequences
 
     def _update_existing_asset(self, mat_id: str, node: hou.Node) -> str:
         """Overwrite asset `mat_id`'s files from the scene node: its renderer, "" when not saved."""

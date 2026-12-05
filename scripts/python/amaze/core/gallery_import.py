@@ -78,8 +78,7 @@ def import_entries(save, entries, progress=None, summary=None, library=None) -> 
         summary.setdefault(key, 0)
     summary.setdefault("failures", [])    # one line per failure, for the closing message
     summary.setdefault("sequences", [])    # one line per material reading an image sequence, too
-    asked = {} if library is None else {    # `library`: one batch render and one message after
-        "render": False, "sequences": summary["sequences"]}
+    asked = {} if library is None else {"render": False}    # `library`: one batch render after
     saved_ids = []
     if save is None or not entries:
         return summary
@@ -125,6 +124,8 @@ def _import_entry(save, entry, type_name, category, parents, summary, saved_ids,
                 summary["failures"].append(why)
                 debug.event("gallery", "entry was not saved", entry=name, type=type_name)
                 continue
+            if getattr(saved, "sequence", ""):    # a save's `Saved` names its image sequence
+                summary["sequences"].append(saved.sequence)
             summary["imported"] += 1
             saved_ids.append(each.userData("assetlib_id") or "")    # the id the save wrote on the node
     except (AttributeError, hou.Error) as exc:    # one entry fails, not the run ▸r/gallery-entries

@@ -479,14 +479,19 @@ class SavingTest(unittest.TestCase):
             self.node.node("texture").parm("file").set(sequence)
             picture.parm("filename").set(os.path.join(folder, "seq`padzero(4, $F)`.png"))
             with mock.patch.object(debug, "alert", lambda text, **how: said.append(text)):
-                self.assertTrue(self.save_over())
+                saved = self.save_over()    # the save hands its sentence to whoever started it
+            self.assertTrue(saved)
             loaded, companion = companion_of_a_fresh_import()
-            self.assertEqual((sequence, os.path.join(folder, "seq`padzero(4, $F)`.png"), [], 1), (
+            self.assertEqual((sequence, os.path.join(folder, "seq`padzero(4, $F)`.png"), [], []), (
                 loaded.node("texture").parm("file").unexpandedString(),
                 companion.node("picture").parm("filename").unexpandedString(),
                 [name for name in os.listdir(os.path.join(own, "textures")) if name.startswith("seq")],
-                len(said)))
-            self.assertIn(sequence, said[0])
+                said))
+            self.assertIn(sequence, saved.sequence)
+            from amaze.pane import saving
+            with mock.patch.object(debug, "alert", lambda text, **how: said.append(text)):
+                saving.Saving.tell_batch("", [], [saved.sequence, "another material's"])    # a batch of two
+            self.assertEqual([saved.sequence + "\n\nanother material's"], said, "(one window for the batch)")
 
     def test_sl24_an_import_that_cannot_work_says_why_and_makes_nothing(self):
         self.add()

@@ -17,6 +17,7 @@ class ConversionReport:
         self.mat_name = mat_name
         self.skipped: list[str] = []
         self.approximated: list[str] = []
+        self.sequence = ""    # the saved copy's sentence on an image sequence, "" for none
 
     def skip(self, msg: str) -> None:
         self.skipped.append(msg)

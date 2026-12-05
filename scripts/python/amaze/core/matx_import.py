@@ -341,7 +341,7 @@ def hosted_picture(record, source, renderer):
 
 def import_record(record, source, resolution, library, preferences,
                   progress=None, renderer: str = renderers.INTERMEDIATE.key, *, save, render=True):
-    """One record and its download saved by `save` into `library`: (ok, why not)."""
+    """One record and its download saved by `save` into `library`: (ok, why not, or the save's note)."""
     name = record_name(record)
     debug.event("import", "start", title=record.title, name=name,
                 source=record.source, kind=record.kind,
@@ -353,7 +353,7 @@ def import_record(record, source, resolution, library, preferences,
             return (False, error)
         sources = _downloaded_sources(dest, builder)    # the save copies each file the network reads
         with hosted_picture(record, source, renderer) as picture:
-            save(   # the new row is found by its stamped id, never by position
+            saved = save(   # the new row is found by its stamped id, never by position
                 builder,
                 record.category,
                 ",".join(record.tags or []),
@@ -382,4 +382,4 @@ def import_record(record, source, resolution, library, preferences,
             debug.exception("credit the import", exc)
             debug.event("import", "credit not written", error=str(exc))
         debug.event("import", "registered", name=name, rows=library.rowCount())
-        return (True, "")
+        return (True, getattr(saved, "sequence", ""))    # a save's `Saved` names its image sequence

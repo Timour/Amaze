@@ -20,11 +20,24 @@ def connect(model) -> None:
         model.renders_connected = True
 
 
+class Saved(str):
+    """A save's renderer, "" when nothing was saved; `sequence`: its sentence on an image sequence."""
+
+    sequence = ""    # told by whoever started the save, once for one save or a batch of them
+
+
+def _saved(renderer: str, name: str, paths) -> Saved:
+    """A save's answer: its renderer, and the sentence naming the image sequences in `paths`."""
+    saved = Saved(renderer)
+    if paths:
+        saved.sequence = messages.MATERIAL_USES_IMAGE_SEQUENCE % (name, "\n".join(dict.fromkeys(paths)))
+    return saved
+
+
 def add_asset(model, node: hou.Node, cats: str, tags: str,
               name: str | None = None, picture: str = "", render: bool = True,
-              about: str | None = None, license: str | None = None, sources=(),
-              sequences=None) -> str:
-    """Save `node` and `sources` as one material: its renderer or empty; raises SaveRefused."""
+              about: str | None = None, license: str | None = None, sources=()) -> Saved:
+    """Save `node` and `sources` as one material: a `Saved`, empty if not saved; raises SaveRefused."""
     handler = nodes.NodeHandler(model.preferences)
     handler.supplied_thumbnail = picture    # a hosted picture, which replaces the render
     handler.render_after_save = render    # False: the caller renders its rows in one batch
@@ -45,21 +58,9 @@ def add_asset(model, node: hou.Node, cats: str, tags: str,
     debug.event("save", "save_node result", ok=saved, name=new_mat.name, renderer=renderer,
                 node=node.path(), node_type=node.type().name(), mat_id=new_mat.mat_id)
     if not saved:
-        return ""
+        return Saved()
     nodes.stamp_asset_id(node, new_mat.mat_id)    # a later save can offer Update Existing
-    tell_image_sequence(new_mat.name, handler.sequence_paths, sequences)
-    return renderer
-
-
-def tell_image_sequence(name: str, paths, told=None) -> None:
-    """A saved material reading an image sequence: one window, or its text in a batch's `told`."""
-    if not paths:
-        return
-    text = messages.MATERIAL_USES_IMAGE_SEQUENCE % (name, "\n".join(dict.fromkeys(paths)))
-    if told is not None:    # the batch names it in its one closing message
-        told.append(text)
-    else:
-        debug.alert(text, key=text)    # the same material and paths are told once a session
+    return _saved(renderer, new_mat.name, handler.sequence_paths)
 
 
 def keep_textures(mat, inventory) -> None:
@@ -73,13 +74,13 @@ class UpdateRefused(Exception):
     """Raised when an update wrote nothing; its text goes in the one message after the save."""
 
 
-def update_asset_content(model, row: int, node: hou.Node) -> str:
-    """Rewrite `row`'s files from `node`: its renderer, or "" when it was not saved; refusals raise."""
+def update_asset_content(model, row: int, node: hou.Node) -> Saved:
+    """Rewrite `row`'s files from `node`: its `Saved`, empty when it was not saved; refusals raise."""
     from amaze.core import library_settings
     if row < 0 or row >= len(model.assets):
         raise UpdateRefused(messages.UPDATE_REFUSED_GONE)
     if not model.takes_edits():    # the write gate, before any file: refused, nothing is written
-        return ""
+        return Saved()
     mat = model.assets[row]
     if not library_settings.policy_readable(model.preferences):  # every caller is checked here
         debug.event("library", "overwrite refused - the library's "
@@ -135,8 +136,7 @@ def update_asset_content(model, row: int, node: hou.Node) -> str:
         versions.create_version(model.preferences, mat.mat_id)  # the new state, active
         model.versions_changed(mat)
     nodes.stamp_asset_id(node, mat.mat_id)
-    tell_image_sequence(mat.name, handler.sequence_paths)
-    return renderer
+    return _saved(renderer, mat.name, handler.sequence_paths)
 
 
 def render_thumbnails(model, rows) -> str:
@@ -176,8 +176,7 @@ def rebuilt_as(preferences, mat, target: str, report):
         yield conversion_engine.convert(source, mat.renderer, target, scratch, mat.name, report)
 
 
-def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True, report=None,
-            sequences=None):
+def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True, report=None):
     """Convert this row to a `target` material, saved as a new row, same name: (ok, report)."""
     mat = model.assets[index.row()]
     report = report if report is not None else conversion_report.ConversionReport(mat.name)
@@ -190,8 +189,8 @@ def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True, 
             return False, report
         saved = add_asset(
             model, made.builder, ",".join(mat.categories), ",".join(mat.tags),
-            name=mat.name, render=render, about=mat.about, license=mat.license,
-            sequences=sequences)
+            name=mat.name, render=render, about=mat.about, license=mat.license)
+        report.sequence = saved.sequence
         return bool(saved), report    # a refused save leaves nothing
 
 
@@ -208,8 +207,8 @@ def convert_rows(model, ids, target: str):
         sources.add(renderers.normalized(mat.renderer))
         report = conversion_report.ConversionReport(mat.name)
         try:
-            ok, report = convert(model, model.index(row, 0), target, render=False, report=report,
-                                 sequences=told)
+            ok, report = convert(model, model.index(row, 0), target, render=False, report=report)
+            told += [report.sequence] if report.sequence else []
         except nodes.SaveRefused as refusal:    # nothing was saved: its reason is its line
             lines.append(messages.MATERIAL_NOT_UPDATED_LINE % (mat.name, refusal))
             continue

@@ -181,12 +181,11 @@ class MaterialSection(base.AssetSection):
             if renderer:
                 renderers.append(renderer)
             return renderer
-        refused, incomplete = self.pane.saving.save_batch(
+        refused, incomplete, sequences = self.pane.saving.save_batch(
             messages.SAVING_MATERIALS, [(None, asset) for asset in nodes], save, nodes_mod.SaveRefused)
         failures = [messages.MATERIAL_NOT_UPDATED_LINE % (name, why) for name, why in refused] + [
             messages.SAVE_DID_NOT_COMPLETE_LINE % name for name in incomplete]
-        if failures:
-            rc_calls.warn(messages.MATERIALS_SAVE_FAILURES, "\n".join(failures))
+        self.pane.saving.tell_batch(messages.MATERIALS_SAVE_FAILURES if failures else "", failures, sequences)
         for renderer in renderers:
             self.pane.saving.enable_renderer_on_add(renderer)
         self.pane.prefs.save()
