@@ -11,9 +11,12 @@ Item {
     objectName: "imageView"
     property string source: ""    // the engine's picture as a url, "" while the file is read
     property int turn: 1    // its file's rotation flag, 1 to 8: the stored picture is drawn turned by it
-    property var histogram: ({})    // the engine's `imageHistogram`: R, G, B and the brightness, 0 to 1
-    property bool histogramShown: false    // its box is open; closed, its button stands in its place
-    readonly property var drawn: SharedState.histogram    // QML V01's box and QML V01B's button
+    property var histogram: ({})    // the engine's `imageHistogram`: each row's steps, 0 to 1
+    property bool histogramShown: false    // the histogram in the picture's place, the picture kept below
+    property string caption: ""    // the shown file's name and size, written up the histogram's left edge
+    readonly property var drawn: SharedState.histogram    // QML V01B's bands and label, V01's and V01B's buttons
+    readonly property color chip: Qt.alpha(Theme.surfaceLowest, 0.7)    // the zoom's chip; both buttons are one
+    readonly property var plate: ({rest: [root.chip, "transparent"], hover: [root.chip, root.drawn.hoverBorder]})
     property color ground: "black"
     readonly property bool hotkeysFirst: true    // Amaze's hotkeys before any key handling here
     // design px a screen pixel: at this scale one picture pixel covers one screen pixel
@@ -100,6 +103,7 @@ Item {
         property int held: Qt.NoButton    // the one button a drag follows
 
         anchors.fill: parent
+        enabled: !root.histogramShown    // the picture under the histogram keeps its zoom and place
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         cursorShape: held === Qt.RightButton ? Qt.SizeVerCursor
                      : held !== Qt.NoButton ? Qt.SizeAllCursor : Qt.ArrowCursor
@@ -138,81 +142,91 @@ Item {
                 root.zoomAt(wheel.x, wheel.y, picture.factor * Math.pow(1.1, wheel.angleDelta.y / 120))
         }
     }
-    ToolbarButton {    // QML V01B's button: the histogram box opens in its place
-        objectName: "histogramButton"
-        drawn: root.drawn.button
-        node: drawn.node
-        art: drawn.art
-        plate: drawn
-        x: drawn.left
-        y: drawn.top
-        visible: !root.histogramShown && picture.status === Image.Ready
-        tip: SharedState.tips.showHistogram
-        onClicked: SharedState.toggleHistogram()
-    }
-    Rectangle {    // QML V01's histogram box: R, G and B as lines over the brightness filled
-        id: box
+    Rectangle {    // QML V01B: the histogram in the picture's place, each row of counts one band of one line
+        id: bands
 
-        function points(row, closed) {    // heights 0 to 1 across the box; closed, down to its foot
-            const steps = row ?? []
-            const across = box.width / Math.max(1, steps.length - 1)
-            const line = steps.map((tall, at) => Qt.point(at * across, box.height * (1 - tall)))
-            return closed && line.length ? [Qt.point(0, box.height), ...line, Qt.point(box.width, box.height)]
-                                         : line
-        }
-
-        objectName: "histogramBox"
-        x: root.drawn.box.x
-        y: root.drawn.box.y
-        width: root.drawn.box.width
-        height: root.drawn.box.height
-        visible: root.histogramShown && picture.status === Image.Ready
-        radius: 4
+        objectName: "histogramView"
+        anchors.fill: parent
+        visible: root.histogramShown
         color: root.drawn.ground
-        Shape {    // the brightness
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeColor: "transparent"
-                fillColor: root.drawn.area
-                PathPolyline { path: box.points(root.histogram.area, true) }
-            }
-        }
-        Repeater {    // R, G and B; a grey picture has none
-            model: root.histogram.lines ?? []
-            Shape {
-                required property var modelData
-                required property int index
+        Repeater {
+            model: root.drawn.bands
+            Item {    // a band: its row's steps as a line, and a line across at half its height
+                id: band
 
-                anchors.fill: parent
-                preferredRendererType: Shape.CurveRenderer
-                ShapePath {
-                    strokeColor: root.drawn.lines[index]
-                    strokeWidth: root.drawn.lineWidth
-                    fillColor: "transparent"
-                    PathPolyline { path: box.points(modelData, false) }
+                required property var modelData
+                readonly property var steps: root.histogram[modelData.name] ?? []    // none for a grey picture
+
+                x: modelData.left
+                y: modelData.top
+                width: bands.width - modelData.left - modelData.right
+                height: modelData.height
+                Rectangle {
+                    y: band.modelData.marker - height / 2    // centred on the line, as Figma strokes one
+                    width: band.width
+                    height: root.drawn.lineWidth
+                    color: root.drawn.markerColour
+                }
+                Shape {
+                    anchors.fill: parent
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeColor: band.modelData.colour
+                        strokeWidth: root.drawn.lineWidth
+                        fillColor: "transparent"
+                        PathPolyline {
+                            path: band.steps.map((tall, at) => Qt.point(
+                                at * band.width / Math.max(1, band.steps.length - 1), band.height * (1 - tall)))
+                        }
+                    }
                 }
             }
         }
-        MouseArea {    // a left click closes the box; the other buttons and the wheel reach the picture
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: SharedState.toggleHistogram()
-            ToolTip.text: SharedState.tips.hideHistogram
-            ToolTip.visible: SharedState.tipsShown && containsMouse
-            ToolTip.delay: Config.toolTipDelay
+        Label {    // the file's name and size, turned to read up the left edge, centred on its drawn box
+            readonly property var box: root.drawn.label
+
+            objectName: "histogramLabel"
+            x: box.x + (box.width - width) / 2
+            y: box.y + (box.height - height) / 2
+            width: Math.min(implicitWidth, bands.height)
+            rotation: -90
+            text: root.caption
+            elide: Text.ElideMiddle
+            color: root.drawn.labelColour
+            font.pixelSize: root.drawn.labelSize
         }
     }
     Label {    // the zoom, as Houdini's image viewers write it
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: 8
-        visible: picture.status === Image.Ready
+        visible: picture.status === Image.Ready && !root.histogramShown
         padding: 4
         text: Math.round(root.zoom * 100) + "%"
         background: Rectangle {
             radius: 4
-            color: Qt.alpha(Theme.surfaceLowest, 0.7)
+            color: root.chip
         }
+    }
+    component ChipButton: ToolbarButton {    // drawn as the zoom's chip, at its frame's top right
+        node: drawn.node
+        art: drawn.art
+        plate: root.plate
+        anchors.right: parent.right
+        anchors.rightMargin: drawn.right
+        y: drawn.top
+        onClicked: SharedState.toggleHistogram()
+    }
+    ChipButton {    // QML V01's button: the histogram in the picture's place
+        objectName: "histogramButton"
+        drawn: root.drawn.open
+        visible: !root.histogramShown && picture.status === Image.Ready
+        tip: SharedState.tips.showHistogram
+    }
+    ChipButton {    // QML V01B's close button: the picture again, at the zoom it had
+        objectName: "histogramClose"
+        drawn: root.drawn.close
+        visible: root.histogramShown
+        tip: SharedState.tips.hideHistogram
     }
 }

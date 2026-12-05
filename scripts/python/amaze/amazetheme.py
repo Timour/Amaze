@@ -48,11 +48,13 @@ TOOLBAR_SEARCH_END_GAP = 6    # the least space between the Search box and the r
 INFO_ICON_COLOR = "#b69c51"      # ▸ the info pane (N02): its header icon, and its toolbar button while open
 INFO_DIVIDER_WEIGHT = 2             # px: the stroke of N02J's divider line, which its node box omits
 SIDE_PANE_ART_TURN = 180    # ▸ B01: the right pane's button draws the sidebar's art turned round
-HISTOGRAM_GROUND = "#1a1a1a"    # ▸ QML V01: the image view's histogram box,
-HISTOGRAM_AREA = "#3d3d3d"    # the brightness filled,
-HISTOGRAM_LINES = ["#bfff7070", "#bf9dff7c", "#bf705eff"]    # R, G and B at 75%: lists ▸r/qml-customize-window
-HISTOGRAM_LINE_WIDTH = 0.5    # px
-HISTOGRAM_BUTTON = {"rest": ["#303030", "#565656"], "hover": ["#3c3c3c", "#c0c0c0"]}    # ▸ QML V01B: fill, border
+HISTOGRAM_GROUND = "#000000"    # ▸ QML V01B: the histogram in the picture's place,
+HISTOGRAM_TRACES = {"blue": "#bf889cff", "green": "#528d59", "red": "#bfff8888", "brightness": "#ffffff"}    # 75%
+HISTOGRAM_MARKER = "#171717"    # the line across each band at half its height
+HISTOGRAM_LINE_WIDTH = 1    # px, traces and markers
+HISTOGRAM_LABEL = "#6b6b6b"    # the file's name and size up the left edge,
+HISTOGRAM_LABEL_SIZE = 11    # px
+HISTOGRAM_HOVER_BORDER = "#575757"    # ▸ QML V01 and V01B: its two buttons' border while hovered
 
 
 CODE_TEXT_OPACITY = 0.5         # ▸ T05B: a code tile's text at half strength, under its run button
@@ -956,14 +958,22 @@ DIALOG_LAYOUT["QML T27B"] = {    # what a drag of several tiles shows at the poi
     "frame": (50, 65),
     "nodes": (("drag outline ▸ drag_outline_multi.svg", 0, 0, 50, 65, None),),
 }
-DIALOG_LAYOUT["QML V01"] = {    # the image view: an image maximized, its histogram box open
+DIALOG_LAYOUT["QML V01"] = {    # the image view: an image maximized, the histogram button top right
     "frame": (614, 501),
-    "nodes": (("box ▸ histogram", 8, 8, 164, 71, None),),
+    "nodes": (("button ▸ btn_histogram", 583, 8, 23, 23, None),
+              ("icon ▸ btn_histogram ▸ icon_histogram.svg", 589, 14, 12, 10, None)),
 }
-DIALOG_LAYOUT["QML V01B"] = {    # the image view with the histogram box closed: its button in its place
-    "frame": (614, 501),
-    "nodes": (("button ▸ btn_histogram", 8, 8, 24, 24, None),
-              ("icon ▸ btn_histogram ▸ icon_histogram.svg", 13, 14, 14, 12, None)),
+DIALOG_LAYOUT["QML V01B"] = {    # the histogram in the picture's place: four bands, the file, close
+    "frame": (614, 493),
+    "nodes": (("button ▸ btn_histogram_close", 583, 8, 23, 23, None),
+              ("icon ▸ btn_histogram_close ▸ icon_histogram_close.svg", 591, 16, 8, 8, None),
+              ("band ▸ blue", 0, 12, 614, 100, None), ("band ▸ green", 0, 135, 614, 100, None),
+              ("band ▸ red", 0, 258, 614, 100, None), ("band ▸ brightness", 0, 381, 614, 100, None),
+              ("trace ▸ blue", 32, 12, 550, 100, None), ("trace ▸ green", 32, 135, 550, 100, None),
+              ("trace ▸ red", 32, 258, 550, 100, None), ("trace ▸ brightness", 32, 381, 550, 100, None),
+              ("marker ▸ blue", 32, 62, 550, 0, None), ("marker ▸ green", 32, 185, 550, 0, None),
+              ("marker ▸ red", 32, 308, 550, 0, None), ("marker ▸ brightness", 32, 431, 550, 0, None),
+              ("label ▸ file", 4, 379, 14, 100, "flower.png 2456x4500")),    # turned to read upwards
 }
 
 SAVE_WIDTH = DIALOG_LAYOUT["D09"]["frame"][0]    # D09 and D13 alike, whatever their labels
@@ -1237,10 +1247,17 @@ def drawn_strip_buttons(frame_key: str = "QML S04") -> dict:
 
 
 def drawn_histogram() -> dict:
-    """The image view's histogram box off QML V01, with its colours."""
-    box = drawn_node("QML V01", "box", "histogram")
-    return {"box": dict(zip(("x", "y", "width", "height"), box[1:5])), "ground": HISTOGRAM_GROUND,
-            "area": HISTOGRAM_AREA, "lines": HISTOGRAM_LINES, "lineWidth": HISTOGRAM_LINE_WIDTH}
+    """QML V01B's histogram in the picture's place: its bands top to bottom, its label, its colours."""
+    width = DIALOG_LAYOUT["QML V01B"]["frame"][0]
+    traces, markers = drawn_by_owner("QML V01B", "trace"), drawn_by_owner("QML V01B", "marker")
+    bands = [{"name": name, "top": band[2], "height": band[4], "colour": HISTOGRAM_TRACES[name],
+              "left": traces[name][1], "right": width - traces[name][1] - traces[name][3],
+              "marker": markers[name][2] - band[2]}
+             for name, band in drawn_by_owner("QML V01B", "band").items()]
+    label = drawn_node("QML V01B", "label", "file")
+    return {"bands": bands, "label": dict(zip(("x", "y", "width", "height"), label[1:5])),
+            "ground": HISTOGRAM_GROUND, "markerColour": HISTOGRAM_MARKER, "lineWidth": HISTOGRAM_LINE_WIDTH,
+            "labelColour": HISTOGRAM_LABEL, "labelSize": HISTOGRAM_LABEL_SIZE, "hoverBorder": HISTOGRAM_HOVER_BORDER}
 
 
 def drawn_toolbar(frame_key: str = "B01") -> dict:

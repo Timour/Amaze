@@ -1,5 +1,7 @@
 """The image view: one selected image file shown in the grid's area, read at the file's own size."""
 
+import os
+
 from PySide6 import QtCore
 
 from amaze.core import grid_columns, image_preview
@@ -10,16 +12,15 @@ SPIKES = 0.02    # the share of the tallest steps the height leaves out, as Houd
 
 
 def heights(counts) -> dict:
-    """A histogram as its box draws it: each step 0 to 1 of a height the tallest `SPIKES` pass."""
-    if not counts:
-        return {}
-    every = sorted(n for row in counts["lines"] + [counts["area"]] for n in row)
+    """A histogram as its bands draw it: each row's steps 0 to 1 of its own height, `SPIKES` passed."""
+    rows = image_preview.COLOURS + ("brightness",)
+    return {name: _scaled(counts[name]) for name in rows if counts and name in counts}
+
+
+def _scaled(row) -> list:
+    every = sorted(row)
     top = every[int((len(every) - 1) * (1 - SPIKES))] or every[-1] or 1
-
-    def scaled(row):
-        return [min(1.0, n / top) for n in row]
-
-    return {"lines": [scaled(row) for row in counts["lines"]], "area": scaled(counts["area"])}
+    return [min(1.0, n / top) for n in row]
 
 
 class ImageView(QtCore.QObject):
@@ -83,6 +84,14 @@ class ImageView(QtCore.QObject):
     def histogram(self):
         """The shown file's values counted, as `image_preview.counts_of` gives them, or None."""
         return self._counts
+
+    def caption(self) -> str:
+        """The shown file's name and its size upright, `flower.png 2456x4500`; "" while it is read."""
+        if self._picture is None:
+            return ""
+        size = (self._picture.width(), self._picture.height())
+        wide, high = size[::-1] if self.turn() in image_preview.TURNED else size    # stored lying down
+        return "%s %dx%d" % (os.path.basename(self._path), wide, high)
 
     def count(self, on: bool) -> None:
         """Whether each read counts its picture's values; turned on, the file shown is read again."""

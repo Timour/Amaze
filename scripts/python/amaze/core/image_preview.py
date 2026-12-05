@@ -17,6 +17,7 @@ TURNED = (5, 6, 7, 8)    # the rotation flags that turn a photo a quarter ▸r/i
 FLAG = "Orientation"    # the text key of a picture read as stored: its file's rotation flag, 1 to 8
 HISTOGRAM = "Histogram"    # the text key of a picture read counted: its counts, as JSON
 STEPS = 256    # a histogram's steps from its lowest value to its highest
+COLOURS = ("red", "green", "blue")    # a histogram's colour rows, by the picture's first three channels
 BRIGHTNESS = (0.2126, 0.7152, 0.0722)    # Houdini's HDTV luminance, BT 709's weights ▸r/image-histogram
 FORMS = {1: QtGui.QImage.Format.Format_Grayscale8, 3: QtGui.QImage.Format.Format_RGB888,
          4: QtGui.QImage.Format.Format_RGBA8888_Premultiplied}    # by channels ▸r/image-preview
@@ -60,25 +61,26 @@ def _failed(path: str, why: str):
 
 
 def _counted(picture) -> dict:
-    """The picture's values in `STEPS` steps from `low` to `high`: R, G and B, and the brightness."""
+    """The picture's values in `STEPS` steps from `low` to `high`: red, green, blue and brightness."""
     import OpenImageIO as oiio
 
     spec = picture.spec()
-    colours = 3 if spec.nchannels >= 3 else 0    # one channel: its grey alone
+    colours = COLOURS if spec.nchannels >= 3 else ()    # one channel: its grey, as the brightness
     low, high = 0.0, 1.0
     if spec.format.basetype in (oiio.HALF, oiio.FLOAT, oiio.DOUBLE):    # scene values reach past 0 and 1
         stats = oiio.ImageBufAlgo.computePixelStats(picture)    # inf and NaN left out ▸r/image-histogram
-        low = min([low] + list(stats.min[:colours or 1]))
-        high = max([high] + list(stats.max[:colours or 1]))
+        low = min([low] + list(stats.min[:len(colours) or 1]))
+        high = max([high] + list(stats.max[:len(colours) or 1]))
     grey = picture
     if colours:
         shape = oiio.ImageSpec(spec.width, spec.height, 1, spec.format)
         shape.x, shape.y = spec.x, spec.y    # an EXR's pixels can start away from 0, 0
         grey = oiio.ImageBuf(shape)
-        oiio.ImageBufAlgo.channel_sum(grey, picture, BRIGHTNESS + (0.0,) * (spec.nchannels - colours))
+        oiio.ImageBufAlgo.channel_sum(grey, picture, BRIGHTNESS + (0.0,) * (spec.nchannels - len(colours)))
     count = functools.partial(oiio.ImageBufAlgo.histogram, bins=STEPS, min=low, max=high)
-    return {"low": low, "high": high, "lines": [list(count(picture, channel)) for channel in range(colours)],
-            "area": list(count(grey, 0))}
+    counts = {"low": low, "high": high, "brightness": list(count(grey, 0))}
+    counts.update((name, list(count(picture, channel))) for channel, name in enumerate(colours))
+    return counts
 
 
 def _read(path: str, wide: int, high: int, cancelled, largest_mb: float, upright: bool, counted: bool):
@@ -160,7 +162,7 @@ def turn_of(image) -> int:
 
 
 def counts_of(image):
-    """The histogram of a picture read counted: `low`, `high`, `lines` and `area`; else None."""
+    """A picture read counted: its `low`, `high`, `COLOURS` and `brightness` rows; else None."""
     text = image.text(HISTOGRAM) if image is not None else ""
     return json.loads(text) if text else None
 

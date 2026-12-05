@@ -134,7 +134,7 @@ PANEL_IMAGE_MINIMIZE = 'Minimize the image.'   # ▸ the same button while an im
 
 PANEL_HISTOGRAM_SHOW = 'Show the histogram.'   # ▸ the image view's histogram button
 
-PANEL_HISTOGRAM_HIDE = 'Hide the histogram.'   # ▸ its box: a click closes it
+PANEL_HISTOGRAM_HIDE = 'Show the image again.'   # ▸ the histogram's close button
 
 PANEL_CATEGORIES = 'Show the category sidebar.'
 
