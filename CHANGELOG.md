@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.7.0
+
+- The File section shows the folders inside the folder you are looking at as tiles, before the files. A double-click opens a folder and selects it in the sidebar. Its right-click menu is the sidebar's: Copy Folder, Paste Folder, Copy Path and Show Location. Files dragged onto a folder tile move into that folder. A folder can be a favorite and have comments, and it stays in the grid whichever kind the Filter shows.
+- While a tile is dragged over the sidebar, the grid or the list, a small tile outline follows the pointer, and two stacked tiles when several are dragged.
+- A scene with no captured picture shows a new icon, a spiral that is light while the scene is open in Houdini.
+- Zooming out of a maximized picture stops at the whole picture. Press `G` to maximize the selected image, and `G` again for the grid. The key is Maximize Image in Edit > Hotkeys, under Houdini > Panes > Amaze.
+- With Double-Click Maximizes Images on in Preferences ▸ UI ▸ File Tab, a double-click on an image file shows its picture across the grid area, as `G` does. A double-click on a maximized picture shows the grid again, as `G` does.
+- A maximized portrait photo opens as fast as a landscape one. Before, a photo that its camera stored turned took longer to appear.
+
 ## 2.6.0
 
 - OpenImageIO reads the pictures of the File section, the tiles and the maximized picture alike. Tiles of EXR, HDR and other float files are shown with the OCIO display view, as the maximized picture is.
