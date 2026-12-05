@@ -1,7 +1,5 @@
 """The image view: one selected image file shown in the grid's area, read at the file's own size."""
 
-import os
-
 from PySide6 import QtCore
 
 from amaze.core import grid_columns, image_preview
@@ -84,14 +82,6 @@ class ImageView(QtCore.QObject):
     def histogram(self):
         """The shown file's values counted, as `image_preview.counts_of` gives them, or None."""
         return self._counts
-
-    def caption(self) -> str:
-        """The shown file's name and its size upright, `flower.png 2456x4500`; "" while it is read."""
-        if self._picture is None:
-            return ""
-        size = (self._picture.width(), self._picture.height())
-        wide, high = size[::-1] if self.turn() in image_preview.TURNED else size    # stored lying down
-        return "%s %dx%d" % (os.path.basename(self._path), wide, high)
 
     def count(self, on: bool) -> None:
         """Whether each read counts its picture's values; turned on, the file shown is read again."""

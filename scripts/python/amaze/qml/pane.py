@@ -211,7 +211,6 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     histogram: dict = {}    # frame QML V01B's bands and label, and the buttons of QML V01 and V01B
     histogramShown: bool = False    # the histogram is in the picture's place: each picture read is counted
     imageHistogram: dict = {}    # the shown file's histogram as `image_view.heights`, {} while none
-    imageCaption: str = ""    # the shown file's name and size, `image_view.caption`
     comments: dict = {}    # frame N01's figures and the Comments pane's colours
     commentsShown: bool = False    # the right pane is open on Comments
     commentsHeader: dict = {"name": "", "type": "", "dimmed": True}    # the selected current row, never several
@@ -479,7 +478,6 @@ class PaneState(qmlviews.SharedState, asks.Asks):
 
     def _show_image_picture(self) -> None:
         self.imageTurn = self.pane.image_view.turn()    # first: the picture is fitted in its turned shape
-        self.imageCaption = self.pane.image_view.caption()
         self.imagePicture = self._picture_url(IMAGE_PICTURE, self.pane.image_view)
 
     def _show_image_view(self) -> None:

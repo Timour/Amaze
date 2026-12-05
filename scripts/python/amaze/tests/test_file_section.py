@@ -640,8 +640,8 @@ class TheImageViewTest(_Folders):
         state.run_key("maximize_image", False)
         test_support.pump_until(lambda: state.imagePicture != "")
         view = root.findChild(QtQuick.QQuickItem, "imageView")
-        opener, closer, bands, label = (view.findChild(QtQuick.QQuickItem, name) for name in (
-            "histogramButton", "histogramClose", "histogramView", "histogramLabel"))
+        opener, closer, bands = (view.findChild(QtQuick.QQuickItem, name) for name in (
+            "histogramButton", "histogramClose", "histogramView"))
 
         def click(item):    # a press in the middle of the item, then the count it opened or closed
             at = item.mapToScene(QtCore.QPointF(item.width() / 2, item.height() / 2)).toPoint()
@@ -659,7 +659,7 @@ class TheImageViewTest(_Folders):
         seen = [(opener.isVisible(), closer.isVisible(), bands.isVisible(), pane.image_view.histogram())]
         url, counts = state.imagePicture, click(opener)
         seen.append((opener.isVisible(), closer.isVisible(), bands.isVisible(), state.imagePicture == url))
-        heights, caption = state.imageHistogram, label.property("text")
+        heights = state.imageHistogram
         tall = amazetheme.DIALOG_LAYOUT["QML V01B"]["frame"][1]    # the drawn view's height, which the layout scales by
         fitted = ([(round(item.y(), 1), round(item.height(), 1)) for item in bands.childItems() if item.property("row")],
                   [(round(node[2] * bands.height() / tall, 1), round(node[4] * bands.height() / tall, 1))
@@ -674,12 +674,11 @@ class TheImageViewTest(_Folders):
                          "(at first the button, no histogram, no count; open: the close button and the bands "
                          "over the same picture; closed: no count, the button, the picture at its zoom)")
         self.assertEqual(
-            ([{0: 400, 255: 400}] * 3, {18: 200, 54: 200, 182: 200, 255: 200}, 0.0, 1.0, 1.0, 1.0, 256,
-             "a.png 40x20"),
+            ([{0: 400, 255: 400}] * 3, {18: 200, 54: 200, 182: 200, 255: 200}, 0.0, 1.0, 1.0, 1.0, 256),
             ([steps(counts[name]) for name in ("red", "green", "blue")], steps(counts["brightness"]), counts["low"],
-             counts["high"], heights["red"][255], heights["brightness"][18], len(heights["brightness"]), caption),
+             counts["high"], heights["red"][255], heights["brightness"][18], len(heights["brightness"])),
             "(red, green and blue each half off and half full; the brightness of each quarter; 0 to 1; each band "
-            "scaled to its own tallest step; the file's name and size)")
+            "scaled to its own tallest step)")
         self.assertEqual((-0.5, 2.0, 798), (exr["low"], exr["high"], max(exr["red"])),
                          "(an EXR's range reaches its lowest and highest values; 798 pixels of 0.5)")
         self.assertEqual((fitted[1], fitted[1], True), fitted,

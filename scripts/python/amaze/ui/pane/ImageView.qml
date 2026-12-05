@@ -13,8 +13,7 @@ Item {
     property int turn: 1    // its file's rotation flag, 1 to 8: the stored picture is drawn turned by it
     property var histogram: ({})    // the engine's `imageHistogram`: each row's steps, 0 to 1
     property bool histogramShown: false    // the histogram in the picture's place, the picture kept below
-    property string caption: ""    // the shown file's name and size, written up the histogram's left edge
-    readonly property var drawn: SharedState.histogram    // QML V01B's bands and label, V01's and V01B's buttons
+    readonly property var drawn: SharedState.histogram    // QML V01B's bands, V01's and V01B's buttons
     readonly property color chip: Qt.alpha(Theme.surfaceLowest, 0.7)    // the zoom's chip; both buttons are one
     readonly property var plate: ({rest: [root.chip, "transparent"], hover: [root.chip, root.drawn.hoverBorder]})
     property color ground: "black"
@@ -186,20 +185,6 @@ Item {
                 }
             }
         }
-        Label {    // the file's name and size, turned to read up the left edge from its drawn box's foot
-            readonly property var box: root.drawn.label
-            readonly property real foot: (box.y + box.height) * bands.down
-
-            objectName: "histogramLabel"
-            x: (box.x + box.width / 2) * bands.across - width / 2
-            y: foot - width / 2 - height / 2    // turned about its middle, its end stands at the foot
-            width: Math.min(implicitWidth, foot)
-            rotation: -90
-            text: root.caption
-            elide: Text.ElideMiddle
-            color: root.drawn.labelColour
-            font.pixelSize: root.drawn.labelSize
-        }
     }
     Label {    // the zoom, as Houdini's image viewers write it
         anchors.right: parent.right
@@ -213,13 +198,14 @@ Item {
             color: root.chip
         }
     }
-    component ChipButton: ToolbarButton {    // drawn as the zoom's chip, at its frame's top right
+    component ChipButton: ToolbarButton {    // drawn as the zoom's chip, at its frame's bottom left
         node: drawn.node
         art: drawn.art
         plate: root.plate
-        anchors.right: parent.right
-        anchors.rightMargin: drawn.right
-        y: drawn.top
+        anchors.left: parent.left
+        anchors.leftMargin: drawn.left
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: drawn.bottom
         onClicked: SharedState.toggleHistogram()
     }
     ChipButton {    // QML V01's button: the histogram in the picture's place

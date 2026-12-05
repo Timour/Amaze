@@ -275,7 +275,6 @@ PaneRoot {
                         turn: SharedState.imageTurn
                         histogram: SharedState.imageHistogram
                         histogramShown: SharedState.histogramShown
-                        caption: SharedState.imageCaption
                         ground: SharedState.tile.back    // the grid's own ground
                         Component.onCompleted: forceActiveFocus()    // Amaze's hotkeys act on the image
                     }
