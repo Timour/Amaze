@@ -13,6 +13,7 @@ from amaze.helpers import hostos
 HOUDINI_PIC = ".pic"    # Houdini's own format: the .pic OpenImageIO reads is Softimage's ▸r/image-preview
 SCALE_FILTER = "box"    # ten times faster than the default filter on an 8192 px EXR ▸r/image-preview
 TURNED = (5, 6, 7, 8)    # the rotation flags that turn a photo a quarter ▸r/image-view-reads
+FLAG = "Orientation"    # the text key of a picture read as stored: its file's rotation flag, 1 to 8
 FORMS = {1: QtGui.QImage.Format.Format_Grayscale8, 3: QtGui.QImage.Format.Format_RGB888,
          4: QtGui.QImage.Format.Format_RGBA8888_Premultiplied}    # by channels ▸r/image-preview
 
@@ -54,8 +55,8 @@ def _failed(path: str, why: str):
     debug.event("picture", "OpenImageIO could not read a picture", path=path, error=why)
 
 
-def _read(path: str, wide: int, high: int, cancelled, largest_mb: float):
-    """The colour and alpha of the smallest MIP level big enough, made small, upright and shown."""
+def _read(path: str, wide: int, high: int, cancelled, largest_mb: float, upright: bool):
+    """The colour and alpha of the smallest MIP level big enough, made small, upright if asked, shown."""
     import OpenImageIO as oiio
 
     source = oiio.ImageInput.open(path)
@@ -95,7 +96,7 @@ def _read(path: str, wide: int, high: int, cancelled, largest_mb: float):
         if not oiio.ImageBufAlgo.resize(small, picture, filtername=SCALE_FILTER) or cancelled():
             return None
         picture = small
-    if orientation != 1:    # the made-small picture lost the flag ▸r/image-view-reads
+    if orientation != 1 and upright:    # the made-small picture lost the flag ▸r/image-view-reads
         picture.specmod().attribute("Orientation", orientation)
         picture = oiio.ImageBufAlgo.reorient(picture)
     if linear:
@@ -106,23 +107,32 @@ def _read(path: str, wide: int, high: int, cancelled, largest_mb: float):
     if pixels is None or cancelled():
         return None
     high, wide, kept = pixels.shape[0], pixels.shape[1], picture.nchannels
-    return QtGui.QImage(pixels.tobytes(), wide, high, wide * kept, FORMS[kept]).copy()    # its own memory
+    image = QtGui.QImage(pixels.tobytes(), wide, high, wide * kept, FORMS[kept]).copy()    # its own memory
+    if not upright:
+        image.setText(FLAG, str(orientation))
+    return image
 
 
-def read(path: str, width: int, cancelled=None, height: int = 0, largest_mb: float = 0):
+def read(path: str, width: int, cancelled=None, height: int = 0, largest_mb: float = 0,
+         upright: bool = True):    # False: no pixel is turned, and `turn_of` tells how to draw it
     """`path` at most `width` by `height` px (any height when 0), or None; declines past `largest_mb`."""
     cancelled = cancelled or (lambda: False)
     try:
-        image = _read(path, max(1, int(width)), max(0, int(height)), cancelled, largest_mb)
+        image = _read(path, max(1, int(width)), max(0, int(height)), cancelled, largest_mb, upright)
     except Exception as exc:                                  # noqa: BLE001 - the picture is left out
         _failed(path, str(exc))
         return None
     return None if cancelled() else image
 
 
+def turn_of(image) -> int:
+    """The rotation flag, 1 to 8, of a picture read as stored; 1 for an upright one or none."""
+    return int(image.text(FLAG) or 1) if image is not None else 1
+
+
 class Reader(file_info.Reader):
-    """Reads one picture at a time off the UI thread; `ready` is (path, image or None)."""
+    """Reads one picture at a time off the UI thread, as stored; `ready` is (path, image or None)."""
 
     def ask(self, path: str, width: int) -> None:
         """Start reading `path` at `width`; a read still on its way for an earlier ask is dropped."""
-        self.start(path, functools.partial(read, path, width))
+        self.start(path, functools.partial(read, path, width, upright=False))

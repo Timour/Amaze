@@ -77,7 +77,7 @@ class Gate:
     def __init__(self, answer):
         self.answer, self.calls, self.release = answer, [], threading.Event()
 
-    def __call__(self, what, *rest, cancelled=None):
+    def __call__(self, what, *rest, cancelled=None, **_named):
         cancelled, seen = cancelled or rest[-1], threading.Event()
         self.calls.append((what, threading.current_thread(), seen))
         deadline = time.monotonic() + 5.0
@@ -375,6 +375,8 @@ class PictureTest(_Info):    # the image view's picture reader, the File section
         picture(self.at("turned.jpg"), 400, 200, Orientation=6)    # stored lying down, turned by its flag
         upright = image_preview.read(self.at("turned.jpg"), 100)
         self.assertEqual((100, 200), (upright.width(), upright.height()))
+        stored = image_preview.read(self.at("turned.jpg"), 100, upright=False)    # as the file holds it
+        self.assertEqual((200, 100, 6), (stored.width(), stored.height(), image_preview.turn_of(stored)))
         alpha = image_preview.read(picture(self.at("cut.png"), 8, 8, 4), 8)
         self.assertTrue(alpha.hasAlphaChannel())
         grey = image_preview.read(picture(self.at("y.exr"), 8, 8, 1, oiio.HALF, names=["Y"]), 8)

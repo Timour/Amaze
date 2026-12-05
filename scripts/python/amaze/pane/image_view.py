@@ -56,8 +56,12 @@ class ImageView(QtCore.QObject):
         return bool(self._path)
 
     def picture(self):
-        """The picture shown, a QImage, or None while the file is read."""
+        """The picture shown, a QImage as its file stores it, or None while the file is read."""
         return self._picture
+
+    def turn(self) -> int:
+        """The file's rotation flag, 1 to 8: how the picture shown is drawn upright."""
+        return image_preview.turn_of(self._picture)
 
     def follow(self, *_change) -> None:
         """The selection or its rows changed: an open view shows the selected image, or closes."""

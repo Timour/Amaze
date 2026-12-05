@@ -207,6 +207,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     imageViewReady: bool = False    # one image file is selected: the button can maximize it
     imageViewOpen: bool = False    # an image file's picture covers the grid
     imagePicture: str = ""    # that picture as an `IMAGE_PICTURE` url, "" while the file is read
+    imageTurn: int = 1    # its file's rotation flag, 1 to 8: the view draws the stored picture turned
     comments: dict = {}    # frame N01's figures and the Comments pane's colours
     commentsShown: bool = False    # the right pane is open on Comments
     commentsHeader: dict = {"name": "", "type": "", "dimmed": True}    # the selected current row, never several
@@ -469,6 +470,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         return "image://%s/%d" % (provider, self._pictures) if part.picture() is not None else ""
 
     def _show_image_picture(self) -> None:
+        self.imageTurn = self.pane.image_view.turn()    # first: the picture is fitted in its turned shape
         self.imagePicture = self._picture_url(IMAGE_PICTURE, self.pane.image_view)
 
     def _show_image_view(self) -> None:

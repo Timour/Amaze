@@ -272,6 +272,7 @@ PaneRoot {
                     active: SharedState.imageViewOpen
                     sourceComponent: ImageView {
                         source: SharedState.imagePicture
+                        turn: SharedState.imageTurn
                         ground: SharedState.tile.back    // the grid's own ground
                         Component.onCompleted: forceActiveFocus()    // Amaze's hotkeys act on the image
                     }

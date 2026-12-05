@@ -9,6 +9,7 @@ Item {
 
     objectName: "imageView"
     property string source: ""    // the engine's picture as a url, "" while the file is read
+    property int turn: 1    // its file's rotation flag, 1 to 8: the stored picture is drawn turned by it
     property color ground: "black"
     readonly property bool hotkeysFirst: true    // Amaze's hotkeys before any key handling here
     // design px a screen pixel: at this scale one picture pixel covers one screen pixel
@@ -56,21 +57,35 @@ Item {
         anchors.fill: parent
         color: root.ground
     }
-    Image {
+    Item {    // the picture as shown: its place, its zoom, and its shape once turned
         id: picture
 
         property real factor: 1.0    // design px a picture pixel
+        readonly property int status: stored.status
+        readonly property bool lying: root.turn > 4    // stored a quarter turned: its width is shown as its height
 
-        asynchronous: false    // the engine's picture, handed over on the main thread
-        cache: false    // no decoded picture is kept
-        mipmap: true    // a picture shown smaller than it is, without shimmer
-        smooth: root.zoom < 1    // at 100% and above each picture pixel is a sharp square
-        source: root.source
+        implicitWidth: lying ? stored.implicitHeight : stored.implicitWidth
+        implicitHeight: lying ? stored.implicitWidth : stored.implicitHeight
         transform: Scale {
             xScale: picture.factor
             yScale: picture.factor
         }
-        onStatusChanged: if (status === Image.Ready) root.home()
+        onStatusChanged: root.home()    // another picture, or the same one a quarter turned, opens whole
+        onImplicitWidthChanged: root.home()
+        onImplicitHeightChanged: root.home()
+
+        Image {    // the pixels as the file stores them, mirrored and rotated as its flag says
+            id: stored
+
+            anchors.centerIn: parent
+            asynchronous: false    // the engine's picture, handed over on the main thread
+            cache: false    // no decoded picture is kept
+            mipmap: true    // a picture shown smaller than it is, without shimmer
+            smooth: root.zoom < 1    // at 100% and above each picture pixel is a sharp square
+            source: root.source
+            mirror: [2, 4, 5, 7].includes(root.turn)    // flag by flag as OpenImageIO turns ▸r/image-view-reads
+            rotation: [0, 0, 180, 180, 90, 90, 270, 270][root.turn - 1] ?? 0
+        }
     }
     MouseArea {    // left or middle drag pans, right drag zooms about the press, the wheel about the pointer
         property real pressX: 0

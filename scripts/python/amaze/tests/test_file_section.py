@@ -17,13 +17,15 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 import amaze  # noqa: E402
 from amaze import messages  # noqa: E402
 from amaze.core import category, file_library, file_moves, folders, grid_columns, grid_engine  # noqa: E402
-from amaze.core import locations, notes, texture_library, tile_icons, users  # noqa: E402
+from amaze.core import image_preview, locations, notes, texture_library, tile_icons, users  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.prefs import persistence, prefs as prefs_mod  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
 
 try:    # without Houdini the tests that need it skip
     import hou
+    import numpy
+    import OpenImageIO as oiio
     import soptoolutils
     from amaze.actions import files as files_actions
     from amaze.core import debug, scene_captures
@@ -513,6 +515,14 @@ class TheImageViewTest(_Folders):
             image.fill(QtGui.QColor("red"))
             self.assertTrue(image.save(self.at("c", name)))
         test_support.put(self.root, "c/plain.txt", "text")
+        quarter = numpy.zeros((20, 40, 3), numpy.float32)    # red, green, blue and white, a quarter each
+        quarter[:10, :20, 0] = quarter[:10, 20:, 1] = quarter[10:, :20, 2] = quarter[10:, 20:] = 1.0
+        for flag in range(1, 9):    # each way a file stores a picture turned or mirrored; before one.png
+            spec = oiio.ImageSpec(40, 20, 3, oiio.UINT8)
+            spec.attribute("Orientation", flag)
+            stored = oiio.ImageBuf(spec)
+            stored.set_pixels(oiio.ROI(0, 40, 0, 20), quarter)
+            self.assertTrue(stored.write(self.at("c", "a%d.tif" % flag)), oiio.geterror())
         panel = test_support.fixture_qml_pane(self)
         pane, state, root = panel.pane, panel.state, panel.view.rootObject()
         button = next(item for item in root.findChildren(QtQuick.QQuickItem)
@@ -567,6 +577,31 @@ class TheImageViewTest(_Folders):
                          "(offered on Material then File; ready for nothing, a text file, a picture; the file "
                          "shown after the press, each key and G twice; whole at first, zoomed, homed, zoomed, "
                          "zoomed out far below the fit, at the homed zoom; all gone when closed)")
+
+        def quarters(image, left, top, wide, high):    # the colour in the middle of each quarter of a rectangle
+            return [image.pixelColor(int(left + wide * x), int(top + high * y)).name()
+                    for y in (0.25, 0.75) for x in (0.25, 0.75)]
+
+        state.clickTile(row("a1.tif"), 0)
+        state.run_key("maximize_image", False)
+        drawn = []
+        for flag in range(1, 9):
+            shown()
+            upright = image_preview.read(self.at("c", "a%d.tif" % flag), 1 << 30)    # turned by OpenImageIO
+            wide, high, held = upright.width(), upright.height(), pane.image_view.picture()
+            view = next(item for item in root.findChildren(QtQuick.QQuickItem, "imageView") if item.isVisible())
+            scale = min(view.width() / wide, view.height() / high)
+            at = view.mapToScene(QtCore.QPointF((view.width() - wide * scale) / 2, (view.height() - high * scale) / 2))
+            shot = panel.view.grabFramebuffer()
+            ratio = shot.width() / panel.view.width()
+            drawn.append(((held.width(), held.height()), state.imageTurn,
+                          quarters(shot, at.x() * ratio, at.y() * ratio, wide * scale * ratio, high * scale * ratio)
+                          == quarters(upright, 0, 0, wide, high)))
+            state.run_key("right", False)
+        state.run_key("maximize_image", False)
+        self.assertEqual([((40, 20), flag, True) for flag in range(1, 9)], drawn,
+                         "(per Orientation flag: the picture held as its file stores it, its flag, drawn as "
+                         "OpenImageIO turns it)")
 
     def test_fi44_with_double_click_maximizes_images_on_a_double_click_shows_an_image_file(self):
         image = QtGui.QImage(600, 300, QtGui.QImage.Format.Format_RGB32)
