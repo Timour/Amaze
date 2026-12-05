@@ -1,44 +1,18 @@
 """The pane engine object: what one pane shows, its sections, and the signals its host follows."""
 
 import contextlib
-import functools
 
 from PySide6 import QtCore
 
 from amaze import amazetheme
 from amaze.core import debug, matx_sources, section_list
 from amaze.helpers import hostos
-from amaze.pane import (assets, comments, connections, drop_placement, empty_state, files, image_view, info, library,
+from amaze.pane import (assets, comments, drop_placement, empty_state, files, image_view, info, library,
                         loading, online_import, package_import, saving, sidebar, tile_capture, toolbar_menus)
 from amaze.prefs import prefs
 from amaze.render import husk_job
 
 FILTER_DEBOUNCE_MS = 180    #: the search box's pause before it filters ▸p/filter-pass-cost
-ROW_CHANGES = ("modelReset", "layoutChanged", "rowsRemoved")    # each can move a selection off its row
-BEFORE_CHANGE = {"modelReset": "modelAboutToBeReset", "layoutChanged": "layoutAboutToBeChanged",
-                 "rowsRemoved": "rowsAboutToBeRemoved"}
-
-
-class KeptSelection:
-    """A selection put back by key after its rows change; follow rows after the selection's own slots."""
-
-    def __init__(self, put_back, held=lambda: None, changes=ROW_CHANGES) -> None:
-        self._put_back, self._held_now = put_back, held    # put_back(held)
-        self._pairs = [pair for name in changes for pair in ((BEFORE_CHANGE[name], self._hold),
-                                                             (name, self._restore))]
-        self._rows, self._held = None, None
-
-    def follow(self, rows) -> None:
-        """Follow the changes of `rows`, None for none, in place of the rows followed before."""
-        connections.move(self._pairs, self._rows, rows)
-        self._rows = rows
-
-    def _hold(self, *_change) -> None:
-        self._held = self._held_now()
-
-    def _restore(self, *_change) -> None:
-        held, self._held = self._held, None
-        self._put_back(held)
 
 
 class Pane(QtCore.QObject):
@@ -85,7 +59,7 @@ class Pane(QtCore.QObject):
         self._search_timer.setSingleShot(True)
         self._search_timer.setInterval(FILTER_DEBOUNCE_MS)
         self._search_timer.timeout.connect(self._apply_search)
-        self._grid_selections = {}    # each section's grid selection -> its KeptSelection
+        self._grid_selections = set()    # each section's grid selection followed already
         self.models_built.connect(self._follow_grid_selections)
         self.library = library.Library(self)
         self.sidebar = sidebar.Sidebar(self)
@@ -112,22 +86,14 @@ class Pane(QtCore.QObject):
         return self.sections.get(self.current_section)
 
     def _follow_grid_selections(self) -> None:
-        """Each grid's selection changes and listings reach `grid_selection_changed`, once each."""
+        """Each grid's selection changes and row resets reach `grid_selection_changed`, once each."""
         for section in self.sections.values():
             selection = section.grid_selection_model()
             if selection is None or selection in self._grid_selections:
                 continue
+            self._grid_selections.add(selection)
             selection.selectionChanged.connect(self.grid_selection_changed)
-            kept = section.keeps_grid_selection
-            self._grid_selections[selection] = KeptSelection(    # Qt clears a selection on a reset, unsaid
-                functools.partial(self._grid_listed, section), section.grid_keys if kept else (lambda: None),
-                changes=("modelReset",))
-            self._grid_selections[selection].follow(selection.model())
-
-    def _grid_listed(self, section, held) -> None:
-        """A grid's rows were reset: the rows held selected again if still there, else its followers told."""
-        if not (held and section.select_grid_keys(held)):    # a selection made emits for itself
-            self.grid_selection_changed.emit()
+            selection.model().modelReset.connect(self.grid_selection_changed)    # Qt clears a selection there, unsaid
 
     def show_side_pane(self, on: bool, shows: str = "") -> None:
         """Remember the right pane as open or closed, and which pane it shows when `shows` names one."""

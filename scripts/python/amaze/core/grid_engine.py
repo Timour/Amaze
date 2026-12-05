@@ -321,12 +321,11 @@ class GridEngine:
         """A group per row, the lower group first in either order; None: all rows are one group."""
         return None
 
-    def _sorted_rows(self) -> list:
-        """The current rows as old row numbers, in sort order: one key each, stable both ways."""
-        keys = [sort_key(self.cell_data(row, self._sort_column, DISPLAY))
-                for row in range(self.rowCount())]
-        order = sorted(range(len(keys)), key=keys.__getitem__,
-                       reverse=self._sort_order == DESCENDING)
+    def _sorted_rows(self, rows=None) -> list:
+        """The rows, or `rows` alone, as row numbers in sort order: one key each, stable both ways."""
+        rows = range(self.rowCount()) if rows is None else rows
+        keys = {row: sort_key(self.cell_data(row, self._sort_column, DISPLAY)) for row in rows}
+        order = sorted(rows, key=keys.__getitem__, reverse=self._sort_order == DESCENDING)
         groups = self.sort_groups()
         if groups:
             order.sort(key=groups.__getitem__)    # stable: each group keeps the order picked
@@ -348,6 +347,54 @@ class GridEngine:
         for name in self.GRID_ROWS:
             rows = getattr(self, name)
             rows[:] = [rows[old] for old in order]    # in place, so other holders see it
+
+    def relist(self, keyed: str, rows: dict) -> None:
+        """The `GRID_ROWS` lists become `rows`: the rows whose `keyed` entry stays keep their selection."""
+        held, wanted = getattr(self, keyed), {key: at for at, key in enumerate(rows[keyed])}
+        if not any(key in wanted for key in held):    # every row replaced: one reset, closed if the sort fails
+            self.beginResetModel()
+            try:
+                for name in self.GRID_ROWS:
+                    getattr(self, name)[:] = rows[name]
+                self.order_rows()
+            finally:
+                self.endResetModel()
+            return
+        last = len(held)
+        while last > 0:    # the rows that are gone, each run of them in one removal, from the end
+            last -= 1
+            if held[last] in wanted:
+                continue
+            first = last
+            while first > 0 and held[first - 1] not in wanted:
+                first -= 1
+            self.beginRemoveRows(QtCore.QModelIndex(), first, last)
+            for name in self.GRID_ROWS:
+                del getattr(self, name)[first:last + 1]
+            self.endRemoveRows()
+            last = first
+        changed = []
+        for row, key in enumerate(held):    # the rows that stay take their new values
+            now = [rows[name][wanted[key]] for name in self.GRID_ROWS]
+            if now != [getattr(self, name)[row] for name in self.GRID_ROWS]:
+                changed.append(row)
+                for name, value in zip(self.GRID_ROWS, now):
+                    getattr(self, name)[row] = value
+        stay = set(held)
+        added = [at for at, key in enumerate(rows[keyed]) if key not in stay]
+        if added:    # the new rows in one insert at the end, sorted among themselves
+            start = len(held)
+            self.beginInsertRows(QtCore.QModelIndex(), start, start + len(added) - 1)
+            try:
+                for name in self.GRID_ROWS:
+                    getattr(self, name).extend(rows[name][at] for at in added)
+                self._take_order(list(range(start)) + self._sorted_rows(range(start, start + len(added))))
+            finally:
+                self.endInsertRows()
+        self.rows_reordered()
+        for row in changed:
+            self.row_changed(row)
+        self.resort()    # the new rows to their places: Qt moves each selection's rows with them
 
     def order_rows(self) -> dict | None:
         """Sort with NO signal, for a model building its rows; {old row: new row} or None."""

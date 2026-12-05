@@ -151,30 +151,6 @@ class FolderSection(base.Section):
     def tile_models(self):
         return self._p(self.files_attr), self._p(self.proxy_attr)
 
-    keeps_grid_selection = True    # a listing again selects the files still listed
-
-    def grid_keys(self) -> list:
-        """The current file, then the selected ones, as `select_grid_keys` takes them after a listing."""
-        selection = self.grid_selection_model()
-        current = grid_columns.selected_current_in(selection, selection)    # what Comments shows
-        files, rows = self._model_and_rows(([current] if current is not None else []) + self.grid_selection())
-        return files.files_of(rows) if files is not None else []
-
-    def select_grid_keys(self, held) -> bool:
-        """Select the files of `held` still listed, the first current; whether any is."""
-        files, proxy = self.tile_models()
-        indexes = [proxy.mapFromSource(files.index(row, 0)) for row in files.rows_of(held)]
-        indexes = [index for index in indexes if index.isValid()]    # one the filter hides stays unselected
-        if not indexes:
-            return False
-        selection, flag = self.grid_selection_model(), QtCore.QItemSelectionModel.SelectionFlag
-        chosen = QtCore.QItemSelection()
-        for index in indexes:
-            chosen.select(index, index)
-        selection.setCurrentIndex(indexes[0], flag.NoUpdate)
-        selection.select(chosen, flag.Select | flag.Rows)
-        return True
-
     def selected_kinds(self, indexes) -> set:
         """Every kind in the selection, read once per Grid menu: kept for the list it was read for."""
         cached = self._kinds_cache

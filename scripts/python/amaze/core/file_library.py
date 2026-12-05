@@ -398,23 +398,18 @@ class FileFiles(grid_engine.GridEngine,
         """The rows of the files found: images convert in the background, geometry renders blocking."""
         self.cancel_conversions("folder switch")
         files, kinds, specs, converts, geo_misses = self._rows_of(found)    # the model is untouched if it raises
-        self.beginResetModel()
-        try:
-            self._files, self._kinds, self._row_specs = files, kinds, specs
-            self._file_key_cache = {}
-            self._pending_writes = {key: full for key, full, _size, _png in converts}
-            self._progress_keys = set(self._pending_writes)
-            self._colour_cache = {}
-            if converts:
-                self._configure_engine_convert()  # options pushed once per batch
-            for key, full, size, png in converts:    # pending before a view reads a tile
-                thumbnails.engine.discard(key)
-                thumbnails.engine.request_convert(key, full, size, png, self)
-            moved = self.order_rows()    # in the grid's order before any view sees them; sets _key_rows
-            if moved:
-                geo_misses = [(moved[row], full) for row, full in geo_misses]
-        finally:
-            self.endResetModel()
+        self._file_key_cache = {}
+        self._pending_writes = {key: full for key, full, _size, _png in converts}
+        self._progress_keys = set(self._pending_writes)
+        self._colour_cache = {}
+        if converts:
+            self._configure_engine_convert()  # options pushed once per batch
+        for key, full, size, png in converts:    # pending before a view reads a tile
+            thumbnails.engine.discard(key)
+            thumbnails.engine.request_convert(key, full, size, png, self)
+        self.relist("_files", {"_files": files, "_kinds": kinds, "_row_specs": specs})    # sets _key_rows
+        listed = {file: row for row, file in enumerate(self._files)}
+        geo_misses = [(listed[files[row]], full) for row, full in geo_misses]
 
         self._progress_done = 0
         self._progress_total = len(self._progress_keys)  # distinct keys, not rows: duplicates share one conversion
@@ -687,15 +682,6 @@ class FileFiles(grid_engine.GridEngine,
     def tile_key(self, row: int) -> str:
         """A file row is keyed by its path, the key its icon is stored under."""
         return self.file_key(row)
-
-    def files_of(self, rows) -> list:
-        """The (folder, name) of each of `rows`, in their order: what `rows_of` finds again."""
-        return [self._files[row] for row in rows if 0 <= row < len(self._files)]
-
-    def rows_of(self, files) -> list:
-        """The rows listing `files`, (folder, name) each, in their order; a file not listed is left out."""
-        listed = {file: row for row, file in enumerate(self._files)}
-        return [listed[file] for file in files if file in listed]
 
     def info_header(self, row: int) -> tuple:
         """(name, type) heading a row in the info pane: its Name row without the stat, and its format."""

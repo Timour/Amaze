@@ -107,8 +107,8 @@ class ModelContractTest(_Models):
         from amaze.core import captures    # a Latin-1 name, as os.listdir gives it on Linux
         odd = "caf\udce9.png"
         del resets[:]
-        files._show([(self.prefs.dir, odd, a_file), found[1]])
-        self.assertEqual((["open", "closed"], 2), (resets, files.rowCount()),
+        files._show([(self.prefs.dir, odd, a_file), found[1]])    # b.txt stays: its row is kept, so no reset
+        self.assertEqual(([], 2), (resets, files.rowCount()),
                          "a folder with a name that is not UTF-8 did not list")
         full = next(files._full_path(row) for row, (_folder, name) in enumerate(files._files)
                     if name == odd)

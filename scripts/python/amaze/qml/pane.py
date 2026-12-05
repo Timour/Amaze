@@ -19,6 +19,7 @@ from hutil.qt.common import qmlviews    # Houdini's own QML panels' base ▸r/ho
 PANE_QML = amaze.package_file("ui", "pane", "Pane.qml")
 IMAGE_PICTURE = "amazeimage"    #: image://amazeimage/<n>: the image view's picture, n counting each one
 SIZE_SAVE_MS = 500    # the slider's pause before its tile size is saved
+SIDEBAR_ROW_CHANGES = ("modelReset", "layoutChanged", "rowsRemoved")    # each can move the highlight off
 TILE_BUTTONS = (    # the tile's buttons on its picture, by `tile_badges` ID; art in ui/tile/, "" for none
     {"name": "favourite", "role": "FavoriteRole", "equals": "", "handler": "menu_favourite",
      "art": "tile/favourite", "hover": "tile/favourite_hover", "press": "tile/favourite_on",
@@ -236,8 +237,8 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self._empty_handler = ""
         self._sidebar_selection = QtCore.QItemSelectionModel(None, self)    # Qt's tree points it at each list
         self._sidebar_selection.currentChanged.connect(self._sidebar_row_moved)
-        self._sidebar_rows = pane_mod.KeptSelection(self._reselect_sidebar_row)    # the grid's row, by key
-        self._sidebar_selection.modelChanged.connect(self._sidebar_rows.follow)    # after the selection's slots
+        self._rows_reselected = None    # the sidebar rows whose resets, sorts and removals reselect the grid's row
+        self._sidebar_selection.modelChanged.connect(self._follow_sidebar_rows)    # after the selection's slots
         self.sidebarSelection = self._sidebar_selection
         self._prefs_window = None
         self._size_save = QtCore.QTimer(self)
@@ -551,7 +552,13 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         if 0 <= index < len(self._tab_keys) and self._tab_keys[index] != self.pane.current_tab():
             self.pane.choose_tab(self._tab_keys[index])
 
-    def _reselect_sidebar_row(self, _held) -> None:
+    def _follow_sidebar_rows(self, rows) -> None:
+        """Follow the sidebar's rows now shown, in place of the rows followed before."""
+        pane_connections.move([(name, self._reselect_sidebar_row) for name in SIDEBAR_ROW_CHANGES],
+                              self._rows_reselected, rows)
+        self._rows_reselected = rows
+
+    def _reselect_sidebar_row(self, *_change) -> None:
         """The rows were reset, sorted or cut, maybe by another pane: the grid's row is highlighted."""
         self.pane.sidebar.reselect()
 
