@@ -1247,16 +1247,16 @@ def drawn_strip_buttons(frame_key: str = "QML S04") -> dict:
 
 
 def drawn_histogram() -> dict:
-    """QML V01B's histogram in the picture's place: its bands top to bottom, its label, its colours."""
-    width = DIALOG_LAYOUT["QML V01B"]["frame"][0]
+    """QML V01B's histogram in the picture's place, its figures to be scaled to the view: bands, label."""
+    width, height = DIALOG_LAYOUT["QML V01B"]["frame"]
     traces, markers = drawn_by_owner("QML V01B", "trace"), drawn_by_owner("QML V01B", "marker")
     bands = [{"name": name, "top": band[2], "height": band[4], "colour": HISTOGRAM_TRACES[name],
               "left": traces[name][1], "right": width - traces[name][1] - traces[name][3],
               "marker": markers[name][2] - band[2]}
              for name, band in drawn_by_owner("QML V01B", "band").items()]
     label = drawn_node("QML V01B", "label", "file")
-    return {"bands": bands, "label": dict(zip(("x", "y", "width", "height"), label[1:5])),
-            "ground": HISTOGRAM_GROUND, "markerColour": HISTOGRAM_MARKER, "lineWidth": HISTOGRAM_LINE_WIDTH,
+    return {"width": width, "height": height, "bands": bands,
+            "label": dict(zip(("x", "y", "width", "height"), label[1:5])), "ground": HISTOGRAM_GROUND, "markerColour": HISTOGRAM_MARKER, "lineWidth": HISTOGRAM_LINE_WIDTH,
             "labelColour": HISTOGRAM_LABEL, "labelSize": HISTOGRAM_LABEL_SIZE, "hoverBorder": HISTOGRAM_HOVER_BORDER}
 
 

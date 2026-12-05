@@ -15,7 +15,7 @@ from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 import amaze  # noqa: E402
-from amaze import messages  # noqa: E402
+from amaze import amazetheme, messages  # noqa: E402
 from amaze.core import category, file_library, file_moves, folders, grid_columns, grid_engine  # noqa: E402
 from amaze.core import image_preview, locations, notes, texture_library, tile_icons, users  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
@@ -660,6 +660,10 @@ class TheImageViewTest(_Folders):
         url, counts = state.imagePicture, click(opener)
         seen.append((opener.isVisible(), closer.isVisible(), bands.isVisible(), state.imagePicture == url))
         heights, caption = state.imageHistogram, label.property("text")
+        tall = amazetheme.DIALOG_LAYOUT["QML V01B"]["frame"][1]    # the drawn view's height, which the layout scales by
+        fitted = ([(round(item.y(), 1), round(item.height(), 1)) for item in bands.childItems() if item.property("row")],
+                  [(round(node[2] * bands.height() / tall, 1), round(node[4] * bands.height() / tall, 1))
+                   for node in amazetheme.drawn_by_owner("QML V01B", "band").values()], bands.height() != tall)
         seen.append((click(closer), opener.isVisible(), bands.isVisible(), view.property("zoom") == zoom))
         click(opener)
         state.run_key("right", False)    # b.exr, counted in the read that shows it
@@ -678,6 +682,8 @@ class TheImageViewTest(_Folders):
             "scaled to its own tallest step; the file's name and size)")
         self.assertEqual((-0.5, 2.0, 798), (exr["low"], exr["high"], max(exr["red"])),
                          "(an EXR's range reaches its lowest and highest values; 798 pixels of 0.5)")
+        self.assertEqual((fitted[1], fitted[1], True), fitted,
+                         "(each band's place and height, the drawn ones scaled to a view of another height)")
 
     def test_fi44_with_double_click_maximizes_images_on_a_double_click_shows_an_image_file(self):
         from PySide6 import QtQuick, QtTest

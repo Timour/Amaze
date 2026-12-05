@@ -145,6 +145,9 @@ Item {
     Rectangle {    // QML V01B: the histogram in the picture's place, each row of counts one band of one line
         id: bands
 
+        readonly property real across: width / root.drawn.width    // the drawn layout scaled to fit the view
+        readonly property real down: height / root.drawn.height
+
         objectName: "histogramView"
         anchors.fill: parent
         visible: root.histogramShown
@@ -155,14 +158,15 @@ Item {
                 id: band
 
                 required property var modelData
+                readonly property string row: modelData.name
                 readonly property var steps: root.histogram[modelData.name] ?? []    // none for a grey picture
 
-                x: modelData.left
-                y: modelData.top
-                width: bands.width - modelData.left - modelData.right
-                height: modelData.height
+                x: modelData.left * bands.across
+                y: modelData.top * bands.down
+                width: (root.drawn.width - modelData.left - modelData.right) * bands.across
+                height: modelData.height * bands.down
                 Rectangle {
-                    y: band.modelData.marker - height / 2    // centred on the line, as Figma strokes one
+                    y: band.modelData.marker * bands.down - height / 2    // centred on the line, as Figma strokes one
                     width: band.width
                     height: root.drawn.lineWidth
                     color: root.drawn.markerColour
@@ -182,13 +186,14 @@ Item {
                 }
             }
         }
-        Label {    // the file's name and size, turned to read up the left edge, centred on its drawn box
+        Label {    // the file's name and size, turned to read up the left edge from its drawn box's foot
             readonly property var box: root.drawn.label
+            readonly property real foot: (box.y + box.height) * bands.down
 
             objectName: "histogramLabel"
-            x: box.x + (box.width - width) / 2
-            y: box.y + (box.height - height) / 2
-            width: Math.min(implicitWidth, bands.height)
+            x: (box.x + box.width / 2) * bands.across - width / 2
+            y: foot - width / 2 - height / 2    // turned about its middle, its end stands at the foot
+            width: Math.min(implicitWidth, foot)
             rotation: -90
             text: root.caption
             elide: Text.ElideMiddle
