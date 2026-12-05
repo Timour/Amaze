@@ -89,7 +89,8 @@ class ModelContractTest(_Models):
         files = file_library.FileFiles(self.prefs)
         files.modelAboutToBeReset.connect(lambda: resets.append("open"))
         files.modelReset.connect(lambda: resets.append("closed"))
-        found = [(self.prefs.dir, name, os.stat(self.prefs.dir)) for name in ("a.png", "b.txt")]
+        a_file = os.stat(__file__)    # a folder's stat would list these names as folders
+        found = [(self.prefs.dir, name, a_file) for name in ("a.png", "b.txt")]
         unnamed = UnicodeEncodeError("utf-8", "caf\udce9.png", 3, 4, "surrogates not allowed")
         for what, fault, told in (
                 ("a File list whose sort fails", mock.patch.object(
@@ -106,7 +107,7 @@ class ModelContractTest(_Models):
         from amaze.core import captures    # a Latin-1 name, as os.listdir gives it on Linux
         odd = "caf\udce9.png"
         del resets[:]
-        files._show([(self.prefs.dir, odd, os.stat(self.prefs.dir)), found[1]])
+        files._show([(self.prefs.dir, odd, a_file), found[1]])
         self.assertEqual((["open", "closed"], 2), (resets, files.rowCount()),
                          "a folder with a name that is not UTF-8 did not list")
         full = next(files._full_path(row) for row, (_folder, name) in enumerate(files._files)

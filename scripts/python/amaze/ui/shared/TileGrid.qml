@@ -12,6 +12,7 @@ ScrollArea {
     property var drawn: ({})    // `drawn_tile`
     property var badges: []    // `badge_rows`
     property var marks: []    // `mark_rows`
+    property int dropRow: -1    // the tile a dragged tile would drop on, lit as the selected tiles are
     readonly property bool hotkeysFirst: true    // Amaze's hotkeys before this ScrollView's own arrow scrolling
     signal tileClicked(int row, int modifiers)    // the user's click; row -1 is the grid's empty space
     signal tileDoubleClicked(int row)
@@ -124,7 +125,7 @@ ScrollArea {
             marks: root.marks
             nameHeight: view.nameHeight
             subtitleHeight: view.subtitleHeight
-            selected: view.selectionChanges >= 0 && root.selectionModel !== null
+            selected: index === root.dropRow || view.selectionChanges >= 0 && root.selectionModel !== null
                       && root.selectionModel.isSelected(view.model.index(index, 0))
             onClicked: modifiers => view.clickedOn(index, modifiers)
             onDoubleClicked: root.tileDoubleClicked(index)

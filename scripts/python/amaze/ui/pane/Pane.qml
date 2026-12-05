@@ -35,6 +35,24 @@ PaneRoot {
     function showSidebarDrop(index) {    // the row a dragged tile would drop on; an invalid index for none
         sidebar.dropRow = index.valid ? sidebar.rowAtIndex(index) : -1
     }
+    function onTiles(x, y) {    // the grid or list shown, when (x, y) in the pane's widget is on it; else null
+        const shown = grid.active ? grid : list
+        const view = shown.item
+        if (!view || !shown.visible)
+            return null
+        const at = root.mapToItem(view, x, y)
+        return at.x >= 0 && at.y >= 0 && at.x <= view.width && at.y <= view.height ? view : null
+    }
+    function tileRowAt(x, y) {    // the tile or list row at (x, y) in the pane's widget, -1 off them
+        const view = root.onTiles(x, y)
+        const at = view ? root.mapToItem(view, x, y) : null
+        return view ? view.rowAt(at.x, at.y) : -1
+    }
+    function showTileDrop(row) {    // the tile or list row a dragged tile would drop on; -1 for none
+        const view = (grid.active ? grid : list).item
+        if (view)
+            view.dropRow = row
+    }
     function menuAt(x, y) {    // Qt's context menu request at (x, y), from the pane's widget: the row under it
         const side = root.onSidebar(x, y)
         if (side) {
@@ -43,15 +61,11 @@ PaneRoot {
             root.openMenu(() => SharedState.sidebarMenu(index), null, root.mapToGlobal(x, y))
             return
         }
-        const shown = grid.active ? grid : list
-        const view = shown.item
-        if (!view || !shown.visible)
-            return
-        const at = root.mapToItem(view, x, y)
-        if (at.x < 0 || at.y < 0 || at.x > view.width || at.y > view.height)
+        const view = root.onTiles(x, y)
+        if (!view)
             return    // outside the grid's area
         view.forceActiveFocus(Qt.MouseFocusReason)
-        const row = view.rowAt(at.x, at.y)
+        const row = root.tileRowAt(x, y)
         root.openMenu(() => SharedState.tileMenu(row), null, root.mapToGlobal(x, y))
     }
     Connections {    // a menu the engine opens itself, at a screen point; one that cannot open is closed at once

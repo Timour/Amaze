@@ -70,22 +70,34 @@ def name_text(path: str) -> str:
     return name[:len(name) - len(ending)] if ending else name
 
 
-def file_rows(path: str) -> tuple:
-    """(before, after) for a file, from one `os.stat`: Name, Created, Modified, Size, Format; Folder."""
-    ending = _ending(path)
-    before = [("Name", name_text(path))]
+def _stat_rows(path: str, size: bool) -> list:
+    """Created, Modified, and Size if asked, from one `os.stat`; none for a path it cannot read."""
     try:
         info = os.stat(path)
     except OSError:
-        info = None
-    if info is not None:
-        created = getattr(info, "st_birthtime", None)    # macOS and Windows keep one; Linux does not
-        if created:
-            before.append(("Created", date_text(created)))
-        before.append(("Modified", date_text(info.st_mtime)))
-        before.append(("Size", wording.byte_size(info.st_size)))
+        return []
+    rows = []
+    created = getattr(info, "st_birthtime", None)    # macOS and Windows keep one; Linux does not
+    if created:
+        rows.append(("Created", date_text(created)))
+    rows.append(("Modified", date_text(info.st_mtime)))
+    if size:
+        rows.append(("Size", wording.byte_size(info.st_size)))
+    return rows
+
+
+def file_rows(path: str) -> tuple:
+    """(before, after) for a file, from one `os.stat`: Name, Created, Modified, Size, Format; Folder."""
+    ending = _ending(path)
+    before = [("Name", name_text(path))] + _stat_rows(path, size=True)
     if ending:
         before.append(("Format", format_text(path)))
+    return tuple(before), (("Folder", os.path.dirname(path)),)
+
+
+def folder_rows(path: str) -> tuple:
+    """(before, after) for a folder: Name, Created, Modified; Folder. No Size: that is all it holds."""
+    before = [("Name", os.path.basename(path))] + _stat_rows(path, size=False)
     return tuple(before), (("Folder", os.path.dirname(path)),)
 
 

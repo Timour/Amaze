@@ -18,6 +18,7 @@ Item {
     property var ink: colour => colour    // a cell's own text colour as it is drawn
     property bool headings: true    // the heading row over the columns
     property bool ownKeys: false    // the arrow and page keys taken here, where no pane hands on hotkeys
+    property int dropRow: -1    // the row a dragged row would drop on, lit as the selected rows are
     readonly property bool hotkeysFirst: true    // Amaze's hotkeys before its ScrollView's own arrow scrolling
     signal rowClicked(int row, int modifiers)    // the user's click; row -1 is the space below the rows
     signal rowDoubleClicked(int row)
@@ -165,7 +166,7 @@ Item {
                 readonly property var inset: column < root.columns.length ? root.columns[column].inset : undefined
                 readonly property bool whole: column < root.columns.length && !!root.columns[column].whole
 
-                highlighted: selected
+                highlighted: selected || row === root.dropRow
                 alternate: view.alternatingRows && row % 2 === 1
                 clip: true
 

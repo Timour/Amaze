@@ -413,6 +413,13 @@ Browses folders on disk.
 
 <img src="docs/images/file_grid.png" width="820">
 
+- **Folders** in the folder you are looking at come first, each a tile with
+  the folder icon. **Double-click** opens the folder in the grid and selects
+  it in the sidebar. Right-clicking a folder tile opens the sidebar's menu
+  for that folder: **Copy Folder**, **Paste Folder**, **Copy Path** and
+  **Show Location**. Files dragged onto a folder tile move into that folder.
+  A folder can be a favorite and have comments, like a file, and it stays in
+  the grid whichever kind the Filter shows.
 - **Images** (PNG, JPG, EXR, HDR, TGA, TIFF, PSD and more) get cached
   thumbnails, made in the background by OpenImageIO. **Conversion
   Threads** in Preferences ▸ Render sets how many are made at once.
@@ -495,8 +502,8 @@ location under All: its folders open as a location's do. Locate, Rename,
 Remove and Label are greyed out on it, it cannot be dragged, and All
 does not include it.
 
-Dragging files from the grid onto a folder in the sidebar moves them into
-that folder on disk, all the selected files together. A file whose name is
+Dragging files from the grid onto a folder in the sidebar, or onto a folder
+tile, moves them into that folder on disk, all the selected files together. A file whose name is
 already taken in that folder stays where it is, and the status line names
 it; the scene open in Houdini also stays. On another drive each file is copied first,
 with the progress on the status line, and the original is removed once

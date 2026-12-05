@@ -474,7 +474,8 @@ class InThePaneTest(unittest.TestCase):
         files = self.pane.file_files_model
         files.set_folder(self.pane.prefs.file_folders[0])
         test_support.listed(files)
-        rows = [files.index(row, 0) for row in range(min(2, files.rowCount()))]
+        rows = [index for index in (files.index(row, 0) for row in range(files.rowCount()))
+                if not os.path.isdir(index.data(files.PathRole))][:2]    # a folder is never packed
         entries = self.packed(self.pane.sections["file"].export_package_to, rows)
         wanted = []
         for index in rows:

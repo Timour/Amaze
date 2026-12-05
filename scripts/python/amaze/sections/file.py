@@ -252,6 +252,8 @@ class FolderSection(base.Section):
 
     def image_path(self, index) -> str:
         """The row's file when the image view shows a picture of it, by its ending alone; else ""."""
+        if self.tile_folder(index):    # a folder named `x.png` is still a folder
+            return ""
         return image_preview.path_in(file_info.request_for_file(self._path_of(index)))
 
     offers_refresh = True    # another program can save into the folder shown
@@ -268,15 +270,43 @@ class FolderSection(base.Section):
     _last_move = ()    # (source, destination) per file of the last move, until it is undone
 
     def accepts_file_drop(self, index) -> bool:
-        """Any row: each shows a folder."""
+        """Every sidebar row and every folder tile: each shows a folder."""
         return bool(self.drop_folder(index))
 
     def drop_folder(self, index) -> str:
-        """The folder a row shows; "" with no row, as below the last one."""
-        folders = self._p(self.sidebar_attr)
-        if folders is None or index is None or not index.isValid():
+        """The folder a sidebar row or a folder tile shows; "" for a file, and with no row."""
+        if index is None or not index.isValid():
             return ""
-        return str(index.data(folders.BrowseRole) or "")
+        if self._is_tile(index):
+            return self.tile_folder(index)
+        folders = self._p(self.sidebar_attr)
+        return str(index.data(folders.BrowseRole) or "") if folders is not None else ""
+
+    def _is_tile(self, index) -> bool:
+        """A row of the grid's, not of the sidebar's: the two models' role numbers differ."""
+        return index.model() in (self._p(self.files_attr), self._p(self.proxy_attr))
+
+    def tile_folder(self, index) -> str:
+        """The folder a grid row is; "" for a file."""
+        files = self._p(self.files_attr)
+        if files is None or index is None or index.data(files.KindRole) != locations.KIND_FOLDER:
+            return ""
+        return self._path_of(index)
+
+    def double_click(self, index) -> None:
+        """A folder tile goes into its folder, as a click on its sidebar row; a file does its kind's."""
+        folder = self.tile_folder(index)
+        if not folder:
+            super().double_click(index)
+            return
+        self._browse(folder)
+        self.pane.sidebar.reveal(folder)    # its row selected once read, the tree opened down to it
+
+    def tile_menu(self, indexes, current) -> tuple:
+        """A folder tile's menu is its sidebar row's, on that folder; the grid's menu takes the files."""
+        if self.tile_folder(current):
+            return self.SIDEBAR_MENU, [current], current
+        return self.GRID_MENU, [index for index in indexes if not self.tile_folder(index)], current
 
     def move_files_to(self, folder: str) -> bool:
         """Move the grid's selected files into `folder`, on a worker; True when a move started."""
@@ -284,8 +314,9 @@ class FolderSection(base.Section):
             debug.refuse(messages.MOVE_BUSY)
             return False
         selection = self._p(self.selection_attr)
-        paths = [self._path_of(index) for index in
-                 (grid_columns.selected_rows(selection) if selection is not None else ())]
+        paths = [self._path_of(index) for index in    # a selected folder stays where it is
+                 (grid_columns.selected_rows(selection) if selection is not None else ())
+                 if not self.tile_folder(index)]
         pairs, kept = file_moves.targets(paths, folder, scene_captures.current_scene_path())
         notices = [messages.MOVE_OPEN_SCENE % os.path.basename(path) for path in kept]
         if not pairs:
@@ -436,9 +467,9 @@ class FolderSection(base.Section):
         return str(shown or os.path.basename(folder.rstrip("/\\")) or folder)
 
     def location_key(self, index) -> str:
-        """The registered location on this row, by its path; "" on the scene row and a subfolder."""
+        """The registered location on this row, by its path; "" on the scene row, a subfolder, a tile."""
         folders = self._p(self.sidebar_attr)
-        if folders is None or index is None or not index.isValid():
+        if folders is None or index is None or not index.isValid() or self._is_tile(index):
             return ""
         return str(index.data(folders.PathRole) or "")
 
@@ -546,7 +577,7 @@ class FileSection(FolderSection):
         items = []
         from amaze.core import packages
         for index in indexes:
-            if index is None or not index.isValid():
+            if index is None or not index.isValid() or self.tile_folder(index):    # files alone
                 continue
             source = index.data(file_library.FileFiles.PathRole)
             if not source:

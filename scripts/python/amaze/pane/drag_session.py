@@ -9,10 +9,12 @@ from amaze.render import cop_nodes
 from amaze.sections import base as section_base
 
 
-def drags(pane, section_key: str) -> bool:
-    """Whether a press on a row of `section_key` may start a drag: its section declares a drop."""
+def drags(pane, section_key: str, row=None) -> bool:
+    """Whether a press on `row` of `section_key` may start a drag: its section declares a drop for it."""
     cls = sections.SECTION_INDEX.get(section_key)    # online is no section: its rows have no node or file
-    return cls is not None and bool(cls.DROP or cls.DROP_BY_KIND) and not pane.is_online()
+    if cls is None or not (cls.DROP or cls.DROP_BY_KIND) or pane.is_online():
+        return False
+    return row is None or section_base.drop_rule(pane.sections.get(section_key), pane, row) is not None
 
 
 class DragSession:
@@ -25,11 +27,11 @@ class DragSession:
         self.pane = None
         self.section = ""
         self._row = QtCore.QPersistentModelIndex()    # the pressed row; persistent, so a removed row is a miss
-        self._sidebar = None    # the host's sidebar rows under the cursor, or None: no sidebar drop there
+        self._drop_rows = None    # the host's rows a tile drops on, or None: none under the cursor
 
-    def begin(self, pane, section_key: str, row, name: str, sidebar=None) -> None:
+    def begin(self, pane, section_key: str, row, name: str, drop_rows=None) -> None:
         """Start dragging `row`, the pressed row at column 0: its name follows the cursor."""
-        self.pane, self.section, self._sidebar = pane, section_key or "", sidebar
+        self.pane, self.section, self._drop_rows = pane, section_key or "", drop_rows
         self._row = QtCore.QPersistentModelIndex(row)
         self.running = True
         dragengine.begin(self.section)
@@ -72,14 +74,14 @@ class DragSession:
         if self._switch_to_native_drag(pane_tab, pane_kind):
             return
         self.marks.move_tag()
-        if self._sidebar is not None:
-            self._sidebar.hover()
+        if self._drop_rows is not None:
+            self._drop_rows.hover()
         self._update_viewer_hover(pane_tab, pane_kind)    # the glow or the prim highlight; the end clears it
         self._update_drop_outline(pane_tab, pane_kind)    # the outline; the end clears it
 
     def _drop(self, row):
-        """Onto a sidebar category or folder, else into Houdini by the row's own drop rule."""
-        category, folder = self._sidebar.target() if self._sidebar is not None else (None, None)
+        """Onto a sidebar category or folder or a folder tile, else into Houdini by the row's own rule."""
+        category, folder = self._drop_rows.target() if self._drop_rows is not None else (None, None)
         if category is not None:
             self.pane.sidebar.assign_category(category)
             return True
@@ -97,8 +99,8 @@ class DragSession:
         except (RuntimeError, TypeError):
             pass    # not connected
         dragengine.end()
-        if self._sidebar is not None:
-            self._sidebar.clear()
+        if self._drop_rows is not None:
+            self._drop_rows.clear()
         self.marks.hide_tag()
         if miss:
             self.marks.show_miss()

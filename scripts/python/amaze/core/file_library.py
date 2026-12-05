@@ -72,6 +72,8 @@ FACE_ART = {    # an ending's own generic file icon; any other file takes the pl
     **dict.fromkeys((".psb", ".sgi", ".rgb", ".cin", ".kdk", ".rla", ".rlb", ".tif3", ".tif16",
                      ".pic.gz", ".vst", ".dds", ".pgm"), "face_image"),
 }
+FOLDER_FACE = "face_folder"    # a folder tile's one picture
+FOLDER_TYPE = "Folder"    # a folder tile's second line, and its Type in the list
 
 
 def _cached_picture(cache_dir: str, path: str) -> str:
@@ -213,7 +215,7 @@ class FileFolders(folders.FolderTreeModel):
 
 
 def list_folder(folder: str, stopped=lambda: False):
-    """([(folder, name, stat)] of `folder`'s visible files by name, why unread or ""); None if stopped."""
+    """([(folder, name, stat)] of its visible files and folders, why unread or ""); None if stopped."""
     if not os.path.isdir(folder):
         return [], "not there"
     try:
@@ -231,7 +233,7 @@ def list_folder(folder: str, stopped=lambda: False):
             st = entry.stat()    # from the listing on Windows, where os.stat opens the file; follows a link as os.stat does
         except (OSError, ValueError):
             continue
-        if stat.S_ISREG(st.st_mode):    # `os.path.isfile`, keeping the stat it made
+        if stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode):    # a file, or a folder the sidebar shows too
             found.append((folder, entry.name, st))
     return found, ""
 
@@ -409,7 +411,8 @@ class FileFiles(grid_engine.GridEngine,
         for dirpath, name, st in found:
             full = hostos.canonical_path_key(os.path.join(dirpath, name))
             known[full] = st
-            entries.append((dirpath, name, kind_for(name), full))
+            kind = locations.KIND_FOLDER if stat.S_ISDIR(st.st_mode) else kind_for(name)
+            entries.append((dirpath, name, kind, full))
         stat_of = _stat_once(known)
 
         image_dirs: dict = {}  # ONE reconcile pass per manifest for every directory at once
@@ -452,6 +455,8 @@ class FileFiles(grid_engine.GridEngine,
                     geo_misses.append((row, full))
             elif kind == locations.KIND_HIP:
                 specs.append((None, "none", full))    # no render: its picture is a capture
+            elif kind == locations.KIND_FOLDER:
+                specs.append((None, "face", full))
             else:
                 specs.append((None, "os-icon", os.path.join(dirpath, name)))
         return files, kinds, specs, converts, geo_misses
@@ -649,25 +654,37 @@ class FileFiles(grid_engine.GridEngine,
 
     def info_header(self, row: int) -> tuple:
         """(name, type) heading a row in the info pane: its Name row without the stat, and its format."""
-        return (file_info.name_text(self._full_path(row) or ""),
-                str(self.row_data(row, self.FormatRole) or ""))
+        path = self._full_path(row) or ""
+        name = os.path.basename(path) if self._is_folder(row) else file_info.name_text(path)
+        return name, str(self.row_data(row, self.FormatRole) or "")
 
     def info_rows(self, row: int) -> tuple:
-        """(before, after, request) the info pane shows for one file, from one `os.stat`."""
+        """(before, after, request) the info pane shows for one file or folder, from one `os.stat`."""
         path = self._full_path(row) or ""
+        if self._is_folder(row):
+            return (*file_info.folder_rows(path), None)
         before, after = file_info.file_rows(path)
         return before, after, file_info.request_for_file(path)
 
     def info_paths(self, row: int) -> list:
-        """The one file a row is, for the read that adds up a selection's sizes."""
+        """The one file a row is, for the read that adds up a selection's sizes; none for a folder."""
         path = self._full_path(row)
-        return [path] if path else []
+        return [path] if path and not self._is_folder(row) else []
+
+    def _is_folder(self, row: int) -> bool:
+        return self._kind(row) == locations.KIND_FOLDER
+
+    def sort_groups(self) -> list:
+        """Folders before files, whatever the order picked."""
+        return [kind != locations.KIND_FOLDER for kind in self._kinds]
 
     def _kind(self, row: int) -> str:
         return self._kinds[row] if 0 <= row < len(self._kinds) else ""
 
     def tile_face_art(self, row: int) -> str:
-        """The generic file icon: a scene's Houdini icon, an ending's own drawing, else the plain file."""
+        """The generic icon: a folder's, a scene's Houdini icon, an ending's own drawing, else the file."""
+        if self._is_folder(row):
+            return FOLDER_FACE
         if self._kind(row) == locations.KIND_HIP:
             return "icon_hip"
         return FACE_ART.get(hostos.matched_extension(self._files[row][1], FACE_ART), "face_file")
@@ -686,6 +703,8 @@ class FileFiles(grid_engine.GridEngine,
 
     def tile_picture(self, row: int, face: str = "") -> grid_engine.Picture:
         """Its custom or generic file icon; else its capture over its image, render or system icon."""
+        if self._is_folder(row):    # a folder takes no custom icon and no capture
+            return grid_engine.Picture(art=FOLDER_FACE)
         spec = self.tile_icon(row)
         face = face or tile_icons.face_of(spec, self.default_face(row), self.can_preview(row))
         if face == "custom":
@@ -721,6 +740,8 @@ class FileFiles(grid_engine.GridEngine,
         if role == QtCore.Qt.ItemDataRole.DisplayRole:
             return name
         if role in (self.FormatRole, self.TileSubtitleRole):
+            if kind == locations.KIND_FOLDER:
+                return FOLDER_TYPE
             if kind == locations.KIND_GEO:
                 return geo_library.matched_extension(
                     name).lstrip(".").upper()

@@ -673,12 +673,13 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         """A press on tile or row `row` moved past the drag distance: the drag out of the pane begins."""
         key = self.pane.current_section
         index = self.gridModel.index(row, 0) if self.gridModel is not None and row >= 0 else QtCore.QModelIndex()
-        if self.drag is None or self.drag.running or not index.isValid() or not drag_session.drags(self.pane, key):
+        if (self.drag is None or self.drag.running or not index.isValid()
+                or not drag_session.drags(self.pane, key, index)):
             return
         if self.gridSelection is not None and not self.gridSelection.isSelected(index):
             self._choose(row, modifiers)    # as Qt's views select an unselected row at its press
         self.drag.begin(self.pane, key, index, index.data(QtCore.Qt.ItemDataRole.DisplayRole) or "",
-                        sidebar=SidebarDrop(self.drag.source))
+                        drop_rows=DropRows(self.drag.source))
 
     @QtCore.Slot(QtCore.QModelIndex)
     def dragSidebarRow(self, index: QtCore.QModelIndex) -> None:
@@ -690,14 +691,14 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     def tileMenu(self, row: int) -> list:
         """The rows of the right-click menu on tile or row `row`; as in Qt's views, it selects it first."""
         context = self.pane.active_section()
-        entries = getattr(context, "GRID_MENU", ()) if context is not None else ()
-        if not entries or self.gridModel is None or self.gridSelection is None:
+        if context is None or not context.GRID_MENU or self.gridModel is None or self.gridSelection is None:
             return []
         index = self.gridModel.index(row, 0) if row >= 0 else QtCore.QModelIndex()
         if not index.isValid() or not self.gridSelection.isSelected(index):
             self._choose(row, 0)
         indexes = context.grid_selection()
         current = index if index.isValid() and index in indexes else (indexes[0] if indexes else None)
+        entries, indexes, current = context.tile_menu(indexes, current)
         self._menu = menus.Menu(context, entries, indexes, current, host=self)
         return self._menu.rows
 
@@ -1215,38 +1216,58 @@ class PaneView(qmlviews.BaseQmlWidget):
         super().hideEvent(event)
 
 
-class SidebarDrop:
-    """The QML sidebar's row under the cursor, as a drag asks for it; the row a drop takes is lit."""
+class DropRows:
+    """The row under the cursor a dragged tile drops on, a sidebar row or a folder tile; it is lit."""
 
     def __init__(self, view) -> None:
         self.view = view
         self._lit = QtCore.QPersistentModelIndex()
+        self._lit_tile = -1
 
-    def _under(self):
-        """The sidebar row under the cursor, an invalid index off the sidebar."""
+    def _under(self) -> tuple:
+        """(sidebar row, tile row) under the cursor: an invalid index off the sidebar, -1 off the tiles."""
         at = self.view.mapFromGlobal(QtGui.QCursor.pos())
+        side = self._ask("sidebarIndexAt", at.x(), at.y())
+        return side, (-1 if side.isValid() else int(self._ask("tileRowAt", at.x(), at.y())))
+
+    def _ask(self, function: str, x: int, y: int):
         return QtCore.QMetaObject.invokeMethod(
-            self.view.rootObject(), "sidebarIndexAt", QtCore.Qt.ConnectionType.DirectConnection,
-            QtCore.Q_RETURN_ARG("QVariant"), QtCore.Q_ARG("QVariant", at.x()), QtCore.Q_ARG("QVariant", at.y()))
+            self.view.rootObject(), function, QtCore.Qt.ConnectionType.DirectConnection,
+            QtCore.Q_RETURN_ARG("QVariant"), QtCore.Q_ARG("QVariant", x), QtCore.Q_ARG("QVariant", y))
+
+    def _tile_folder(self, row: int):
+        """The folder files dropped on grid row `row` move into; None for a file and off the tiles."""
+        state = self.view.sharedState()
+        context = state.pane.active_section()
+        if row < 0 or context is None or not context.takes_file_drops or state.gridModel is None:
+            return None
+        return context.tile_folder(state.gridModel.index(row, 0)) or None
 
     def target(self) -> tuple:
-        return self.view.sharedState().pane.sidebar.drop_target(self._under())
+        side, row = self._under()
+        if side.isValid():
+            return self.view.sharedState().pane.sidebar.drop_target(side)
+        return None, self._tile_folder(row)
 
     def hover(self) -> None:
-        under = self._under()
-        self._light(under if self.view.sharedState().pane.sidebar.drop_target(under) != (None, None)
-                    else QtCore.QModelIndex())
+        side, row = self._under()
+        takes = side.isValid() and self.view.sharedState().pane.sidebar.drop_target(side) != (None, None)
+        self._light(side if takes else QtCore.QModelIndex(), row if self._tile_folder(row) else -1)
 
     def clear(self) -> None:
-        self._light(QtCore.QModelIndex())
+        self._light(QtCore.QModelIndex(), -1)
 
-    def _light(self, index) -> None:
-        """The tree draws `index`'s row as its selected rows, none for an invalid index."""
+    def _light(self, index, row: int) -> None:
+        """The tree draws `index`'s row and the grid tile `row` as selected; none: invalid, -1."""
+        call = QtCore.QMetaObject.invokeMethod
         if QtCore.QPersistentModelIndex(index) != self._lit:
             self._lit = QtCore.QPersistentModelIndex(index)
-            QtCore.QMetaObject.invokeMethod(self.view.rootObject(), "showSidebarDrop",
-                                            QtCore.Qt.ConnectionType.DirectConnection,
-                                            QtCore.Q_ARG("QVariant", index))
+            call(self.view.rootObject(), "showSidebarDrop", QtCore.Qt.ConnectionType.DirectConnection,
+                 QtCore.Q_ARG("QVariant", index))
+        if row != self._lit_tile:
+            self._lit_tile = row
+            call(self.view.rootObject(), "showTileDrop", QtCore.Qt.ConnectionType.DirectConnection,
+                 QtCore.Q_ARG("QVariant", row))
 
 
 class SidebarReorder:

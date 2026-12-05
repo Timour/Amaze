@@ -16,7 +16,8 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 import amaze  # noqa: E402
 from amaze import messages  # noqa: E402
-from amaze.core import category, file_library, folders, locations, notes, users  # noqa: E402
+from amaze.core import category, file_library, file_moves, folders, grid_columns, grid_engine  # noqa: E402
+from amaze.core import locations, notes, texture_library, tile_icons, users  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.prefs import persistence, prefs as prefs_mod  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
@@ -27,7 +28,7 @@ try:    # without Houdini the tests that need it skip
     from amaze.actions import files as files_actions
     from amaze.core import debug, scene_captures
     from amaze.helpers import helpers
-    from amaze.pane import drop_placement, files as pane_files, loading
+    from amaze.pane import drag_session, drop_placement, files as pane_files, loading
     from amaze.render import nodes
     from amaze.sections import file as file_section
 except ImportError:
@@ -165,7 +166,8 @@ class LocationsTest(_Folders):
         self.assertEqual(({}, "two"), (locations.record(self.prefs, a),
                                        locations.record(self.prefs, a2).get("name")))
 
-    def test_fi20_a_location_lists_its_own_files_but_hidden_ones_by_their_kind(self):
+    def test_fi20_a_location_lists_its_own_files_and_folders_but_hidden_ones_by_their_kind(self):
+        os.makedirs(self.at("a", ".cache"))
         grid = file_library.FileFiles(self.prefs)
         read_on_main, shown, scandir = [], [], os.scandir
 
@@ -179,13 +181,14 @@ class LocationsTest(_Folders):
             grid.set_folder(self.b)
             grid.set_folder(self.a)    # the first is left before its files are listed
             self.assertTrue(test_support.pump_until(
-                lambda: grid.rowCount() == 4 and len(read_on_main) == 2, 5.0), "never listed")
+                lambda: grid.rowCount() == 5 and len(read_on_main) == 2, 5.0), "never listed")
         self.assertEqual([False, False], read_on_main, "a folder read on Houdini's main thread")
         self.assertNotIn(["plate.exr"], shown, "the files of a folder that was left were shown")
         listed = {grid.index(row, 0).data(): grid.index(row, 0).data(grid.KindRole)
                   for row in range(grid.rowCount())}
         self.assertEqual({"cube.bgeo": locations.KIND_GEO, "notes.txt": locations.KIND_OTHER,
-                          "shot.hip": locations.KIND_HIP, "top.png": locations.KIND_IMAGE}, listed)
+                          "shot.hip": locations.KIND_HIP, "sub": locations.KIND_FOLDER,
+                          "top.png": locations.KIND_IMAGE}, listed)
 
     def test_fi32_more_formats_houdini_reads_are_geometry_and_image_files(self):
         kinds = [file_library.kind_for("plate" + ending) for ending in GEOMETRY_ADDED + PICTURES_ADDED]
@@ -558,6 +561,129 @@ class TheImageViewTest(_Folders):
                           (state.imageViewOpen, state.imagePicture, pane.image_view.picture())),
                          "(offered on Material then File; ready for nothing, a text file, a picture; the file "
                          "shown after the press and each key; whole at first, zoomed, homed; all gone when closed)")
+
+
+class FolderTilesTest(_Folders):
+    """Folder `a` holds the folder `sub`; File tiles over it, alone or in the pane."""
+
+    @staticmethod
+    def names(model) -> list:
+        return [model.index(row, 0).data() for row in range(model.rowCount())]
+
+    def grid(self, folder: str):
+        grid = file_library.FileFiles(self.prefs)
+        grid.set_folder(folder)
+        return test_support.listed(grid)
+
+    def pane_on(self, folder: str):
+        """The Amaze pane on File, showing `folder`; its state and the section."""
+        panel = test_support.fixture_qml_pane(self)
+        self.assertTrue(panel.pane.file_folders_model.add_folder(self.key(folder)))
+        panel.pane.choose_tab("file")
+        panel.pane.sections["file"].select_sidebar_key(self.key(folder))
+        test_support.listed(panel.pane.file_files_model)
+        return panel, panel.state, panel.pane.sections["file"]
+
+    def tile(self, state, name: str):
+        """The grid's index of the tile named `name`."""
+        return state.gridModel.index(self.names(state.gridModel).index(name), 0)
+
+    def test_fi40_a_folder_is_a_tile_first_in_either_order_and_kept_by_the_filters_kinds(self):
+        for relative in ("c/zz/", "c/aa/", "c/b.png", "c/y.txt"):
+            test_support.put(self.root, relative, "x") if "." in relative else os.makedirs(self.at(relative))
+        grid = self.grid(self.c)
+        up = self.names(grid)
+        grid.sort(grid_engine.NAME, grid_engine.DESCENDING)
+        down = self.names(grid)
+        row = down.index("aa")
+        tile = (grid.picture_for_view(row)["art"], grid.index(row, 0).data(grid.TileSubtitleRole),
+                grid.cell_data(row, grid_columns.KEYS.index("type"), QtCore.Qt.ItemDataRole.DisplayRole))
+        proxy = texture_library.TextureFilterProxyModel()
+        proxy.setSourceModel(grid)
+        proxy.set_kind_filter(locations.KIND_IMAGE)
+        self.assertEqual((["aa", "zz", "b.png", "y.txt"], ["zz", "aa", "y.txt", "b.png"],
+                          ("face_folder", "Folder", "Folder"), ["zz", "aa", "b.png"], True),
+                         (up, down, tile, self.names(proxy),
+                          os.path.isfile(amaze.package_file("ui", "face_folder.svg"))),
+                         "(by Name A to Z, then Z to A; the tile's art, second line and Type; under Images)")
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi41_a_folder_tile_opens_on_a_double_click_and_its_menu_is_its_sidebar_rows(self):
+        panel, state, section = self.pane_on(self.a)
+        pane, sub = panel.pane, hostos.canonical_path_key(self.at("a", "sub"))
+        rows = {row["text"]: row for row in state.tileMenu(self.tile(state, "sub").row()) if "text" in row}
+        lit = {text: rows[text]["enabled"] for text in ("Copy Folder", "Copy Path", "Show Location",
+                                                        "Rename", "Remove") if text in rows}
+        apart = ["Customize" in rows]
+        with mock.patch.object(pane.files, "copy_as_paths") as folder_path:
+            state.pickMenu(rows["Copy Path"]["key"])
+        state.clickTile(self.tile(state, "notes.txt").row(), 0)
+        state.clickTile(self.tile(state, "sub").row(), QtCore.Qt.KeyboardModifier.ControlModifier.value)
+        rows = {row["text"]: row for row in state.tileMenu(self.tile(state, "notes.txt").row()) if "text" in row}
+        apart.append("Copy Folder" in rows)
+        with mock.patch.object(file_section.pane_files, "copy_files", return_value=True) as copied:
+            state.pickMenu(rows["Copy"]["key"])
+        exported = section.export_package_to(section.grid_selection(), self.at("out.amaze"))
+        state.doubleClickTile(self.tile(state, "sub").row())
+        opened = test_support.pump_until(lambda: pane.file_files_model.browsing() == sub and [
+            index.data(folders.FolderTreeModel.BrowseRole) for index in pane.sidebar.rows()] == [sub])
+        self.assertEqual(({"Copy Folder": True, "Copy Path": True, "Show Location": True, "Rename": False,
+                           "Remove": False}, [False, False], [os.path.normpath(sub)],
+                          [hostos.canonical_path_key(self.at("a", "notes.txt"))], 1, True),
+                         (lit, apart, folder_path.call_args.args[0], copied.call_args.args[0], exported, opened),
+                         "(the folder's rows; the two menus apart; its Copy Path; the files' Copy and "
+                         "Export Package; the double-click shows it, its sidebar row selected)")
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi42_files_dropped_on_a_folder_tile_move_into_it_and_a_folder_tile_never_drags(self):
+        from PySide6 import QtQuick
+        from amaze.qml import pane as qml_pane
+        panel, state, section = self.pane_on(self.a)
+        folder, text = self.tile(state, "sub"), self.tile(state, "notes.txt")
+        drags = (drag_session.drags(panel.pane, "file", folder), drag_session.drags(panel.pane, "file", text))
+        self.assertEqual(0, folder.row(), "premise: the folder is the first tile")
+        grid = next(item for item in panel.view.rootObject().findChildren(QtQuick.QQuickItem)
+                    if item.property("tileSize") is not None and item.property("dropRow") is not None)
+        cells = next(item for item in grid.findChildren(QtQuick.QQuickItem)
+                     if item.property("cellWidth") is not None)
+        at = cells.mapToScene(QtCore.QPointF(cells.property("cellWidth") / 2,
+                                             cells.property("cellHeight") / 2)).toPoint()
+        rows = qml_pane.DropRows(panel.view)
+        with mock.patch.object(QtGui.QCursor, "pos", return_value=panel.view.mapToGlobal(at)):
+            target = rows.target()
+            rows.hover()
+        lit = grid.property("dropRow") == folder.row()
+        rows.clear()
+        state.clickTile(text.row(), 0)
+        state.clickTile(folder.row(), QtCore.Qt.KeyboardModifier.ControlModifier.value)
+        moved = bool(target[1]) and section.move_files_to(target[1])
+        test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual(((False, True), (None, hostos.canonical_path_key(self.at("a", "sub"))), True, True,
+                          [".hidden", "cube.bgeo", "shot.hip", "sub", "top.png"], ["buried.txt", "notes.txt"]),
+                         (drags, target, lit, moved, sorted(os.listdir(self.a)), sorted(os.listdir(self.at("a", "sub")))),
+                         "(a folder tile and a file tile drag; the tile under the pointer takes the drop, lit; "
+                         "the file moved in, the folder left where it was)")
+
+    def test_fi43_a_folder_tile_takes_a_heart_and_comments_and_shows_its_folders_info(self):
+        grid = self.grid(self.a)
+        row = self.names(grid).index("sub")
+        grid.toggle_favs([row])
+        proxy = texture_library.TextureFilterProxyModel()
+        proxy.setSourceModel(grid)
+        proxy.set_favorites_only(True)
+        self.assertTrue(notes.set_note(self.prefs, notes.note_key("file", grid.file_key(row)),
+                                       [{"t": "text", "text": "plates"}]))
+        grid.set_tile_icons([row], {"name": tile_icons.icon_names()[0]})
+        before, after, request = grid.info_rows(row)
+        parent = os.path.dirname(hostos.canonical_path_key(self.at("a", "sub")))
+        self.assertEqual((["sub"], True, "face_folder", False, ["Name", "Modified"], [("Folder", parent)], None,
+                          ("sub", "Folder")),
+                         (self.names(proxy), grid.index(row, 0).data(grid.NotesRole),
+                          grid.picture_for_view(row)["art"], grid.renders_thumbnail(row),
+                          [label for label, _value in before if label != "Created"], list(after), request,
+                          grid.info_header(row)),
+                         "(Favorites only; its comment; its art with a custom icon stored; no Render Image; "
+                         "its Info rows and heading)")
 
 
 if __name__ == "__main__":

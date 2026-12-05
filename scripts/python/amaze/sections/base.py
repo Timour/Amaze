@@ -311,6 +311,10 @@ class Section:
         """Run `click_on_row` with the row's own DropRule; the online section overrides this."""
         self.pane.loading.click_on_row(self, index)
 
+    def tile_menu(self, indexes, current) -> tuple:
+        """(rows, selection, row) of the right-click menu on grid row `current`: the grid's menu."""
+        return self.GRID_MENU, indexes, current
+
     def menu_import(self, indexes, current, payload=None) -> None:
         self.pane.loading.click_on_row(self, current)    # `click_on_row`, the same call as a double-click
 

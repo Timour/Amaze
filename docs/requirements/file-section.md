@@ -24,7 +24,7 @@ are in the [README](README.md).
 
 ## Wrong output
 
-- FI-20 Wrong output: A location lists every file in its own folder, hidden files excepted, and none below it; a file's kind follows its extension.
+- FI-20 Wrong output: A location lists every file and folder in its own folder, hidden ones excepted, and nothing below them. A file's kind follows its extension.
 - FI-21 Wrong output: A location keeps one id for every user, so renaming, locating or adding a location around it keeps its files' data; its name, colour and place in the list are each user's own.
 - FI-22 Wrong output: Locate points a location at another folder, keeping its id, name and its files' data; a folder that is already a location is refused.
 - FI-23 Wrong output: Removing a location asks first, then unregisters it for this user and sweeps its cached tile pictures; captures stay.
@@ -42,3 +42,7 @@ are in the [README](README.md).
 - FI-37 Wrong output: A picture is read at the width asked, upright, in its own shape, with alpha, one channel as grey, scene values through Houdini's display view.
 - FI-38 Wrong output: The picture shown is always of the file asked for last; a late one for another file is dropped.
 - FI-39 Wrong output: No decoded picture is kept: a file read again is read from disk again.
+- FI-40 Wrong output: A folder inside the folder shown is a tile with the folder icon and its name, and Folder on its second line and in the list's Type column. Folders come first, and the sort picked orders the folders among themselves and the files among themselves. The Filter's kinds keep folders shown.
+- FI-41 Wrong output: A double-click on a folder tile shows that folder in the grid and selects its row in the sidebar, with the tree opened down to it. A right-click on it opens that row's menu, which acts on the folder. With files and folders selected, the grid's menu and Export Package act on the files alone.
+- FI-42 Wrong output: Files dropped on a folder tile move into that folder, as on its sidebar row. A folder tile does not drag, and moving the selected files leaves the selected folders where they are.
+- FI-43 Wrong output: A folder tile takes a heart and comments as a file does, and Favorites only shows it while it is hearted. It has no custom icon, capture or Render Image. The Info pane shows its Name, Created, Modified and the folder it is in.

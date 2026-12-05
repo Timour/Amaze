@@ -8,7 +8,7 @@ import weakref
 
 from PySide6 import QtCore, QtGui
 
-from amaze.core import debug, grid_proxy
+from amaze.core import debug, grid_proxy, locations
 from amaze.helpers import hostos
 
 IMAGE_EXTENSIONS = (
@@ -381,7 +381,7 @@ class TextureFilterProxyModel(grid_proxy.GridProxyModel):
         return watched
 
     def set_kind_filter(self, kind) -> None:
-        """Show only rows of one locations.KIND_* value, or of every kind for None."""
+        """Show only the folders and the rows of one locations.KIND_* value, or every row for None."""
         if (kind or "") == self._kind_filter:
             return
         self._kind_filter = kind or ""
@@ -402,6 +402,6 @@ class TextureFilterProxyModel(grid_proxy.GridProxyModel):
             kind_role = getattr(model, "KindRole", None)  # no role, no match
             if kind_role is None:
                 return False
-            if index.data(kind_role) != self._kind_filter:
+            if index.data(kind_role) not in (self._kind_filter, locations.KIND_FOLDER):    # a folder, to go into
                 return False
         return not self._favorites_only or bool(index.data(model.FavoriteRole))    # last: a store read

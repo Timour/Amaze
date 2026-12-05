@@ -288,12 +288,20 @@ class GridEngine:
     def _sort_role(self):
         return self._column_role(grid_columns.KEYS[self._sort_column])
 
+    def sort_groups(self):
+        """A group per row, the lower group first in either order; None: all rows are one group."""
+        return None
+
     def _sorted_rows(self) -> list:
         """The current rows as old row numbers, in sort order: one key each, stable both ways."""
         keys = [sort_key(self.cell_data(row, self._sort_column, DISPLAY))
                 for row in range(self.rowCount())]
-        return sorted(range(len(keys)), key=keys.__getitem__,
-                      reverse=self._sort_order == DESCENDING)
+        order = sorted(range(len(keys)), key=keys.__getitem__,
+                       reverse=self._sort_order == DESCENDING)
+        groups = self.sort_groups()
+        if groups:
+            order.sort(key=groups.__getitem__)    # stable: each group keeps the order picked
+        return order
 
     def _in_step(self) -> bool:
         """Every row list holds one entry per row; a list of another length would mix up rows."""
