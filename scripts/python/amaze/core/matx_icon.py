@@ -18,8 +18,8 @@ TEMPLATES = {
 }
 DEFAULT_TEMPLATE = SHARED_TEMPLATE
 
-_BASE_PLACEHOLDER = "#f9e231"
-_SWATCH2_PLACEHOLDER = "#74fbea"
+_BASE_PLACEHOLDER = "#a5f15e"    # the left disc of T09: the material's colour
+_SWATCH2_PLACEHOLDER = "#74affb"    # the right disc of T09: black, see-through when transmissive
 
 _SVG_CACHE = {}
 
