@@ -53,6 +53,15 @@ PaneRoot {
         if (view)
             view.dropRow = row
     }
+    function showDragOutline(x, y) {    // QML T27 centred on (x, y) in the pane's widget while it is on the tiles
+        const shown = root.onTiles(x, y) !== null
+        if (shown) {
+            const at = root.mapToItem(tilesArea, x, y)
+            dragOutline.x = at.x - dragOutline.width / 2
+            dragOutline.y = at.y - dragOutline.height / 2
+        }
+        dragOutline.visible = shown
+    }
     function menuAt(x, y) {    // Qt's context menu request at (x, y), from the pane's widget: the row under it
         const side = root.onSidebar(x, y)
         if (side) {
@@ -195,6 +204,7 @@ PaneRoot {
                 }
             }
             Item {    // the grid's area: the grid, the list of the same rows, or one maximized image over them
+                id: tilesArea
                 SplitView.fillWidth: true
 
                 Connections {    // a hotkey's move, and a pick that starts at the top, go to the one shown
@@ -265,6 +275,16 @@ PaneRoot {
                         ground: SharedState.tile.back    // the grid's own ground
                         Component.onCompleted: forceActiveFocus()    // Amaze's hotkeys act on the image
                     }
+                }
+                Rectangle {    // QML T27: a small tile at the pointer while a drag is over the grid or list
+                    id: dragOutline
+                    objectName: "dragOutline"
+                    visible: false
+                    width: SharedState.tile.drag.width
+                    height: SharedState.tile.drag.height
+                    radius: SharedState.tile.drag.radius
+                    color: SharedState.tile.drag.color
+                    opacity: SharedState.tile.drag.opacity
                 }
             }
             Item {    // right of the grid, at its kept width: the right pane, showing Comments or Info

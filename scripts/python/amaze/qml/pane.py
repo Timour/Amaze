@@ -132,13 +132,13 @@ def drawn_strip_buttons() -> dict:
 
 
 def drawn_tile() -> dict:
-    """For `Tile`: the spacing of T01, the strip of QML T20, the gap between marks, each renderer icon."""
+    """For `Tile` and the drag outline: the figures of T01, QML T20, QML T23 and QML T27."""
     marks = {model_art: dict(amazetheme.drawn_line_mark((frame,), layer), art=art)
              for model_art, (frame, layer, art) in RENDERER_MARKS.items()}
     return dict(amazetheme.drawn_tile(), strip=amazetheme.drawn_category_strip("QML T20"),
                 back=network_background(), least=amazetheme.BADGE_LEAST,
                 markGap=amazetheme.drawn_mark_gap("QML T23", "message-circle", "renderer_materialx.svg"),
-                renderers=marks)
+                renderers=marks, drag=amazetheme.drawn_drag_outline())
 
 
 def drawn_side_pane(drawn: dict, right_pad: str, **colours) -> dict:
@@ -1219,16 +1219,19 @@ class PaneView(qmlviews.BaseQmlWidget):
 
 
 class DropRows:
-    """The row under the cursor a dragged tile drops on, a sidebar row or a folder tile; it is lit."""
+    """Where a dragged tile is: the sidebar row or folder tile it drops on, lit; T27 over the tiles."""
 
     def __init__(self, view) -> None:
         self.view = view
         self._lit = QtCore.QPersistentModelIndex()
         self._lit_tile = -1
 
-    def _under(self) -> tuple:
-        """(sidebar row, tile row) under the cursor: an invalid index off the sidebar, -1 off the tiles."""
-        at = self.view.mapFromGlobal(QtGui.QCursor.pos())
+    def _at(self):
+        """The cursor in the pane's widget."""
+        return self.view.mapFromGlobal(QtGui.QCursor.pos())
+
+    def _under(self, at) -> tuple:
+        """(sidebar row, tile row) at `at`: an invalid index off the sidebar, -1 off the tiles."""
         side = self._ask("sidebarIndexAt", at.x(), at.y())
         return side, (-1 if side.isValid() else int(self._ask("tileRowAt", at.x(), at.y())))
 
@@ -1246,18 +1249,22 @@ class DropRows:
         return context.tile_folder(state.gridModel.index(row, 0)) or None
 
     def target(self) -> tuple:
-        side, row = self._under()
+        side, row = self._under(self._at())
         if side.isValid():
             return self.view.sharedState().pane.sidebar.drop_target(side)
         return None, self._tile_folder(row)
 
     def hover(self) -> None:
-        side, row = self._under()
+        """The row a drop takes lit, and T27's outline at the cursor while it is over the tiles."""
+        at = self._at()
+        side, row = self._under(at)
         takes = side.isValid() and self.view.sharedState().pane.sidebar.drop_target(side) != (None, None)
         self._light(side if takes else QtCore.QModelIndex(), row if self._tile_folder(row) else -1)
+        self._ask("showDragOutline", at.x(), at.y())
 
     def clear(self) -> None:
         self._light(QtCore.QModelIndex(), -1)
+        self._ask("showDragOutline", -1, -1)    # off the tiles: hidden
 
     def _light(self, index, row: int) -> None:
         """The tree draws `index`'s row and the grid tile `row` as selected; none: invalid, -1."""

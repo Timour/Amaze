@@ -943,6 +943,14 @@ DIALOG_LAYOUT["QML S04B"] = {    # S04 while an image is maximized: the image bu
                    for node in DIALOG_LAYOUT["QML S04"]["nodes"]),
 }
 
+DIALOG_LAYOUT["QML T27"] = {    # what a drag shows at the pointer over the grid or list: a small tile
+    "frame": (50, 65),
+    "nodes": (("drag outline", 0, 0, 50, 65, None),),
+}
+DRAG_OUTLINE_COLOUR = "#755400"    # QML T27's fill, at DRAG_OUTLINE_OPACITY
+DRAG_OUTLINE_OPACITY = 0.5
+DRAG_OUTLINE_RADIUS = 4
+
 SAVE_WIDTH = DIALOG_LAYOUT["D09"]["frame"][0]    # D09 and D13 alike, whatever their labels
 
 _NODE_MARK = " ▸ "       # what separates a node's kind from the note after it
@@ -1050,6 +1058,13 @@ def drawn_tile(frame_key: str = "T01") -> dict:
 def drawn_category_strip(frame_key: str = "T20") -> int:
     """The height of the category colour's strip, drawn across the card under the thumbnail."""
     return drawn_node(frame_key, "category strip")[4]
+
+
+def drawn_drag_outline() -> dict:
+    """QML T27, the outline a drag shows at the pointer: its size, corner and fill."""
+    node = drawn_node("QML T27", "drag outline")
+    return {"width": node[3], "height": node[4], "radius": DRAG_OUTLINE_RADIUS,
+            "color": DRAG_OUTLINE_COLOUR, "opacity": DRAG_OUTLINE_OPACITY}
 
 
 def _badge_edge(at, size, start, span):

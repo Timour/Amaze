@@ -850,5 +850,32 @@ class ADragEndedEarlyMakesNothingTest(unittest.TestCase):
                          "the drag name tag is not drawn in Qt's tooltip colours")
 
 
+@unittest.skipUnless(hou, "Houdini is not loaded")
+class ADragShowsWhereItIsTest(unittest.TestCase):
+
+    def test_dd30_over_the_grid_a_drag_shows_a_small_tile_at_the_pointer(self):
+        from amaze.qml import pane as qml_pane
+        panel = test_support.fixture_qml_pane(self)
+        view, root = panel.view, panel.view.rootObject()
+        outline = root.findChild(QtQuick.QQuickItem, "dragOutline")
+        sidebar = next(item for item in root.findChildren(QtQuick.QQuickItem)
+                       if item.property("gapRow") is not None)
+        tile = _first_tile(view).toPoint()
+        side = sidebar.mapToScene(QtCore.QPointF(sidebar.width() / 2, 12)).toPoint()
+        rows, seen = qml_pane.DropRows(view), []
+        for at in (tile, side, tile + QtCore.QPoint(30, 20)):
+            with mock.patch.object(QtGui.QCursor, "pos", return_value=view.mapToGlobal(at)):
+                rows.hover()
+            middle = outline.mapToScene(QtCore.QPointF(outline.width() / 2, outline.height() / 2)).toPoint()
+            seen.append(outline.isVisible() and (middle - at).manhattanLength() <= 1)
+        rows.clear()
+        seen.append(outline.isVisible())
+        self.assertEqual(([True, False, True, False], (50, 65, 4), ("#755400", 0.5)),
+                         (seen, (outline.width(), outline.height(), outline.property("radius")),
+                          (outline.property("color").name(), outline.opacity())),
+                         "(centred on the pointer over the grid, hidden over the sidebar, following it, "
+                         "gone at the end; its size and corner; its fill)")
+
+
 if __name__ == "__main__":
     unittest.main()
