@@ -6,6 +6,20 @@ from amaze.core import grid_columns, image_preview
 
 WHOLE_FILE = 1 << 30    # wider than any file: the reader scales nothing ▸r/image-view-reads
 ROW_CHANGES = ("rowsRemoved", "modelReset", "layoutChanged")    # each can take the shown row away
+SPIKES = 0.02    # the share of the tallest steps the height leaves out, as Houdini's ▸r/image-histogram
+
+
+def heights(counts) -> dict:
+    """A histogram as its box draws it: each step 0 to 1 of a height the tallest `SPIKES` pass."""
+    if not counts:
+        return {}
+    every = sorted(n for row in counts["lines"] + [counts["area"]] for n in row)
+    top = every[int((len(every) - 1) * (1 - SPIKES))] or every[-1] or 1
+
+    def scaled(row):
+        return [min(1.0, n / top) for n in row]
+
+    return {"lines": [scaled(row) for row in counts["lines"]], "area": scaled(counts["area"])}
 
 
 class ImageView(QtCore.QObject):
@@ -13,6 +27,7 @@ class ImageView(QtCore.QObject):
 
     changed = QtCore.Signal()    # opened, closed, another file, or `offered()` differs
     picture_changed = QtCore.Signal()    # `picture()` is another image, or None
+    histogram_changed = QtCore.Signal()    # `histogram()` is another count, or None
 
     def __init__(self, pane, pictures=None) -> None:
         super().__init__(pane)
@@ -21,6 +36,8 @@ class ImageView(QtCore.QObject):
         self._pictures.ready.connect(self._on_picture)
         self._path = ""    # the file shown, "" while the view is closed
         self._picture = None
+        self._counting = False    # the histogram box is open: each read counts its picture's values
+        self._counts = None
         self._offered = False
         self._followed = []    # the selections whose changes, and whose rows' changes, reach `follow`
         pane.models_built.connect(self._follow_sections)
@@ -63,6 +80,18 @@ class ImageView(QtCore.QObject):
         """The file's rotation flag, 1 to 8: how the picture shown is drawn upright."""
         return image_preview.turn_of(self._picture)
 
+    def histogram(self):
+        """The shown file's values counted, as `image_preview.counts_of` gives them, or None."""
+        return self._counts
+
+    def count(self, on: bool) -> None:
+        """Whether each read counts its picture's values; turned on, the file shown is read again."""
+        self._counting = on
+        if not on:
+            self._set_counts(None)
+        elif self._path and self._counts is None:
+            self._pictures.ask(self._path, WHOLE_FILE, True)
+
     def follow(self, *_change) -> None:
         """The selection or its rows changed: an open view shows the selected image, or closes."""
         path = self._selected_path()
@@ -85,8 +114,9 @@ class ImageView(QtCore.QObject):
 
     def _show(self, path: str) -> None:
         self._path = path
-        self._set_picture(None)    # never the last file's picture while this one is read
-        self._pictures.ask(path, WHOLE_FILE)
+        self._set_picture(None)    # never the last file's picture or count while this one is read
+        self._set_counts(None)
+        self._pictures.ask(path, WHOLE_FILE, self._counting)
         self.changed.emit()
 
     def close(self, *_context) -> None:
@@ -96,6 +126,7 @@ class ImageView(QtCore.QObject):
             self._pictures.stop()
             self._path = ""
             self._set_picture(None)
+            self._set_counts(None)
         self.changed.emit()
 
     def row_after(self, step: int) -> int:
@@ -111,10 +142,18 @@ class ImageView(QtCore.QObject):
         return -1
 
     def _on_picture(self, path: str, image) -> None:
-        """A read's picture is shown; another file's is dropped."""
-        if path == self._path:
+        """A read's picture is shown, or only its count kept for the one shown; another file's is dropped."""
+        if path != self._path:
+            return
+        if self._picture is None:
             self._set_picture(image)
+        self._set_counts(image_preview.counts_of(image) if self._counting else None)
 
     def _set_picture(self, image) -> None:
         self._picture = image
         self.picture_changed.emit()
+
+    def _set_counts(self, counts) -> None:
+        if counts is not self._counts:
+            self._counts = counts
+            self.histogram_changed.emit()

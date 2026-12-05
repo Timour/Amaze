@@ -619,6 +619,59 @@ class TheImageViewTest(_Folders):
                          "(per Orientation flag: the picture held as its file stores it, its flag, drawn as "
                          "OpenImageIO turns it)")
 
+    def test_fi46_the_histogram_box_counts_the_shown_files_values_while_it_is_open(self):
+        from PySide6 import QtQuick, QtTest
+        quarter = numpy.zeros((20, 40, 3), numpy.uint8)    # red, green, blue and white, a quarter each
+        quarter[:10, :20, 0] = quarter[:10, 20:, 1] = quarter[10:, :20, 2] = quarter[10:, 20:] = 255
+        values = numpy.full((20, 40, 3), 0.5, numpy.float32)    # scene values, one below 0 and one past 1
+        values[0, 0], values[0, 1] = -0.5, 2.0
+        for name, kind, pixels in (("a.png", oiio.UINT8, quarter), ("b.exr", oiio.HALF, values)):
+            stored = oiio.ImageBuf(oiio.ImageSpec(40, 20, 3, kind))
+            stored.set_pixels(oiio.ROI(0, 40, 0, 20), pixels)
+            self.assertTrue(stored.write(self.at("c", name)), oiio.geterror())
+        panel = test_support.fixture_qml_pane(self)
+        pane, state, root = panel.pane, panel.state, panel.view.rootObject()
+        self.assertTrue(pane.file_folders_model.add_folder(self.key(self.c)))
+        pane.choose_tab("file")
+        pane.sections["file"].select_sidebar_key(self.key(self.c))
+        files = test_support.listed(pane.file_files_model)
+        state.clickTile(state.gridModel.mapFromSource(
+            files.index(test_support.file_row(files, self.at("c", "a.png")), 0)).row(), 0)
+        state.run_key("maximize_image", False)
+        test_support.pump_until(lambda: state.imagePicture != "")
+        view = root.findChild(QtQuick.QQuickItem, "imageView")
+        button, box = (view.findChild(QtQuick.QQuickItem, name) for name in ("histogramButton", "histogramBox"))
+
+        def click(item):    # a press in the middle of the item, then the count it opened or closed
+            at = item.mapToScene(QtCore.QPointF(item.width() / 2, item.height() / 2)).toPoint()
+            QtTest.QTest.mouseClick(panel.view, QtCore.Qt.MouseButton.LeftButton,
+                                    QtCore.Qt.KeyboardModifier.NoModifier, at)
+            test_support.pump_until(lambda: (pane.image_view.histogram() is None) != state.histogramShown)
+            return pane.image_view.histogram()
+
+        def steps(row):    # the steps that counted something, and how many
+            return {step: n for step, n in enumerate(row) if n}
+
+        seen = [(button.isVisible(), box.isVisible(), pane.image_view.histogram())]
+        url, counts = state.imagePicture, click(button)
+        seen.append((button.isVisible(), box.isVisible(), state.imagePicture == url))
+        heights = state.imageHistogram
+        state.run_key("right", False)    # b.exr, counted in the read that shows it
+        test_support.pump_until(lambda: pane.image_view.histogram() is not None)
+        exr = pane.image_view.histogram()
+        seen.append(click(box))
+        self.assertEqual([(True, False, None), (False, True, True), None], seen,
+                         "(closed: the button, no box, no count; open: the box, no button, the same picture; "
+                         "closed again: no count)")
+        self.assertEqual(
+            ([{0: 400, 255: 400}] * 3, {18: 200, 54: 200, 182: 200, 255: 200}, 0.0, 1.0, 1.0, 0.5, 256),
+            ([steps(row) for row in counts["lines"]], steps(counts["area"]), counts["low"], counts["high"],
+             heights["lines"][0][255], heights["area"][18], len(heights["area"])),
+            "(red, green and blue each half off and half full; the brightness of each quarter; 0 to 1; the "
+            "tallest step the whole height and half of it half)")
+        self.assertEqual((-0.5, 2.0, 798), (exr["low"], exr["high"], max(exr["lines"][0])),
+                         "(an EXR's range reaches its lowest and highest values; 798 pixels of 0.5)")
+
     def test_fi44_with_double_click_maximizes_images_on_a_double_click_shows_an_image_file(self):
         from PySide6 import QtQuick, QtTest
         image = QtGui.QImage(600, 300, QtGui.QImage.Format.Format_RGB32)

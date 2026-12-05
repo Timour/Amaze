@@ -16,6 +16,7 @@ ToolButton {
     property color artColor: "transparent"
     property real artTurn: 0    // degrees the art is turned in its place
     property string tip: ""
+    property var plate: null    // a button over a picture, QML V01B's: {rest, hover}, each [fill, border]
     property string opens: ""    // the menu a press opens below it, by the name its owner gives it
     property QtObject menu: null    // the pane's menu once it has opened one; open below this button while `under` is it
     property bool on: checked || (menu !== null && menu.visible && menu.under === button)    // B01c's on state: a toggle on, a menu or window open
@@ -58,12 +59,20 @@ ToolButton {
                 border.width: 1.5
             }
         }
-        Rectangle {    // Houdini's tool-button hover (pluto parts.drawButtonPanel): white at 10%
+        Rectangle {    // a plate's own look at rest
+            anchors.fill: parent
+            visible: button.plate !== null && !(button.hovered && button.enabled) && !button.on && !button.held
+            radius: 4
+            color: button.plate ? button.plate.rest[0] : "transparent"
+            border.color: button.plate ? button.plate.rest[1] : "transparent"
+            border.width: 1
+        }
+        Rectangle {    // the hover: a plate's own, else Houdini's tool button's (pluto parts.drawButtonPanel)
             anchors.fill: parent
             visible: button.hovered && button.enabled && !button.on && !button.held
             radius: 4
-            color: Qt.rgba(1, 1, 1, 0.1)
-            border.color: Qt.rgba(1, 1, 1, 0.145)    // its pen over its fill, measured #4c4c4c at 1x
+            color: button.plate ? button.plate.hover[0] : Qt.rgba(1, 1, 1, 0.1)    // white at 10%
+            border.color: button.plate ? button.plate.hover[1] : Qt.rgba(1, 1, 1, 0.145)    // #4c4c4c at 1x
             border.width: 1
         }
     }

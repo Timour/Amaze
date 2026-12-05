@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import os
 
 from PySide6 import QtGui
@@ -14,6 +15,9 @@ HOUDINI_PIC = ".pic"    # Houdini's own format: the .pic OpenImageIO reads is So
 SCALE_FILTER = "box"    # ten times faster than the default filter on an 8192 px EXR ▸r/image-preview
 TURNED = (5, 6, 7, 8)    # the rotation flags that turn a photo a quarter ▸r/image-view-reads
 FLAG = "Orientation"    # the text key of a picture read as stored: its file's rotation flag, 1 to 8
+HISTOGRAM = "Histogram"    # the text key of a picture read counted: its counts, as JSON
+STEPS = 256    # a histogram's steps from its lowest value to its highest
+BRIGHTNESS = (0.2126, 0.7152, 0.0722)    # Houdini's HDTV luminance, BT 709's weights ▸r/image-histogram
 FORMS = {1: QtGui.QImage.Format.Format_Grayscale8, 3: QtGui.QImage.Format.Format_RGB888,
          4: QtGui.QImage.Format.Format_RGBA8888_Premultiplied}    # by channels ▸r/image-preview
 
@@ -55,7 +59,29 @@ def _failed(path: str, why: str):
     debug.event("picture", "OpenImageIO could not read a picture", path=path, error=why)
 
 
-def _read(path: str, wide: int, high: int, cancelled, largest_mb: float, upright: bool):
+def _counted(picture) -> dict:
+    """The picture's values in `STEPS` steps from `low` to `high`: R, G and B, and the brightness."""
+    import OpenImageIO as oiio
+
+    spec = picture.spec()
+    colours = 3 if spec.nchannels >= 3 else 0    # one channel: its grey alone
+    low, high = 0.0, 1.0
+    if spec.format.basetype in (oiio.HALF, oiio.FLOAT, oiio.DOUBLE):    # scene values reach past 0 and 1
+        stats = oiio.ImageBufAlgo.computePixelStats(picture)    # inf and NaN left out ▸r/image-histogram
+        low = min([low] + list(stats.min[:colours or 1]))
+        high = max([high] + list(stats.max[:colours or 1]))
+    grey = picture
+    if colours:
+        shape = oiio.ImageSpec(spec.width, spec.height, 1, spec.format)
+        shape.x, shape.y = spec.x, spec.y    # an EXR's pixels can start away from 0, 0
+        grey = oiio.ImageBuf(shape)
+        oiio.ImageBufAlgo.channel_sum(grey, picture, BRIGHTNESS + (0.0,) * (spec.nchannels - colours))
+    count = functools.partial(oiio.ImageBufAlgo.histogram, bins=STEPS, min=low, max=high)
+    return {"low": low, "high": high, "lines": [list(count(picture, channel)) for channel in range(colours)],
+            "area": list(count(grey, 0))}
+
+
+def _read(path: str, wide: int, high: int, cancelled, largest_mb: float, upright: bool, counted: bool):
     """The colour and alpha of the smallest MIP level big enough, made small, upright if asked, shown."""
     import OpenImageIO as oiio
 
@@ -89,6 +115,7 @@ def _read(path: str, wide: int, high: int, cancelled, largest_mb: float, upright
         return _failed(path, picture.geterror())
     if cancelled():
         return None
+    counts = _counted(picture) if counted else None    # the file's own values, before anything changes them
     linear = spec.format.basetype in (oiio.HALF, oiio.FLOAT, oiio.DOUBLE)    # scene values
     if (width, height) != (spec.width, spec.height):
         small = oiio.ImageBuf(oiio.ImageSpec(width, height, channels,
@@ -110,15 +137,17 @@ def _read(path: str, wide: int, high: int, cancelled, largest_mb: float, upright
     image = QtGui.QImage(pixels.tobytes(), wide, high, wide * kept, FORMS[kept]).copy()    # its own memory
     if not upright:
         image.setText(FLAG, str(orientation))
+    if counts is not None:
+        image.setText(HISTOGRAM, json.dumps(counts))
     return image
 
 
 def read(path: str, width: int, cancelled=None, height: int = 0, largest_mb: float = 0,
-         upright: bool = True):    # False: no pixel is turned, and `turn_of` tells how to draw it
+         upright: bool = True, counted: bool = False):    # counted: `counts_of` gives its histogram
     """`path` at most `width` by `height` px (any height when 0), or None; declines past `largest_mb`."""
     cancelled = cancelled or (lambda: False)
     try:
-        image = _read(path, max(1, int(width)), max(0, int(height)), cancelled, largest_mb, upright)
+        image = _read(path, max(1, int(width)), max(0, int(height)), cancelled, largest_mb, upright, counted)
     except Exception as exc:                                  # noqa: BLE001 - the picture is left out
         _failed(path, str(exc))
         return None
@@ -130,9 +159,15 @@ def turn_of(image) -> int:
     return int(image.text(FLAG) or 1) if image is not None else 1
 
 
+def counts_of(image):
+    """The histogram of a picture read counted: `low`, `high`, `lines` and `area`; else None."""
+    text = image.text(HISTOGRAM) if image is not None else ""
+    return json.loads(text) if text else None
+
+
 class Reader(file_info.Reader):
     """Reads one picture at a time off the UI thread, as stored; `ready` is (path, image or None)."""
 
-    def ask(self, path: str, width: int) -> None:
+    def ask(self, path: str, width: int, counted: bool = False) -> None:
         """Start reading `path` at `width`; a read still on its way for an earlier ask is dropped."""
-        self.start(path, functools.partial(read, path, width, upright=False))
+        self.start(path, functools.partial(read, path, width, upright=False, counted=counted))

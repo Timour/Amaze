@@ -48,6 +48,11 @@ TOOLBAR_SEARCH_END_GAP = 6    # the least space between the Search box and the r
 INFO_ICON_COLOR = "#b69c51"      # ▸ the info pane (N02): its header icon, and its toolbar button while open
 INFO_DIVIDER_WEIGHT = 2             # px: the stroke of N02J's divider line, which its node box omits
 SIDE_PANE_ART_TURN = 180    # ▸ B01: the right pane's button draws the sidebar's art turned round
+HISTOGRAM_GROUND = "#1a1a1a"    # ▸ QML V01: the image view's histogram box,
+HISTOGRAM_AREA = "#3d3d3d"    # the brightness filled,
+HISTOGRAM_LINES = ["#bfff7070", "#bf9dff7c", "#bf705eff"]    # R, G and B at 75%: lists ▸r/qml-customize-window
+HISTOGRAM_LINE_WIDTH = 0.5    # px
+HISTOGRAM_BUTTON = {"rest": ["#303030", "#565656"], "hover": ["#3c3c3c", "#c0c0c0"]}    # ▸ QML V01B: fill, border
 
 
 CODE_TEXT_OPACITY = 0.5         # ▸ T05B: a code tile's text at half strength, under its run button
@@ -951,6 +956,15 @@ DIALOG_LAYOUT["QML T27B"] = {    # what a drag of several tiles shows at the poi
     "frame": (50, 65),
     "nodes": (("drag outline ▸ drag_outline_multi.svg", 0, 0, 50, 65, None),),
 }
+DIALOG_LAYOUT["QML V01"] = {    # the image view: an image maximized, its histogram box open
+    "frame": (614, 501),
+    "nodes": (("box ▸ histogram", 8, 8, 164, 71, None),),
+}
+DIALOG_LAYOUT["QML V01B"] = {    # the image view with the histogram box closed: its button in its place
+    "frame": (614, 501),
+    "nodes": (("button ▸ btn_histogram", 8, 8, 24, 24, None),
+              ("icon ▸ btn_histogram ▸ icon_histogram.svg", 13, 14, 14, 12, None)),
+}
 
 SAVE_WIDTH = DIALOG_LAYOUT["D09"]["frame"][0]    # D09 and D13 alike, whatever their labels
 
@@ -1215,11 +1229,18 @@ def drawn_button_icons(frame_key: str) -> dict:
 
 
 def drawn_strip_buttons(frame_key: str = "QML S04") -> dict:
-    """The strip's right-end buttons off their frame, by owner, each in `drawn_toolbar`'s form."""
+    """A frame's buttons by owner, each in `drawn_toolbar`'s form: the strip's, the image view's."""
     width, icons = DIALOG_LAYOUT[frame_key]["frame"][0], drawn_by_owner(frame_key, "icon")
     return {owner: dict(drawn_button_icons(frame_key), node=owner, button=button[3], top=button[2],
-                        right=width - (button[1] + button[3]), art=drawn_name(icons[owner])[2])
+                        left=button[1], right=width - (button[1] + button[3]), art=drawn_name(icons[owner])[2])
             for owner, button in drawn_by_owner(frame_key, "button").items()}
+
+
+def drawn_histogram() -> dict:
+    """The image view's histogram box off QML V01, with its colours."""
+    box = drawn_node("QML V01", "box", "histogram")
+    return {"box": dict(zip(("x", "y", "width", "height"), box[1:5])), "ground": HISTOGRAM_GROUND,
+            "area": HISTOGRAM_AREA, "lines": HISTOGRAM_LINES, "lineWidth": HISTOGRAM_LINE_WIDTH}
 
 
 def drawn_toolbar(frame_key: str = "B01") -> dict:

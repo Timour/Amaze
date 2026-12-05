@@ -132,6 +132,10 @@ PANEL_IMAGE_MAXIMIZE = 'Maximize the selected image.'   # ▸ the section tab st
 
 PANEL_IMAGE_MINIMIZE = 'Minimize the image.'   # ▸ the same button while an image is maximized
 
+PANEL_HISTOGRAM_SHOW = 'Show the histogram.'   # ▸ the image view's histogram button
+
+PANEL_HISTOGRAM_HIDE = 'Hide the histogram.'   # ▸ its box: a click closes it
+
 PANEL_CATEGORIES = 'Show the category sidebar.'
 
 PANEL_SIDE_PANE = 'Show the Comments and Info pane.'   # ▸ the toolbar's right end

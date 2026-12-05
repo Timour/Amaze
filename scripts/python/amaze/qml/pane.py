@@ -8,7 +8,7 @@ from amaze import amazetheme, tooltips
 from amaze.core import debug, grid_columns, grid_engine, locations
 from amaze.dialogs import code_window, customize_window, name_window, save_window, versions_window
 from amaze.helpers import theme, ui_helpers
-from amaze.pane import (asks, comment_document, drag_session, menus, node_drop, pane as pane_mod,
+from amaze.pane import (asks, comment_document, drag_session, image_view,menus, node_drop, pane as pane_mod,
                         sidebar as pane_sidebar)
 from amaze.prefs import persistence as prefs_persistence
 from amaze.qml import hotkeys, pictures, rows_model
@@ -121,10 +121,10 @@ def network_background() -> str:
     return QtGui.QColor.fromRgbF(*ui.colorFromName("GraphBackground").rgb()).name()
 
 
-def drawn_strip_buttons() -> dict:
-    """For the strip's `ToolbarButton`s, by node: frame S04's figures, the art at its file's own box."""
+def drawn_strip_buttons(frame_key: str = "QML S04") -> dict:
+    """For a frame's `ToolbarButton`s, by node: its figures, the art at its file's own box."""
     rows = {}
-    for node, drawn in amazetheme.drawn_strip_buttons().items():
+    for node, drawn in amazetheme.drawn_strip_buttons(frame_key).items():
         box, at = ui_helpers.art_box(drawn["art"]), drawn["icon_at"][node]
         rows[node] = dict(drawn, icons={node: box.width()}, icon_heights={node: box.height()},
                           icon_at={node: {"x": at["x"] + box.x(), "y": at["y"] + box.y()}})
@@ -208,6 +208,9 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     imageViewOpen: bool = False    # an image file's picture covers the grid
     imagePicture: str = ""    # that picture as an `IMAGE_PICTURE` url, "" while the file is read
     imageTurn: int = 1    # its file's rotation flag, 1 to 8: the view draws the stored picture turned
+    histogram: dict = {}    # frame QML V01's histogram box and QML V01B's button, with their colours
+    histogramShown: bool = False    # the image view's histogram box is open: each picture read is counted
+    imageHistogram: dict = {}    # the shown file's histogram as `image_view.heights`, {} while none
     comments: dict = {}    # frame N01's figures and the Comments pane's colours
     commentsShown: bool = False    # the right pane is open on Comments
     commentsHeader: dict = {"name": "", "type": "", "dimmed": True}    # the selected current row, never several
@@ -274,11 +277,14 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.strip = {"height": tabs["height"], "left": tabs["left"], "refresh": buttons["btn_refresh"],
                       "image": dict(buttons["btn_image_view"], art_on=amazetheme.drawn_strip_buttons(
                           "QML S04B")["btn_image_view"]["art"])}    # S04B's art while an image is maximized
+        self.histogram = dict(amazetheme.drawn_histogram(), button=dict(
+            drawn_strip_buttons("QML V01B")["btn_histogram"], **amazetheme.HISTOGRAM_BUTTON))
         self.tips = {"online": tooltips.PANEL_ONLINE, "favourites": tooltips.PANEL_FAVORITES,
                      "viewMode": tooltips.PANEL_VIEW_MODE, "viewMenu": tooltips.PANEL_VIEW_MENU,
                      "prefs": tooltips.PANEL_PREFERENCES, "refresh": tooltips.PANEL_REFRESH,
                      "maximizeImage": tooltips.PANEL_IMAGE_MAXIMIZE,
                      "minimizeImage": tooltips.PANEL_IMAGE_MINIMIZE,
+                     "showHistogram": tooltips.PANEL_HISTOGRAM_SHOW, "hideHistogram": tooltips.PANEL_HISTOGRAM_HIDE,
                      "tileSize": tooltips.PANEL_TILE_SIZE, "tileSizeList": tooltips.PANEL_TILE_SIZE_LIST,
                      "search": tooltips.PANEL_SEARCH, "sidebar": tooltips.PANEL_CATEGORIES,
                      "sidePane": tooltips.PANEL_SIDE_PANE, "addToComment": tooltips.NOTES_ADD_TODO}
@@ -323,6 +329,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         pane.info.another.connect(self.infoAnother)
         pane.image_view.changed.connect(self._show_image_view)
         pane.image_view.picture_changed.connect(self._show_image_picture)
+        pane.image_view.histogram_changed.connect(self._show_histogram)
         pane.comments.changed.connect(self._show_comments)
         pane.comments.cursor_moved.connect(self.commentCursorMoved)
         self._use_comment_document()
@@ -916,6 +923,16 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         """The strip's image button and G: the selected image file over the grid, or the grid again."""
         debug.event("section", "image view toggled", maximized=self.imageViewOpen)
         self.pane.image_view.toggle()
+
+    @QtCore.Slot()
+    def toggleHistogram(self) -> None:
+        """The image view's histogram button, and a click on its box: the box opens or closes."""
+        self.histogramShown = not self.histogramShown
+        debug.event("section", "histogram toggled", shown=self.histogramShown)
+        self.pane.image_view.count(self.histogramShown)
+
+    def _show_histogram(self) -> None:
+        self.imageHistogram = image_view.heights(self.pane.image_view.histogram())
 
     @QtCore.Slot()
     def pressEmptyButton(self) -> None:
