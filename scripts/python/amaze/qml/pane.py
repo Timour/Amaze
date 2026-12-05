@@ -10,6 +10,7 @@ from amaze.dialogs import code_window, customize_window, name_window, save_windo
 from amaze.helpers import theme, ui_helpers
 from amaze.pane import (asks, comment_document, drag_session, image_view,menus, node_drop, pane as pane_mod,
                         sidebar as pane_sidebar)
+from amaze.pane import connections as pane_connections
 from amaze.prefs import persistence as prefs_persistence
 from amaze.qml import hotkeys, pictures, rows_model
 from amaze.sections import base as section_base
@@ -56,17 +57,6 @@ class TilePictures(pictures.StatePictures):
         proxy = self._state.gridModel
         model = proxy.sourceModel() if proxy is not None else None
         return model.paint_tile(int(row)) if model is not None and "%x" % id(model) == token else None
-
-
-class PartPictures(pictures.StatePictures):
-    """The picture one part of the pane engine holds: `info`'s, or `image_view`'s."""
-
-    def __init__(self, state, part: str) -> None:
-        super().__init__(state)
-        self._part = part
-
-    def picture(self, key: str):
-        return getattr(self._state.pane, self._part).picture()
 
 
 class InfoRows(rows_model.RowsModel):
@@ -301,7 +291,6 @@ class PaneState(qmlviews.SharedState, asks.Asks):
             dim_add=amazetheme.COMMENT_DIM_ADD_COLOR)
         self.infoRows = InfoRows(self)
         self._on_screen = False    # the view is shown: only then are the side panes open
-        self._pictures = 0    # the image view's pictures shown, which gives each its own url
         self._comment_editor = None    # (the QML editor's QQuickTextDocument, its CommentDocument)
 
     def start(self) -> None:
@@ -355,12 +344,8 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.pane.sidebar.use_selection(self._sidebar_selection)
         self._reveal = ""
         if self._rows_followed is not listed:    # a reveal waits for rows the walks insert
-            try:
-                self._rows_followed.rowsInserted.disconnect(self._reveal_step)
-            except (AttributeError, RuntimeError, TypeError):    # none yet, or deleted with its library
-                pass
+            pane_connections.move((("rowsInserted", self._reveal_step),), self._rows_followed, listed)
             self._rows_followed = listed
-            listed.rowsInserted.connect(self._reveal_step)
 
     def _show_grid(self, section) -> None:
         """The section's tiles, its own selection of them and its badges, bound to the grid."""
@@ -470,14 +455,9 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         if rows != self.infoRows.rows:
             self.infoRows.fill(rows)
 
-    def _picture_url(self, provider: str, part) -> str:
-        """A url of its own for the picture `part` holds, so the QML reads it again; "" for none."""
-        self._pictures += 1
-        return "image://%s/%d" % (provider, self._pictures) if part.picture() is not None else ""
-
     def _show_image_picture(self) -> None:
         self.imageTurn = self.pane.image_view.turn()    # first: the picture is fitted in its turned shape
-        self.imagePicture = self._picture_url(IMAGE_PICTURE, self.pane.image_view)
+        self.imagePicture = pictures.url(IMAGE_PICTURE, self.pane.image_view.picture())
 
     def _show_image_view(self) -> None:
         """Whether the strip's image button can maximize an image, and whether one is maximized."""
@@ -629,7 +609,6 @@ class PaneState(qmlviews.SharedState, asks.Asks):
             shown = self.infoShown if pane == "info" else self.commentsShown
             self._show_side_pane(not shown, pane)
 
-    @QtCore.Slot()
     def selectAllTiles(self) -> None:
         """Ctrl/Cmd+A: every row of the shown section, as Qt's views select all."""
         rows = self.gridModel.rowCount() if self.gridModel is not None else 0
@@ -1088,8 +1067,10 @@ class PaneView(qmlviews.BaseQmlWidget):
         return PaneState()
 
     def setupEngine(self) -> None:
-        self.engine().addImageProvider(grid_engine.PAINTED, TilePictures(self.sharedState()))
-        self.engine().addImageProvider(IMAGE_PICTURE, PartPictures(self.sharedState(), "image_view"))
+        state = self.sharedState()
+        self.engine().addImageProvider(grid_engine.PAINTED, TilePictures(state))
+        self.engine().addImageProvider(IMAGE_PICTURE,
+                                       pictures.StatePictures(state, lambda: state.pane.image_view.picture()))
 
     def event(self, event) -> bool:
         """Qt's shortcut override: the pane claims the keys it acts on, or Houdini's hotkey takes them."""

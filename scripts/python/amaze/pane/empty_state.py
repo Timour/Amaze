@@ -1,6 +1,7 @@
 """Which empty state the shown grid has, and its words; the pane holds it as `empty_state`."""
 
 from amaze import amazetheme
+from amaze.pane import connections
 
 NO_MATCH = "nothing-matches"
 NO_FAVOURITES = "no-favourites"
@@ -97,25 +98,9 @@ class EmptyState:
         """Follow the shown grid's rows, then say the verdict may have changed."""
         proxy = self.proxy()
         if proxy is not self._watched:
-            self._follow(self._watched, False)
-            self._follow(proxy, True)
+            connections.move([(name, self._rows_changed) for name in self.WATCHED], self._watched, proxy)
             self._watched = proxy
         self.pane.empty_changed.emit()
-
-    def _follow(self, proxy, on: bool) -> None:
-        if proxy is None:
-            return
-        for name in self.WATCHED:
-            signal = getattr(proxy, name, None)
-            if signal is None:
-                continue
-            try:
-                if on:
-                    signal.connect(self._rows_changed)
-                else:
-                    signal.disconnect(self._rows_changed)
-            except (RuntimeError, TypeError):    # a proxy deleted with another pane
-                pass
 
     def _rows_changed(self, *_args) -> None:
         self.pane.empty_changed.emit()

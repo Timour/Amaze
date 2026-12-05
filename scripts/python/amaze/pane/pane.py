@@ -8,7 +8,7 @@ from PySide6 import QtCore
 from amaze import amazetheme
 from amaze.core import debug, matx_sources, section_list
 from amaze.helpers import hostos
-from amaze.pane import (assets, comments, drop_placement, empty_state, files, image_view, info, library,
+from amaze.pane import (assets, comments, connections, drop_placement, empty_state, files, image_view, info, library,
                         loading, online_import, package_import, saving, sidebar, tile_capture, toolbar_menus)
 from amaze.prefs import prefs
 from amaze.render import husk_job
@@ -23,19 +23,14 @@ class KeptSelection:
     """A selection put back by key after its rows change; follow rows after the selection's own slots."""
 
     def __init__(self, put_back, held=lambda: None, changes=ROW_CHANGES) -> None:
-        self._put_back, self._held_now, self._changes = put_back, held, changes    # put_back(held)
+        self._put_back, self._held_now = put_back, held    # put_back(held)
+        self._pairs = [pair for name in changes for pair in ((BEFORE_CHANGE[name], self._hold),
+                                                             (name, self._restore))]
         self._rows, self._held = None, None
 
     def follow(self, rows) -> None:
         """Follow the changes of `rows`, None for none, in place of the rows followed before."""
-        for name in self._changes:
-            for signal, slot in ((BEFORE_CHANGE[name], self._hold), (name, self._restore)):
-                try:
-                    getattr(self._rows, signal).disconnect(slot)
-                except (AttributeError, RuntimeError, TypeError):    # none yet, or deleted with its library
-                    pass
-                if rows is not None:
-                    getattr(rows, signal).connect(slot)
+        connections.move(self._pairs, self._rows, rows)
         self._rows = rows
 
     def _hold(self, *_change) -> None:

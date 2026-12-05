@@ -1122,6 +1122,8 @@ pane/tile_capture.py      Capture: the Scene View onto one tile, or the
 pane/empty_state.py       EMPTY STATE ENGINE - which empty state the shown
                           grid has, its words, and when it may change
                           (`pane.empty_state`)
+pane/connections.py       signal connections moved from one model to the next
+                          when a view's rows are replaced
 pane/comments.py          the Comments pane's subject, its saves, its add menu
 pane/comment_document.py  a comment's document: text, to-do and picture blocks
 pane/info.py              what the Info pane shows; it reads only while open

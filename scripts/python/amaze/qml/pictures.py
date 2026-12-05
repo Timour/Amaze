@@ -1,18 +1,27 @@
 """StatePictures: a QML image provider whose pictures its state gives on the main thread."""
 
+import itertools
+
 from PySide6 import QtCore, QtGui, QtQml, QtQuick
+
+_shown = itertools.count(1)    # every picture url's number, so no two urls are the same
+
+
+def url(provider: str, picture) -> str:
+    """A url of its own for `picture` under `provider`, so the QML reads it again; "" for None."""
+    return "image://%s/%d" % (provider, next(_shown)) if picture is not None else ""
 
 
 class StatePictures(QtQuick.QQuickImageProvider):
-    """A picture the state gives on the main thread, kept nowhere; `picture(key)` finds it."""
+    """A picture the state gives on the main thread, kept nowhere; `give()` or `picture(key)` finds it."""
 
-    def __init__(self, state) -> None:
+    def __init__(self, state, give=lambda: None) -> None:
         super().__init__(QtQml.QQmlImageProviderBase.ImageType.Image)
-        self._state = state
+        self._state, self._give = state, give    # give(): the one picture this provider shows
 
     def picture(self, key: str):
         """The QImage for `key`, or None."""
-        return None
+        return self._give()
 
     def requestImage(self, key: str, size: QtCore.QSize, requested: QtCore.QSize) -> QtGui.QImage:
         try:

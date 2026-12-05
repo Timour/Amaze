@@ -13,13 +13,6 @@ FRAME = "D02"    # the window as its design frame draws it
 PREVIEW = "amazecustomize"    #: image://amazecustomize/<n>: the preview, n counting each picture
 
 
-class PreviewPictures(pictures.StatePictures):
-    """`image://amazecustomize/<n>`: the preview, as the Customize engine gives it."""
-
-    def picture(self, key: str):
-        return self._state.preview_image()
-
-
 class CustomizeState(dialog_window.DialogState):
     """What Customize's QML shows of its `Customize` engine, and the slots its controls call."""
 
@@ -46,7 +39,6 @@ class CustomizeState(dialog_window.DialogState):
                                    "hasCategory": bool(chosen.categories)}, **kwargs)
         self._customize = chosen
         chosen.setParent(self)    # Qt deletes it with the window
-        self._pictures = 0    # the previews shown, which gives each its own url
         self.drawn = amazetheme.drawn_customize(FRAME)
         self.words = dict(dialog_window.FORM_WORDS, image=amazetheme.LABEL_ICON,
                           light=amazetheme.LABEL_LIGHT_ICON, colour=amazetheme.LABEL_CUSTOM_COLOR,
@@ -70,8 +62,7 @@ class CustomizeState(dialog_window.DialogState):
         self.faceRow = [face for face, _label, _offered in chosen.faces].index(chosen.face)
         self.custom, self.icon = chosen.is_custom(), chosen.icon
         self.light, self.background = chosen.is_light(), chosen.background
-        self._pictures += 1
-        self.preview = "image://%s/%d" % (PREVIEW, self._pictures) if chosen.preview() is not None else ""
+        self.preview = pictures.url(PREVIEW, chosen.preview())
 
     def _show_icons(self) -> None:
         self.icons = list(self._customize.icons)
@@ -118,7 +109,8 @@ class CustomizeWindow(dialog_window.DialogWindow):
 
     def setupEngine(self) -> None:
         super().setupEngine()
-        self.engine().addImageProvider(PREVIEW, PreviewPictures(self.sharedState()))
+        state = self.sharedState()
+        self.engine().addImageProvider(PREVIEW, pictures.StatePictures(state, state.preview_image))
 
 
 def ask(owner, question, apply) -> CustomizeWindow:
