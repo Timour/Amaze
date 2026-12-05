@@ -551,6 +551,14 @@ class InThePaneTest(unittest.TestCase):
             self.assertEqual((["Agate", "Jade"], [(messages.AMAZE_COULD_NOT % (1, 3),
                                                    "Opal: the save was refused")]), (
                 sorted(made.name for made in test_support.arrived(self.model, before)), self.said))
+        with self.subTest("a category no material was saved into is removed again"):
+            categories = self.pane.category_model
+            names = [categories.name_of(key) for key in categories.top_keys()]
+            refused = matx_sources.MatxRecord(source="Measured", uid="h", title="Pumice",
+                                              category="Refused Stone", kind="values")
+            with mock.patch.object(nodes.NodeHandler, "save_node", side_effect=nodes.SaveRefused("no")):
+                self.pane.online_import.import_records([refused])
+            self.assertEqual(names, [categories.name_of(key) for key in categories.top_keys()])
 
     def test_on27_generate_builds_one_material_in_one_undo_step_and_adds_nothing(self):
         library = test_support.library_state(self.pane.prefs.dir)

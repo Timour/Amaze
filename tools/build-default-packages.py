@@ -40,7 +40,7 @@ def main() -> int:
 
         wanted = [(gradients, curated["key"]) for curated in gradient_library.CURATED_SETS]
         wanted.append((code, "starter"))
-        collected = {id(model): [packages.collect_asset(model, a.mat_id) for a in model.assets]
+        collected = {id(model): packages.collect_assets(model, lambda model=model: model.assets)
                      for model in (gradients, code)}
         unmarked = [name for items in collected.values() for name in packages.unmarked(items)]
         if unmarked:    # Restore finds a preset by its mark, so none may ship without one

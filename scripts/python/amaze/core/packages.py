@@ -27,21 +27,16 @@ class PackageError(Exception):
     """A package this build cannot read or write - the message holds the complete reason."""
 
 
-def collect_asset(model, mat_id) -> dict:
-    """One asset's row, comments, files and builder, as an export packs them; flushes saves first."""
+def collect_assets(model, chosen) -> list:
+    """The assets `chosen()` gives, as an export packs them; it is called after pending saves."""
     from amaze.core import library_db
-    library_db.flush(model.preferences)    # its `<id>.json` holds every change made before the export
-    return _collected(model, mat_id)
+    library_db.flush(model.preferences)    # each `<id>.json` holds every change made before the export
+    return [_collected(model, asset) for asset in chosen()]
 
 
-def _collected(model, mat_id) -> dict:
+def _collected(model, asset) -> dict:
     """One exportable entry for a library asset: its record, its existing files, textures and note."""
-    mat_id = str(mat_id)
-    asset = next((a for a in model.assets
-                  if str(a.mat_id) == mat_id), None)
-    if asset is None:
-        raise PackageError("no asset %s in the %s library"
-                           % (mat_id, model.NOTES_SECTION))
+    mat_id = str(asset.mat_id)
     sources = {kind: path
                for kind, path in model.asset_files(mat_id).items()
                if kind not in DERIVED and os.path.exists(path)}
@@ -328,11 +323,11 @@ def import_entries(models, categories, prefs, bundle, entries,
             summary["refused"] += 1
             summary["problems"].append("%s: %s" % (name, exc))    # the real cause, as raised
     _commit_assets(prefs, staged, summary, restore)
-    _drop_unused_categories(models, made)
+    drop_unused_categories(models, made)
     return summary
 
 
-def _drop_unused_categories(models, made) -> None:
+def drop_unused_categories(models, made) -> None:
     """Remove each `(list, name)` category the import made that no asset is in: its assets failed."""
     used = {key for model in models.values() for asset in model.assets
             for key in (asset.categories or ())}

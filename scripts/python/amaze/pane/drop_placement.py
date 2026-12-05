@@ -317,14 +317,15 @@ class DropPlacement:
                     matpath = stock.getMaterialPrimPathForNode(
                         liblop, pressed_vop
                     )
-                    before = {
+                    assigns = {
                         n for n in lopnet.children()
                         if n.type().name() == "assignmaterial"
                     }
                     stock.assignMat(assign_path, str(matpath), node2)
-                    lop_assign.name_new_assign(lopnet, before, assign_path)
+                    lop_assign.name_new_assign(lopnet, assigns, assign_path)
                 except Exception as exc:
                     debug.event("drag", "lop assign failed", error=str(exc))
+                    self._take_back(stock, lopnet, before, liblop, pressed_vop)    # as a refused swap
                     debug.refuse(messages.MATERIAL_ASSIGN_FAILED % exc)
         return True
 
@@ -338,11 +339,11 @@ class DropPlacement:
             lop_assign.remove_unreferenced_material(lopnet, liblop, matpath)
 
     def import_materials_into_context(self, context, ids,
-                                      position=None) -> None:
-        """Network-release material import, one undo step; a `position` cascades the copies from it."""
+                                      position=None) -> bool:
+        """Network-release material import, one undo step; True once a material is made there."""
         from amaze.core import dragengine
         with dragengine.drop_group("Amaze Import Materials"):
-            self.pane.loading.import_materials_into_context_grouped(
+            return self.pane.loading.import_materials_into_context_grouped(
                 context, ids, position)
 
     def network_under_release(self, include_viewports: bool = False) -> hou.Node | None:

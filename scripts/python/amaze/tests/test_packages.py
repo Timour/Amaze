@@ -228,7 +228,7 @@ class PackageTest(_Library):
         asset = next(a for a in model.assets if os.path.isfile(model.asset_files(a.mat_id)["mat"]))
         before = self.state()
         out = os.path.join(self.out, "export.amazepkg")
-        item = packages.collect_asset(model, asset.mat_id)
+        item, = packages.collect_assets(model, lambda: [asset])
         self.assertEqual(1, packages.write_package(out, [dict(item)]))
         self.assertEqual(before, self.state(), "an export changed the library")
         written = read(out)
@@ -296,8 +296,8 @@ class PackageTest(_Library):
         test_support.write_section(files["json"], asset_record.BUILDER, builder)
         out = os.path.join(self.out, "export.amazepkg")
         with test_support.captured_log() as log:
-            self.assertEqual(1, packages.write_package(out, [packages.collect_asset(
-                model, asset.mat_id)]))
+            self.assertEqual(1, packages.write_package(out, packages.collect_assets(
+                model, lambda: [asset])))
         with zipfile.ZipFile(out) as bundle:
             entry, = json.loads(bundle.read(packages.MANIFEST))["entries"]
             members = {arc: bundle.read(arc) for arc in bundle.namelist()}
@@ -387,7 +387,7 @@ class PackageTest(_Library):
         one, two = test_support.arrived(model, before)
         self.assertEqual(([walls], [walls], count), (one.categories, two.categories,
                                                      len(materials.top_keys())))
-        self.assertEqual(["walls"], packages.collect_asset(model, one.mat_id)["record"][
+        self.assertEqual(["walls"], packages.collect_assets(model, lambda: [one])[0]["record"][
             "categories"], "an export names the category")
         self.bring(self.package(brick(3, categories=["Floors"]), name="f.amazepkg"))
         three, = test_support.arrived(model, before | {one.mat_id, two.mat_id})

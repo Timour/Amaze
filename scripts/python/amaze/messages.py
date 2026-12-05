@@ -37,7 +37,6 @@ PICTURE_NOT_COPIED_TO_LIBRARY = "That picture could not be copied into the libra
 PICTURE_COPIED_BUT_UNREADABLE = "That file was copied but couldn't be read as a picture, so it was not added."
 LIBRARY_INDEX_UNREADABLE = "The %s database in this library cannot be read."
 DATABASE_STILL_UNREADABLE = "The %s database cannot be read. Check Library on the Amaze shelf can restore a backup or rebuild it."
-LIBRARY_INDEX_UNREADABLE_SWITCHING = "The %s database in this library cannot be read."
 DATABASE_STILL_UNREADABLE_SWITCHING = "The %s database cannot be read."
 LIBRARY_INDEX_READ_NOT_PERMITTED = 'this account is not allowed to read it:\n%s\n\nThe permissions on the file, or on a folder above it, have to let this account read it.'
 

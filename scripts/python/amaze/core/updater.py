@@ -348,8 +348,9 @@ def install(found, into: str = "") -> None:
     if not into or not os.path.isdir(into):
         raise OSError(messages.INSTALL_LOCATION_UNKNOWN)
     into = into.rstrip("/\\")
-    from amaze.helpers import helpers, hostos
-    with hostos.file_lock(into) as held:    # one update of an install at a time on this computer
+    from amaze.core import addons
+    from amaze.helpers import helpers
+    with addons.install_lock(into) as held:    # one update of an install at a time on this computer
         if not held:
             raise OSError(messages.UPDATE_ALREADY_RUNNING)
         workspace = tempfile.mkdtemp(    # beside the install, so the swap never crosses a drive

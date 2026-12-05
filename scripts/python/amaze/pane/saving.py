@@ -1,5 +1,6 @@
 """Saving into the library: scene nodes through the Save dialog, new versions, snippets, galleries."""
 
+import contextlib
 import os
 
 from PySide6 import QtCore
@@ -184,28 +185,14 @@ class Saving:
                                   title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
             return
         model = self.pane.material_model
-        total, done, refused = len(existing), 0, []
-        try:
-            with hou.InterruptableOperation(    # type: ignore
-                messages.UPDATING_MATERIALS, open_interrupt_dialog=True
-            ) as op:
-                for mat_id, node in existing:
-                    op.updateLongProgress(
-                        done / total, "%d/%d  %s" % (done + 1, total, node.name()))
-                    row = model.find_asset_row_by_id(mat_id)
-                    name = model.assets[row].name if row >= 0 else node.name()    # read first: a save can remove the row
-                    try:
-                        self._update_existing_asset(mat_id, node)
-                    except hou.OperationInterrupted:
-                        raise
-                    except material_actions.UpdateRefused as refusal:
-                        refused.append((name, str(refusal)))
-                    except Exception as exc:                        # noqa: BLE001 - an error becomes that material's line
-                        debug.exception("save version", exc, node=node.path())
-                        refused.append((name, str(exc)))
-                    done += 1
-        except hou.OperationInterrupted:
-            debug.status(messages.SAVE_STOPPED % (done, total))
+
+        def name_of(mat_id, node) -> str:
+            """The library's name of the material, else the node's."""
+            row = model.find_asset_row_by_id(mat_id)
+            return model.assets[row].name if row >= 0 else node.name()    # read first: a save can remove the row
+        refused, _silent = self.save_batch(    # a save that did not complete showed its own message
+            messages.UPDATING_MATERIALS, existing, self._update_existing_asset,
+            material_actions.UpdateRefused, name_of)
         self.pane.sidebar.refresh()    # a re-detected renderer can shift counts and hiding
         if refused and ui is not None:    # once the progress window is gone
             if len(refused) == 1:
@@ -217,17 +204,42 @@ class Saving:
                     messages.MATERIAL_NOT_UPDATED_LINE % (name, reason) for name, reason in refused),
                     title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
 
-    def _update_existing_asset(self, mat_id: str, node: hou.Node) -> None:
-        """Overwrite asset `mat_id`'s files from the scene node."""
+    @staticmethod
+    def save_batch(title: str, steps, save, refusal, name_of=None) -> tuple:
+        """`save(key, node)` per (key, node) in one progress window: ([(name, reason)], [incomplete])."""
+        total, done, refused, incomplete = len(steps), 0, [], []
+        try:
+            with hou.InterruptableOperation(title, open_interrupt_dialog=True) as op:    # type: ignore
+                for key, node in steps:
+                    op.updateLongProgress(done / total, "%d/%d  %s" % (done + 1, total, node.name()))
+                    name = name_of(key, node) if name_of is not None else node.name()    # before the save
+                    try:
+                        if not save(key, node):    # falsy: a save that did not complete and told why itself
+                            incomplete.append(name)
+                    except hou.OperationInterrupted:
+                        raise
+                    except refusal as refused_save:
+                        refused.append((name, str(refused_save)))
+                    except Exception as exc:                        # noqa: BLE001 - an error becomes that material's line
+                        debug.exception("save", exc, node=node.path())
+                        refused.append((name, str(exc)))
+                    done += 1
+        except hou.OperationInterrupted:
+            debug.status(messages.SAVE_STOPPED % (done, total))
+        return refused, incomplete
+
+    def _update_existing_asset(self, mat_id: str, node: hou.Node) -> str:
+        """Overwrite asset `mat_id`'s files from the scene node: its renderer, "" when not saved."""
         model = self.pane.material_model
         renderer = material_actions.update_asset_content(    # NO layout pair: it saves, which merges rows from disk
             model, model.find_asset_row_by_id(mat_id), node)
         if not renderer:    # the save failed and showed its own message
-            return
+            return ""
         model.row_changed(model.find_asset_row_by_id(mat_id))    # renderer and date changed IN PLACE
         self.enable_renderer_on_add(renderer)
         self.pane.prefs.save()
         self.pane.refresh_filter()
+        return renderer
 
     def save_new_materials(self, sel: list[hou.Node]) -> None:
         """The new-material save: D09 opened on Material, any section still choosable."""
@@ -265,14 +277,27 @@ class Saving:
             category=self._current_code_category(), code="", versions_on=False)    # no versions
         pane.sections["code"].run_code_editor(question, "")    # the first Apply adds the snippet
 
-    def import_save(self):
-        """The save an import calls with its category's NAME; SaveRefused goes to the import's list."""
+    def import_save(self, made=None):
+        """The save an import calls with its category's NAME; each category it makes goes in `made`."""
         pane = self.pane
 
         def save(node, name, *args, **kwargs):
-            key = pane.category_model.check_add_category(name)    # before the row, which names it
+            listed = pane.category_model
+            if made is not None and not listed.key_of(name):
+                made.append((listed, name))
+            key = listed.check_add_category(name)    # before the row, which names it
             return material_actions.add_asset(pane.material_model, node, key, *args, **kwargs)
         return save
+
+    @contextlib.contextmanager
+    def importing(self):
+        """`import_save` for one import; a category it made that no material is in goes at the end."""
+        from amaze.core import packages
+        made = []
+        try:
+            yield self.import_save(made)
+        finally:
+            packages.drop_unused_categories({"material": self.pane.material_model}, made)
 
     def import_galleries(self) -> None:
         """Every material preset in a .gal file saved as a material; ONE render batch after it."""
@@ -341,9 +366,10 @@ class Saving:
                         float(index) / max(total, 1),
                         "%d/%d  %s" % (index + 1, total, name),
                     )
-                gallery_import.import_entries(
-                    self.import_save(), entries, progress=progress, summary=summary,
-                    library=pane.material_model)    # each save skips its render; ONE batch follows
+                with self.importing() as save:
+                    gallery_import.import_entries(
+                        save, entries, progress=progress, summary=summary,
+                        library=pane.material_model)    # each save skips its render; ONE batch follows
         except hou.OperationInterrupted:
             interrupted = True
             debug.event("gallery", "import interrupted", **summary)

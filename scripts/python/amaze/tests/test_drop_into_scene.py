@@ -313,6 +313,13 @@ class ADropIsWholeOrNothingTest(_Drops):
         self.drag(_Viewer(self.lopnet, "/world/ball"), _MenuHost("Set as Material on ball"))    # fails on the pick
         self.assertEqual((before, ["fails"]), (self.names(self.lopnet), self.imported))    # the real import says why
         self.assertEqual(before_geo, self.names(self.geo), "a node the failed drops made was left")
+        with self.subTest("a Set as Material that fails takes back its material and library"):
+            self.ids = ["dd02_mat"]
+            with mock.patch.object(_houdini_drop_script(), "assignMat",
+                                   side_effect=hou.OperationFailed("not assigned")):
+                self.drag(_Viewer(self.lopnet, "/world/ball"), _MenuHost("Set as Material on ball"))
+            self.assertEqual(before, self.names(self.lopnet), "the failed assign left its nodes")
+            self.assertIn("not assigned", self.refused[-1])
 
 
 class _Library:
@@ -611,6 +618,23 @@ class WhereADropGoesTest(_Drops):
             tile = self.pane.material_sorted_model.index(0, 0)
             self.assertEqual([True, True, False, False], [outlined(where, "material", tile) for where in (
                 hou.node("/mat"), network, builder, self.geo.createNode("attribvop"))])
+        with self.subTest("a material released where it is not made, or refused, is a miss"):
+            def released(where) -> tuple:
+                """The miss marks shown and the first status line said for a release in `where`."""
+                marks, self.refused[:] = _Marks(), []
+                session = drag_session.DragSession(QtWidgets.QWidget(), marks)
+                with mock.patch.object(self.placement, "context_under_cursor", return_value=where), \
+                        mock.patch.object(self.placement, "release_position_in", return_value=None):
+                    session.begin(self.pane, "material", self.pane.material_sorted_model.index(0, 0), "dd_mat")
+                    session.release()
+                return marks.misses, self.refused[0]
+            refusal = (False, "the material file is missing", [])
+            with mock.patch.object(self.pane, "loading", loading.Loading(self.pane)), \
+                    mock.patch.object(self.pane.material_model, "find_asset_row_by_id",
+                                      self.ids.index, create=True), \
+                    mock.patch.object(loading.material_actions, "import_asset_to_scene", return_value=refusal):
+                self.assertEqual([(1, messages.NO_MATERIAL_DESTINATION_NETWORK)] * 2 + [(1, refusal[1])], [
+                    released(where) for where in (builder, self.geo.createNode("attribvop"), hou.node("/mat"))])
         with self.subTest("a pane covered by another window is no target"):
             houdini, cursor = QtGui.QWindow(), QtCore.QPoint(50, 50)    # the main window's own window
             main = types.SimpleNamespace(window=lambda: types.SimpleNamespace(windowHandle=lambda: houdini))

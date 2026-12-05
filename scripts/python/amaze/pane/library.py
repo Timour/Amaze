@@ -53,6 +53,7 @@ class Library(QtCore.QObject):
         self._conversion_for = ("", "")    # the folder and user the waiting conversion offer is for
         self._update_for = ""    # the folder the waiting Update Amaze offer is for
         self._save_timer = None
+        self._idle_timers = {}    # {slot name: its zero-interval timer}, by `_when_idle`
 
     def start(self) -> bool:
         """The library at the pane's start, its dialogs deferred; False when no settings were read."""
@@ -63,10 +64,10 @@ class Library(QtCore.QObject):
         if (any(library_actions.index_unreadable(prefs.dir, name)
                 for name in library_files.ASSET_SECTIONS)
                 or library_actions.folder_not_empty_without_library(prefs.dir)):
-            self._open_later()    # a dialog opened during the build blocks the pane
+            self._when_idle(self.open_library)    # a dialog opened during the build blocks the pane
             opened = False    # the pane opens without a library; its dialog comes later
         else:
-            opened = self._open_at_start()
+            opened = self.open_library()
         if not opened:
             self._open_libraryless()    # still a finished construction, so `panel ready` is logged
         return True
@@ -81,17 +82,15 @@ class Library(QtCore.QObject):
         pane.matx_online_model = None    # setup() builds the online world; `enter_online` refuses without it
         pane.online_changed.emit()
 
-    def _open_later(self) -> None:
-        """Open the library once Qt is idle, so its dialog can draw. ▸r/modal-in-pane-build"""
-        timer = self._open_library_timer = QtCore.QTimer(self.pane)    # owned, so it is deleted with the pane
-        timer.setSingleShot(True)
-        timer.setInterval(0)
-        timer.timeout.connect(self._open_at_start)
+    def _when_idle(self, slot) -> None:
+        """Call `slot` once Qt is idle, so its dialog can draw; calls before then run it once."""
+        timer = self._idle_timers.get(slot.__name__)
+        if timer is None:    # owned, so it is deleted with the pane ▸r/model-parent
+            timer = self._idle_timers[slot.__name__] = QtCore.QTimer(self.pane)
+            timer.setSingleShot(True)
+            timer.setInterval(0)    # a modal inside onCreateInterface draws black ▸r/modal-in-pane-build
+            timer.timeout.connect(slot)
         timer.start()
-
-    def _open_at_start(self) -> bool:
-        """Open the library only once this computer's user is set; `ensure_library_user` prompts."""
-        return self.open_library()
 
     def serves(self, folder: str) -> bool:
         """Whether the models are open on `folder`."""
@@ -111,8 +110,7 @@ class Library(QtCore.QObject):
         label = library_files.section_label(name)
         blocks = name == library_files.MATERIALS    # without Nodes the library still opens
         choice = ui.displayMessage(
-            messages.LIBRARY_INDEX_UNREADABLE_SWITCHING % label if switching
-            else messages.LIBRARY_INDEX_UNREADABLE % label,
+            messages.LIBRARY_INDEX_UNREADABLE % label,
             buttons=messages.BUTTONS_REPAIR_OR_CANCEL if switching or not blocks
             else messages.BUTTONS_REPAIR_OR_OPEN_WITHOUT,
             severity=hou.severityType.Warning,
@@ -353,13 +351,7 @@ class Library(QtCore.QObject):
         debug.event("session", "library is newer than this Amaze - not opened",
                     found=found, known=library_policy.LIBRARY_VERSION)
         self._update_for = str(self.pane.prefs.dir)    # `_stay_closed` resets prefs
-        timer = getattr(self, "_update_offer_timer", None)
-        if timer is None:    # owned, so it is deleted with the pane ▸r/model-parent
-            timer = self._update_offer_timer = QtCore.QTimer(self.pane)
-            timer.setSingleShot(True)
-            timer.setInterval(0)    # a modal inside onCreateInterface draws black
-            timer.timeout.connect(self._offer_amaze_update)
-        timer.start()
+        self._when_idle(self._offer_amaze_update)
         return True
 
     def _library_to_convert(self) -> bool:
@@ -370,13 +362,7 @@ class Library(QtCore.QObject):
             return False
         debug.event("session", "library is 2.0 - not opened until converted", dir=prefs.dir)
         self._conversion_for = (str(prefs.dir), str(prefs.library_user or ""))    # `_stay_closed` resets prefs
-        timer = getattr(self, "_convert_offer_timer", None)
-        if timer is None:    # owned, so it is deleted with the pane ▸r/model-parent
-            timer = self._convert_offer_timer = QtCore.QTimer(self.pane)
-            timer.setSingleShot(True)
-            timer.setInterval(0)    # a modal inside onCreateInterface draws black
-            timer.timeout.connect(self._offer_conversion)
-        timer.start()
+        self._when_idle(self._offer_conversion)
         return True
 
     def _offer_conversion(self) -> None:

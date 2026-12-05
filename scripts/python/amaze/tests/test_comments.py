@@ -271,7 +271,8 @@ class CommentsTest(unittest.TestCase):
         model = library.MaterialLibrary(self.prefs)
         out = os.path.join(test_support.scratch_dir("amaze_cm_package_"), "gold.amazepkg")
         self.addCleanup(shutil.rmtree, os.path.dirname(out), True)
-        self.assertEqual(1, packages.write_package(out, [packages.collect_asset(model, GOLD)]))
+        self.assertEqual(1, packages.write_package(out, packages.collect_assets(
+            model, lambda: [model.assets[model.find_asset_row_by_id(GOLD)]])))
         before = test_support.asset_ids(model)
         summary = packages.import_package({"material": model}, {"material": category.Categories(
             self.prefs)}, self.prefs, out)

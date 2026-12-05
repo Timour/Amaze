@@ -166,6 +166,18 @@ class GalleryImportTest(unittest.TestCase):
                 summary = gallery_import.import_entries(save, entries)
             self.assertEqual((["library_metal", "library_wood", "library_stone"], 2, 1),
                              (tried, summary["imported"], summary["failed"]))
+        with self.subTest("a category none of whose materials was saved is removed again"):
+            test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it
+            pane = test_support.fixture_pane(self)
+            categories = pane.category_model
+            names = [categories.name_of(key) for key in categories.top_keys()]
+            entry, type_name, _category = _entries(1)[0]
+            with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=lambda *a, **k: 0),
+                                   create=True), \
+                    mock.patch.object(saving_mod.material_actions, "add_asset",
+                                      side_effect=nodes.SaveRefused("refused")):
+                pane.saving._import_gallery("presets.gal", [(entry, type_name, "Refused Gallery")])
+            self.assertEqual(names, [categories.name_of(key) for key in categories.top_keys()])
 
     def test_gi24_one_render_batch_at_the_end_after_esc_too_and_none_when_off(self):
         def esc_at_third(index, total, name):

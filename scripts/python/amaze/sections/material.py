@@ -30,9 +30,8 @@ class MaterialSection(base.AssetSection):
         base.SEPARATOR,
     ) + base.GRID_MENU_TAIL
 
-    DROP = base.DropRule(resolve="drop_material_at_release",    # a material import finds its own destination at the release
+    DROP = base.DropRule(resolve="drop_material_at_release",    # made only where material_destination allows
                     click_resolve="click_import_material",
-                    context="Vop",    # only a network that holds Vop nodes accepts the drop
                     holder_node_type="material_holder_node_type",    # the outline asks where it is made
                     on_viewer="drop_material_in_viewer")    # an object gets it; a prim, Houdini's rows
 
@@ -75,16 +74,17 @@ class MaterialSection(base.AssetSection):
             return False
         ids = pane.loading.selected_material_ids(index)
         context = pane.drop_placement.context_under_cursor("materiallibrary")
-        if context is None or not cop_nodes.accepts_context(
-                context, self.DROP.context):    # the wrong network is a miss and creates nothing; DROP.context decides
+        if nodes_mod.material_destination(context) is None:    # the outline asks the same rule
             debug.event("drag", "material release", target="miss",
                         context=context.path() if context else "")
-            return self.reject_drop()
+            if not cop_nodes.accepts_context(context, "Vop"):
+                return self.reject_drop()
+            debug.refuse(messages.NO_MATERIAL_DESTINATION_NETWORK)    # inside a builder or a VOP network
+            return False
         debug.event("drag", "material release", target="network",
                     context=context.path(), count=len(ids))
         position = pane.drop_placement.release_position_in(context)
-        pane.drop_placement.import_materials_into_context(context, ids, position)
-        return True
+        return pane.drop_placement.import_materials_into_context(context, ids, position)
 
     @staticmethod
     def _viewer_selection():
@@ -173,41 +173,20 @@ class MaterialSection(base.AssetSection):
 
     def commit_save(self, nodes, node, answer, items) -> None:
         renderers = []
-        failures = []
-        total, done = len(nodes), 0
         ui = getattr(hou, "ui", None)
-        try:
-            with hou.InterruptableOperation(    # type: ignore
-                messages.SAVING_MATERIALS, open_interrupt_dialog=True
-            ) as op:
-                for asset in nodes:
-                    op.updateLongProgress(done / total,
-                                          "%d/%d  %s" % (done + 1, total, asset.name()))
-                    try:    # an exception from the save is added to the per-material report
-                        renderer = material_actions.add_asset(
-                            self.pane.material_model, asset, answer.categories, answer.tags,
-                            answer.fav, name=answer.name or None
-                        )
-                    except hou.OperationInterrupted:
-                        raise
-                    except nodes_mod.SaveRefused as refusal:    # its message now, its name in the list
-                        if ui is not None:
-                            ui.displayMessage(str(refusal), title=messages.TITLE_AMAZE,
-                                              severity=hou.severityType.Warning)
-                        renderer = ""
-                    except Exception as exc:                    # noqa: BLE001
-                        debug.exception("save_asset", exc, node=asset.path())
-                        failures.append('"%s": %s' % (asset.name(), exc))
-                        done += 1
-                        continue
-                    done += 1
-                    if not renderer:    # `""` is a failed save that already showed its message; list its name
-                        failures.append(messages.SAVE_DID_NOT_COMPLETE_LINE % asset.name())
-                        continue
-                    renderers.append(renderer)
-        except hou.OperationInterrupted:
-            debug.status(messages.SAVE_STOPPED % (done, total))
 
+        def save(_key, asset) -> str:
+            """One node saved as a new material: its renderer, "" when the save did not complete."""
+            renderer = material_actions.add_asset(
+                self.pane.material_model, asset, answer.categories, answer.tags,
+                answer.fav, name=answer.name or None)
+            if renderer:
+                renderers.append(renderer)
+            return renderer
+        refused, incomplete = self.pane.saving.save_batch(
+            messages.SAVING_MATERIALS, [(None, asset) for asset in nodes], save, nodes_mod.SaveRefused)
+        failures = [messages.MATERIAL_NOT_UPDATED_LINE % (name, why) for name, why in refused] + [
+            messages.SAVE_DID_NOT_COMPLETE_LINE % name for name in incomplete]
         if failures and ui is not None:
             ui.displayMessage(
                 messages.MATERIALS_SAVE_FAILURES, details="\n".join(failures),

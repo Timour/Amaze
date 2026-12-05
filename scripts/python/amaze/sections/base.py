@@ -28,10 +28,10 @@ FilterEntry = collections.namedtuple(    # `id` is what the remembered choice sa
 DropRule = collections.namedtuple(
     "DropRule",
     "on_node on_space resolve click_on_node click_resolve "    # holder_node_type: a handler, on_space's node type
-    "holder_node_type context native_drag "    # native_drag: a handler; DragSession switches to Qt's drag by it
+    "holder_node_type native_drag "    # native_drag: a handler; DragSession switches to Qt's drag by it
     "on_viewer",    # a handler for a release over a scene viewer; the drag highlights the object or prim
-    defaults=(None, None, None, None, None, "", "", None, None),
-)    # context: the childTypeCategory a network must have to accept this drop ("" = any network)
+    defaults=(None, None, None, None, None, "", None, None),
+)
 
 
 MenuEntry = collections.namedtuple(    # opens: the asks.Asks window the row opens, greyed where a host lacks it
@@ -541,9 +541,9 @@ class AssetSection(Section):
     def export_package_to(self, indexes, path: str) -> int:
         """Write the selected rows into one `.amazepkg`; returns the entry count."""
         from amaze.core import packages
-        model, rows = self._model_and_rows(indexes)
-        return packages.write_package(
-            path, [packages.collect_asset(model, model.assets[row].mat_id) for row in rows])
+        model = self.tile_models()[0]
+        return packages.write_package(path, packages.collect_assets(model, lambda: [    # rows read after the save
+            model.assets[row] for row in self._model_and_rows(indexes)[1]]))
 
     def export_category_to(self, category, path: str) -> int:
         """Sidebar export: write the assets in `category` (None: all) into one package."""
@@ -551,9 +551,8 @@ class AssetSection(Section):
         from amaze.core import packages
         if st is None:
             return 0
-        return packages.write_package(path, [
-            packages.collect_asset(st.model, asset.mat_id) for asset in st.model.assets
-            if category is None or category in asset.categories])
+        return packages.write_package(path, packages.collect_assets(st.model, lambda: [
+            asset for asset in st.model.assets if category is None or category in asset.categories]))
 
     exports_categories = True
 

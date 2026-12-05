@@ -174,6 +174,11 @@ def read(path: str) -> dict:
         return _checked(bundle, path)
 
 
+def install_lock(amaze_root: str):
+    """The lock on one Amaze install, held by an update or an add-on install; yields True when held."""
+    return hostos.file_lock(amaze_root.rstrip("/\\"))
+
+
 def install(path: str, amaze_root: str, running=None, disk=None) -> dict:
     """Install `path` as `<amaze_root>/addons/<folder>`, all or nothing; `running`: Houdini's version."""
     with packages.open_bundle(path) as bundle:
@@ -185,7 +190,7 @@ def install(path: str, amaze_root: str, running=None, disk=None) -> dict:
         target = os.path.join(amaze_root, ROOT, manifest["folder"])
         staging = target + ".installing"
         hostos.check_sandbox(staging)
-        with hostos.file_lock(amaze_root.rstrip("/\\")) as locked:    # the updater's lock
+        with install_lock(amaze_root) as locked:    # the updater's lock
             if not locked:
                 raise packages.PackageError(messages.ADDON_INSTALL_RUNNING % manifest["name"])
             try:

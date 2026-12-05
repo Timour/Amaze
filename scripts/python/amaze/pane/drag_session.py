@@ -5,7 +5,6 @@ import hou
 
 from amaze import sections
 from amaze.core import dragengine
-from amaze.render import cop_nodes
 from amaze.sections import base as section_base
 
 
@@ -159,10 +158,6 @@ class DragSession:
         self.marks.tag_shown(pane_type != hou.paneTabType.NetworkEditor)    # there the outline shows it
         try:
             if pane_tab is None or pane_type != hou.paneTabType.NetworkEditor:
-                dragengine.ghost_clear()
-                return
-            if getattr(rule, "context", "") and not cop_nodes.accepts_context(
-                    pane_tab.pwd(), rule.context):    # the network does not take this node type: no outline
                 dragengine.ghost_clear()
                 return
             spot = pane_tab.cursorPosition()

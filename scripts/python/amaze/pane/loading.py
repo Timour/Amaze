@@ -194,10 +194,11 @@ class Loading:
         return ids
 
     def import_materials_into_context_grouped(self, context, ids,
-                                               position=None) -> None:
-        """Import materials `ids` into `context`, cascading from `position`; one failure stops it."""
+                                               position=None) -> bool:
+        """Import materials `ids` into `context`, cascading from `position`; True once one is made."""
         from amaze.helpers import helpers
         model = self.pane.material_model
+        made = False
         for offset, aid in enumerate(ids):
             row = model.find_asset_row_by_id(aid)
             if row < 0:
@@ -206,9 +207,11 @@ class Loading:
             ok, reason, created = material_actions.import_asset_to_scene(
                 model, idx, "auto", context_node=context
             )
-            if not ok and reason:
-                debug.refuse(reason, net=context.path())    # library damage shows the dialog ▸p/refuse-vs-alert
+            if not ok:
+                if reason:
+                    debug.refuse(reason, net=context.path())    # library damage shows the dialog ▸p/refuse-vs-alert
                 break    # ONE failure message per multi-drop, never one per asset ▸p/dialogs-interrupt
+            made = True
             ui = getattr(hou, "ui", None)
             if reason and ui is not None:    # the import's warning
                 ui.displayMessage(reason, title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
@@ -216,6 +219,16 @@ class Loading:
                 helpers.place_nodes(created, hou.Vector2(
                     position.x() + offset * 0.6,
                     position.y() - offset * 0.9))
+        return made
+
+    def scene_material_network(self):
+        """The network a new scene material goes in, made if needed; None once a window said why."""
+        destination = nodes.NodeHandler(self.pane.prefs).material_network()
+        ui = getattr(hou, "ui", None)
+        if destination is None and ui is not None:
+            ui.displayMessage(messages.NO_MATERIAL_DESTINATION_NETWORK,
+                              title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
+        return destination
 
     def generate_random_material(self) -> None:
         """One random plausible material, built in the scene's material network, not the library."""
@@ -224,13 +237,8 @@ class Loading:
         destination = None
         ui = getattr(hou, "ui", None)
         with hou.undos.group("Amaze Generate Material"):    # ONE undo step with the library it may create ▸r/node-items
-            destination = nodes.NodeHandler(self.pane.prefs).material_network()
+            destination = self.scene_material_network()
             if destination is None:
-                if ui is not None:
-                    ui.displayMessage(
-                        messages.NO_MATERIAL_DESTINATION_NETWORK,
-                        title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                    )
                 return
             with nodes.scratch_network() as staging:    # built in staging, moved in one step ▸r/matlib-entries
                 try:

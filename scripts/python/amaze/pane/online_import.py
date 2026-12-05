@@ -6,7 +6,6 @@ import hou
 
 from amaze import messages
 from amaze.core import debug, matx_sources, renderers
-from amaze.render import nodes
 
 
 class OnlineImport:
@@ -80,12 +79,12 @@ class OnlineImport:
         if getattr(record, "kind", "") == "amazepkg":
             return self.pane.package_import.import_record(
                 record, source, restore=False, on_progress=on_progress)
-        ok, reason = matx_import.import_record(    # NO layout pair: it ends in add_asset, an insert
-            record, source, resolution, self.pane.material_model, self.pane.prefs,
-            progress=on_progress, renderer=renderer,
-            save=self.pane.saving.import_save(),
-            render=render,    # False: the caller renders its batch once
-        )
+        with self.pane.saving.importing() as save:
+            ok, reason = matx_import.import_record(    # NO layout pair: it ends in add_asset, an insert
+                record, source, resolution, self.pane.material_model, self.pane.prefs,
+                progress=on_progress, renderer=renderer, save=save,
+                render=render,    # False: the caller renders its batch once
+            )
         if not ok:
             return (False, reason or messages.ONLINE_IMPORT_FAILED)
         self.pane.sidebar.refresh()
@@ -133,13 +132,8 @@ class OnlineImport:
         ui = getattr(hou, "ui", None)
         with self.download_operation(records) as progress_for:
             with hou.undos.group("Amaze Import to Scene"):    # one undo step, the destination included
-                destination = nodes.NodeHandler(self.pane.prefs).material_network()
+                destination = self.pane.loading.scene_material_network()
                 if destination is None:
-                    if ui is not None:
-                        ui.displayMessage(
-                            messages.NO_MATERIAL_DESTINATION_NETWORK,
-                            title=messages.TITLE_AMAZE, severity=hou.severityType.Warning
-                        )
                     return
                 for i, rec in enumerate(records):
                     source, resolution, error = self.source_for(rec)
