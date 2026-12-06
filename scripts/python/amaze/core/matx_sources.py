@@ -70,14 +70,19 @@ def pick_resolution(available, preferred: str) -> str | None:
 
 @functools.cache
 def _ssl_context():
-    """A verifying SSL context, built once, since a build parses every CA. ▸r/matx-network-hardening"""
+    """A verifying context on certifi and the system's store, built once. ▸r/matx-network-hardening"""
     try:
         import certifi
 
-        return ssl.create_default_context(cafile=certifi.where())
+        context = ssl.create_default_context(cafile=certifi.where())
     except Exception as exc:
         debug.note("no certifi - using the system CA store", error=str(exc))    # never unverified
         return ssl.create_default_context()
+    try:
+        context.load_default_certs()    # the system's own: where a proxy's root is installed
+    except (ssl.SSLError, OSError) as exc:
+        debug.note("the system CA store could not be read - certifi alone", error=str(exc))
+    return context
 
 
 ALLOWED_SCHEMES = ("https",)    # remote JSON supplies every URL here ▸r/matx-network-hardening

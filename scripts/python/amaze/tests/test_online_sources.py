@@ -201,6 +201,20 @@ class OnlineSourceTest(unittest.TestCase):
             None, None, 302, "Found", {}, "http://example.invalid/a.zip"))
         context = matx_sources._ssl_context()
         self.assertEqual((ssl.CERT_REQUIRED, True), (context.verify_mode, context.check_hostname))
+        loaded, load = [], ssl.SSLContext.load_default_certs
+
+        def noted(own, purpose=ssl.Purpose.SERVER_AUTH):
+            loaded.append(purpose)
+            return load(own, purpose)
+        with mock.patch.object(ssl.SSLContext, "load_default_certs", noted):
+            built = matx_sources._ssl_context.__wrapped__()    # a new one, not the one cached
+        import certifi    # Houdini ships it
+        trusted = (set(ssl.create_default_context(cafile=certifi.where()).get_ca_certs(True))
+                   | set(ssl.create_default_context().get_ca_certs(True)))    # the system's own store
+        self.assertEqual(([ssl.Purpose.SERVER_AUTH], set(), ssl.CERT_REQUIRED),
+                         (loaded, trusted - set(built.get_ca_certs(True)), built.verify_mode),
+                         "(the system's store read, a certificate of certifi or the system not trusted, "
+                         "verification)")
         opened = []
 
         def refuse(opener, request, timeout=None):
