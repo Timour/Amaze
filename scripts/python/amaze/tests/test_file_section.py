@@ -585,14 +585,24 @@ class TheImageViewTest(_Folders):
                      "maximize_image", "maximize_image"):
             state.run_key(name, False)
             widths.append(shown())
+        view = root.findChild(QtQuick.QQuickItem, "imageView")    # a right drag zooms, let go on the sidebar
+        tree = next(item for item in root.findChildren(QtQuick.QQuickItem)
+                    if item.metaObject().className().startswith("SidebarTree"))
+        start = view.mapToScene(QtCore.QPointF(view.width() / 2, view.height() / 2)).toPoint()
+        end = tree.mapToScene(QtCore.QPointF(30, 10)).toPoint()
+        QtTest.QTest.mousePress(panel.view, QtCore.Qt.MouseButton.RightButton, QtCore.Qt.KeyboardModifier.NoModifier, start)
+        QtTest.QTest.mouseMove(panel.view, end)
+        QtTest.QTest.mouseRelease(panel.view, QtCore.Qt.MouseButton.RightButton, QtCore.Qt.KeyboardModifier.NoModifier, end)
+        menu_after_zoom = state._menu
         press()
         self.assertEqual(([False, True], [False, False, True], [600, 500, 500, 600, 600, 0, 600],
-                          [True, False, True, False, True, True], (False, "", None)),
-                         (offered, ready, widths, fitted,
+                          [True, False, True, False, True, True], None, (False, "", None)),
+                         (offered, ready, widths, fitted, menu_after_zoom,
                           (state.imageViewOpen, state.imagePicture, pane.image_view.picture())),
                          "(offered on Material then File; ready for nothing, a text file, a picture; the file "
                          "shown after the press, each key and G twice; whole at first, zoomed, homed, zoomed, "
-                         "zoomed out far below the fit, at the homed zoom; all gone when closed)")
+                         "zoomed out far below the fit, at the homed zoom; the menu a right drag from the "
+                         "picture to the sidebar opened; all gone when closed)")
 
         def quarters(image, left, top, wide, high):    # the colour in the middle of each quarter of a rectangle
             return [image.pixelColor(int(left + wide * x), int(top + high * y)).name()
@@ -767,6 +777,24 @@ class FolderTilesTest(_Folders):
         """The grid's index of the tile named `name`."""
         return state.gridModel.index(self.names(state.gridModel).index(name), 0)
 
+    def list_heading(self, panel):
+        """The pane in list view, its rows scrolled half a row under the headings; a point on them."""
+        from PySide6 import QtQuick
+        panel.state.setViewMode("list")
+        panel.resize(700, 200)
+        root = panel.view.rootObject()
+        self.assertTrue(test_support.pump_until(lambda: root.height() == 200, 2.0), "the pane was not made 200 high")
+        panel.view.grabFramebuffer()    # a frame lays the list out
+        table = next(item for item in root.findChildren(QtQuick.QQuickItem)
+                     if item.property("sortColumn") is not None and item.isVisible())    # the RowsTable shown
+        views = {"HeaderView" in item.metaObject().className(): item for item in table.findChildren(QtQuick.QQuickItem)
+                 if "TableView" in item.metaObject().className() or "HeaderView" in item.metaObject().className()}
+        heading, rows = views[True], views[False]
+        rows.setProperty("contentY", 10.0)
+        QtWidgets.QApplication.processEvents()
+        self.assertEqual(10.0, rows.property("contentY"), "premise: the list did not scroll")
+        return heading.mapToScene(QtCore.QPointF(heading.width() / 2, heading.height() - 2)).toPoint()
+
     def test_fi40_a_folder_is_a_tile_first_in_either_order_and_kept_by_the_filters_kinds(self):
         for relative in ("c/zz/", "c/aa/", "c/b.png", "c/y.txt"):
             test_support.put(self.root, relative, "x") if "." in relative else os.makedirs(self.at(relative))
@@ -813,6 +841,13 @@ class FolderTilesTest(_Folders):
                          "(the folder's rows; the two menus apart; its Copy Path; the files' Copy and "
                          "Export Package; the double-click shows it, its sidebar row selected)")
 
+        panel, state, _section = self.pane_on(self.a)    # the list's headings are no row: no menu, no pick
+        state.clickTile(self.tile(state, "notes.txt").row(), 0)
+        panel.view._context_menu(self.list_heading(panel))
+        self.assertEqual((["notes.txt"], None),
+                         ([index.data() for index in state.gridSelection.selectedRows()], state._menu),
+                         "(the selection, the menu built) after a right-click on the list's headings")
+
     @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fi42_files_dropped_on_a_folder_tile_move_into_it_and_a_folder_tile_never_drags(self):
         from PySide6 import QtQuick
@@ -842,6 +877,16 @@ class FolderTilesTest(_Folders):
                          (drags, target, lit, moved, sorted(os.listdir(self.a)), sorted(os.listdir(self.at("a", "sub")))),
                          "(a folder tile and a file tile drag; the tile under the pointer takes the drop, lit; "
                          "the file moved in, the folder left where it was)")
+
+        panel, state, _section = self.pane_on(self.a)    # over the list's headings, the folder row under them
+        at = self.list_heading(panel)
+        rows = qml_pane.DropRows(panel.view)
+        table = next(item for item in panel.view.rootObject().findChildren(QtQuick.QQuickItem)
+                     if item.property("sortColumn") is not None and item.isVisible())
+        with mock.patch.object(QtGui.QCursor, "pos", return_value=panel.view.mapToGlobal(at)):
+            rows.hover()
+            self.assertEqual(((None, None), -1), (rows.target(), table.property("dropRow")),
+                             "(the drop's target, the row lit) with a file dragged over the list's headings")
 
     def test_fi43_a_folder_tile_takes_a_heart_and_comments_and_shows_its_folders_info(self):
         grid = self.grid(self.a)

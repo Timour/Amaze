@@ -16,6 +16,7 @@ ScrollArea {
     property Item iconsTile: null    // the one tile whose favourite icons are open, by its item: rows move
     property string iconsBadge: ""    // the button they were opened from
     readonly property bool hotkeysFirst: true    // Amaze's hotkeys before this ScrollView's own arrow scrolling
+    readonly property real rowsTop: 0    // the tiles begin at the top, as the list's rows below its headings
     signal tileClicked(int row, int modifiers)    // the user's click; row -1 is the grid's empty space
     signal tileDoubleClicked(int row)
     signal tileKeyed(int row, int modifiers)    // the user's move by an Amaze hotkey landed on `row`

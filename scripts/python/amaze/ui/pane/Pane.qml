@@ -35,13 +35,16 @@ PaneRoot {
     function showSidebarDrop(index) {    // the row a dragged tile would drop on; an invalid index for none
         sidebar.dropRow = index.valid ? sidebar.rowAtIndex(index) : -1
     }
-    function onTiles(x, y) {    // the grid or list shown, when (x, y) in the pane's widget is on it; else null
+    function onTiles(x, y) {    // the grid or list shown, when (x, y) in the pane's widget is on its rows; else null
         const shown = grid.active ? grid : list
         const view = shown.item
         if (!view || !shown.visible)
             return null
         const at = root.mapToItem(view, x, y)
-        return at.x >= 0 && at.y >= 0 && at.x <= view.width && at.y <= view.height ? view : null
+        return at.x >= 0 && at.y >= view.rowsTop && at.x <= view.width && at.y <= view.height ? view : null
+    }
+    function onSidebarOrTiles(x, y) {    // whether (x, y) in the pane's widget is on the sidebar or the tiles
+        return root.onSidebar(x, y) !== null || root.onTiles(x, y) !== null
     }
     function tileRowAt(x, y) {    // the tile or list row at (x, y) in the pane's widget, -1 off them
         const view = root.onTiles(x, y)
@@ -54,7 +57,7 @@ PaneRoot {
             view.dropRow = row
     }
     function showDragOutline(x, y, many) {    // the outline centred on (x, y) in the pane's widget, as drawn
-        const shown = root.onSidebar(x, y) !== null || root.onTiles(x, y) !== null
+        const shown = root.onSidebarOrTiles(x, y)
         dragOutline.many = many
         if (shown) {
             const at = root.mapToItem(dragOutline.parent, x, y)

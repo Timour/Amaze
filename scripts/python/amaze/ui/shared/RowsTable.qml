@@ -12,6 +12,7 @@ Item {
     property real rowHeight: 0    // a row's height as drawn; 0 for the ground's own
     property bool scrolls: true    // false: the rows take the height they need and a page scrolls them
     readonly property real contentHeight: header.height + view.contentHeight
+    readonly property real rowsTop: header.height    // the rows begin below the heading row
     property var drawn: ({})    // `amazetheme.drawn_list`: the header's height, the text inset, the tick
     property int sortColumn: -1    // the heading drawn sorted; -1 for none
     property bool descending: false

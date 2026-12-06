@@ -1167,12 +1167,19 @@ class PaneView(qmlviews.BaseQmlWidget):
             event.accept()
             return False
         self._drag_held = False    # a left press: no drag's button is down any more
-        self._right_down = event.button() == QtCore.Qt.MouseButton.RightButton
+        self._right_down = event.button() == QtCore.Qt.MouseButton.RightButton and self._on_sidebar_or_tiles(event)
         self.sharedState().closing_press.note(event)
         at = event.position().toPoint()
         QtCore.QMetaObject.invokeMethod(self.rootObject(), "pressedAt", QtCore.Qt.ConnectionType.DirectConnection,
                                         QtCore.Q_ARG("QVariant", at.x()), QtCore.Q_ARG("QVariant", at.y()))
         return True
+
+    def _on_sidebar_or_tiles(self, event) -> bool:
+        """Whether a press is where a menu opens: not the image view, a heading or the toolbar."""
+        at = event.position()
+        return bool(QtCore.QMetaObject.invokeMethod(
+            self.rootObject(), "onSidebarOrTiles", QtCore.Qt.ConnectionType.DirectConnection,
+            QtCore.Q_RETURN_ARG("QVariant"), QtCore.Q_ARG("QVariant", at.x()), QtCore.Q_ARG("QVariant", at.y())))
 
     def mousePressEvent(self, event) -> None:
         if self._press(event):    # in the QML a press during a drag would start a second drag
@@ -1209,7 +1216,7 @@ class PaneView(qmlviews.BaseQmlWidget):
         if gesture is not None:
             gesture.release()
         if event.button() == QtCore.Qt.MouseButton.RightButton and self._right_down:
-            self._right_down = False    # a release with no press here: the press closed a menu
+            self._right_down = False    # none noted: the press closed a menu, or was off the sidebar and tiles
             self._context_menu(event.position().toPoint())
 
     def dragEnterEvent(self, event) -> None:
