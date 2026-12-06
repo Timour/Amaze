@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.8.2
+
+- Tiles show their second line of text again, for example `MaterialX` under a material's name. It was missing on every tile that has an icon on that line.
+- Switching tabs, scrolling, searching and picking a category are faster. Refresh in the File section no longer redraws the tiles of files that didn't change.
+- File section: the selected file stays selected after Refresh, New Folder, a move or a paste. Info, Comments and the maximized picture stay on it.
+- File section: `.psd`, `.sgi`, `.dds` and the other image formats whose tiles show a picture can now be maximized.
+- Swap Material no longer deletes a material that another object still uses.
+- Files can now be dropped on a USD Import TOP, an Assign Prototypes LOP and a Component Output.
+- Dropping a material where it can't be built shows the miss indicator, and the status line gives the reason.
+- Convert to copies the material's COP network from the library, not the edited one in the scene.
+- Saving several materials, Convert to, Gallery Import and an online import each end with one message. It lists refused saves and materials that use an image sequence, which used to open a window each.
+- Gallery Import continues with the rest of a Material Library entry when one material can't be saved. A refused Gallery Import or online import removes the categories it added.
+- When a material can't be imported, the message gives the real reason. Before, it always named a missing node type.
+- Check Library: Fix All and Fix Safe now do the other fixes when you choose Leave Them for a missing database. Repair offers the newest backup that can be read.
+- When a version can't be selected, the status line gives the reason. The message for a database file that can't be read names the file.
+- Info pane: Format shows `Hip`, `Hipnc` or `Hiplc` for a scene file, as its tile does, and `PIC.GZ` for a `.pic.gz` file.
+- A material imported into a material network inside an object subnet gets its COP network next to it. Before, it was created in `/obj`.
+- Swap Material in Solaris is faster on large stages. So are quick clicks between large File folders and the right-click menu with thousands of files selected.
+
 ## 2.8.1
 
 - A scene without a capture shows its spiral cut out of a square, light while the scene is open in Houdini and dark otherwise. The ball in the file icon and the rat in the `.rat` icon are smaller. The Material Filter menu lists its renderers right under All, like the other Filter menus.
