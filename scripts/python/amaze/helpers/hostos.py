@@ -310,7 +310,7 @@ def reveal_path(path: str) -> None:
     if is_macos():
         _call(["open", "-R", path])
     elif is_windows():
-        _call(["explorer", "/select," + path])  # one argument, no space, or Explorer ignores /select
+        _call(["explorer", "/select,", path])  # two arguments: one would be quoted whole for a space ▸r/show-in-file-browser-macos
     else:
         target = path if os.path.isdir(path) else os.path.dirname(path)
         _call(["xdg-open", target])

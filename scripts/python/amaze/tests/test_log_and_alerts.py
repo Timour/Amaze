@@ -3,9 +3,11 @@
 import datetime
 import errno
 import importlib
+import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -197,6 +199,21 @@ class AlertTest(_Log):
         with self.assertRaises(debug.ExportRefused):
             debug.export_log(os.path.join(test_support.put(self.dir, "plain", b""), "out"))
         self.assertEqual([], os.listdir(refused), "a refused export wrote a file")
+
+    @unittest.skipUnless(importlib.util.find_spec("hutil"), "Houdini is not loaded")
+    def test_lg25_open_log_on_windows_selects_the_log_file_in_a_folder_with_a_space_too(self):
+        from amaze.dialogs import prefs_window    # Houdini's Preferences window is its base
+        log, called = test_support.put(self.dir, "Amaze Logs/log.jsonl", b"{}\n"), []
+        with mock.patch.object(debug, "log_path", return_value=log), \
+                mock.patch.object(hostos, "is_macos", return_value=False), \
+                mock.patch.object(hostos, "is_windows", return_value=True), \
+                mock.patch.object(os, "startfile", side_effect=OSError("no program"), create=True), \
+                mock.patch.object(hostos.subprocess, "call", lambda argv: called.append(argv) or 0):
+            prefs_window.AmazePrefsState.openLog(None)    # .jsonl has no program: Explorer shows it
+        self.assertEqual(['explorer /select, "%s"' % os.path.normpath(log)],
+                         [subprocess.list2cmdline(argv) for argv in called],
+                         "Explorer was not given /select, and the log's path as two arguments")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

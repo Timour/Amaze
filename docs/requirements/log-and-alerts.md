@@ -19,3 +19,4 @@ are in the [README](README.md).
 - LG-22 Wrong output: Each alert shows once per session, however often its condition comes back; it is logged every time.
 - LG-23 Wrong output: A failed action is said on the status line; damage to the library opens a dialog, never inside a mouse release.
 - LG-24 Wrong output: Export copies the whole log, named for the computer, system, Houdini and time; with no log, an empty log, or a folder it cannot write, it says why and writes nothing.
+- LG-25 Wrong output: Open Log opens the log file in the program the system gives its kind; with none, the system's file browser shows the file selected, in a folder whose name has a space too. With no log file yet it opens the log's folder.
