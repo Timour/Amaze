@@ -12,6 +12,8 @@ from amaze.helpers import hostos, wording
 
 FORMAT = 5    # the newest this build reads, and what it writes for assets; 5: `$AMAZEASSET/` textures
 OLDEST_FORMAT = 5    # the oldest an import reads: 1.x and 2.0.0 to 2.0.5 wrote assets as 1 or 2
+ADDON_KIND = "houdini-package"    # the `kind` of an add-on package, which core/addons.py writes and installs
+ADDON_FORMAT = 6    # the newest add-on package this build reads, and what it writes; 6: `license` in place of `author`
 SUFFIX = ".amazepkg"
 MANIFEST = "package.json"
 RECORD_KIND = "json"    # `<id>.json` holding the builder alone: the row is stored in the manifest
@@ -178,11 +180,13 @@ def manifest_from(bundle, path: str) -> dict:
     except ValueError as exc:
         raise PackageError("unreadable %s: %s"
                            % (MANIFEST, exc)) from None
-    got = manifest.get("format") if isinstance(manifest, dict) else None
-    if _whole_number(got) and got > FORMAT:
+    fields = manifest if isinstance(manifest, dict) else {}
+    got = fields.get("format")
+    newest = ADDON_FORMAT if fields.get("kind") == ADDON_KIND else FORMAT    # each kind has its own number
+    if _whole_number(got) and got > newest:
         raise PackageError(
             "package format %s is newer than the %s this build reads "
-            "- update Amaze to import it" % (got, FORMAT))
+            "- update Amaze to import it" % (got, newest))
     problems = _shape_problems(manifest)
     if problems:
         debug.event("packages", "manifest not valid",

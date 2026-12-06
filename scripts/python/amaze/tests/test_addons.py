@@ -42,7 +42,7 @@ class _AddOns(unittest.TestCase):
         files = ["icons/one.svg"] + [node["file"] for node in nodes]
         for member in files:
             test_support.put(root, member, "%s of %s" % (member, version))
-        made = {"name": name, "folder": "example", "version": version, "author": "A",
+        made = {"name": name, "folder": "example", "version": version, "license": "Indie",
                 "houdini": "22.0.466", "houdini_min": "22.0", "changelog": "-", "nodes": nodes}
         store = os.path.join(self.dir, "store", version)
         os.makedirs(store, exist_ok=True)
@@ -142,6 +142,7 @@ class AddOnTest(_AddOns):
             "unlisted member": (self.rewritten(newer, extra={"otls/extra.hda": "x"}), HOUDINI),
             "newer format": (self.rewritten(newer, lambda m: m.update(format=99)), HOUDINI),
             "wrong field": (self.rewritten(newer, lambda m: m.update(version=5)), HOUDINI),
+            "no license": (self.rewritten(newer, lambda m: m.pop("license")), HOUDINI),
             "older Houdini": (newer, (21, 0, 0)),
         }
         for name, (path, running) in cases.items():
@@ -219,6 +220,8 @@ class AddOnTest(_AddOns):
         manifest = self.install(self.package())
         self.assertEqual(["Pair", "Three"], [row["name"] for row in addons.rows(manifest)])
         test_support.put(self.amaze, "addons/other/package.json", "{not json")
+        unlicensed = {key: value for key, value in manifest.items() if key != "license"}
+        test_support.put(self.amaze, "addons/older/package.json", json.dumps(unlicensed))
         self.assertEqual(["example"], [folder for folder, _m in addons.installed_all(self.amaze)])
 
 

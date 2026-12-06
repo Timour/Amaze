@@ -12,11 +12,9 @@ from amaze import branding, messages
 from amaze.core import debug, guard, packages
 from amaze.helpers import hostos, wording
 
-KIND = "houdini-package"
-FORMAT = 4    # what an add-on package is written as: every Amaze with an Add-On tab reads it
 MAX_UNPACKED_BYTES = 512 * 1024 * 1024    # the largest unpacked size of an add-on, as of a release ▸r/zip-declared-size
 ROOT = "addons"    #: the add-ons' folder, in Amaze's install and in the package store alike
-REQUIRED = ("name", "folder", "version", "author", "houdini", "houdini_min", "changelog")
+REQUIRED = ("name", "folder", "version", "license", "houdini", "houdini_min", "changelog")    # `license`: the Houdini licence that built its nodes
 NODE_KEYS = ("label", "type", "file", "addon_icon", "short_description", "description")
 SHOWN = ("addon_icon", "short_description")    #: what a group's row shows; its nodes must match
 PICTURES = (".svg", ".png")    #: what the Add-On tab draws; a node's Houdini icon stays in its .hda
@@ -39,7 +37,7 @@ def _relative(member) -> bool:
 
 def problems(manifest) -> list:
     """What keeps `manifest` from being an installable add-on, one sentence each; [] when it is one."""
-    found = [] if manifest.get("kind") == KIND else ["not an add-on package"]
+    found = [] if manifest.get("kind") == packages.ADDON_KIND else ["not an add-on package"]
     for key in REQUIRED:
         value = manifest.get(key)
         if value is not None and not isinstance(value, str):
@@ -131,8 +129,8 @@ def file_name(manifest) -> str:
 
 def write(out_dir: str, fields: dict, root: str, files) -> str:
     """The ONE add-on package writer: `files`, relative to `root`, into `out_dir`; returns the path."""
-    manifest = dict(fields, format=FORMAT, kind=KIND, app=branding.APP_VERSION,
-                    files=sorted(set(files)))
+    manifest = dict(fields, format=packages.ADDON_FORMAT, kind=packages.ADDON_KIND,
+                    app=branding.APP_VERSION, files=sorted(set(files)))
     found = problems(manifest)
     found += ["no file %s under %s" % (member, root) for member in manifest["files"]
               if _relative(member) and not os.path.isfile(os.path.join(root, *member.split("/")))]

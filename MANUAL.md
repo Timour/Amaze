@@ -560,7 +560,7 @@ Amaze store and keeps up to date, such as Shapes. Each add-on is
 installed in its own folder inside Amaze's.
 
 **Preferences ▸ Add-On** lists the nodes of the installed add-ons, each
-row with a picture, the version and author, a switch and a short
+row with a picture, the version and license, a switch and a short
 description. Nodes that belong together share a row and a switch.
 
 A switch takes effect with **Apply** and at the next start of Houdini;

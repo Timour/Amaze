@@ -231,7 +231,7 @@ ADDON_TOO_LARGE = 'it unpacks to %s, more than the %s an add-on may hold'
 ADDON_INSTALL_RUNNING = "%s was not installed: another Houdini on this computer is installing an add-on or an Amaze update. Try again once it has finished."
 ADDON_FOLDER_TAKEN = "%s was not installed: its folder %s holds the add-on %s, which it may not replace."
 
-ADDON_AUTHOR = 'author: %s'
+ADDON_LICENSE = 'license: %s'
 
 CANNOT_LOAD_HERE = "This content can't be loaded into this context."
 MATERIAL_ALREADY_IN_LIBRARY = '"%s" already exists in the library.'

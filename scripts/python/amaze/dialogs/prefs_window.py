@@ -778,7 +778,7 @@ class AmazePrefsState(mainprefs.PrefsState):
                 shown.append({
                     "pref": pref, "label": group["name"],
                     "version": messages.ADDON_VERSION % manifest["version"],
-                    "author": messages.ADDON_AUTHOR % manifest["author"],
+                    "license": messages.ADDON_LICENSE % manifest["license"],
                     "description": group["short_description"],
                     "tip": _tip_html("\n\n".join(n["description"] for n in group["nodes"]
                                                  if n["description"])),

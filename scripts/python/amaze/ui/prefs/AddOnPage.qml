@@ -40,7 +40,7 @@ PrefsPage {
                 }
 
                 Help {
-                    text: addonRow.modelData.version + "<br>" + addonRow.modelData.author
+                    text: addonRow.modelData.version + "<br>" + addonRow.modelData.license
                 }
                 Help {
                     text: addonRow.modelData.description

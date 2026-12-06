@@ -1214,9 +1214,13 @@ core/users.py             WHO uses this library - a uuid4 UID per
                           changes the name and moves nothing
 core/notes.py             comments: each database's `comments` section
 core/packages.py          the .amazepkg container (library packages are
-                          format 5): export collectors, guarded writer,
-                          a reader that rejects a malformed package
-core/addons.py            add-on packages (format 4, a Houdini package):
+                          format 5, add-on packages format 6, each kind
+                          refused as newer by its own number): export
+                          collectors, guarded writer, a reader that
+                          rejects a malformed package
+core/addons.py            add-on packages (format 6, a Houdini package;
+                          6 holds `license`, the Houdini licence its nodes
+                          were built under, where 4 held `author`):
                           the one writer, the reader, the Add-On tab's
                           rows, the store's newest versions, the installer
                           into $AMAZE/addons/<folder> with the package file

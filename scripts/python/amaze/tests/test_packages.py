@@ -182,7 +182,8 @@ class PackageTest(_Library):
                                             name="shape.amazepkg"),
             "missing member": self.package((entry, {}), name="missing.amazepkg"),
             "newer format": self.package(manifest=dict(manifest, format=99), name="new.amazepkg"),
-            "an add-on": self.package(manifest=dict(manifest, kind="houdini-package"),
+            "an add-on": self.package(manifest=dict(manifest, kind=packages.ADDON_KIND,
+                                                    format=packages.ADDON_FORMAT),
                                       name="addon.amazepkg"),
         }
         before = self.state()
@@ -190,6 +191,8 @@ class PackageTest(_Library):
             with self.subTest(name), self.assertRaises(packages.PackageError) as caught:
                 self.bring(path)
             self.assertTrue(str(caught.exception))
+            if name == "an add-on":    # named as one, whatever its format number
+                self.assertIn("is an add-on", str(caught.exception))
         with self.subTest("over 16 GB"), mock.patch.object(packages, "MAX_UNPACKED_BYTES", 10), \
                 self.assertRaises(packages.PackageError):
             self.bring(self.package(brick(), name="big.amazepkg"))
@@ -376,7 +379,8 @@ class PackageTest(_Library):
                 self.assertRaises(packages.PackageError):    # an Amaze before 2.0.6 reads up to 4
             self.bring(os.path.join(self.out, "export.amazepkg"))
         self.assertEqual(before, self.state(), "a part of it was imported")
-        self.assertEqual(4, addons.FORMAT, "an add-on package is no longer one every Amaze reads")
+        self.assertGreater(packages.ADDON_FORMAT, 5,
+                           "an Amaze up to 2.8.2 reads formats up to 5, so it would open this add-on")
 
     def test_pk31_an_export_names_categories_and_an_import_finds_them_by_name(self):
         model, materials = self.models["material"], self.categories["material"]
