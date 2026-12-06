@@ -23,6 +23,7 @@ except ImportError:    # Houdini's OpenImageIO loads only in Houdini's own proce
 
 from amaze.core import conversion, file_library, houdini_tools, image_preview, thumbnails  # noqa: E402
 from amaze.core import workers  # noqa: E402
+from amaze.helpers import hostos  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
 
 SLEEPER = [test_support.plain_python(), "-c", "import time; time.sleep(30)"]
@@ -202,7 +203,9 @@ class ConversionTest(unittest.TestCase):
         self.assertEqual((True, False, False), tuple(image_preview.can_read("plate" + ending)
                                                      for ending in (".exr", ".rat", ".pic")))
         rat, png, ran = self.user_file("plate.rat"), picture(os.path.join(self.user, "plate.png")), []
-        made = iconvert(lambda source, out, cancelled: ran.append(source) or writing()(source, out, cancelled))
+        rat_key, png_key = hostos.comparable_path(rat), hostos.comparable_path(png)    # the model lists `/` on Windows too
+        made = iconvert(lambda source, out, cancelled:
+                        ran.append(hostos.comparable_path(source)) or writing()(source, out, cancelled))
         with made:
             self.assertEqual((None, False), conversion.convert_image(rat, 64))
             self.assertIsNotNone(conversion.convert_image(png, 64, render=True)[0])
@@ -211,17 +214,17 @@ class ConversionTest(unittest.TestCase):
         grid, asked = file_library.FileFiles(test_support.fixture_prefs(self)), []
         real = thumbnails.engine.request_convert
         with mock.patch.object(thumbnails.engine, "request_convert",
-                               lambda *a, **named: asked.append(a[1]) or real(*a, **named)):
+                               lambda *a, **named: asked.append(hostos.comparable_path(a[1])) or real(*a, **named)):
             grid.set_folder(self.user)
             row = test_support.file_row(test_support.listed(grid), rat)
             self.assertTrue(test_support.pump_until(
                 lambda: grid.picture_for_view(test_support.file_row(grid, png))["url"]))
-            self.assertEqual(("face_rat", [png]), (grid.picture_for_view(row)["art"], asked))
+            self.assertEqual(("face_rat", [png_key]), (grid.picture_for_view(row)["art"], asked))
             with made:
                 grid.rerender_thumbnails([row])
                 self.assertTrue(test_support.pump_until(lambda: grid.picture_for_view(row)["url"]),
                                 "Render Image made no picture")
-            self.assertEqual([rat], ran)
+            self.assertEqual([rat_key], ran)
             grid.refresh_current_folder()
             self.assertTrue(test_support.pump_until(lambda: not grid.reading()))
             self.assertTrue(grid.picture_for_view(test_support.file_row(grid, rat))["url"],
@@ -230,7 +233,7 @@ class ConversionTest(unittest.TestCase):
             grid.refresh_current_folder()
             self.assertTrue(test_support.pump_until(lambda: not grid.reading()))
             self.assertEqual("face_rat", grid.picture_for_view(test_support.file_row(grid, rat))["art"])
-        self.assertEqual([png, rat], asked, "a conversion was asked for without Render Image")
+        self.assertEqual([png_key, rat_key], asked, "a conversion was asked for without Render Image")
 
 
 if __name__ == "__main__":
