@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.9.0
+
+- Preferences ▸ Add-On shows the Houdini license an add-on's nodes were built with under its version, where it showed the author. Shapes reads `license: Indie`.
+- An add-on package carries that license and no author. An Amaze before 2.9.0 refuses such a package and says to update Amaze. An add-on installed before 2.9.0 has no row on the page until Check for Updates has installed its new version. Houdini loads its nodes as before.
+
 ## 2.8.2
 
 - Tiles show their second line of text again, for example `MaterialX` under a material's name. It was missing on every tile that has an icon on that line.
