@@ -715,7 +715,8 @@ class TheImageViewTest(_Folders):
         def double_click_picture(button):    # in the middle of the maximized picture; the view open after it
             view = panel.view.rootObject().findChild(QtQuick.QQuickItem, "imageView")
             at = view.mapToScene(QtCore.QPointF(view.width() / 2, view.height() / 2)).toPoint()
-            QtTest.QTest.mouseDClick(panel.view, button, QtCore.Qt.KeyboardModifier.NoModifier, at)
+            for send in (QtTest.QTest.mouseDClick, QtTest.QTest.mouseRelease):    # Qt's own sends no release
+                send(panel.view, button, QtCore.Qt.KeyboardModifier.NoModifier, at)
             return state.imageViewOpen
 
         maximized, own, back = [], [], []    # the view after each double-click; the section's own action; the picture's
