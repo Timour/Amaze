@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.10.0
+
+- A right-click on a tile's heart shows 16 icons over the picture. Click one to use it as that tile's Favorite icon in place of the heart.
+- The icons are the heart, a sun, a triangle, a box, a lightning bolt, a person, a star, a play triangle and a bookmark in eight colors.
+- With several tiles selected, the icon goes to all of them. A click on the icon turns the Favorite off, as before.
+- An Amaze before 2.10.0 shows these Favorites with a heart.
+
 ## 2.9.0
 
 - Preferences ▸ Add-On shows the Houdini license an add-on's nodes were built with under its version, where it showed the author. Shapes reads `license: Indie`.
