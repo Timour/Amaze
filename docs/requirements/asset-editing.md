@@ -32,3 +32,4 @@ tests are in the [README](README.md).
 - ED-36 Wrong output: After the library refuses an Apply in Customize, the next Apply or Accept writes those edits.
 - ED-37 Wrong output: In Customize, Esc or closing the window writes nothing.
 - ED-38 Wrong output: In Customize, Image shows the picture the tile itself shows.
+- ED-39 Wrong output: A Favorite keeps one of the 16 favourite icons for one tile and one user: `true` for the heart, the icon's name for the others. A left click turns any of them off.

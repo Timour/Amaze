@@ -15,10 +15,13 @@ Item {
     property var lineMarks: []
     property real nameHeight: 15    // the two lines' heights, by the font, as the cell reserves them
     property real subtitleHeight: 15
+    property string iconsOpen: ""    // the button whose favourite icons are open over the picture, "" for none
     signal clicked(int modifiers)    // the user's click on the tile, away from a button
     signal doubleClicked()
     signal badgeClicked(string name)
     signal dragged(int modifiers)    // a press on the tile moved past the drag distance
+    signal iconPicked(string icon)
+    signal iconsClosed()    // the release of a press on the open icons
 
     readonly property real side: width - 2 * root.drawn.pad    // the picture's side; the card is as wide
     readonly property real sidePixels: root.side * SharedState.uiScale * Screen.devicePixelRatio    // on screen
@@ -31,6 +34,17 @@ Item {
 
     function place(edge, inset, size) {    // a button's offset in the picture: from its edge, or from the middle
         return edge === "end" ? root.side - size - inset : edge === "centre" ? (root.side - size) / 2 + inset : inset
+    }
+    function iconsBadgeAt(at) {    // the shown button under `at` in the tile that offers favourite icons, or ""
+        for (let i = 0; buttons.item && i < buttons.item.count; i++) {
+            const badge = buttons.item.itemAt(i)
+            if (badge.visible && badge.modelData.icons?.offered && badge.contains(root.mapToItem(badge, at.x, at.y)))
+                return badge.modelData.name
+        }
+        return ""
+    }
+    function onIcons(at) {    // `at` in the tile is on its open favourite icons
+        return icons.item !== null && icons.item.contains(root.mapToItem(icons.item, at.x, at.y))
     }
 
     HoverHandler {
@@ -117,7 +131,9 @@ Item {
     }
 
     Loader {    // the buttons: made under the pointer, and while one is on
+        id: buttons
         anchors.fill: parent
+        visible: root.iconsOpen === ""    // QML T28 draws no button under the favourite icons
         active: hover.hovered || root.badges.some(badge => badge.on !== "" && !!root.model[badge.role])
         sourceComponent: Repeater {
             model: root.badges
@@ -130,14 +146,27 @@ Item {
                 // the drawn size from the drawn picture up, in proportion below it, never under the least
                 readonly property real fit: Math.max(Math.min(1, root.side / modelData.picture),
                                                      root.drawn.least / Math.min(modelData.width, modelData.height))
+                readonly property string icon: on && modelData.icons ? root.model[modelData.icons.role] || "" : ""
+                readonly property bool iconShown: icon !== "" && icon !== modelData.icons.own && !press.pressed
                 visible: offered && (on || (modelData.button && hover.hovered))
                 width: modelData.width * fit
                 height: modelData.height * fit
                 x: root.drawn.pad + root.place(modelData.edgeX, modelData.insetX, width)
                 y: root.drawn.pad + root.place(modelData.edgeY, modelData.insetY, height)
-                file: (modelData.button && press.pressed ? modelData.press
+                file: (modelData.button && press.pressed ? modelData.press : iconShown ? modelData.icons.corner
                        : on ? modelData.on : overBadge.hovered ? modelData.hover : modelData.art) + ".svg"
 
+                Loader {    // a favourite icon other than the button's own, centred where its own is drawn
+                    active: badge.iconShown
+                    sourceComponent: AmazeIcon {
+                        readonly property var drawn: badge.modelData.icons
+                        width: drawn.sizes[badge.icon].width * badge.fit
+                        height: drawn.sizes[badge.icon].height * badge.fit
+                        x: drawn.centreX * badge.fit - width / 2
+                        y: drawn.centreY * badge.fit - height / 2
+                        file: drawn.art + badge.icon + ".svg"
+                    }
+                }
                 HoverHandler {
                     id: overBadge
                     enabled: badge.modelData.button
@@ -152,6 +181,76 @@ Item {
         }
     }
 
+    Loader {    // the favourite icons over the picture, QML T28, on the one tile they are open on
+        id: icons
+        x: root.drawn.pad
+        y: root.drawn.pad
+        width: root.side
+        height: root.side
+        active: root.iconsOpen !== ""
+        sourceComponent: Rectangle {
+            id: dim
+            readonly property var drawn: root.badges.find(badge => badge.name === root.iconsOpen).icons
+            // icons and insets: drawn size, smaller in proportion below it, the heart never under the least
+            readonly property real fit: Math.min(1, Math.max(root.side / drawn.picture,
+                                                             root.drawn.least / drawn.heartWidth))
+            color: Qt.rgba(0, 0, 0, 0.75)
+
+            MouseArea {    // a left click on an icon picks it and any release closes; no right press, no drag
+                id: area
+                property string held: ""
+                function iconAt(x, y) {
+                    const at = mapToItem(lines, x, y)
+                    const line = lines.childAt(at.x, at.y)
+                    const icon = line ? line.childAt(at.x - line.x, at.y - line.y) : null
+                    return icon ? icon.name : ""
+                }
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+                preventStealing: true
+                onPressed: mouse => {
+                    mouse.accepted = mouse.button !== Qt.RightButton
+                    area.held = mouse.button === Qt.LeftButton ? area.iconAt(mouse.x, mouse.y) : ""
+                }
+                onReleased: mouse => {
+                    if (area.held !== "" && area.held === area.iconAt(mouse.x, mouse.y))
+                        root.iconPicked(area.held)
+                    root.iconsClosed()
+                }
+            }
+            Column {    // the frame's rows lie "space between" in both directions
+                id: lines
+                x: dim.drawn.left * dim.fit
+                y: dim.drawn.top * dim.fit
+                width: dim.width - (dim.drawn.left + dim.drawn.right) * dim.fit
+                height: dim.height - (dim.drawn.top + dim.drawn.bottom) * dim.fit
+                spacing: (height - dim.drawn.rows.reduce((sum, row) => sum + row.height, 0) * dim.fit)
+                         / (dim.drawn.rows.length - 1)
+                Repeater {
+                    model: dim.drawn.rows
+                    Row {
+                        id: line
+                        required property var modelData
+                        width: lines.width
+                        height: modelData.height * dim.fit
+                        spacing: (width - modelData.icons.reduce((sum, icon) => sum + icon.width, 0) * dim.fit)
+                                 / (modelData.icons.length - 1)
+                        Repeater {
+                            model: line.modelData.icons
+                            AmazeIcon {    // centred in its row
+                                required property var modelData
+                                readonly property string name: modelData.name
+                                width: modelData.width * dim.fit
+                                height: modelData.height * dim.fit
+                                y: (line.height - height) / 2
+                                file: dim.drawn.art + name + ".svg"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     Repeater {    // the marks on the second line at their drawn size: the renderer, the open scene, a comment, versions
         model: root.lineMarks
         AmazeIcon {

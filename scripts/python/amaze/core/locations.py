@@ -5,12 +5,15 @@ from __future__ import annotations
 import os
 import uuid
 
+from amaze import amazetheme
 from amaze.core import debug, library_db, library_files
 from amaze.helpers import hostos
 
 FILES = library_files.FILES
 LOCATIONS, PATHS, FAVORITES, COMMENTS, ICONS = (
     "locations", "paths", "favorites", "comments", "icons")
+FAVOURITE_ICONS = amazetheme.favourite_icon_names()
+HEART = "heart"    # the favourite icon a Favorite stored as `true` shows
 LOC_PREFIX = "loc:"    # `loc:<id>[/<relative>]`: a location's own key, and every file key under it
 
 FIELDS = ("registered", "name", "color")  # the record's fields, each with its own branch in normalise()
@@ -354,14 +357,25 @@ def _file_star_key(preferences, key: str) -> str:
     return file_ident(preferences, key) or hostos.storage_path_key(key)
 
 
-def is_favourite(preferences, key, database: str = FILES) -> bool:
-    """Is this asset id, or this file's key or path, starred by this user? Cheap per repaint."""
+def _star(preferences, key, database: str):
+    """This user's stored favourite entry of an asset id, or of a file's key or path; None for none."""
     stars = _stars(preferences, database)
     if not stars:
-        return False
-    if database != FILES:
-        return bool(stars.get(str(key)))
-    return bool(stars.get(_file_star_key(preferences, key)))
+        return None
+    return stars.get(str(key) if database != FILES else _file_star_key(preferences, key))
+
+
+def is_favourite(preferences, key, database: str = FILES) -> bool:
+    """Is this asset id, or this file's key or path, starred by this user? Cheap per repaint."""
+    return bool(_star(preferences, key, database))
+
+
+def favourite_icon(preferences, key, database: str = FILES) -> str:
+    """This user's favourite icon of a key: "" when off, the heart for `true` or a name not known."""
+    stored = _star(preferences, key, database)
+    if not stored:
+        return ""
+    return stored if stored in FAVOURITE_ICONS else HEART
 
 
 def favourite_paths(preferences) -> list:
@@ -375,14 +389,15 @@ def favourite_paths(preferences) -> list:
 
 
 def set_favourites(preferences, wanted: dict, database: str = FILES) -> bool:
-    """Star or unstar every `{key: on}` as ONE change of this user's stars; a later key overrides."""
+    """Every `{key: False, True or an icon's name}` as ONE change of this user's stars."""
     if not library_db.accepts(preferences, database):
         return False
     held = library_db.document(preferences, database)
     with library_db.saving(preferences, database) as done:
         for key, on in wanted.items():
             star_key = str(key) if database != FILES else _file_star_key(preferences, key)
-            held.put_mine(FAVORITES, star_key, True if on else None)
+            named = isinstance(on, str) and on != HEART    # the heart has one stored form, `true`
+            held.put_mine(FAVORITES, star_key, on if named else True if on else None)
     return bool(done.saved)
 
 

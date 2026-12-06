@@ -75,8 +75,15 @@ PaneRoot {
         if (!view)
             return    // outside the grid's area
         view.forceActiveFocus(Qt.MouseFocusReason)
+        const at = root.mapToItem(view, x, y)
+        if (view === grid.item && (view.onIcons(at.x, at.y) || view.openIconsAt(at.x, at.y)))
+            return
         const row = root.tileRowAt(x, y)
         root.openMenu(() => SharedState.tileMenu(row), null, root.mapToGlobal(x, y))
+    }
+    function pressedAt(x, y) {    // every press in the pane, from its widget, before the QML has it
+        if (grid.item)
+            grid.item.closeIconsOff(root.mapToItem(grid.item, x, y))
     }
     Connections {    // a menu the engine opens itself, at a screen point; one that cannot open is closed at once
         target: SharedState
@@ -238,6 +245,8 @@ PaneRoot {
                         onTileDoubleClicked: row => SharedState.doubleClickTile(row)
                         onTileKeyed: (row, modifiers) => SharedState.keyTile(row, modifiers)
                         onBadgeClicked: (row, name) => SharedState.clickBadge(row, name)
+                        onIconsOpened: row => SharedState.badgeIconsOpened(row)
+                        onIconPicked: (row, name, icon) => SharedState.pickBadgeIcon(row, name, icon)
                         onTileDragged: (row, modifiers) => SharedState.dragTile(row, modifiers)
                     }
                 }

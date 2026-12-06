@@ -94,6 +94,7 @@ class GridEngine:
     TileSubtitleRole = QtCore.Qt.ItemDataRole.UserRole + 14    #: the tile's second line; 269 is Category
     PictureRole = QtCore.Qt.ItemDataRole.UserRole + 15    #: `picture_for_view`
     TileMarksRole = QtCore.Qt.ItemDataRole.UserRole + 18    #: `tile_marks`
+    FavouriteIconRole = QtCore.Qt.ItemDataRole.UserRole + 16    #: `favourite_icon`, repainted with FavoriteRole
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -201,17 +202,29 @@ class GridEngine:
         return [(row, key) for row, key in ((row, self.tile_key(row)) for row in rows) if key]
 
     def toggle_favs(self, rows) -> None:
-        """Flip the heart on every row in `rows` in ONE store write of `DB_FILENAME`, by tile key."""
+        """Flip the heart on every row in `rows`: any favourite icon goes off, an off row takes the heart."""
+        self._write_favourites(rows, lambda key, wanted: not (
+            wanted[key] if key in wanted else locations.is_favourite(self.preferences, key, self.DB_FILENAME)))
+
+    def set_favourite_icons(self, rows, name: str) -> None:
+        """Give every row in `rows` the favourite icon `name`."""
+        self._write_favourites(rows, lambda _key, _wanted: name)
+
+    def _write_favourites(self, rows, value) -> None:
+        """`value(key, wanted so far)` for each row's tile key in ONE store write of `DB_FILENAME`."""
         keyed = self._keyed(rows)
         if not keyed or not self.takes_edits():
             return
         wanted = {}
         for _row, key in keyed:
-            current = wanted[key] if key in wanted else \
-                locations.is_favourite(self.preferences, key, self.DB_FILENAME)
-            wanted[key] = not current
+            wanted[key] = value(key, wanted)
         locations.set_favourites(self.preferences, wanted, self.DB_FILENAME)
         self.stored_changed([row for row, _key in keyed], [self.FavoriteRole])
+
+    def favourite_icon(self, row: int) -> str:
+        """The favourite icon `row` shows, "" when it is no Favorite; stored by its tile key."""
+        key = self.tile_key(row) if self.DB_FILENAME else ""
+        return locations.favourite_icon(self.preferences, key, self.DB_FILENAME) if key else ""
 
     def tile_icon(self, row: int) -> dict:
         """This row's chosen icon, {} when it shows its picture; stored by its tile key."""
@@ -254,6 +267,8 @@ class GridEngine:
         if roles is not None and any(getattr(self, name) in roles for rule in self.TILE_MARKS
                                      for name in (rule.role, rule.kind_role) if name):
             roles = list(roles) + [self.TileMarksRole]    # the marks those roles decide
+        if roles is not None and getattr(self, "FavoriteRole", None) in roles:
+            roles = list(roles) + [self.FavouriteIconRole]
         if roles is not None and DISPLAY not in roles and any(
                 self._column_role(key) in roles for key in grid_columns.KEYS[NAME + 1:]):
             roles = list(roles) + [DISPLAY]    # a later column's text is that role, for a view of cells
@@ -271,6 +286,8 @@ class GridEngine:
         if column <= 0:
             if role == self.PictureRole:
                 return self.picture_for_view(row)
+            if role == self.FavouriteIconRole:
+                return self.favourite_icon(row)
             return self.tile_marks(row) if role == self.TileMarksRole else self.row_data(row, role)
         return self.cell_data(row, column, role)
 

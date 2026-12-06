@@ -377,10 +377,12 @@ class Section:
     def repaint_grid_colours(self) -> None:
         """A sidebar colour changed: repaint the tiles that show it. Default: nothing."""
 
-    def toggle_favourite(self, indexes) -> None:
-        """Toggle the favourite on each row in `indexes` (this section's proxy), by its tile model."""
+    def toggle_favourite(self, indexes, icon: str = "") -> None:
+        """Toggle the favourite on each row in `indexes` (this section's proxy), or give it `icon`."""
         model, rows = self._model_and_rows(indexes)    # the model resolves each row to its key
-        if model is not None:
+        if model is not None and icon:
+            model.set_favourite_icons(rows, icon)
+        elif model is not None:
             model.toggle_favs(rows)
 
     offers_preview_update = False  # False where a preview is DERIVED, not rendered
@@ -410,7 +412,8 @@ class Section:
         self.pane.tile_capture.onto_tile(self, current)
 
     def menu_favourite(self, indexes, current, payload=None) -> None:
-        self.pane.assets.toggle_favourite(indexes)
+        """The heart's click or the Favorite row toggles; a favourite icon picked is `payload`."""
+        self.pane.assets.toggle_favourite(indexes, payload or "")
 
     def menu_versions(self, indexes, current, payload=None) -> None:
         self.pane.assets.open_versions(current, self._p(self.proxy_attr),

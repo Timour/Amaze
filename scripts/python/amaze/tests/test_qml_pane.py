@@ -408,5 +408,111 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                          "menus open after: a click, two fast ones, a slow one, a fast one, a slow one")
 
 
+class FavouriteIconsOverATile(unittest.TestCase):
+    """The favourite icons a right-click on a tile's heart opens, drawn as QML T28."""
+
+    def setUp(self):
+        from amaze import amazetheme
+        self.drawn = amazetheme.drawn_favourite_icons()
+        self.panel = test_support.fixture_qml_pane(self)
+        show_as_a_window(self.panel)
+        self.panel.state.tileSize = amazetheme.TILE_DRAWN_SIZE
+        QtWidgets.QApplication.processEvents()
+
+    def tile(self, row: int):
+        return next(item for item in drawn_below(self.panel.view.rootObject())
+                    if item.metaObject().className().startswith("Tile_") and item.property("index") == row)
+
+    def click(self, row: int, x: float, y: float, button=QtCore.Qt.MouseButton.LeftButton, modifiers=0, drag=0):
+        """A click at (x, y) in tile `row` as the system gives it, moved `drag` px before its release."""
+        handle = self.panel.window().windowHandle()
+        at = handle.mapFromGlobal(self.panel.view.mapToGlobal(self.tile(row).mapToScene(QtCore.QPointF(x, y)).toPoint()))
+        QtTest.QTest.mouseMove(handle, at)
+        QtTest.QTest.mousePress(handle, button, QtCore.Qt.KeyboardModifier(modifiers), at)
+        for step in range(5, drag + 1, 5):
+            QtTest.QTest.mouseMove(handle, at + QtCore.QPoint(step, step))
+        QtTest.QTest.mouseRelease(handle, button, QtCore.Qt.KeyboardModifier(modifiers), at + QtCore.QPoint(drag, drag))
+        QtWidgets.QApplication.processEvents()
+
+    def heart(self, row: int, button=QtCore.Qt.MouseButton.RightButton, modifiers=0):
+        side, corner = self.tile(row).property("side"), self.panel.state.badges[0]
+        fit = max(min(1, side / corner["picture"]), 12 / min(corner["width"], corner["height"]))    # as `Tile` fits it
+        self.click(row, 4 + side - (corner["width"] - self.drawn["centreX"]) * fit, 4 + self.drawn["centreY"] * fit,
+                   button, modifiers)
+
+    def icons(self, row: int = 0) -> dict:
+        """{name: (x, y, width) in tile `row`} of the open favourite icons, x and y to the half pixel."""
+        tile = self.tile(row)
+        return {item.property("file")[len("tile/favourite_icon_"):-len(".svg")]: (
+            round(item.mapToItem(tile, 0, 0).x() * 2) / 2, round(item.mapToItem(tile, 0, 0).y() * 2) / 2,
+            round(item.width(), 2))
+            for item in drawn_below(self.panel.view.rootObject())
+            if str(item.property("file") or "").startswith("tile/favourite_icon_")
+            and item.parentItem().metaObject().className().startswith("QQuickRow")}
+
+    def menus(self) -> int:
+        return sum(1 for window in QtGui.QGuiApplication.topLevelWindows()
+                   if window.metaObject().className() == "QQuickPopupWindow" and window.isVisible())
+
+    def test_qm21_a_right_click_on_a_tiles_heart_opens_the_favourite_icons_over_its_picture(self):
+        from amaze import amazetheme
+        from amaze.helpers import ui_helpers
+        from amaze.qml import pane as qml_pane
+        state = self.panel.state
+        before = state.gridSelection.selectedRows()
+        self.heart(0)
+        nodes = {amazetheme.drawn_name(node)[1]: node for node in amazetheme.drawn_nodes("QML T28", "favourite icon")}
+        frame = {name: node[1:4] for name, node in nodes.items()}
+        art = {name: ui_helpers.art_box("tile/favourite_icon_%s.svg" % name).size().toTuple() for name in nodes}
+        drawn_size, chosen, menus = self.icons(), state.gridSelection.selectedRows() == before, self.menus()
+        self.click(0, 60, 150, QtCore.Qt.MouseButton.RightButton)    # the tile's name: its menu
+        after = (len(self.icons()), self.menus())
+        for menu in self.panel.view.rootObject().findChildren(QtCore.QObject):
+            if "AmazeMenu" in menu.metaObject().className():
+                QtCore.QMetaObject.invokeMethod(menu, "close")
+        state.tileSize = 64
+        QtWidgets.QApplication.processEvents()
+        self.heart(0)
+        widths = {name: icon[2] for name, icon in self.icons().items()}
+        online = qml_pane.badge_rows(test_support.section_class("OnlineContext"))
+        self.assertEqual((frame, True, 0, (0, 1), {name: round(box[2] * 12 / 13, 2) for name, box in frame.items()}, [False],
+                          {name: node[3:5] for name, node in nodes.items()}),
+                         (drawn_size, chosen, menus, after, widths, [row["icons"]["offered"] for row in online], art),
+                         "(icons at 128, selection kept, menus; after a right-click on the name: icons, menus; "
+                         "every icon's scale at 64; Online offers the icons; each art file as large as its layer)")
+
+    def test_qm22_a_pick_goes_to_the_selection_and_any_other_press_or_escape_closes(self):
+        state = self.panel.state
+        model, role = state.gridModel, state.gridModel.sourceModel().FavouriteIconRole
+        state.clickTile(0, 0)
+        state.clickTile(1, QtCore.Qt.KeyboardModifier.ControlModifier.value)
+        self.heart(1)
+        self.click(1, 82 + 5, 79 + 7)    # bookmark_red: at size 128 a tile's px are the frame's
+        picked = ([model.index(row, 0).data(role) for row in range(3)], len(self.icons()))
+        closes, dragged = [], []
+        grid = next(item for item in drawn_below(self.panel.view.rootObject())
+                    if item.metaObject().className().startswith("TileGrid"))
+        QtCore.QObject.connect(grid, QtCore.SIGNAL("tileDragged(int,int)"), lambda *row: dragged.append(row))
+        self.heart(2)
+        self.click(2, 70, 70, drag=30)    # between the icons, then past the drag distance
+        closes.append((len(self.icons()), sorted(i.row() for i in state.gridSelection.selectedRows()),
+                       model.index(2, 0).data(role), dragged))
+        self.heart(2)
+        self.click(3, 60, 60)    # another tile's picture: closed, and that tile chosen
+        closes.append((len(self.icons()), sorted(i.row() for i in state.gridSelection.selectedRows())))
+        self.heart(2)
+        QtTest.QTest.keyClick(self.panel.view, QtCore.Qt.Key.Key_Escape)
+        closes.append(len(self.icons()))
+        self.heart(2)
+        self.panel.pane.choose_tab("code")
+        self.panel.pane.choose_tab("material")
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)    # Qt's own loop
+        QtWidgets.QApplication.processEvents()
+        closes.append((len(self.icons()), grid.property("iconsTile")))
+        self.assertEqual(((["bookmark_red", "bookmark_red", ""], 0), [(0, [0, 1], "", []), (0, [3]), 0, (0, None)]),
+                         (picked, closes), "((icons of rows 0-2 after a pick on row 1, icons shown), after a drag "
+                         "between the icons, a press on another tile, Escape, a tab switch and back)")
+
+
 if __name__ == "__main__":
     unittest.main()

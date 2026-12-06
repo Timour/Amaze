@@ -13,16 +13,42 @@ ScrollArea {
     property var badges: []    // `badge_rows`
     property var placed: ({})    // {a row's `tileMarks`: those marks placed}, asked for as each is first met
     property int dropRow: -1    // the tile a dragged tile would drop on, lit as the selected tiles are
+    property Item iconsTile: null    // the one tile whose favourite icons are open, by its item: rows move
+    property string iconsBadge: ""    // the button they were opened from
     readonly property bool hotkeysFirst: true    // Amaze's hotkeys before this ScrollView's own arrow scrolling
     signal tileClicked(int row, int modifiers)    // the user's click; row -1 is the grid's empty space
     signal tileDoubleClicked(int row)
     signal tileKeyed(int row, int modifiers)    // the user's move by an Amaze hotkey landed on `row`
     signal badgeClicked(int row, string name)
     signal tileDragged(int row, int modifiers)    // a press on tile `row` moved past the drag distance
+    signal iconsOpened(int row)
+    signal iconPicked(int row, string name, string icon)
 
     function rowAt(x, y) {    // the tile at (x, y) in the grid, -1 for its empty space
         const at = root.mapToItem(view.contentItem, x, y)
         return view.indexAt(at.x, at.y)
+    }
+    function onIcons(x, y) {    // (x, y) in the grid is on the open favourite icons
+        return root.iconsTile !== null && root.iconsTile.onIcons(root.mapToItem(root.iconsTile, x, y))
+    }
+    function openIconsAt(x, y) {    // the favourite icons of the tile button at (x, y) that offers them
+        const tile = view.itemAtIndex(root.rowAt(x, y))
+        const badge = tile ? tile.iconsBadgeAt(root.mapToItem(tile, x, y)) : ""
+        if (badge === "")
+            return false
+        root.iconsBadge = badge
+        root.iconsTile = tile
+        root.iconsOpened(tile.index)
+        return true
+    }
+    function closeIconsOff(at) {    // a press at `at` in the grid: off the open icons, it closes them
+        if (root.iconsTile !== null && !root.onIcons(at.x, at.y))
+            root.iconsTile = null
+    }
+
+    Keys.onEscapePressed: event => {
+        event.accepted = root.iconsTile !== null    // otherwise the key goes on as before
+        root.iconsTile = null
     }
     function step(name, extend) {    // an Amaze hotkey's move, by Qt's own grid moves and a page of tiles
         keys.step(name, extend, view.count, Math.max(1, Math.floor(view.height / view.cellHeight))
@@ -139,6 +165,9 @@ ScrollArea {
                 view.forceActiveFocus(Qt.MouseFocusReason)
                 root.badgeClicked(index, name)
             }
+            iconsOpen: root.iconsTile === tile ? root.iconsBadge : ""
+            onIconPicked: icon => root.iconPicked(index, root.iconsBadge, icon)
+            onIconsClosed: root.iconsTile = null
         }
     }
 }

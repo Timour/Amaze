@@ -5,7 +5,7 @@ import shiboken6
 
 import amaze
 from amaze import amazetheme, tooltips
-from amaze.core import debug, grid_columns, grid_engine
+from amaze.core import debug, grid_columns, grid_engine, locations
 from amaze.dialogs import code_window, customize_window, name_window, save_window, versions_window
 from amaze.helpers import theme, ui_helpers
 from amaze.pane import (asks, comment_document, drag_session, image_view,menus, node_drop, pane as pane_mod,
@@ -23,9 +23,10 @@ SIDEBAR_ROW_CHANGES = ("modelReset", "layoutChanged", "rowsRemoved")    # each c
 TILE_BUTTONS = (    # the tile's buttons on its picture, by `tile_badges` ID; art in ui/tile/, "" for none
     {"name": "favourite", "role": "FavoriteRole", "equals": "", "handler": "menu_favourite",
      "art": "tile/favourite", "hover": "tile/favourite_hover", "press": "tile/favourite_on",
-     "on": "tile/favourite_on"},    # pressed is drawn as on
+     "on": "tile/favourite_on",    # pressed is drawn as on
+     "icons": {"role": "FavouriteIconRole", "art": "tile/favourite_icon_", "corner": "tile/favourite_corner"}},
     {"name": "execute", "role": "RendererRole", "equals": "Python", "handler": "menu_run",
-     "art": "tile/run", "hover": "tile/run_hover", "press": "tile/run_press", "on": ""},
+     "art": "tile/run", "hover": "tile/run_hover", "press": "tile/run_press", "on": "", "icons": None},
 )
 TILE_MARKS = (    # how each mark of a model's `TILE_MARKS` is drawn on the tile's second line
     {"name": "open", "frames": ("QML T08", "QML T08b"), "layer": "CheckCircle", "alone": None,
@@ -69,11 +70,20 @@ def badge_rows(section) -> list:
         if button["name"] not in section.tile_badges:
             continue
         clicks = bool(section.tile_badge_clicks)    # where False, a state shown, no hover and no click
+        icons = button["icons"] and _badge_icons(button["icons"], clicks)
         rows.append(dict(places[button["name"]], name=button["name"],
                          role=grid_engine.role_name(button["role"]), equals=button["equals"],
                          art=button["art"] if clicks else "", hover=button["hover"] if clicks else "",
-                         press=button["press"] if clicks else "", on=button["on"], button=clicks))
+                         press=button["press"] if clicks else "", on=button["on"], button=clicks, icons=icons))
     return rows
+
+
+def _badge_icons(icons: dict, offered: bool) -> dict:
+    """A button's favourite icons as `Tile` draws them: QML T28's figures, their sizes, art and role."""
+    drawn = amazetheme.drawn_favourite_icons()
+    sizes = {icon["name"]: icon for row in drawn["rows"] for icon in row["icons"]}
+    return dict(drawn, sizes=sizes, role=grid_engine.role_name(icons["role"]), art=icons["art"],
+                corner=icons["corner"], own=locations.HEART, offered=offered)
 
 
 def mark_rows() -> dict:
@@ -798,11 +808,22 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         return theme.readable_on(QtGui.QColor(colour), ground)
 
     @QtCore.Slot(int, str)
-    def clickBadge(self, row: int, name: str) -> None:
-        """The user's click on a tile's badge: the section's handler for it, by the engine's rule."""
+    def clickBadge(self, row: int, name: str, icon: str = "") -> None:
+        """The user's click on a tile's badge, or `icon` picked from it: its handler, by the engine's rule."""
         handler = next((button["handler"] for button in TILE_BUTTONS if button["name"] == name), "")
         if handler and self.gridModel is not None:
-            self.pane.assets.click_badge(handler, self.gridModel.index(row, 0))
+            self.pane.assets.click_badge(handler, self.gridModel.index(row, 0), icon or None)
+
+    @QtCore.Slot(int, str, str)
+    def pickBadgeIcon(self, row: int, name: str, icon: str) -> None:
+        """The favourite icon `icon` picked over tile `row`'s button `name`."""
+        debug.ledger("menu", "favourite icon picked", row=row, icon=icon)
+        self.clickBadge(row, name, icon)
+
+    @QtCore.Slot(int)
+    def badgeIconsOpened(self, row: int) -> None:
+        """The favourite icons opened over tile `row`."""
+        debug.ledger("menu", "favourite icons opened", row=row)
 
     @QtCore.Slot(bool)
     def showSidebar(self, on: bool) -> None:
@@ -1131,13 +1152,16 @@ class PaneView(qmlviews.BaseQmlWidget):
                 or (self._drag_held and event.button() != QtCore.Qt.MouseButton.LeftButton))
 
     def _press(self, event) -> bool:
-        """Note a press, a double-click's second too. False when the drag takes it: it goes nowhere."""
+        """Note a press, a double-click's second too, and tell the QML. False when the drag takes it."""
         if self._drag_takes(event):
             event.accept()
             return False
         self._drag_held = False    # a left press: no drag's button is down any more
         self._right_down = event.button() == QtCore.Qt.MouseButton.RightButton
         self.sharedState().closing_press.note(event)
+        at = event.position().toPoint()
+        QtCore.QMetaObject.invokeMethod(self.rootObject(), "pressedAt", QtCore.Qt.ConnectionType.DirectConnection,
+                                        QtCore.Q_ARG("QVariant", at.x()), QtCore.Q_ARG("QVariant", at.y()))
         return True
 
     def mousePressEvent(self, event) -> None:

@@ -205,6 +205,35 @@ class AssetEditingTest(_Edits):
         library_db.document(self.prefs, MATERIALS).put("icons", self.key("glass"), {"name": 5})
         self.assertEqual({}, fresh.tile_icon(glass))
 
+    def test_ed39_a_favorite_is_one_of_the_favourite_icons_kept_by_its_name(self):
+        from amaze.core import file_library, multifilterproxy_model
+        gold, glass = self.row("gold"), self.row("glass")
+        self.model.set_favourite_icons([gold, glass], "bookmark_red")
+        self.model.set_favourite_icons([glass], "heart")
+        stored = dict(library_db.document(self.prefs, MATERIALS).mine("favorites"))
+        proxy = multifilterproxy_model.MultiFilterProxyModel()
+        proxy.setSourceModel(self.model)
+        proxy.setFilter(self.model.FavoriteRole, True)
+        shown = sorted(proxy.index(row, 0).data() for row in range(proxy.rowCount()))
+        icon, tick = self.model.FavouriteIconRole, grid_columns.KEYS.index("favorite")
+        read = (self.model.index(gold, 0).data(icon), self.model.index(gold, tick).data(), shown)
+        self.model.toggle_favs([gold, glass])    # any icon goes off
+        self.model.toggle_favs([gold])    # off becomes the heart
+        locations.set_favourites(self.prefs, {self.key("glass"): "rocket"}, MATERIALS)    # a name no build knows
+        folder = test_support.scratch_dir("amaze_ed39_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        test_support.put(folder, "plate.png", "png")
+        files = file_library.FileFiles(self.prefs)
+        files.set_folder(folder)
+        test_support.listed(files)
+        files.set_favourite_icons([0], "star")
+        self.assertEqual(({self.key("gold"): "bookmark_red", self.key("glass"): True}, ("bookmark_red", True, ["glass", "gold"]),
+                          ["heart", "heart"], ("star", True)),
+                         (stored, read, [self.model.index(row, 0).data(icon) for row in (gold, glass)],
+                          (files.index(0, 0).data(files.FavouriteIconRole), files.index(0, 0).data(files.FavoriteRole))),
+                         "(stored, (gold's icon, its list tick, Favorites only), after two left clicks and an "
+                         "unknown name, a file's icon and heart)")
+
     def test_ed28_customize_writes_one_save_for_the_whole_selection(self):
         keys, shelf = {self.key(name) for name in ("gold", "glass", "Bricks")}, self.cat("Shelf")
         window = customize.Customize(

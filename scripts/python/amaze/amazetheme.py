@@ -955,6 +955,37 @@ DIALOG_LAYOUT["QML T27B"] = {    # what a drag of several tiles shows at the poi
     "frame": (50, 65),
     "nodes": (("drag outline ▸ drag_outline_multi.svg", 0, 0, 50, 65, None),),
 }
+DIALOG_LAYOUT["QML T28"] = {    # the favourite icons over a tile's picture, opened by a right-click on its heart
+    "frame": (138, 177),
+    "nodes": (("tile card", 4, 4, 130, 173, None),
+              ("thumbnail", 4, 4, 130, 130, None),
+              ("tile name", 9, 139, 38, 15, "Badges"),
+              ("tile subtitle", 9, 157, 30, 15, "hover"),
+              ("CheckCircle", 113, 155, 16, 16, None),
+              ("favourite icons (overlay on the picture)", 4, 4, 130, 130, None),
+              ("picture dim (black 75%)", 4, 4, 130, 130, None),
+              ("icon rows (4 rows of 4)", 6, 9, 125, 119, None),
+              ("row 1 (symbols, heart)", 6, 9, 125, 13, None),
+              ("row 2 (symbols)", 6, 43, 125, 15, None),
+              ("row 3 (bookmarks)", 6, 79, 125, 14, None),
+              ("row 4 (bookmarks)", 6, 114, 125, 14, None),
+              ("favourite icon ▸ sun", 6, 9, 14, 13, None),
+              ("favourite icon ▸ triangle", 44.5,9, 12, 13, None),
+              ("favourite icon ▸ box", 81.5,9.5, 12, 12, None),
+              ("favourite icon ▸ heart", 118, 10, 13, 11, None),
+              ("favourite icon ▸ zap", 6, 43, 14, 15, None),
+              ("favourite icon ▸ user", 44.5,44, 12, 13, None),
+              ("favourite icon ▸ star", 81.5,44, 14, 13, None),
+              ("favourite icon ▸ play", 120, 44, 11, 13, None),
+              ("favourite icon ▸ bookmark_white", 6, 79, 11, 14, None),
+              ("favourite icon ▸ bookmark_yellow", 44, 79, 11, 14, None),
+              ("favourite icon ▸ bookmark_red", 82, 79, 11, 14, None),
+              ("favourite icon ▸ bookmark_dark_blue", 120, 79, 11, 14, None),
+              ("favourite icon ▸ bookmark_indigo", 6, 114, 11, 14, None),
+              ("favourite icon ▸ bookmark_blue", 44, 114, 11, 14, None),
+              ("favourite icon ▸ bookmark_green", 82, 114, 11, 14, None),
+              ("favourite icon ▸ bookmark_orange", 120, 114, 11, 14, None)),
+}
 DIALOG_LAYOUT["QML V01"] = {    # the image view: an image maximized, the histogram button bottom left
     "frame": (614, 501),
     "nodes": (("button ▸ btn_histogram", 8, 470, 23, 23, None),
@@ -1115,6 +1146,27 @@ def drawn_qml_buttons(frame_keys=("QML T20", "QML T23")) -> dict:
             if out.setdefault(kind[len("badge "):], place) != place:
                 raise ValueError("button %s is drawn in two places" % kind)
     return out
+
+
+def drawn_favourite_icons(frame_key: str = "QML T28", button_frame: str = "QML T20") -> dict:
+    """The favourite icons over the picture: insets, rows of {name, width, height}, the heart's centre."""
+    thumb, box = drawn_node(frame_key, "thumbnail"), drawn_node(frame_key, "icon rows")
+    icons = drawn_nodes(frame_key, "favourite icon")
+    rows = [[{"name": drawn_name(icon)[1], "width": icon[3], "height": icon[4]}
+             for icon in sorted(icons, key=lambda icon: icon[1]) if row[2] <= icon[2] < row[2] + row[4]]
+            for row in sorted((n for n in DIALOG_LAYOUT[frame_key]["nodes"]
+                               if drawn_name(n)[0].startswith("row ")), key=lambda n: n[2])]
+    heart, button = drawn_node(frame_key, "favourite icon", "heart"), drawn_node(button_frame, "badge favourite")
+    return {"picture": thumb[3], "left": box[1] - thumb[1], "top": box[2] - thumb[2],
+            "right": thumb[1] + thumb[3] - box[1] - box[3], "bottom": thumb[2] + thumb[4] - box[2] - box[4],
+            "rows": [{"height": max(icon["height"] for icon in row), "icons": row} for row in rows],
+            "heartWidth": heart[3], "centreX": heart[1] + heart[3] / 2 - button[1],
+            "centreY": heart[2] + heart[4] / 2 - button[2]}
+
+
+def favourite_icon_names() -> tuple:
+    """The favourite icons' names in the frame's reading order."""
+    return tuple(icon["name"] for row in drawn_favourite_icons()["rows"] for icon in row["icons"])
 
 
 def drawn_line_mark(frame_keys, kind) -> dict:

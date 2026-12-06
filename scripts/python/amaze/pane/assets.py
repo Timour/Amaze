@@ -17,20 +17,20 @@ class Assets:
     def __init__(self, pane) -> None:
         self.pane = pane
 
-    def toggle_favourite(self, indexes) -> None:
-        """Toggle the favourite on the grid's selection, via the section's `toggle_favourite`."""
+    def toggle_favourite(self, indexes, icon: str = "") -> None:
+        """Toggle the favourite on the grid's selection, or give it `icon`, via the section."""
         context = self.pane.active_section()
         if context is None:
             return
-        context.toggle_favourite(list(indexes))
+        context.toggle_favourite(list(indexes), icon)
 
-    def click_badge(self, handler: str, index) -> None:
+    def click_badge(self, handler: str, index, payload=None) -> None:
         """A tile badge's click: the section's `handler` on the grid selection if the tile is in it."""
         context = self.pane.active_section()
         if context is None or not hasattr(context, handler):
             return
         rows = context.grid_selection()
-        getattr(context, handler)(rows if index in rows else [index], index)
+        getattr(context, handler)(rows if index in rows else [index], index, payload)
 
     def update_preview(self, indexes) -> None:
         """Re-render the grid selection's thumbnails, through the active context."""
