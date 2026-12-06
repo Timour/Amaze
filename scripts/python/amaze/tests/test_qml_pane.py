@@ -295,14 +295,12 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         menu = next(o for o in menus if o.property("opened"))
         rows, ground = menu.property("contentItem"), menu.property("background")
         centre = ground.mapToScene(QtCore.QPointF(ground.width() / 2, min(ground.height(), 60) / 2))
-        before = rows.property("contentY")
         QtWidgets.QApplication.sendEvent(panel.view, QtGui.QWheelEvent(
             centre, QtCore.QPointF(panel.view.mapToGlobal(centre.toPoint())), QtCore.QPoint(0, -120),
             QtCore.QPoint(0, -120), QtCore.Qt.MouseButton.NoButton, QtCore.Qt.KeyboardModifier.NoModifier,
-            QtCore.Qt.ScrollPhase.NoScrollPhase, False))
-        QtWidgets.QApplication.processEvents()
-        self.assertEqual((True, True), (menu.property("height") <= 100, rows.property("contentY") > before),
-                         "(the menu no higher than the pane, one wheel step scrolls its rows)")
+            QtCore.Qt.ScrollPhase.NoScrollPhase, False))    # a flick: the rows move on later frames ▸engines/menu.md
+        self.assertEqual((True, True), (menu.property("height") <= 100, rows.property("moving")),
+                         "(the menu no higher than the pane, one wheel step sets its rows moving)")
 
     def test_qm20_a_submenu_with_no_room_on_the_right_opens_against_its_menus_left(self):
         """UI scale 1.4: Qt places a submenu in its row's own units, so a row is drawn at scale 1."""
@@ -424,13 +422,24 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         sub = next(window for window in windows() if window.geometry() != menu_window.geometry())
         hidden = []    # each time the submenu's window is hidden or shown again
         sub.visibleChanged.connect(hidden.append)
-        QtWidgets.QApplication.sendEvent(menu_window, QtGui.QMouseEvent(    # on the opener; by its screen position, above it
-            QtCore.QEvent.Type.MouseMove, QtCore.QPointF(on[1]), QtCore.QPointF(on[1]),
-            QtCore.QPointF(menu_window.mapToGlobal(on[0])), QtCore.Qt.MouseButton.NoButton,
-            QtCore.Qt.MouseButton.NoButton, QtCore.Qt.KeyboardModifier.NoModifier))
-        QtWidgets.QApplication.processEvents()
+
+        def false_move():    # on the opener; by its screen position, above it
+            QtWidgets.QApplication.sendEvent(menu_window, QtGui.QMouseEvent(
+                QtCore.QEvent.Type.MouseMove, QtCore.QPointF(on[1]), QtCore.QPointF(on[1]),
+                QtCore.QPointF(menu_window.mapToGlobal(on[0])), QtCore.Qt.MouseButton.NoButton,
+                QtCore.Qt.MouseButton.NoButton, QtCore.Qt.KeyboardModifier.NoModifier))
+            QtWidgets.QApplication.processEvents()
+        false_move()
         self.assertEqual(([], 2), (hidden, len(windows())),
                          "(the submenu's window hidden or shown, menu windows open) after a move whose screen position is the row above's")
+        from amaze.helpers import hostos
+        from amaze.qml import pane as qml_pane
+        made = qml_pane.ClosingPress(panel.state).drops_false_moves
+        panel.state.closing_press.drops_false_moves = False    # as on the Mac and Linux
+        false_move()
+        self.assertEqual((hostos.is_windows(), [False], 1), (made, hidden, len(windows())),
+                         "(a new filter drops false moves, the submenu's window hidden or shown, menu windows open) "
+                         "with the switch off")
 
 
 class FavouriteIconsOverATile(unittest.TestCase):
