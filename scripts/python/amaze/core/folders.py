@@ -23,7 +23,7 @@ def scan_folder(path: str, matches, stopped=lambda: False):
             for entry in entries:
                 if stopped():
                     return None
-                if entry.name.startswith("."):
+                if hostos.is_hidden(entry):
                     continue
                 if entry.is_dir():
                     subfolders.append(entry.name)

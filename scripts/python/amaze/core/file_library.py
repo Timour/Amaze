@@ -205,8 +205,8 @@ class FileFolders(folders.FolderTreeModel):
 
     @staticmethod
     def matches(filename: str) -> bool:
-        """Every file but a hidden one, as the grid lists them."""
-        return not filename.startswith(".")
+        """Every file: `folders.scan_folder` leaves out a hidden one, as `list_folder` does."""
+        return True
 
     def display_name(self, path: str) -> str:
         """The name the location was given, else its folder's name."""
@@ -244,7 +244,7 @@ def list_folder(folder: str, stopped=lambda: False):
     for entry in entries:
         if stopped():
             return None
-        if entry.name.startswith("."):
+        if hostos.is_hidden(entry):
             continue
         try:
             st = entry.stat()    # from the listing on Windows, where os.stat opens the file; follows a link as os.stat does

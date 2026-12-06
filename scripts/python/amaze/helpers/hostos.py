@@ -229,6 +229,21 @@ WINDOWS_FOLDER_INI = "desktop.ini"    # Windows: the file inside a folder that n
 _READONLY, _HIDDEN, _SYSTEM = 0x1, 0x2, 0x4    # Windows file attributes
 
 
+_LISTING_HAS_ATTRIBUTES = is_windows()    # only a Windows listing carries attributes ▸r/windows-files
+
+
+def is_hidden(entry) -> bool:
+    """Whether a listed `os.DirEntry` is hidden: a leading dot, or Windows' hidden attribute."""
+    if entry.name.startswith("."):
+        return True
+    if not _LISTING_HAS_ATTRIBUTES:
+        return False    # elsewhere reading it would cost a call per entry
+    try:
+        return bool(entry.stat(follow_symlinks=False).st_file_attributes & _HIDDEN)    # from the listing
+    except (OSError, AttributeError):
+        return False
+
+
 def _add_attributes(path: str, attributes: int) -> bool:
     """Windows: add `attributes` to those `path` has; whether they were set."""
     import ctypes

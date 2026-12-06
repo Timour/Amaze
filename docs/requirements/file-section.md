@@ -24,7 +24,7 @@ are in the [README](README.md).
 
 ## Wrong output
 
-- FI-20 Wrong output: A location lists every file and folder in its own folder, hidden ones excepted, and nothing below them. A file's kind follows its extension.
+- FI-20 Wrong output: A location lists every file and folder in its own folder, hidden ones excepted, and nothing below them; its sidebar row's subfolders and count leave out the same ones. Hidden is a name that starts with a dot, or an entry Windows marks hidden. A file's kind follows its extension.
 - FI-21 Wrong output: A location keeps one id for every user, so renaming, locating or adding a location around it keeps its files' data; its name, colour and place in the list are each user's own.
 - FI-22 Wrong output: Locate points a location at another folder, keeping its id, name and its files' data; a folder that is already a location is refused.
 - FI-23 Wrong output: Removing a location asks first, then unregisters it for this user and sweeps its cached tile pictures; captures stay.

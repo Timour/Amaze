@@ -1,7 +1,9 @@
 """File section: one test per requirement in docs/requirements/file-section.md."""
 
+import contextlib
 import os
 import shutil
+import stat
 import sys
 import threading
 import time
@@ -66,6 +68,52 @@ def _counts(model, timeout=10.0) -> list:
             raise AssertionError("the counts never landed: %s" % counts)
         _app.processEvents()
         time.sleep(0.002)
+
+
+class _MarkedHidden:
+    """A listed entry carrying Windows' hidden attribute, for a system whose listing has none."""
+
+    def __init__(self, entry) -> None:
+        self._entry, self.name, self.path = entry, entry.name, entry.path
+
+    def is_dir(self, follow_symlinks=True) -> bool:
+        return self._entry.is_dir(follow_symlinks=follow_symlinks)
+
+    def is_file(self, follow_symlinks=True) -> bool:
+        return self._entry.is_file(follow_symlinks=follow_symlinks)
+
+    def is_symlink(self) -> bool:
+        return self._entry.is_symlink()
+
+    def stat(self, follow_symlinks=True):
+        found = self._entry.stat(follow_symlinks=follow_symlinks)
+        if follow_symlinks:
+            return found
+        return types.SimpleNamespace(st_mode=found.st_mode, st_file_attributes=stat.FILE_ATTRIBUTE_HIDDEN)
+
+
+class _Listing(list):
+    """A folder's entries, used as `os.scandir`'s answer is: in a `with`, then iterated."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc) -> bool:
+        return False
+
+
+def _hidden_by_windows(paths):
+    """(an `os.scandir`, a patch to list under) that list `paths` as hidden by Windows."""
+    if hostos.is_windows():    # the real attribute, read from the real listing
+        for path in paths:
+            assert hostos._add_attributes(path, hostos._HIDDEN), "premise: %s was not marked hidden" % path
+        return os.scandir, contextlib.nullcontext()
+    names, scandir = {os.path.basename(path) for path in paths}, os.scandir
+
+    def listing(path):
+        with scandir(path) as found:
+            return _Listing(_MarkedHidden(entry) if entry.name in names else entry for entry in found)
+    return listing, mock.patch.object(hostos, "_LISTING_HAS_ATTRIBUTES", True)
 
 
 class _Folders(unittest.TestCase):
@@ -170,8 +218,13 @@ class LocationsTest(_Folders):
 
     def test_fi20_a_location_lists_its_own_files_and_folders_but_hidden_ones_by_their_kind(self):
         os.makedirs(self.at("a", ".cache"))
-        grid = file_library.FileFiles(self.prefs)
-        read_on_main, shown, scandir = [], [], os.scandir
+        hidden = [test_support.put(self.a, name, "hidden by Windows")
+                  for name in ("desktop.ini", "Thumbs.db", hostos.WINDOWS_FOLDER_ICON)]
+        hidden.append(self.at("a", "My Music"))    # as Documents' hidden junctions
+        os.makedirs(hidden[-1])
+        scandir, marked = _hidden_by_windows(hidden)
+        grid, sidebar = file_library.FileFiles(self.prefs), file_library.FileFolders(self.prefs)
+        read_on_main, shown = [], []
 
         def noted(path):
             if path in (self.a, self.b):
@@ -179,11 +232,13 @@ class LocationsTest(_Folders):
             return scandir(path)
         grid.modelReset.connect(lambda: shown.append(
             [grid.index(row, 0).data() for row in range(grid.rowCount())]))
-        with mock.patch.object(os, "scandir", noted):
+        with mock.patch.object(os, "scandir", noted), marked:
             grid.set_folder(self.b)
             grid.set_folder(self.a)    # the first is left before its files are listed
             self.assertTrue(test_support.pump_until(
-                lambda: grid.rowCount() == 5 and len(read_on_main) == 2, 5.0), "never listed")
+                lambda: not grid.reading() and len(read_on_main) == 2, 5.0), "never listed")
+            self.assertTrue(sidebar.add_folder(self.key(self.a)))
+            counted = (_counts(sidebar)[-1], sidebar.child_keys(self.key(self.a)))
         self.assertEqual([False, False], read_on_main, "a folder read on Houdini's main thread")
         self.assertNotIn(["plate.exr"], shown, "the files of a folder that was left were shown")
         listed = {grid.index(row, 0).data(): grid.index(row, 0).data(grid.KindRole)
@@ -191,6 +246,8 @@ class LocationsTest(_Folders):
         self.assertEqual({"cube.bgeo": locations.KIND_GEO, "notes.txt": locations.KIND_OTHER,
                           "shot.hip": locations.KIND_HIP, "sub": locations.KIND_FOLDER,
                           "top.png": locations.KIND_IMAGE}, listed)
+        self.assertEqual((5, [self.key(self.a) + "sub"]), counted,
+                         "(the sidebar's count of a, its subfolders) took in a hidden entry")
 
     def test_fi32_more_formats_houdini_reads_are_geometry_and_image_files(self):
         kinds = [file_library.kind_for("plate" + ending) for ending in GEOMETRY_ADDED + PICTURES_ADDED]

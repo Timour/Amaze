@@ -615,7 +615,10 @@ test `sys.platform` or hardcode an OS path convention.
 - **File:** `helpers/hostos.py`
 - **API:** `cache_root()` / `log_root()` (per-OS conventional dirs -
   macOS `~/Library`, Windows `%LOCALAPPDATA%/Amaze`, Linux XDG) ·
-  `open_path(p)` (system file browser) ·
+  `open_path(p)` (the file's own program, else `reveal_path(p)`: the
+  file selected in the system file browser) ·
+  `is_hidden(entry)` (a listed entry with a leading dot, or Windows'
+  hidden attribute from the listing; every File-section listing uses it) ·
   `bundled_binary(hfs, name)` (.exe-aware `$HFS/bin` lookup) ·
   `is_macos()/is_windows()/is_linux()`
 - **Filename rules are here too**, because case-insensitivity is a
