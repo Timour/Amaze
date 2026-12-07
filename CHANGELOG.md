@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.10.1
+
+- On Windows, a submenu of the right-click menu stays open while the pointer moves along its row. Before, a gradient's **Interpolation** and **Copy Color** submenus closed and opened again as the pointer moved.
+- On Windows, the File section no longer lists hidden files and folders such as `desktop.ini` and `Thumbs.db`, and folder counts leave them out.
+- On Windows, Preferences ▸ Open Log shows the log selected in Explorer when its path has a space. Before, Explorer opened Documents.
+- Check for Updates, the online library and Add-Ons also trust the certificates installed on the computer. Before, they could not connect on a network whose proxy uses its own certificate.
+- List view: a right-click on the column headings no longer clears the selection or opens a menu.
+- A right-drag zoom on a maximized picture no longer opens the sidebar's menu when it ends over the sidebar.
+
 ## 2.10.0
 
 - A right-click on a tile's heart shows 16 icons over the picture. Click one to use it as that tile's Favorite icon in place of the heart.
