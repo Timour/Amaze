@@ -209,7 +209,7 @@ def _producer_for(record, source, resolution, dest, progress=None):
             if os.path.isdir(dest):
                 shutil.rmtree(dest, ignore_errors=True)   # dest is empty here
             try:
-                os.rename(scratch, dest)
+                hostos.while_held(os.rename, scratch, dest)    # refused for a moment ▸r/hip-change-rename-refused
             except OSError as exc:
                 shutil.rmtree(scratch, ignore_errors=True)
                 return (None, "", "The download could not be put in place: %s" % exc)

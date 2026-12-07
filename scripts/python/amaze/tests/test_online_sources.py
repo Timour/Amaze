@@ -23,6 +23,7 @@ import hou  # noqa: E402
 from amaze import messages  # noqa: E402
 from amaze.core import (debug, matx_import, matx_library, matx_sources,  # noqa: E402
                         matx_translate, notes, packages)
+from amaze.helpers import hostos  # noqa: E402
 from amaze.render import nodes, thumbs  # noqa: E402
 from amaze.sections import online  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
@@ -394,6 +395,26 @@ class OnlineSourceTest(unittest.TestCase):
         with open(os.path.join(dest, "m.mtlx"), encoding="utf-8") as handle:
             self.assertIn('value="b.png"', handle.read(), "b.jpg was not matched by its name")
         self.assertEqual([messages.DOWNLOAD_TEXTURES_MISSING % ("Brick", "c.jpg")], log.messages())
+
+    def test_on28_a_download_whose_rename_is_refused_for_a_moment_is_put_in_place_on_a_later_try(self):
+        real, refusals = os.rename, [2]
+
+        def refused(source, dest):
+            if source.endswith(".downloading") and refusals[0]:
+                refusals[0] -= 1
+                raise PermissionError(13, "Access is denied", source, 5, dest)
+            return real(source, dest)
+
+        dest = os.path.join(self.dir, "tex", "brick")
+        with mock.patch.object(hostos, "HELD_WAITS", (0, 0, 0)), mock.patch.object(os, "rename", refused):
+            produce, _note, error = matx_import._producer_for(self.record(), _Fetch(), "1k", dest)
+            self.assertEqual((True, "", True), (produce is not None, error,
+                                                os.path.isfile(os.path.join(dest, "m.mtlx"))))
+            shutil.rmtree(dest)
+            refusals[0] = 100    # refused for good
+            produce, _note, error = matx_import._producer_for(self.record(), _Fetch(), "1k", dest)
+        self.assertEqual((None, True), (produce, error.startswith("The download could not be put in place")))
+        self.assertEqual([], os.listdir(os.path.dirname(dest)), "the refused download left a folder")
 
     def test_on26_import_to_scene_keeps_its_download_in_hip_tex_as_write_paths_as_says(self):
         test_support.pin_env(self, "OCIO", "/dev/null")
