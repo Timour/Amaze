@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.10.2
+
+- On Windows, an online import no longer stops with `The download could not be put in place` when Windows refuses to rename the download's folder for a moment. Amaze tries the rename again.
+
 ## 2.10.1
 
 - On Windows, a submenu of the right-click menu stays open while the pointer moves along its row. Before, a gradient's **Interpolation** and **Copy Color** submenus closed and opened again as the pointer moved.
