@@ -964,27 +964,39 @@ DIALOG_LAYOUT["QML T28"] = {    # the favourite icons over a tile's picture, ope
               ("CheckCircle", 113, 155, 16, 16, None),
               ("favourite icons (overlay on the picture)", 4, 4, 130, 130, None),
               ("picture dim (black 75%)", 4, 4, 130, 130, None),
-              ("icon rows (4 rows of 4)", 6, 9, 125, 119, None),
-              ("row 1 (symbols, heart)", 6, 9, 125, 13, None),
-              ("row 2 (symbols)", 6, 43, 125, 15, None),
-              ("row 3 (bookmarks)", 6, 79, 125, 14, None),
-              ("row 4 (bookmarks)", 6, 114, 125, 14, None),
-              ("favourite icon ▸ sun", 6, 9, 14, 13, None),
-              ("favourite icon ▸ triangle", 44.5,9, 12, 13, None),
-              ("favourite icon ▸ box", 81.5,9.5, 12, 12, None),
-              ("favourite icon ▸ heart", 118, 10, 13, 11, None),
-              ("favourite icon ▸ zap", 6, 43, 14, 15, None),
-              ("favourite icon ▸ user", 44.5,44, 12, 13, None),
-              ("favourite icon ▸ star", 81.5,44, 14, 13, None),
-              ("favourite icon ▸ play", 120, 44, 11, 13, None),
-              ("favourite icon ▸ bookmark_white", 6, 79, 11, 14, None),
-              ("favourite icon ▸ bookmark_yellow", 44, 79, 11, 14, None),
-              ("favourite icon ▸ bookmark_red", 82, 79, 11, 14, None),
-              ("favourite icon ▸ bookmark_dark_blue", 120, 79, 11, 14, None),
-              ("favourite icon ▸ bookmark_indigo", 6, 114, 11, 14, None),
-              ("favourite icon ▸ bookmark_blue", 44, 114, 11, 14, None),
-              ("favourite icon ▸ bookmark_green", 82, 114, 11, 14, None),
-              ("favourite icon ▸ bookmark_orange", 120, 114, 11, 14, None)),
+              ("icon rows (5 rows of 4)", 7, 9, 124, 120, None),
+              ("row 1 (symbols, heart)", 7, 9, 124, 11, None),
+              ("row 2 (symbols)", 7, 45, 124, 11, None),
+              ("row 3 (bookmarks)", 7, 81, 124, 11, None),
+              ("row 4 (bookmarks)", 7, 117, 124, 11, None),
+              ("favourite icon ▸ speaker", 7, 9, 13, 11, None),
+              ("favourite icon ▸ cloud", 44, 9, 13, 11, None),
+              ("favourite icon ▸ box", 81, 9, 13, 11, None),
+              ("favourite icon ▸ heart", 118, 9, 13, 11, None),
+              ("favourite icon ▸ zap", 7, 45, 13, 11, None),
+              ("favourite icon ▸ user", 44.5,45, 13, 11, None),
+              ("favourite icon ▸ star", 81.5,45, 13, 11, None),
+              ("favourite icon ▸ eye", 119, 46, 12, 9, None),
+              ("favourite icon ▸ bookmark_red", 7, 81, 13, 11, None),
+              ("favourite icon ▸ bookmark_orange", 44, 81, 13, 11, None),
+              ("favourite icon ▸ bookmark_yellow", 81, 81, 13, 11, None),
+              ("favourite icon ▸ bookmark_green", 118, 81, 13, 11, None),
+              ("favourite icon ▸ bookmark_blue", 7, 117, 13, 11, None),
+              ("favourite icon ▸ bookmark_magenta", 44, 117, 13, 11, None),
+              ("favourite icon ▸ bookmark_purple", 81, 117, 13, 11, None),
+              ("favourite icon ▸ bookmark_cyan", 118, 117, 13, 11, None)),
+}
+DIALOG_LAYOUT["QML T29"] = {    # a Favorite with another icon than the heart on its black corner
+    "frame": (138, 177),
+    "nodes": (("tile card", 4, 4, 130, 173, None),
+              ("renderer_materialx.svg", 111, 161, 17, 10, None),
+              ("thumbnail", 4, 4, 130, 130, None),
+              ("tile name", 9, 139, 38, 15, "Badges"),
+              ("tile subtitle", 9, 157, 22, 15, "icon"),
+              ("message-circle", 92, 160, 11, 11, None),
+              ("badge favourite (top-right) ▸ favourite_corner", 95, 4, 39, 36, None),
+              ("Stack", 73, 160, 11, 11, None),
+              ("favourite icon ▸ bookmark_red", 118, 10, 13, 11, None)),
 }
 DIALOG_LAYOUT["QML V01"] = {    # the image view: an image maximized, the histogram button bottom left
     "frame": (614, 501),
@@ -1148,20 +1160,21 @@ def drawn_qml_buttons(frame_keys=("QML T20", "QML T23")) -> dict:
     return out
 
 
-def drawn_favourite_icons(frame_key: str = "QML T28", button_frame: str = "QML T20") -> dict:
-    """The favourite icons over the picture: insets, rows of {name, width, height}, the heart's centre."""
-    thumb, box = drawn_node(frame_key, "thumbnail"), drawn_node(frame_key, "icon rows")
-    icons = drawn_nodes(frame_key, "favourite icon")
+def drawn_favourite_icons(frame_key: str = "QML T28", corner_frame: str = "QML T29") -> dict:
+    """The favourite icons: row insets, rows of {name, width, height}, an icon's centre in the corner."""
+    thumb, icons = drawn_node(frame_key, "thumbnail"), drawn_nodes(frame_key, "favourite icon")
+    lines = sorted((n for n in DIALOG_LAYOUT[frame_key]["nodes"] if drawn_name(n)[0].startswith("row ")),
+                   key=lambda n: n[2])    # the rows' own boxes, not the layer around them
     rows = [[{"name": drawn_name(icon)[1], "width": icon[3], "height": icon[4]}
-             for icon in sorted(icons, key=lambda icon: icon[1]) if row[2] <= icon[2] < row[2] + row[4]]
-            for row in sorted((n for n in DIALOG_LAYOUT[frame_key]["nodes"]
-                               if drawn_name(n)[0].startswith("row ")), key=lambda n: n[2])]
-    heart, button = drawn_node(frame_key, "favourite icon", "heart"), drawn_node(button_frame, "badge favourite")
-    return {"picture": thumb[3], "left": box[1] - thumb[1], "top": box[2] - thumb[2],
-            "right": thumb[1] + thumb[3] - box[1] - box[3], "bottom": thumb[2] + thumb[4] - box[2] - box[4],
+             for icon in sorted(icons, key=lambda icon: icon[1]) if line[2] <= icon[2] < line[2] + line[4]]
+            for line in lines]
+    shown, corner = drawn_node(corner_frame, "favourite icon"), drawn_node(corner_frame, "badge favourite")
+    return {"picture": thumb[3], "left": lines[0][1] - thumb[1], "top": lines[0][2] - thumb[2],
+            "right": thumb[1] + thumb[3] - lines[0][1] - lines[0][3],
+            "bottom": thumb[2] + thumb[4] - lines[-1][2] - lines[-1][4],
             "rows": [{"height": max(icon["height"] for icon in row), "icons": row} for row in rows],
-            "heartWidth": heart[3], "centreX": heart[1] + heart[3] / 2 - button[1],
-            "centreY": heart[2] + heart[4] / 2 - button[2]}
+            "heartWidth": drawn_node(frame_key, "favourite icon", "heart")[3],
+            "centreX": shown[1] + shown[3] / 2 - corner[1], "centreY": shown[2] + shown[4] / 2 - corner[2]}
 
 
 def favourite_icon_names() -> tuple:

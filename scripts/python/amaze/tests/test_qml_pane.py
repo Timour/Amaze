@@ -521,7 +521,7 @@ class FavouriteIconsOverATile(unittest.TestCase):
         state.clickTile(0, 0)
         state.clickTile(1, QtCore.Qt.KeyboardModifier.ControlModifier.value)
         self.heart(1)
-        self.click(1, 82 + 5, 79 + 7)    # bookmark_red: at size 128 a tile's px are the frame's
+        self.click(1, 7 + 6, 81 + 5)    # bookmark_red: at size 128 a tile's px are the frame's
         picked = ([model.index(row, 0).data(role) for row in range(3)], len(self.icons()))
         closes, dragged = [], []
         grid = next(item for item in drawn_below(self.panel.view.rootObject())
