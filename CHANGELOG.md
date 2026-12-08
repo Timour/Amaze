@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.10.3
+
+- The Favorite icons are redrawn. A speaker, a cloud and an eye replace the sun, the triangle and the play triangle, and the bookmarks come in eight new colors.
+- A Favorite set to an icon that is gone shows the heart.
+
 ## 2.10.2
 
 - On Windows, an online import no longer stops with `The download could not be put in place` when Windows refuses to rename the download's folder for a moment. Amaze tries the rename again.
