@@ -82,3 +82,4 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-83 Wrong output: A file a test reads is charged to it; a read by an import or a traceback, or after the recorder stops, is not.
 - GT-84 Wrong output: A def run while the suite loads is charged to the statement that ran it.
 - GT-85 Wrong output: The map is written whole, with what ran while the suite loaded, and without defs a file no longer has.
+- GT-87 Wrong output: `run-tests.sh` removes every temporary folder it made when it ends, with `--all-versions` too.

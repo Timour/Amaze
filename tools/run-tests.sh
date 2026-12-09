@@ -12,8 +12,11 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 live_amaze="${AMAZE:-}"
 gate_head="$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo none)"
 
+# One EXIT trap removes every folder in temp_dirs: a second `trap ... EXIT` would replace it.
+temp_dirs=()
+trap 'rm -rf ${temp_dirs[@]+"${temp_dirs[@]}"}' EXIT
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/amaze_gate_install.XXXXXX")"
-trap 'rm -rf "$scratch"' EXIT
+temp_dirs+=("$scratch")
 AMAZE_SYNC_NO_VERIFY=1 AMAZE_SCRATCH_INSTALL="$scratch" \
     "$repo/tools/sync-install.sh" >/dev/null
 export AMAZE="$scratch"
@@ -87,7 +90,7 @@ if [ "${1:-}" = "--all-versions" ]; then
     # skipped on EVERY host protects nothing while reading as coverage.
     # Only this branch can check - one run cannot tell the two apart.
     reports_dir="$(mktemp -d "${TMPDIR:-/tmp}/amaze_skips.XXXXXX")"
-    trap 'rm -rf "$reports_dir"' EXIT
+    temp_dirs+=("$reports_dir")
     reports=""
     # A SUBSET MUST NOT ANSWER THIS: intersecting two partial runs says
     # "nothing dead" about modules that were never loaded.

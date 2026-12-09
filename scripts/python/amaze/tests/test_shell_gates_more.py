@@ -233,6 +233,20 @@ class PrePushSelectionTest(GateFixture):
         self.assertNotEqual(result.returncode, 0, self.both(result))
         self.assertIn("DEAD COVER", result.stdout + result.stderr)
 
+    def test_gt87_run_tests_leaves_nothing_in_the_temp_folder(self):
+        """Its scratch install and the skip reports go when it ends, with `--all-versions` too."""
+        self._houdinis("Houdini21", "Houdini22")
+        self._mapped()
+        script = os.path.join(self.repo, "tools", "run-tests.sh")
+        for args in ([], ["--all-versions"]):
+            with self.subTest(args=args):
+                temp = os.path.join(self.tmp, "temp" + "".join(args))
+                os.makedirs(temp)
+                result = subprocess.run([test_support.bash(), script] + args, capture_output=True, text=True,
+                                        cwd=self.tmp, env=self._env("green", TMPDIR=temp))
+                self.assertEqual(result.returncode, 0, self.both(result))
+                self.assertEqual(os.listdir(temp), [], self.both(result))
+
     def test_gt51_a_whole_run_for_any_other_reason_tests_one_houdini(self):
         self._houdinis("Houdini21", "Houdini22")
         self._mapped()
