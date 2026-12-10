@@ -73,6 +73,12 @@ Code and File. Each tab shows the section's icon before its name. Each
 section keeps its own category, view mode and scroll position. Preferences ▸ UI ▸ Sections sets which sections are
 shown.
 
+At the right end of the tab row, **Cancel** stops a thumbnail render or
+conversion while its progress bar shows. The File section adds two
+buttons there: one shows the selected image across the grid area and
+the grid again, as **G** does (see [Image view](#image-view)), and
+**Refresh** lists the folder again.
+
 The **toolbar**, from left to right:
 
 | | | |
@@ -80,27 +86,25 @@ The **toolbar**, from left to right:
 | <img src="scripts/python/amaze/ui/icon_categories.svg" width="20"> | **Show Categories** | Shows and hides the sidebar. |
 | <img src="scripts/python/amaze/ui/icon_renderer.svg" width="20"> | **Import/Export** | [Generate Material](#generate-material), Gallery Import (.gal), Import Package (.amazepkg), Export Asset (.amazepkg) and Export Category (.amazepkg). |
 | <img src="scripts/python/amaze/ui/icon_view.svg" width="20"> | **Filter** | Filters the grid: Material by renderer, Color by the number of colors, Node by network type, Code by language and File by kind. |
-| <img src="scripts/python/amaze/ui/icon_online.svg" width="20"> | **Online** | Switches between the library and the online sources. Green while the online sources are showing. |
-| <img src="scripts/python/amaze/ui/grid.svg" width="20"> <img src="scripts/python/amaze/ui/list.svg" width="20"> | **Grid / List** | Switches between grid view and list view. |
+| <img src="scripts/python/amaze/ui/icon_online.svg" width="20"> | **Online** | Switches between the library and the online sources. Yellow while the online sources are showing. |
 | <img src="scripts/python/amaze/ui/favourite_on.svg" width="20"> | **Favorites** | Shows favorites only. |
-| <img src="scripts/python/amaze/ui/icon_library.svg" width="20"> | **Preferences** | Opens [Preferences](#preferences). |
-| <img src="scripts/python/amaze/ui/icon_screenshot.svg" width="20"> | **Capture** | Captures the Scene View as the selected tile's picture. In the File section with no tile selected, captures it as the open scene's picture. |
-| <img src="docs/images/Icon-slider.svg" width="20"> | **Size slider** | Sets the thumbnail size, 64–512 px, and the row height in list view. |
+| <img src="scripts/python/amaze/ui/list.svg" width="20"> <img src="scripts/python/amaze/ui/grid.svg" width="20"> | **List / Grid** | Switches between list view and grid view. |
+| <img src="docs/images/Icon-slider.svg" width="20"> | **Size slider** | Sets the tile size, 64–512 px. It is greyed in list view. |
 | <img src="scripts/python/amaze/ui/icon_search.svg" width="20"> | **Search** | Searches names and tags in the current section. A leading colon searches tags only: `:metal` finds everything tagged metal. |
-| <img src="scripts/python/amaze/ui/icon_comments.svg" width="20"> | **Comments** | Opens and closes the [Comments pane](#comments). Purple while the pane is open. |
-| <img src="scripts/python/amaze/ui/icon_info.svg" width="20"> | **Info** | Opens and closes the [Info pane](#info). Yellow while the pane is open. |
+| <img src="scripts/python/amaze/ui/icon_library.svg" width="20"> | **Preferences** | Opens [Preferences](#preferences). |
+| <img src="docs/images/Icon-side-pane.svg" width="20"> | **Comments and Info** | Opens and closes the right pane, which shows [Comments](#comments) or [Info](#info). |
 
 The **Import/Export** and **Filter** menus:
 
-<img src="docs/images/menu_import_generate.png" width="256">
-<img src="docs/images/menu_filter.png" width="200">
+<img src="docs/images/menu_import_export.png" width="202">
+<img src="docs/images/menu_filter.png" width="202">
 
 The Filter menu in Color, Node, Code and File:
 
-<img src="docs/images/menu_filter_color.png" width="200">
-<img src="docs/images/menu_filter_node.png" width="200">
-<img src="docs/images/menu_filter_code.png" width="200">
-<img src="docs/images/menu_filter_file.png" width="200">
+<img src="docs/images/menu_filter_color.png" width="202">
+<img src="docs/images/menu_filter_node.png" width="202">
+<img src="docs/images/menu_filter_code.png" width="202">
+<img src="docs/images/menu_filter_file.png" width="202">
 
 **Favorites** shows only the assets marked as favorites.
 
@@ -118,31 +122,40 @@ are shown as ticks, and Category takes the
 that column, and dragging the edge of a heading sets its width.
 
 The **sidebar** holds categories (Material, Node, Code), registered
-folders and the folders inside them (File) or palette groups (Color). Its right-click menu adds,
-renames, deletes and [colours](#category-colors) categories; File's
+folders and the folders inside them (File) or palette groups (Color). Its right-click menu holds
+**Add Category**, **Rename**, **Delete**, **Sort by name** and
+**Label ▸**, which [colours](#category-colors) a category; File's
 folders have a menu of [their own](#locations). **Sort by name**, in
 every section, sorts the rows alphabetically, with All at the top. Preferences ▸ UI
 sets the category counts and hides empty categories.
+
+<img src="docs/images/menu_sidebar.png" width="202">
 
 Sidebar rows are reordered by dragging. A line shows where the row
 will go, and releasing it sets the new order. **All** stays at the top,
 and new categories are added at the bottom. Category order is stored in the library; folder order is stored
 per machine.
 
-The sidebar keeps its width between sessions. So do the Comments pane
-and the Info pane, which share one width.
+The sidebar keeps its width between sessions. So does the right pane.
 
-A tile has up to four **badges**, one per corner:
+The **heart** in a tile's top-right corner shows while the pointer is
+over the tile, and always on a favorite, where it is filled pink. A
+click toggles the favorite; on a selected tile, it toggles every
+selected tile. A right-click on it shows 16 icons over the picture:
+click one to use it in place of the heart.
+
+The second line under the picture names the asset's type, and marks at
+its right show what the asset has:
 
 | | | |
 |:--:|---|---|
-| <img src="scripts/python/amaze/ui/badge_comment.svg" width="100"> | top-left | Comments: filled when the asset has [comments](#comments). Opens and closes the Comments pane. |
-| <img src="scripts/python/amaze/ui/badge_favourite.svg" width="100"> | top-right | Favorite: an outline heart, filled pink on a favorite. A click toggles it; on a selected tile, it toggles every selected tile. A right-click on it shows 16 icons over the picture: click one to use it in place of the heart. |
-| <img src="scripts/python/amaze/ui/badge_versions.svg" width="100"> | lower-left | [Versions](#versions). Opens the version list. |
-| <img src="scripts/python/amaze/ui/badge_open.svg" width="100"> | lower-right | The scene that is open in Houdini (File). |
-| <img src="scripts/python/amaze/ui/badge_execute.svg" width="100"> | lower-right | Runs a Python snippet (Code). |
+| <img src="scripts/python/amaze/ui/tile/versions.svg" width="16"> | Versions | The material has [versions](#versions). |
+| <img src="scripts/python/amaze/ui/tile/comment.svg" width="16"> | Comments | The asset has [comments](#comments). |
+| <img src="scripts/python/amaze/ui/tile/materialx.svg" width="16"> | Renderer | The material's renderer: MaterialX, Redshift or Octane. |
+| <img src="scripts/python/amaze/ui/tile/running.svg" width="16"> | Running | A Python snippet (Code): grey, and green while the snippet runs. |
+| <img src="scripts/python/amaze/ui/tile/open.svg" width="16"> | Open | A scene (File): green while the scene is open in Houdini, grey otherwise. |
 
-Under the picture, a material tile names its renderer, MaterialX, Redshift or Octane, with the renderer's icon at the right. List mode's **Type** column adds the builder and shader: `USD Redshift:PBR`.
+List mode's **Type** column adds the builder and shader: `USD Redshift:PBR`.
 
 ---
 
@@ -176,18 +189,20 @@ Previews render in the background, one render per renderer for the
 whole selection. A progress bar above the grid follows the render, and
 each tile updates when its preview is done.
 
-**Thumbnail ▸ Render Image** renders the selected materials again. **Cancel**, at
-the right end of the tab row, stops the render.
+**Render Image**, on the tile menu, renders the selected materials
+again. **Cancel**, at the right end of the tab row, stops the render.
 
 ### Versions
 
 **Save Version** saves over a material and keeps the previous one as a
 version. A tile with versions shows the
-<img src="scripts/python/amaze/ui/badge_versions.svg" width="14">
-badge in its lower-left corner. The badge opens the list of versions,
-newest first; pick one and press **Select** to make it current.
+<img src="scripts/python/amaze/ui/tile/versions.svg" width="14">
+mark on its second line. **Versions**, on the tile menu, opens the list
+of versions, newest first. **Select** makes the picked version current.
+**Delete** moves the picked version to the library's trash after a
+confirmation; it is greyed while one version is left.
 
-<img src="docs/images/dialog_versions.png" width="380">
+<img src="docs/images/dialog_versions.png" width="269">
 
 When the previous material cannot be kept as a version, on a full disk
 for example, the material is not saved over. A message says why, and
@@ -200,23 +215,25 @@ saves over the material and keeps no version.
 
 ### Loading
 
-- **Double-click** loads the material into the Material Library, `/mat`
-  or Material Network the network editor shows. In any other network
-  nothing is built, and a message says where to go.
-- **Load Asset to ▸ /mat** loads it into /mat; **Load Asset to ▸
-  /stage/materiallibrary** loads it into the Material Library you are in.
+- **Double-click**, or **Import** on the tile menu, imports the selected
+  materials into the Material Library, `/mat` or Material Network the
+  network editor shows. In any other network nothing is built, and a
+  message says where to go.
 - **Dragging** the tile onto an object assigns the material; dragging it
-  into a network loads it there. See [Drag and drop](#drag-and-drop).
+  into a network imports it there. See [Drag and drop](#drag-and-drop).
+- **Swap Material** replaces the material on the object or prim selected
+  in the Scene View with this one, and removes the old material when
+  nothing else uses it. It is offered with one tile and one object or
+  prim selected, and one undo puts the old material back.
 
 ### Tile menu
 
-**Load Asset to**, **Convert**, **Thumbnail**, **Favorite** and
-**Delete**. **Thumbnail ▸** holds **Render Image**, **Capture Scene** and
-**Customize**.
+**Import**, **Convert ▸**, **Swap Material**, **Render Image**,
+**Capture Image**, **Customize**, **Versions**, **Favorite** and
+**Delete**.
 
-<img src="docs/images/menu_material_tile.png" width="200">
-<img src="docs/images/menu_copy_to.png" width="230">
-<img src="docs/images/menu_convert_to.png" width="200">
+<img src="docs/images/menu_material_tile.png" width="202">
+<img src="docs/images/menu_convert.png" width="202">
 
 [Customize](#tile-icons) sets the name, category and tags. Dragging a
 tile onto a category in the sidebar moves it to that category.
@@ -255,12 +272,12 @@ listed and again while their pictures load.
 
 | Source | Content | License |
 |---|---|---|
-| **PolyHaven** | Photoscanned PBR materials with textures | CC0 |
+| **Amaze** | The official [packages](#packages), for import or restore | per package |
 | **GPUOpen** | AMD's MaterialX library with textures | MIT Public Domain |
+| **PolyHaven** | Photoscanned PBR materials with textures | CC0 |
 | **SimReady** | NVIDIA's OpenPBR materials with textures | MIT-0 |
 | **PhysicallyBased** | 86 measured reference materials, such as copper, water and skin | CC0 1.0 |
-| **RGL (EPFL)** | 62 laboratory-measured materials from the Realistic Graphics Lab | CC0 1.0 |
-| **Amaze** | The official [packages](#packages), for import or restore | per package |
+| **RGL** | 62 laboratory-measured materials from the Realistic Graphics Lab (EPFL) | CC0 1.0 |
 
 The right-click menu acts on one material or a selection:
 
@@ -289,8 +306,8 @@ Every import records its source, author, link and license.
 
 **Import/Export ▸ Gallery Import (.gal)** reads a Houdini gallery
 file, including the Material Palette's own, and adds every material
-preset in it to the library. **Thumbnail ▸ Render Image** renders their
-previews.
+preset in it to the library. **Render Image**, on the tile menu, renders
+their previews.
 
 ---
 
@@ -331,19 +348,21 @@ Johannes Itten.
 
 The right-click menu:
 
-- **Load Asset** applies the palette to the selected node's ramp
-  parameter. On a node with no ramp parameter, it creates a ramp node, as
-  a double-click on the tile does.
-- **Load Asset as ▸** applies the palette with an interpolation: Constant,
-  Linear, CatmullRom, MonotoneCubic, Bezier, BSpline or Hermite.
+- **Import** applies the palette to the ramp of the selected node. With
+  no node selected, it makes a MaterialX ramp node in the network
+  editor, as a double-click on the tile does.
+- **Interpolation ▸** sets the palette's interpolation: Constant,
+  Linear, CatmullRom, MonotoneCubic, Bezier, BSpline or Hermite. The
+  palette keeps it in the library, and Import uses it. The tick marks
+  the palette's current interpolation.
 - **Copy Color ▸** lists the swatches by name and hex code, and copies
   the chosen hex code to the clipboard.
-- **Thumbnail ▸** holds **Capture Scene** and **Customize**.
+- **Capture Image** and **Customize**.
 - **Favorite** and **Delete**.
 
-<img src="docs/images/menu_color_tile.png" width="200">
-<img src="docs/images/menu_apply_as.png" width="200">
-<img src="docs/images/menu_copy_color.png" width="260">
+<img src="docs/images/menu_color_tile.png" width="202">
+<img src="docs/images/menu_interpolation.png" width="202">
+<img src="docs/images/menu_copy_color.png" width="202">
 
 **Amaze ▸ Save** on a node with a colour ramp, with **Section** set to
 Color, saves the ramp as a palette.
@@ -363,11 +382,12 @@ tile.
 network container (a `geo`, `copnet`, `lopnet` or `subnet`) or the
 selected nodes.
 
-**Double-click**, a drag, or **Load Asset** on the right-click menu loads the
-nodes into the network under the pointer, or into a new container of
-the right type.
+**Double-click**, or **Import** on the right-click menu, imports the
+nodes into the network the network editor shows, or into a new
+container of the right type there. A drag imports them into the network
+under the pointer.
 
-<img src="docs/images/menu_node_tile.png" width="200">
+<img src="docs/images/menu_node_tile.png" width="202">
 
 Assets load only into networks of their own context.
 
@@ -386,24 +406,28 @@ previews on the tiles. A new library includes a set of **examples**.
 The right-click menu:
 
 - **New File** opens the editor on a new snippet.
-- **Load Asset** writes the snippet into the selected node's code parameter.
+- **Import** writes the snippet into the selected node's code parameter.
+  With no node selected, it makes a node for the snippet's language: a
+  wrangle for VEX, an OpenCL node for OpenCL, or a Python node.
 - **Edit** opens the snippet in the editor, with Name, Language,
   Category and Tags above the code. In the editor, **Apply** saves the
   snippet and the editor stays open.
-- **Thumbnail ▸** holds **Capture Scene** and **Customize**.
+- **Capture Image** and **Customize**.
 - **Favorite** and **Delete**.
 
-<img src="docs/images/menu_code_tile.png" width="200">
-<img src="docs/images/dialog_edit_snippet.png" width="480">
+<img src="docs/images/menu_code_tile.png" width="202">
+<img src="docs/images/dialog_edit_snippet.png" width="638">
 
-**Double-click**, or a drag onto a node, applies the snippet. **Save to
-Amaze** on a node with a code parameter saves its code as a snippet;
-**Language** is read from the node and can be changed.
+**Double-click** does what Import does, and a drag onto a node writes
+the snippet into it. **Save to Amaze** on a node with a code parameter
+saves its code as a snippet; **Language** is read from the node and can
+be changed.
 
-A Python snippet's tile has a run button in its lower-right corner. It
-runs the snippet with the same `kwargs` a shelf tool receives, as one
-step in **Edit ▸ Undo**. Errors show in Houdini's status bar with the
-snippet's name. **Edit** on the right-click menu opens the editor.
+A Python snippet's tile shows a run button over its picture while the
+pointer is on the tile. It runs the snippet with the same `kwargs` a
+shelf tool receives, as one step in **Edit ▸ Undo**. The running mark on
+the tile's second line is grey, and green while the snippet runs.
+Errors show in Houdini's status bar with the snippet's name.
 
 ---
 
@@ -415,16 +439,18 @@ Browses folders on disk.
 
 - **Folders** in the folder you are looking at come first, each a tile with
   the folder icon. **Double-click** opens the folder in the grid and selects
-  it in the sidebar. Right-clicking a folder tile opens the sidebar's menu
-  for that folder: **Copy Folder**, **Paste Folder**, **Copy Path** and
-  **Show Location**. Files dragged onto a folder tile move into that folder.
+  it in the sidebar. Right-clicking a folder tile opens the
+  [sidebar's menu](#locations) for that folder. Files dragged onto a
+  folder tile move into that folder.
   A folder can be a favorite and have comments, like a file, and it stays in
   the grid whichever kind the Filter shows.
 - **Images** (PNG, JPG, EXR, HDR, TGA, TIFF, PSD and more) get cached
   thumbnails, made in the background by OpenImageIO. **Conversion
   Threads** in Preferences ▸ Render sets how many are made at once.
-  **Double-click** or **Load Asset** sets the file on the selected node's
-  image parameter, and a drag sets it on any parameter field. With
+  **Double-click** or **Import** sets the file on the selected node's
+  image parameter. With no node selected, it makes a File node in a
+  Copernicus network, or a MaterialX Image node elsewhere. A drag sets
+  the file on any parameter field. With
   **Double-Click Maximizes Images** on in Preferences ▸ UI, a double-click
   shows the picture across the grid area instead, and a double-click on
   the picture shows the grid again. **Cancel**,
@@ -433,26 +459,29 @@ Browses folders on disk.
   the OCIO display view. A format OpenImageIO cannot read, such as RAT,
   PIC, GIF or DNG, shows its file icon until **Render Image** in the
   tile's right-click menu makes its thumbnail with Houdini's iconvert.
-- **Geometry** (.bgeo, .obj, .fbx, .abc, .usd, .usdz, .glb and more) gets
-  viewport-rendered thumbnails, wireframe over shaded. **Double-click**,
-  **Load Asset**, or a drag into a network, imports it in context. Esc interrupts a long
+- **Geometry** (.bgeo, .obj, .fbx, .abc, .usd, .usdz, .glb, .vdb and
+  more) gets viewport-rendered thumbnails, wireframe over shaded. Cache
+  files, `.bgeo.sc`, `.bgeo.gz` and `.vdb`, are not rendered and show
+  their file icon. **Double-click**
+  or **Import** imports it as Houdini's **File ▸ Import ▸ Geometry**
+  does, into the Scene View's network. In Solaris, a USD file becomes a
+  Reference or a Sublayer, as **Import USD As** in Preferences ▸ Library
+  sets. A drag into a network imports it there. Esc interrupts a long
   first scan, which resumes later.
 - **Scenes** (.hip, .hiplc, .hipnc) open on **double-click** or **Open
-  Scene**, with Houdini's own prompt for unsaved changes. The open scene has a tick on
-  its tile.
-  A scene's picture is a capture: **Thumbnail ▸ Capture Scene** on the
-  right-click menu, or
-  the <img src="scripts/python/amaze/ui/icon_screenshot.svg" width="14">
-  **Capture** button, takes one from the Scene View while that scene is
-  open.
+  Scene**, with Houdini's own prompt for unsaved changes. The open scene
+  has a green tick on its tile's second line. A scene's picture is a
+  capture: **Capture Image** on the right-click menu takes one from the
+  Scene View while that scene is open, and so does the **Capture** tool
+  on the Amaze shelf.
 - **Other files** show their system icon, or the generic file icon when
-  **System File Icons** is off. **Copy Path** copies the path
-  to the clipboard, written as set in [Write Paths As](#write-paths-as).
+  **Show Generic File Icons** is on. A double-click, or **Copy Path**,
+  copies the path to the clipboard, written as set in
+  [Write Paths As](#write-paths-as).
 - **New Folder** asks for a name and makes that folder in the folder you
-  are looking at. **Save Scene** asks for a name and saves the open scene
-  as a new file there, with the extension your license writes, and that
-  file becomes the one you are working in. Both are greyed while All is
-  showing, since there is no one folder to make them in.
+  are looking at. **Save Scene Here** asks for a name and saves the open
+  scene as a new file there, with the extension your license writes, and
+  that file becomes the one you are working in.
 - **Copy** puts the selected files on the system clipboard. **Paste**
   copies the files on the clipboard into the folder you are looking at.
   The clipboard is the system's: files copied in Finder or Explorer paste
@@ -460,36 +489,53 @@ Browses folders on disk.
   folder, Paste asks once: **Overwrite** replaces those files, **Skip**
   pastes the others and **Cancel** pastes nothing. A folder on the
   clipboard is not pasted. A pasted file starts without the original's
-  favorite, comment and tile icon. Paste is greyed while All is showing
-  and while the clipboard holds no files.
+  favorite, comment and tile icon. Paste is greyed while the clipboard
+  holds no files.
 
-The right-click menu: **New Folder**, **Copy**, **Paste**, **Open Scene**, **Save Scene**,
-**Load Asset**, **Copy Path**, **Show Location**, **Thumbnail** and
-**Favorite**. **Thumbnail ▸** holds **Render Image** for images and
-geometry, **Capture Scene** and **Customize**.
+The right-click menu: **New Folder**, **Copy**, **Paste**, **Open
+Scene**, **Save Scene Here**, **Import**, **Copy Path**, **Show
+Location**, **Render Image**, **Capture Image**, **Customize** and
+**Favorite**. Open Scene is offered on scenes, and Import and Render
+Image on images and geometry. The menu of a scene:
 
-<img src="docs/images/menu_file_tile.png" width="210">
+<img src="docs/images/menu_file_tile.png" width="202">
+
+### Image view
+
+The image button at the right end of the tab row, or **G**, shows the
+selected image across the grid area, and the grid again. A double-click
+on the picture also shows the grid again. The wheel zooms about the
+pointer, a right drag zooms about the press, and a left or middle drag
+pans. Zooming out stops at the whole picture, and **H** shows it whole
+again. Left and Right show the image before and after it in the grid.
+The button at the bottom left shows the picture's histogram in its
+place.
 
 ### Locations
 
 The sidebar's right-click menu:
 
-- **Add** registers a folder.
+- **Add Location** registers a folder.
 - **Locate** points a registered folder at its new place on disk and
   keeps its favorites, name and settings.
-- **Rename ▸ Edit** sets a display name. **Set to Default** restores the
+- **Rename** sets a display name. **Set to Default** restores the
   folder's own name.
 - **Remove** unregisters the folder and clears its name, colour,
   favorites, comments, tile icons and cached thumbnails. Captures are
   kept.
+- **Copy Folder** puts the folder on the system clipboard. **Paste
+  Folder** copies the folders on the clipboard into it.
+- **Copy Path** copies the folder's path, and **Show Location** opens it
+  in the system's file browser.
 - **Sort by name** sorts the locations alphabetically by the name each
-  shows, below All and $HIP.
+  shows, below $HIP.
 - **Label ▸** colours the location, as on a
   [category](#category-colors).
 
+<img src="docs/images/menu_location.png" width="202">
+
 A location lists every file in its own folder. The **Filter** menu
-narrows the list to images, geometry or scenes. **All** lists the files
-of every location together.
+narrows the list to images, geometry or scenes.
 
 A location that holds folders has an arrow before its name. Clicking the
 arrow shows the folders inside it, and each of those opens the same way;
@@ -499,11 +545,10 @@ and Label act on locations and are greyed out on the folders inside
 them. Folders stay open until the panel closes, and the File tab reopens
 on the last folder clicked.
 
-**$HIP** shows the folder of the current open .hip file, once the scene
-has been saved. It is a fixed
-location under All: its folders open as a location's do. Locate, Rename,
-Remove and Label are greyed out on it, it cannot be dragged, and All
-does not include it.
+**$HIP**, the first row of the sidebar, shows the folder of the scene
+open in Houdini: Houdini's `$HIP`. Its folders open as a location's do.
+Locate, Rename, Remove and Label are greyed out on it, and it cannot be
+dragged.
 
 Dragging files from the grid onto a folder in the sidebar, or onto a folder
 tile, moves them into that folder on disk, all the selected files together. A file whose name is
@@ -583,20 +628,19 @@ described in the [README](README.md)'s installation steps.
 
 ## Tile icons
 
-**Thumbnail ▸ Customize**, on every tile's right-click menu, opens the
-Customize dialog.
+**Customize**, on every tile's right-click menu, opens the Customize
+window.
 
-<img src="docs/images/dialog_customize.png" width="460">
+<img src="docs/images/dialog_customize.png" width="335">
 
-<img src="docs/images/menu_icon.png" width="206">
+<img src="docs/images/menu_icon.png" width="118">
 
 The **Image** menu sets what the tile shows:
 
 - **Image**: the tile's own picture. That is a material's or a node
   network's render, a snippet's code, a palette's swatches or a file's
-  preview, or a capture of the Scene View taken with **Thumbnail ▸
-  Capture Scene** or the toolbar's **Capture**. A render and a capture
-  replace each other.
+  preview, or a capture of the Scene View taken with **Capture Image**.
+  A render and a capture replace each other.
 - **Generic Icon**: the section's icon.
 - **Custom Icon**: one of 287 Feather icons on a background colour, from four
   presets or any colour through the chip next to **Custom Color**.
@@ -613,18 +657,19 @@ the finished tile.
 A material's or node setup's picture is `<id>.png` beside its files in
 the library, so every computer using the library shows it.
 
-The dialog also sets the asset's **Name**, **Category** and **Tags**. On
+The window also sets the asset's **Name**, **Category** and **Tags**. On
 a multi-selection, Category moves every selected tile and Tags adds to
-each tile's tags. An image, icon or colour picked in the dialog goes to
+each tile's tags. An image, icon or colour picked in the window goes to
 every selected tile. With none picked, each tile keeps its own.
-**Apply** saves and keeps the dialog open; **Accept** saves and closes it.
+**Apply** saves and keeps the window open; **Accept** saves and closes it.
 
 - Changes apply to the whole selection.
-- A custom icon is stored next to the render, a capture in the
-  `captures` folder, and **Render** brings the render back.
+- A custom icon is stored next to the render, and a capture in the
+  `captures` folder.
 - Tile icons are stored in the library.
 
-Preferences ▸ UI ▸ **Tile Icon Line** sets the line weight.
+Preferences ▸ UI ▸ **Custom Icons Line Width** sets the line weight:
+Thin, or Regular (Feather).
 
 ---
 
@@ -650,10 +695,14 @@ once.
 
 ## Comments
 
-The <img src="scripts/python/amaze/ui/icon_comments.svg" width="16">
-**Comments** button in the toolbar, at the right end, before Info, opens
-and closes the **Comments pane**, a page per asset docked next to the
-grid. The button is purple while the pane is open.
+The <img src="docs/images/Icon-side-pane.svg" width="16"> button at
+the right end of the toolbar opens and closes the **right pane**, docked
+next to the grid, on the pane it showed last. The switch at the top of
+the pane shows <img src="scripts/python/amaze/ui/icon_comments.svg" width="16">
+**Comments** or <img src="scripts/python/amaze/ui/icon_info.svg" width="16">
+**Info**. **C** opens Comments and **I** opens Info; the same key
+closes the pane again. Edit ▸ Hotkeys lists both keys under Houdini ▸
+Panes ▸ Amaze.
 
 <img src="docs/images/comments_pane.png" width="820">
 
@@ -672,10 +721,10 @@ Backspace at the start of a to-do turns it into plain text. Deleting
 across the line above or below a to-do joins the lines, and the to-do
 keeps its marker.
 
-Comments are stored in the library and shared across machines. The
-<img src="scripts/python/amaze/ui/badge_comment.svg" width="14"> badge in
-the top-left corner of every tile is filled when the asset has
-comments, and a click on it opens and closes the pane.
+Comments are stored in the library and shared across machines. A tile
+whose asset has comments shows the
+<img src="scripts/python/amaze/ui/tile/comment.svg" width="14"> mark on
+its second line.
 
 Every section takes comments: materials, palettes, nodes, snippets and
 files.
@@ -684,20 +733,10 @@ files.
 
 ## Info
 
-The <img src="scripts/python/amaze/ui/icon_info.svg" width="16">
-**Info** button in the toolbar, at the right end, opens
-and closes the **Info pane**. The pane sits where the Comments pane
-sits, and opening one closes the other. The button is yellow while the
-pane is open.
+**Info**, on the switch at the top of the right pane, lists facts about
+the selected tile; [Comments](#comments) says how the pane opens.
 
-When one image file is selected, the pane shows the picture above the
-rows. The picture is shown whole, centred in its area. Drag the line
-under the picture to set the height of the area; the height is
-remembered. The area stops growing where the picture is as wide as the
-pane. The picture and the rows scroll together as one page. EXR, HDR and other float files are shown with the OCIO display
-view. `.rat` and `.pic` files have no picture. The button at the right
-of the header shows and hides the image preview, and the choice is
-remembered.
+<img src="docs/images/info_pane.png" width="820">
 
 The pane lists facts about the selected tile, one per row:
 
@@ -748,12 +787,11 @@ destination.
 **Materials**
 
 - Onto an **OBJ viewport** object: assigns the material.
-- Onto a **Solaris (LOP) viewport** object: opens a menu.
-  - **Swap ‹material›** replaces a material already bound to that prim,
-    and removes the old one from the library node when nothing else
-    uses it.
-  - **Set as Material on ‹prim›** binds the material to that prim or to
-    one of its parents.
+- Onto a **Solaris (LOP) viewport** object: opens a menu at the drop
+  point, with **Set as Material on ‹prim›** and a row for each of the
+  prim's parents. The pick imports the material into a Material Library
+  LOP and assigns it to that prim, in one undo step. Closing the menu
+  imports nothing.
 - Onto a **materiallibrary LOP** in the network editor: imports the
   material into it, wired and registered.
 - Onto the **network editor**: imports the material there.
@@ -768,7 +806,9 @@ a miss indicator
 **Other assets**
 
 - **Images and other files** onto a parameter field: set the file, as a
-  file from the OS file browser does.
+  file from the OS file browser does. Onto a node in the network editor:
+  set the node's first file parameter that reads that kind of file. When
+  the node has none, the status line says so.
 - **Geometry** into a network or viewport: imports it in context at the
   drop point.
 - **Code** onto a node: writes the snippet into the node's code
@@ -805,15 +845,19 @@ library.
 **Check Database** checks the open library's databases and folders. The
 light beside it shows the result, and its tooltip lists what the check
 found. Before a check, the line beside the button shows the library's
-format: 3.0 for a library this Amaze writes. After a check, it shows the
-first finding, or that there is nothing to repair. When a check has
-found something it can fix, the button is **Repair**, which opens
-[Check Library](#housekeeping-and-troubleshooting).
+format: 3.4 for a library this Amaze writes. After a check, it shows the
+first finding, or that there is nothing to repair. The light is green
+when the check found nothing, and yellow when it found something no fix
+covers or could not read part of the library. It is red when the check
+found something it can repair: the button is then **Repair**, which
+opens [Check Library](#housekeeping-and-troubleshooting). When the only
+finding is assets with no category, the light is yellow and the button
+is **Fix**, which puts them in Uncategorized.
 
 For a library from an older Amaze, the line at the bottom of the page
-says that applying updates it; Amaze converts it to 3.0 when it opens,
-after a confirmation. A library from a newer Amaze cannot be applied,
-and the line says to update Amaze.
+says that applying updates it; Amaze converts it to the current format
+when it opens, after a confirmation. A library from a newer Amaze cannot
+be applied, and the line says to update Amaze.
 
 **Users**
 
@@ -840,6 +884,9 @@ of Redshift's preview renders included. **...** picks another folder and
 **Write Paths As** sets how Amaze writes paths; see [Write Paths
 As](#write-paths-as).
 
+**Import USD As** sets what a USD file imported from the File section
+becomes in Solaris: a **Reference** or a **Sublayer**.
+
 ### Render
 
 - **Thumbnails**: **Size in Pixels**, a **Samples** row for each
@@ -852,6 +899,8 @@ As](#write-paths-as).
 
 ### UI
 
+- **Tooltips**: **Show Tooltips** turns the tooltips of the panel and
+  its windows on and off.
 - **Categories**: **Show Counts on Categories** and **Hide Empty
   Categories**. Hide Empty Categories hides the categories that have
   nothing to show under the [Filter](#the-panel-at-a-glance)'s choice.
