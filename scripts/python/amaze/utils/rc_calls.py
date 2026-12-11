@@ -234,7 +234,7 @@ def _shelf_tool(*names):
 
 
 def capture() -> None:
-    """The shelf's Capture: the same capture as the panel button, a refusal shown in a dialog."""
+    """The shelf's Capture: the open scene onto its File tile, a refusal shown in a dialog."""
     tool = _shelf_tool("amaze.core.scene_captures", "amaze.prefs.prefs")
     if tool is None:
         return

@@ -456,7 +456,7 @@ class AmazePrefsState(mainprefs.PrefsState):
 
     def _library_note(self, folder: str) -> tuple:
         """(Format line, line under the rows, whether Apply may open it) for `folder`."""
-        known = library_settings.THIS_AMAZE    # the three format numbers, shown as one `2.x`
+        known = library_settings.THIS_AMAZE    # the three format numbers, shown as one `3.x`
         label = library_settings.version_label
         if not folder:
             return "", "", False

@@ -96,7 +96,7 @@ class Files:
             reverse=True
         )
         paths = {row: folders_model.registered_at(row) for row in rows}
-        rows = [row for row in rows if paths[row]]    # All and the scene row are not locations
+        rows = [row for row in rows if paths[row]]    # the scene row is not a location
         if not rows:
             return []
         names = wording.and_list('"%s"' % folders_model.display_name(paths[row])
@@ -114,7 +114,7 @@ class Files:
         ui = getattr(hou, "ui", None)
         indexes = self.pane.sidebar.rows()
         row = indexes[0].row() if indexes and not indexes[0].parent().isValid() else -1    # top rows
-        if row <= 0 or not folders_model.registered_at(row):    # nothing selected, All or the scene row: no location
+        if row <= 0 or not folders_model.registered_at(row):    # nothing selected or the scene row: no location
             rc_calls.warn(messages.NO_FOLDER_SELECTED_TO_RELOCATE)
             return
         path = ui.selectFile(file_type=hou.fileType.Directory) if ui else ""
