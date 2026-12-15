@@ -661,5 +661,35 @@ class ImportIsTheDoubleClickTest(unittest.TestCase):
                          {key for key, _tile, _taker in self.CASES}, "a section with Import has no case")
 
 
+class WhatTheSceneHoldsTest(unittest.TestCase):
+
+    def test_sl29_scene_in_the_filter_menu_shows_the_materials_the_scene_holds(self):
+        from amaze.core import category
+        pane = test_support.fixture_pane(self)
+        pane.choose_tab("material")
+        section, grid, sidebar = pane.sections["material"], pane.material_sorted_model, pane.category_sorted_model
+        gold = next(asset for asset in pane.material_model.assets if asset.name == "gold")
+
+        def shown() -> tuple:
+            """(the tiles' names, the count on the All row)"""
+            return (sorted(grid.index(row, 0).data() for row in range(grid.rowCount())),
+                    sidebar.index(0, 0).data(category.SIDEBAR_COUNT_ROLE))
+        every = shown()
+        self.assertGreater(len(every[0]), 1, "premise: the fixture holds more than gold")
+        matnet = hou.node("/obj").createNode("geo", "sl29").createNode("matnet")
+        self.addCleanup(test_support.drop_node, matnet.parent())
+        held = matnet.createNode("subnet", "held")
+        nodes.stamp_asset_id(held, gold.mat_id)
+        nodes.stamp_asset_id(matnet.createNode("subnet", "other"), "no_such_asset")
+        pane.choose_filter("Scene")
+        with_gold = shown()
+        held.destroy()
+        pane.library.shared.scene_changed.emit()    # as Houdini opening another scene tells it
+        without = shown()
+        pane.choose_filter(section.ALL_ID)
+        self.assertEqual(([section.ALL_ID, "Scene"], (["gold"], 1), ([], 0), every),
+                         ([entry.id for entry in section.filter_entries()][:2], with_gold, without, shown()))
+
+
 if __name__ == "__main__":
     unittest.main()

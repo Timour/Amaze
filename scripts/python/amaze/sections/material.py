@@ -11,6 +11,8 @@ from amaze.render import cop_nodes, nodes as nodes_mod
 from amaze.sections import base
 from amaze.utils import rc_calls
 
+IN_SCENE = "Scene"    # the Filter entry that shows what the open scene holds
+
 
 class MaterialSection(base.AssetSection):
     key = "material"
@@ -158,14 +160,25 @@ class MaterialSection(base.AssetSection):
     list_columns = ("name", "type", "category", "favorite", "version", "comments", "tags",
                     "license", "date", "id")
     filter_tooltip = "Show materials for one renderer."
+    SCENE_FILTERS = (IN_SCENE,)
+
+    def _offered_kinds(self):
+        """All's kinds: None when every renderer is switched on, else those that are."""
+        offered = renderers.offered(self.pane.prefs)
+        return None if len(offered) == len(renderers.ALL) else tuple(r.key for r in offered)
 
     def filter_entries(self) -> tuple:
         """Rebuilt, never hidden: the pane uses All for a saved choice no longer offered."""
-        offered = renderers.offered(self.pane.prefs)
-        every = None if len(offered) == len(renderers.ALL) else tuple(r.key for r in offered)    # All: the renderers switched on
-        return (base.FilterEntry(self.ALL_ID, self.ALL_LABEL, every, base.ALL_GLYPH),) + tuple(
+        return (base.FilterEntry(self.ALL_ID, self.ALL_LABEL, self._offered_kinds(), base.ALL_GLYPH),
+                base.FilterEntry(IN_SCENE, "Scene", IN_SCENE, base.Glyph("cube"))) + tuple(
             base.FilterEntry(renderer.key, renderer.label, renderer.key, renderer.icon)
-            for renderer in offered)
+            for renderer in renderers.offered(self.pane.prefs))
+
+    def apply_filter(self, value, ids=None) -> None:
+        """Scene narrows All to the materials the open scene holds, read as it is picked."""
+        if value == IN_SCENE:
+            value, ids = self._offered_kinds(), nodes_mod.scene_asset_ids()
+        super().apply_filter(value, ids)
 
     def can_save(self, nodes) -> bool:
         return bool(nodes) and all(nodes_mod.renderer_of(n) for n in nodes)

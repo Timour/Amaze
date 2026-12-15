@@ -86,6 +86,8 @@ class MultiFilterProxyModel(grid_proxy.GridProxyModel):
         roles = library.AssetLibrary    # the role numbers every grid model reads from there
         category, tag = roles.CategoryRole, roles.TagRole
         kind, favourite = roles.RendererRole, roles.FavoriteRole
+        if roles.IdRole in filters and index.data(roles.IdRole) not in filters[roles.IdRole]:
+            return False
         if category in filters and not any(
                 folded[category] == str(elem).strip().lower()
                 for elem in index.data(category)):

@@ -308,6 +308,12 @@ class Pane(QtCore.QObject):
         self._apply_filter_choice()
         self.filter_changed.emit()
 
+    def scene_changed(self) -> None:
+        """Houdini opened, cleared or saved a scene: a choice that reads the scene is applied again."""
+        section = self.active_section()
+        if section is not None and self.filter_choice() in section.SCENE_FILTERS:
+            self._apply_filter_choice()
+
     def _apply_filter_choice(self, entry_id=None) -> None:
         """Apply the entry `entry_id`, by default the one in force, to the active section."""
         section = self.active_section()

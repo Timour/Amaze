@@ -167,23 +167,25 @@ class Categories(sidebar_model.SidebarModel):
             self.dataChanged.emit(self.index(0, 0), self.index(len(self._categories) - 1, 0),
                                   [SIDEBAR_COUNT_ROLE])
 
-    def count(self, key: str, kind=None) -> int:
-        """Assets of the folded `kind` in category `key`, every kind for None; `_All` counts them all."""
-        counts = self._counts.get(kind)
+    def count(self, key: str, kind=None, ids=None) -> int:
+        """Assets of the folded `kind` in category `key`, among `ids` when given; `_All`: all of them."""
+        counts = self._counts.get((kind, ids))
         if counts is None:
             counts = {}
             total = 0
-            for asset in self._doc().table("assets").values():
+            for asset_id, asset in self._doc().table("assets").items():
                 if not isinstance(asset, dict):    # skips rows that are not tables, as the model does
                     continue
-                if kind is not None and not multifilterproxy_model.kind_matches(    # as the grid's filter
+                if ids is not None and asset_id not in ids:    # as the grid's filter, both
+                    continue
+                if kind is not None and not multifilterproxy_model.kind_matches(
                         kind, renderers.normalized(asset.get("renderer", ""))):
                     continue
                 total += 1
                 for one in set(material.category_names(asset.get("categories"))):
                     counts[one] = counts.get(one, 0) + 1
             counts["_All"] = total
-            self._counts[kind] = counts
+            self._counts[(kind, ids)] = counts
         if key == "_All":
             return counts.get("_All", 0)
         return counts.get(key.strip(), 0)
@@ -443,10 +445,12 @@ class CategoriesSidebarProxy(sidebar_model.RowMoves, QtCore.QSortFilterProxyMode
         super().__init__(parent)
         self.hide_empty = False    # its pane sets it from the Hide Empty Categories setting
         self._kind = None    # the folded kind this pane's grid shows, None for every kind
+        self._ids = None    # the asset ids its grid is narrowed to, None for no such filter
 
-    def set_kind(self, value) -> None:
-        """Count only the kind its pane's grid is filtered on: None, one kind, or All's kinds."""
+    def set_kind(self, value, ids=None) -> None:
+        """Count only what its pane's grid shows: None, one kind or All's kinds, among `ids` if given."""
         self._kind = None if value is None or value == "" else multifilterproxy_model.folded(value)
+        self._ids = ids
         self.invalidateFilter()
         if self.rowCount():
             self.dataChanged.emit(self.index(0, 0), self.index(self.rowCount() - 1, 0),
@@ -457,7 +461,7 @@ class CategoriesSidebarProxy(sidebar_model.RowMoves, QtCore.QSortFilterProxyMode
         if role != SIDEBAR_COUNT_ROLE:
             return super().data(index, role)
         model, key = self.sourceModel(), super().data(index, SIDEBAR_KEY_ROLE)
-        return None if model is None or key is None else model.count(key or ALL, self._kind)
+        return None if model is None or key is None else model.count(key or ALL, self._kind, self._ids)
 
     @property
     def unfolds(self) -> bool:
@@ -525,4 +529,4 @@ class CategoriesSidebarProxy(sidebar_model.RowMoves, QtCore.QSortFilterProxyMode
         raw = model.index(source_row, 0, source_parent).data(SIDEBAR_KEY_ROLE)
         if not raw:    # All, keyed ""
             return True
-        return model.count(raw, self._kind) > 0
+        return model.count(raw, self._kind, self._ids) > 0

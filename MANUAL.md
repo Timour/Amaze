@@ -99,6 +99,9 @@ The **Import/Export** and **Filter** menus:
 <img src="docs/images/menu_import_export.png" width="202">
 <img src="docs/images/menu_filter.png" width="202">
 
+In Material, **Scene** shows the library's materials that the open scene
+holds.
+
 The Filter menu in Color, Node, Code and File:
 
 <img src="docs/images/menu_filter_color.png" width="202">

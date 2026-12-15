@@ -177,9 +177,9 @@ class Sidebar:
             title=messages.TITLE_AMAZE)
         return (category.JOIN, category.KEEP_BOTH, "")[picked]
 
-    def show_kind(self, proxy, kind) -> None:
-        """This pane's `proxy` counts `kind`, as its grid shows it; All when that hides the grid's row."""
-        proxy.set_kind(kind)
+    def show_kind(self, proxy, kind, ids=None) -> None:
+        """This pane's `proxy` counts `kind` among `ids`, as its grid shows; All when its row is hidden."""
+        proxy.set_kind(kind, ids)
         self._ensure_selection(self.pane.current_section)
 
     def refresh(self) -> None:

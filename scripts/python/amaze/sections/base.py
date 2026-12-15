@@ -113,6 +113,7 @@ class Section:
 
     search_hint = ""      # per-ARCHETYPE: the archetype decides what is MATCHED
     FILTER_CHOICES: tuple = ()  # FilterEntry rows after the everything-entry
+    SCENE_FILTERS: tuple = ()    # ids of its Filter entries that read the open scene
     ALL_ID = "All"        # the everything-entry's id
     ALL_LABEL = "All"     # the everything-entry, and the stale-choice fallback
     filter_tooltip = ""   # per SECTION: what the menu narrows by
@@ -675,7 +676,8 @@ class AssetSection(Section):
             return
         st.proxy.setFilter(st.model.FavoriteRole, True if on else "")
 
-    def apply_filter(self, value) -> None:
+    def apply_filter(self, value, ids=None) -> None:
+        """Narrow the grid and the sidebar's counts to kind `value`, among the assets `ids` if given."""
         st = self.stack()
         if st is None:
             return
@@ -683,7 +685,8 @@ class AssetSection(Section):
             st.proxy.removeFilter(st.model.RendererRole)    # remove, never an accept-all value, which costs a data() call per row
         else:
             st.proxy.setFilter(st.model.RendererRole, value)    # every asset section keeps its kind in this role; a filter on any other role is ignored
-        self.pane.sidebar.show_kind(self._p(self.sidebar_attr), value)    # the proxy's value, never the menu's label
+        st.proxy.setFilter(st.model.IdRole, "" if ids is None else ids)
+        self.pane.sidebar.show_kind(self._p(self.sidebar_attr), value, ids)    # the proxy's value, never the menu's label
 
     def select_category(self, index) -> None:
         """Filter the grid to the clicked row's category, always by its key."""

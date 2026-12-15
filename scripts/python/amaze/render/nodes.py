@@ -422,6 +422,13 @@ def stamp_asset_id(node, asset_id) -> bool:
         return False
 
 
+def scene_asset_ids() -> frozenset:
+    """The asset ids named on the scene's VOP nodes: the library materials the scene holds."""
+    named = (node.userData("assetlib_id")
+             for node in hou.node("/").recursiveGlob("*", hou.nodeTypeFilter.Vop))
+    return frozenset(asset_id for asset_id in named if asset_id)
+
+
 def clear_inherited_stamps(container: hou.Node, include_self=False) -> int:
     """Strip `assetlib_id` from what a load brought in; returns the count ▸r/inherited-asset-ids"""
     cleared = 0

@@ -30,3 +30,4 @@ and `core/asset_record.py`, with `core/texstore.py` at save and load, `pane/savi
 - SL-26 Wrong output: A picture that fails to render costs only the picture: the asset is still saved and listed.
 - SL-27 Wrong output: An import goes into the network open in the editor when it is a Material Library, /mat or a Material Network; anywhere else nothing is made and the reason is said.
 - SL-28 Wrong output: Import in a tile's right-click menu does what a double-click on that tile does, in every section. The one exception is an image file while Double-Click Maximizes Images is on (FI-44).
+- SL-29 Wrong output: Scene, under All in the Material section's Filter menu, shows the library's materials that the open scene holds, found by the id on each node wherever it is, and the sidebar counts those alone. The scene is read when Scene is picked and when Houdini opens, clears or saves a scene.

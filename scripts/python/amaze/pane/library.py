@@ -328,6 +328,7 @@ class Library(QtCore.QObject):
         self.shared = shared
         shared.moved.connect(self._follow_switch)
         shared.scene_changed.connect(self.pane.file_files_model.open_scene_changed)
+        shared.scene_changed.connect(self.pane.scene_changed)
 
     def _update_library(self) -> None:
         """Update the library to this Amaze's version before any tile paints, with no prompt."""
