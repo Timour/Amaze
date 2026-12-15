@@ -456,6 +456,43 @@ class IntoTheSceneTest(_Folders):
                                  [(node.type().name(), node.parm(parm).rawValue())
                                   for node in network.children()])
 
+    def test_fi47_a_new_image_node_is_the_networks_own(self):
+        import voptoolutils
+        section = file_section.FileSection(self.pane)
+        self.pane.loading = loading.Loading(self.pane)
+        image, = self.rows(self.at("a", "top.png"))
+        written = self.pane.drop_placement.scene_path(self.at("a", "top.png"))
+        matnet = hou.node("/obj").createNode("matnet", "fi47")
+        self.addCleanup(test_support.drop_node, matnet)
+        voptoolutils._setupMtlXBuilderSubnet(destination_node=matnet, name="materialx")
+        networks = {"a material network": (matnet, "mtlximage", "file"),
+                    "a USD MaterialX Builder": (matnet.node("materialx"), "mtlximage", "file")}
+        if test_support.renderer_loaded("Redshift"):
+            classic = matnet.createNode("redshift_vopnet")
+            networks.update({
+                "a classic Redshift builder": (classic, "redshift::TextureSampler", "tex0"),
+                "a subnet inside it": (classic.createNode("subnet"), "redshift::TextureSampler", "tex0"),
+                "a Redshift USD builder": (matnet.createNode("rs_usd_material_builder"),
+                                           "redshift::TextureSampler", "tex0")})
+        if test_support.renderer_loaded("Octane"):
+            voptoolutils._setupMtlXBuilderSubnet(destination_node=matnet, name="converted")
+            matnet.node("converted").setUserData("octane_material_builder", "1")
+            networks.update({
+                "a classic Octane builder": (matnet.createNode("octane_vopnet"),
+                                             "octane::NT_TEX_IMAGE", "A_FILENAME"),
+                "an Octane USD builder": (matnet.createNode("octane_solaris_material_builder"),
+                                          "octane::NT_TEX_IMAGE", "A_FILENAME"),
+                "an Octane builder holding MaterialX": (matnet.node("converted"), "mtlximage", "file")})
+        made = {}
+        for name, (network, _kind, parm) in networks.items():
+            before = set(network.children())
+            hou.clearAllSelected()
+            with mock.patch.object(scene_captures, "scene_viewer", return_value=None), self.shown(network):
+                section.double_click(image)
+            made[name] = [(node.type().name(), node.parm(parm).rawValue() if node.parm(parm) else None)
+                          for node in network.children() if node not in before]
+        self.assertEqual({name: [(kind, written)] for name, (_network, kind, _parm) in networks.items()}, made)
+
     def test_fi29_a_usd_file_in_solaris_is_a_reference_or_a_sublayer_never_a_sop_create(self):
         section = file_section.FileSection(self.pane)
         self.pane.loading = loading.Loading(self.pane)

@@ -645,10 +645,8 @@ class FileSection(FolderSection):
 
     @staticmethod
     def image_holder_node_type(index, dest) -> str:
-        """An image on network space: Houdini's File node in a COP network, else a MaterialX Image."""
-        category = dest.childTypeCategory() if dest is not None else None
-        return "file" if category in (hou.copNodeTypeCategory(),
-                                      hou.cop2NodeTypeCategory()) else "mtlximage"
+        """The node an image makes on network space, as the file import says."""
+        return file_imports.image_node_type(dest)
 
     def geo_holder_node_type(self, index, dest) -> str:
         """The node a geometry file dropped on space of `dest` makes there, by the import's own table."""

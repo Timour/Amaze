@@ -21,25 +21,29 @@ class Renderer(NamedTuple):
     classic_container: str = ""    # the /mat-only VOP container its plugin makes
     usd_builder: str = ""    # its LOP-capable container, which a classic one is rebuilt as
     builder_mark: str = ""    # user data marking its own builder, a plain subnet ▸r/octane-builder
+    image_node: str = ""    # the VOP that reads a picture file in its builders
 
 
 KARMA = Renderer("Karma", "MaterialX", "Karma", "filter_materialx", "materialx",
                  "renderer_matx_enabled", "renderer_materialx",
                  "karma_rendersamples", 9, (1, 256), "PREFS_SAMPLES_KARMA",
-                 aliases=("MaterialX", "MtlX"), tile_icon="renderer_materialx")
+                 aliases=("MaterialX", "MtlX"), tile_icon="renderer_materialx",
+                 image_node="mtlximage")
 REDSHIFT = Renderer("Redshift", "Redshift", "Redshift", "filter_redshift", "redshift",
                     "renderer_redshift_enabled", "renderer_redshift",
                     "rendersamples", 256, (1, 1024), "PREFS_SAMPLES_REDSHIFT",
                     tile_icon="renderer_redshift",
                     classic_container="redshift_vopnet",
-                    usd_builder="rs_usd_material_builder")
+                    usd_builder="rs_usd_material_builder",
+                    image_node="redshift::TextureSampler")
 OCTANE = Renderer("Octane", "Octane", "Octane", "filter_octane", "octane",
                   "renderer_octane_enabled", "renderer_octane",
                   "octane_rendersamples", 256, (1, 1024), "PREFS_SAMPLES_OCTANE",
                   tile_icon="renderer_octane",
                   classic_container="octane_vopnet",
                   usd_builder="octane_solaris_material_builder",
-                  builder_mark="octane_material_builder")
+                  builder_mark="octane_material_builder",
+                  image_node="octane::NT_TEX_IMAGE")
 
 ALL = (KARMA, REDSHIFT, OCTANE)
 INTERMEDIATE = KARMA

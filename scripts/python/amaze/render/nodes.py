@@ -684,6 +684,19 @@ def renderer_of(node: hou.Node) -> str:
     return ""
 
 
+def image_node_type(network) -> str:
+    """The VOP a picture file becomes in `network`: its builder's own, a MaterialX Image with none."""
+    node = network
+    while node is not None:
+        found = renderers.get(renderer_of(node))
+        if found is not None:
+            if is_marked_builder(node, found) and _holds_materialx(node):    # what Convert writes
+                break
+            return found.image_node
+        node = node.parent()
+    return renderers.KARMA.image_node
+
+
 class SaveRefused(Exception):
     """Raised by a save that wrote nothing; its text is the message the interface shows."""
 

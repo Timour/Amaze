@@ -448,8 +448,10 @@ Browses folders on disk.
   thumbnails, made in the background by OpenImageIO. **Conversion
   Threads** in Preferences ▸ Render sets how many are made at once.
   **Double-click** or **Import** sets the file on the selected node's
-  image parameter. With no node selected, it makes a File node in a
-  Copernicus network, or a MaterialX Image node elsewhere. A drag sets
+  image parameter. With no node selected, it makes an image node there:
+  a File node in a Copernicus network, an RS Texture node in a Redshift
+  material builder, an image texture node in an Octane material builder,
+  and a MaterialX Image node anywhere else. A drag sets
   the file on any parameter field. With
   **Double-Click Maximizes Images** on in Preferences ▸ General, a double-click
   shows the picture across the grid area instead, and a double-click on

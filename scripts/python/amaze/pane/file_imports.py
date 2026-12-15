@@ -52,6 +52,11 @@ def shown_network():
         return None
 
 
+def image_node_type(network) -> str:
+    """The node an image makes on `network`'s space: a File node in Copernicus, else a builder's own."""
+    return "file" if category_of(network) in ("Cop", "Cop2") else nodes.image_node_type(network)
+
+
 def node_name(path: str, fallback: str = "geo") -> str:
     """The name a node made from `path` gets: the file's name without its ending."""
     return wording.sanitize_usd_path(os.path.splitext(os.path.basename(path))[0]) or fallback
