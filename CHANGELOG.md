@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.11.0
+
+- The Material section's Filter menu has **Scene**, which shows the library's materials that the open scene holds.
+- An image from the File section makes an RS Texture node in a Redshift material builder and an image texture node in an Octane material builder. Before, it made a MaterialX Image node there, and no node in a classic Redshift builder.
+- **Customize** on a tile's right-click menu is now called **Settings**.
+- Preferences: the **UI** page is now called **General**.
+
 ## 2.10.3
 
 - The Favorite icons are redrawn. A speaker, a cloud and an eye replace the sun, the triangle and the play triangle, and the bookmarks come in eight new colors.
