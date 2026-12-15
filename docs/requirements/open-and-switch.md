@@ -12,7 +12,7 @@ LS-30, Repair CL-26. The levels and the rules for tests are in the [README](READ
 - SW-03 Catastrophe: A new library is made only in an empty folder; a folder holding other files is refused and nothing is written to it.
 - SW-04 Catastrophe: Convert on a 2.0 library's offer converts that library, as the user picked for it, and then opens it; a library open or switched to before the offer is answered is never converted.
 - SW-05 Catastrophe: A switch in one panel switches every panel on that library: what was typed in each is saved to the library it was typed in, and from then on each panel reads and writes the new one.
-- SW-06 Catastrophe: A switch closes every Save, Code, Customize, Versions and Name window of every panel on that library, as Cancel does, so nothing answered in one is written into the new library.
+- SW-06 Catastrophe: A switch closes every Save, Code, Settings, Versions and Name window of every panel on that library, as Cancel does, so nothing answered in one is written into the new library.
 
 ## Wrong output
 

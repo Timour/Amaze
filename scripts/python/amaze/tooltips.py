@@ -96,7 +96,7 @@ PREFS_CLEAR_LOG = 'Clear the debug log.'
 
 PREFS_ADDON_BETAS = 'Install add-on betas instead of releases.'
 
-CUSTOMIZE_TILE_NAME = 'Rename this tile.'   # ▸ Customize dialog (D02)
+CUSTOMIZE_TILE_NAME = 'Rename this tile.'   # ▸ Settings window (D02)
 
 CUSTOMIZE_CATEGORY = 'Move every selected tile to this category.'
 

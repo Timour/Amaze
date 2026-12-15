@@ -60,7 +60,7 @@ GRID_MENU_TAIL = (    # the tile's picture rows, Render Image only where one ren
               glyph="film_slate"),
     MenuEntry("Capture Image", handler="menu_capture", needs="menu_capture_enabled",
               glyph="rectangle_dashed"),
-    MenuEntry("Customize", handler="menu_customize", opens="open_customize", glyph="toggle_left"),
+    MenuEntry("Settings", handler="menu_customize", opens="open_customize", glyph="toggle_left"),
     SEPARATOR,
     MenuEntry("Versions", handler="menu_versions", needs="menu_versions_enabled",
               shown="menu_offers_versions", glyph="stack"),

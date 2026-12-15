@@ -343,7 +343,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         super().setPref(name, value, registry, auto_apply=auto_apply, record=record)
 
     def _follow_renderer_switches(self) -> None:
-        """A renderer switched off on the UI page has no samples row on Render, as the old dialog."""
+        """A renderer switched off on the General page has no samples row on Render, as the old dialog."""
         self.offeredRenderers = [renderer.key for renderer in renderers.ALL
                                  if self.getBool(renderer.switch)]
 

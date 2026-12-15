@@ -70,7 +70,7 @@ The **Amaze shelf** has five tools:
 
 The **section tabs** at the top switch between Material, Color, Node,
 Code and File. Each tab shows the section's icon before its name. Each
-section keeps its own category, view mode and scroll position. Preferences ▸ UI ▸ Sections sets which sections are
+section keeps its own category, view mode and scroll position. Preferences ▸ General ▸ Sections sets which sections are
 shown.
 
 At the right end of the tab row, **Cancel** stops a thumbnail render or
@@ -126,7 +126,7 @@ folders and the folders inside them (File) or palette groups (Color). Its right-
 **Add Category**, **Rename**, **Delete**, **Sort by name** and
 **Label ▸**, which [colours](#category-colors) a category; File's
 folders have a menu of [their own](#locations). **Sort by name**, in
-every section, sorts the rows alphabetically, with All at the top. Preferences ▸ UI
+every section, sorts the rows alphabetically, with All at the top. Preferences ▸ General
 sets the category counts and hides empty categories.
 
 <img src="docs/images/menu_sidebar.png" width="202">
@@ -229,13 +229,13 @@ saves over the material and keeps no version.
 ### Tile menu
 
 **Import**, **Convert ▸**, **Swap Material**, **Render Image**,
-**Capture Image**, **Customize**, **Versions**, **Favorite** and
+**Capture Image**, **Settings**, **Versions**, **Favorite** and
 **Delete**.
 
 <img src="docs/images/menu_material_tile.png" width="202">
 <img src="docs/images/menu_convert.png" width="202">
 
-[Customize](#tile-icons) sets the name, category and tags. Dragging a
+[Settings](#tile-icons) sets the name, category and tags. Dragging a
 tile onto a category in the sidebar moves it to that category.
 
 ### Converting
@@ -357,7 +357,7 @@ The right-click menu:
   the palette's current interpolation.
 - **Copy Color ▸** lists the swatches by name and hex code, and copies
   the chosen hex code to the clipboard.
-- **Capture Image** and **Customize**.
+- **Capture Image** and **Settings**.
 - **Favorite** and **Delete**.
 
 <img src="docs/images/menu_color_tile.png" width="202">
@@ -412,7 +412,7 @@ The right-click menu:
 - **Edit** opens the snippet in the editor, with Name, Language,
   Category and Tags above the code. In the editor, **Apply** saves the
   snippet and the editor stays open.
-- **Capture Image** and **Customize**.
+- **Capture Image** and **Settings**.
 - **Favorite** and **Delete**.
 
 <img src="docs/images/menu_code_tile.png" width="202">
@@ -451,7 +451,7 @@ Browses folders on disk.
   image parameter. With no node selected, it makes a File node in a
   Copernicus network, or a MaterialX Image node elsewhere. A drag sets
   the file on any parameter field. With
-  **Double-Click Maximizes Images** on in Preferences ▸ UI, a double-click
+  **Double-Click Maximizes Images** on in Preferences ▸ General, a double-click
   shows the picture across the grid area instead, and a double-click on
   the picture shows the grid again. **Cancel**,
   at the right end of the tab row, stops the conversion and keeps the
@@ -494,7 +494,7 @@ Browses folders on disk.
 
 The right-click menu: **New Folder**, **Copy**, **Paste**, **Open
 Scene**, **Save Scene Here**, **Import**, **Copy Path**, **Show
-Location**, **Render Image**, **Capture Image**, **Customize** and
+Location**, **Render Image**, **Capture Image**, **Settings** and
 **Favorite**. Open Scene is offered on scenes, and Import and Render
 Image on images and geometry. The menu of a scene:
 
@@ -628,7 +628,7 @@ described in the [README](README.md)'s installation steps.
 
 ## Tile icons
 
-**Customize**, on every tile's right-click menu, opens the Customize
+**Settings**, on every tile's right-click menu, opens the Settings
 window.
 
 <img src="docs/images/dialog_customize.png" width="335">
@@ -668,7 +668,7 @@ every selected tile. With none picked, each tile keeps its own.
   `captures` folder.
 - Tile icons are stored in the library.
 
-Preferences ▸ UI ▸ **Custom Icons Line Width** sets the line weight:
+Preferences ▸ General ▸ **Custom Icons Line Width** sets the line weight:
 Thin, or Regular (Feather).
 
 ---
@@ -897,7 +897,7 @@ becomes in Solaris: a **Reference** or a **Sublayer**.
 - **Downloads**: **Download Resolution** and **Parallel Downloads**, for
   the online sources.
 
-### UI
+### General
 
 - **Tooltips**: **Show Tooltips** turns the tooltips of the panel and
   its windows on and off.

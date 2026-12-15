@@ -1,4 +1,4 @@
-// The UI page: Houdini's own rows in Groups; `pref` names the Amaze setting each one sets.
+// The General page: Houdini's own rows in Groups; `pref` names the Amaze setting each one sets.
 import QtQuick
 import houdini.pluto
 import houdini.ui

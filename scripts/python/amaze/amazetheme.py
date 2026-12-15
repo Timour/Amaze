@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-D02_CELL = 34            # ▸ D02 Customize (Tile Icon): one icon button in the chooser grid
+D02_CELL = 34            # ▸ D02 Settings (Tile Icon): one icon button in the chooser grid
 D02_CELL_ART = 20        # the icon's art inside its button
 D02_GRID_SPACING = 2     # the chooser grid's cell gap, unscaled
 
@@ -140,7 +140,7 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
             ("QPushButton ▸ text", 79, 314, 31, 15, "Select"),
         ),
     },
-    "D02": {   # Customize (Tile Icon)
+    "D02": {   # Settings (Tile Icon)
         "frame": (335, 586),
         "nodes": (
             ("QLineEdit", 71, 12, 256, 22, None),

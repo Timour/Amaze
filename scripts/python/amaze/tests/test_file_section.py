@@ -878,13 +878,13 @@ class FolderTilesTest(_Folders):
         rows = {row["text"]: row for row in state.tileMenu(self.tile(state, "sub").row()) if "text" in row}
         lit = {text: rows[text]["enabled"] for text in ("Copy Folder", "Copy Path", "Show Location",
                                                         "Rename", "Remove") if text in rows}
-        apart = ["Customize" in rows]
+        apart = ["Settings" in rows]
         with mock.patch.object(pane.files, "copy_as_paths") as folder_path:
             state.pickMenu(rows["Copy Path"]["key"])
         state.clickTile(self.tile(state, "notes.txt").row(), 0)
         state.clickTile(self.tile(state, "sub").row(), QtCore.Qt.KeyboardModifier.ControlModifier.value)
         rows = {row["text"]: row for row in state.tileMenu(self.tile(state, "notes.txt").row()) if "text" in row}
-        apart.append("Copy Folder" in rows)
+        apart += ["Copy Folder" in rows, "Settings" in rows]
         with mock.patch.object(file_section.pane_files, "copy_files", return_value=True) as copied:
             state.pickMenu(rows["Copy"]["key"])
         exported = section.export_package_to(section.grid_selection(), self.at("out.amaze"))
@@ -892,7 +892,7 @@ class FolderTilesTest(_Folders):
         opened = test_support.pump_until(lambda: pane.file_files_model.browsing() == sub and [
             index.data(folders.FolderTreeModel.BrowseRole) for index in pane.sidebar.rows()] == [sub])
         self.assertEqual(({"Copy Folder": True, "Copy Path": True, "Show Location": True, "Rename": False,
-                           "Remove": False}, [False, False], [os.path.normpath(sub)],
+                           "Remove": False}, [False, False, True], [os.path.normpath(sub)],
                           [hostos.canonical_path_key(self.at("a", "notes.txt"))], 1, True),
                          (lit, apart, folder_path.call_args.args[0], copied.call_args.args[0], exported, opened),
                          "(the folder's rows; the two menus apart; its Copy Path; the files' Copy and "
