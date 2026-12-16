@@ -906,8 +906,20 @@ from a SOP Create is inside the one file and a reference to another file stays a
 When nodes outside the saved items feed them, the stage is taken from a scratch copy of the
 items. The file holds the frame of the save. Set to Reference in Settings, the setup comes
 into a LOP network as the LOP that Import USD As names (`actions/materials.file_lop`), and
-anywhere else as nodes. Its tile picture is `thumbs.create_thumb_lop`: the File section's
-picture of a USD file. Node assets keep no versions, so only a save writes the file.
+anywhere else as nodes. Its tile picture after a save is `thumbs.create_thumb_lop`: the File
+section's picture of a USD file. Node assets keep no versions, so only a save writes the file.
+
+### Render Image on a USD file
+
+Render Image on a USD file in File, and on a LOP setup in Node, goes through husk like a
+material's picture. `preview/usd_scene.write_file_batch` writes the stage: the file as a
+Sublayer, a camera at `/amaze_render/camera` framed on the file's bounds in the geometry
+picture's three-quarter view (`thumbnail_scene.framed`, `view_rotation`), a dome light when the
+file holds no light, and Karma's settings as a material batch has them. Its batch has no
+`ball`, so the husk job passes no pre-frame script. `thumbs.render_usd_file` submits the job to
+`husk_job.jobs`. A LOP setup's picture goes into its asset folder through the guard; a File
+picture goes into the user's cache through the batch's own `put`, over the picture the cache
+holds (`actions/files.render_usd_files`). The pictures made unasked stay the viewport ones.
 
 The folder is found by its id, through one listing per section folder in `core/material.py`.
 Every asset folder Amaze makes, renames or removes is put in that listing as it happens: a

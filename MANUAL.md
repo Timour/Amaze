@@ -407,7 +407,8 @@ Assets load only into networks of their own context.
 
 Previews follow the context: a Copernicus asset shows its output image,
 a SOP asset shows its geometry, a LOP asset shows the geometry of its USD
-file, and other contexts show the node icon.
+file, and other contexts show the node icon. **Render Image** on a LOP
+asset renders its USD file with Karma and its materials.
 
 A LOP setup is also saved as a USD file, `<id>.usd`, in its folder in the
 library. The file holds what the saved nodes produce by themselves, at
@@ -486,7 +487,8 @@ Browses folders on disk.
 - **Geometry** (.bgeo, .obj, .fbx, .abc, .usd, .usdz, .glb, .vdb and
   more) gets viewport-rendered thumbnails, wireframe over shaded. Cache
   files, `.bgeo.sc`, `.bgeo.gz` and `.vdb`, are not rendered and show
-  their file icon. **Double-click**
+  their file icon. **Render Image** on a USD file renders it with Karma
+  and the file's own materials, in the background. **Double-click**
   or **Import** imports it as Houdini's **File ▸ Import ▸ Geometry**
   does, into the Scene View's network. In Solaris, a USD file becomes a
   Reference or a Sublayer, as **Import USD As** in Preferences ▸ Library
@@ -791,11 +793,15 @@ A file gets more rows by its kind:
 | Image | Dimensions, Color Space, Bit Depth, Channels, Compression, MIP Maps |
 | Geometry, `.bgeo` and `.geo` | Points, Vertices, Primitives, Attributes, Dimensions, Saved With |
 | Geometry, `.obj` | Points, Vertices, Primitives, Dimensions |
-| USD | Prims, Layers, Default Prim, Up Axis, Meters Per Unit, Frames |
+| USD | Prims, Layers, Default Prim, Up Axis, Meters Per Unit, Frames, Kind, Variant Sets, Materials, Missing Files |
 
 Some rows only show when they apply: **Compression** on EXR and TIFF
 files, **MIP Maps** on EXR files and on other pictures that have MIP
-maps, and **Frames** on a USD file with a frame range. Scene files and
+maps, and **Frames** on a USD file with a frame range. On a USD file,
+**Kind** is the kind of its default prim, **Variant Sets** lists each
+variant set with the number of its variants, and **Materials** is the
+number of its materials. **Missing Files** counts and names the layers
+and textures the file refers to that are not on disk. Scene files and
 all other files show the six rows every file has.
 
 Picture info and a material's **Largest Texture** are read from the file
