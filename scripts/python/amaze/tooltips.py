@@ -104,8 +104,8 @@ CUSTOMIZE_TAGS_ONE_TILE = 'Tags for this tile, separated by commas.'
 
 CUSTOMIZE_TAGS_MANY_TILES = 'Tags to add to every selected tile, separated by commas.'
 
-CUSTOMIZE_IMPORT_AS = ('What a drop in Solaris makes: Copy builds the material in the scene, '
-                       'Reference points at its USD file in the library.')
+CUSTOMIZE_IMPORT_AS = ('Decides what an import to Solaris creates: Copy builds the material in the '
+                       'scene, Reference points at its USD file in the library.')
 
 CUSTOMIZE_ICON = 'What the tile shows.'
 
