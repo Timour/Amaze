@@ -358,6 +358,33 @@ class FactsTest(_Info):
                           ("Meters Per Unit", "0.01"), ("Frames", "1 - 240, 24 fps")],
                          file_info.read(file_info.request_for_file(self.usd_with_payload())))
 
+    def test_in29_a_usd_file_adds_its_kind_variant_sets_materials_and_missing_files(self):
+        for name in ("here.png", "tiles.1001.png"):
+            put(self.dir, "tex/" + name, b"x")
+        put(self.dir, "part.usda", '#usda 1.0\n(\n    defaultPrim = "part"\n)\ndef Xform "part" {}\n')
+        shaders = "".join('            def Shader "%s"\n            {\n                asset inputs:file = @%s@\n'
+                          '            }\n' % pair for pair in (
+                              ("a", "./tex/here.png"), ("b", "./tex/gone.png"), ("c", "./tex/tiles.<UDIM>.png"),
+                              ("d", "./tex/none.<UDIM>.png"), ("e", "")))
+        chair = put(self.dir, "chair.usda", '#usda 1.0\n(\n    defaultPrim = "chair"\n'
+                    '    subLayers = [@./gone_layer.usda@]\n)\n'
+                    'def Xform "chair" (\n    kind = "component"\n    prepend variantSets = ["model", "look"]\n)\n{\n'
+                    '    variantSet "model" = {\n        "tall" {\n        }\n        "low" {\n        }\n'
+                    '        "wide" {\n        }\n    }\n'
+                    '    variantSet "look" = {\n        "oak" {\n        }\n        "pine" {\n        }\n    }\n'
+                    '    def "leg" (\n        prepend references = @./part.usda@\n    )\n    {\n    }\n'
+                    '    def "seat" (\n        prepend references = @./gone_part.usda@\n    )\n    {\n    }\n'
+                    '    def "back" (\n        prepend payload = @./gone_payload.usda@\n    )\n    {\n    }\n'
+                    '    def Scope "mtl"\n    {\n        def Material "wood"\n        {\n' + shaders
+                    + '        }\n        def Material "cloth"\n        {\n        }\n    }\n}\n')
+        rows = dict(file_info.read(file_info.request_for_file(chair)))
+        self.assertEqual(("component", "model (3), look (2)", "2",
+                          "5: gone_layer.usda, gone_part.usda, gone_payload.usda, gone.png, none.<UDIM>.png"),
+                         tuple(rows.get(label) for label in ("Kind", "Variant Sets", "Materials", "Missing Files")))
+        plain = [label for label, _value in file_info.read(file_info.request_for_file(self.usd_with_payload()))]
+        self.assertEqual([], [label for label in ("Kind", "Variant Sets", "Materials", "Missing Files")
+                              if label in plain], "a file without the fact shows its row")
+
     def test_in28_several_items_show_their_count_and_their_whole_size(self):
         model, materials = self.materials()
         rows = [model.find_asset_row_by_id(mat_id) for mat_id in (METAL, BRICKS)]

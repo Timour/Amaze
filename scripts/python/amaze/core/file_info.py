@@ -278,6 +278,34 @@ def parse_geometry(text: str) -> list:
     return rows
 
 
+def _missing_layers(stage) -> list:
+    """The sublayers, references and payloads the stage's layers name that are not there."""
+    from pxr import Ar
+
+    resolver = Ar.GetResolver()
+    return [os.path.basename(named) for layer in stage.GetUsedLayers()
+            for named in layer.GetCompositionAssetDependencies()    # a payload not loaded is listed too
+            if not resolver.Resolve(layer.ComputeAbsolutePath(named))]
+
+
+def _missing_textures(shader) -> list:
+    """The files a Shader prim's inputs name that are not there; a UDIM path needs one tile."""
+    from pxr import Sdf, Usd, UsdShade
+
+    missing = []
+    for attribute in shader.GetAuthoredAttributes():
+        if attribute.GetTypeName() != Sdf.ValueTypeNames.Asset:
+            continue
+        value = attribute.Get()
+        if value is None or not value.path or value.resolvedPath:
+            continue
+        stack = attribute.GetPropertyStack(Usd.TimeCode.Default())
+        if not (stack and UsdShade.UdimUtils.IsUdimIdentifier(value.path)    # ▸r/usd-file-facts
+                and UsdShade.UdimUtils.ResolveUdimPath(value.path, stack[0].layer)):
+            missing.append(os.path.basename(value.path))
+    return missing
+
+
 def _read_usd(path: str, cancelled) -> list:
     """The rows of a USD stage opened without its payloads; [] on any error or a cancel."""
     try:
@@ -286,11 +314,18 @@ def _read_usd(path: str, cancelled) -> list:
         stage = Usd.Stage.Open(path, Usd.Stage.LoadNone)
         if stage is None or cancelled():
             return []
-        count = 0
-        for _prim in stage.Traverse():
+        count, materials, sets, missing = 0, 0, {}, []
+        for prim in stage.Traverse():
             count += 1
             if count % PRIM_CHECK_EVERY == 0 and cancelled():
                 return []
+            kind = prim.GetTypeName()
+            materials += kind == "Material"
+            if kind == "Shader":
+                missing += _missing_textures(prim)
+            if prim.HasVariantSets():
+                for name in prim.GetVariantSets().GetNames():    # a name met again keeps its first count
+                    sets.setdefault(name, len(prim.GetVariantSet(name).GetVariantNames()))
         rows = [("Prims", "{:,}".format(count)), ("Layers", str(len(stage.GetUsedLayers())))]
         default = stage.GetDefaultPrim()
         if default:
@@ -300,7 +335,14 @@ def _read_usd(path: str, cancelled) -> list:
         if stage.HasAuthoredTimeCodeRange():
             rows.append(("Frames", "%g - %g, %g fps" % (
                 stage.GetStartTimeCode(), stage.GetEndTimeCode(), stage.GetTimeCodesPerSecond())))
-        return rows
+        kind = str(Usd.ModelAPI(default).GetKind()) if default else ""
+        missing = list(dict.fromkeys(_missing_layers(stage) + missing))    # each name once
+        return rows + [row for row in (
+            ("Kind", kind),
+            ("Variant Sets", ", ".join("%s (%d)" % each for each in sets.items())),
+            ("Materials", "{:,}".format(materials) if materials else ""),
+            ("Missing Files", "%d: %s" % (len(missing), ", ".join(missing)) if missing else ""),
+        ) if row[1]]
     except Exception as exc:                                  # noqa: BLE001 - a stage USD cannot open
         debug.event("info", "a USD stage could not be read", path=path, error=str(exc))
         return []
