@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.16.1
+
+- In list mode, a click on a column heading sorts the list on every click. In 2.15.1 and 2.16.0 the click did nothing when the pointer moved while the button was down.
+
 ## 2.16.0
 
 - The **Amaze** menu on a node's right-click is in a new order: **Save to Library**, **Show in Library**, **Load Library Version**, **Convert to Redshift**, **Convert to Karma**. A divider separates **Amaze** from Houdini's own entries above it.
