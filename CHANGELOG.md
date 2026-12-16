@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.16.3
+
+- An online material with no preview shows the material icon.
+
 ## 2.16.2
 
 - The RAT file icon is redrawn.
