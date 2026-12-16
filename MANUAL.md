@@ -514,9 +514,9 @@ Browses folders on disk.
   Scene View while that scene is open, and so does the **Capture** tool
   on the Amaze shelf.
 - **Other files** show their system icon, or the generic file icon when
-  **Show Generic File Icons** is on. A double-click, or **Copy Path**,
-  copies the path to the clipboard, written as set in
-  [Write Paths As](#write-paths-as).
+  **Show Generic File Icons** is on. A `.tex` file always shows its own
+  icon. A double-click, or **Copy Path**, copies the path to the
+  clipboard, written as set in [Write Paths As](#write-paths-as).
 - **New Folder** asks for a name and makes that folder in the folder you
   are looking at. **Save Scene Here** asks for a name and saves the open
   scene as a new file there, with the extension your license writes, and
