@@ -1,7 +1,7 @@
 """The library version this Amaze writes; an older Amaze's updater reads this file from a release."""
 
-LIBRARY_VERSION = 8    # 8: a material keeps its `<id>.usd`; 7 gave a version its COP companion
-LIBRARY_VERSION_SINCE = "2.12.0"    # the first released Amaze that reads it, quoted by Check for Updates
+LIBRARY_VERSION = 9    # 9: a LOP setup keeps its `<id>.usd`; 8 gave a material one
+LIBRARY_VERSION_SINCE = "2.13.0"    # the first released Amaze that reads it, quoted by Check for Updates
 LAYOUT_2_0 = 4    # the version of a 2.0 library, which is converted to 3.0 before it is opened
 DATABASE_FORMAT = 6    # `branding.LIBRARY_FORMAT`, the `format` of each database; a test holds them equal
 RECORD_FORMAT = 2    # `asset_record.FORMAT`, the `format` of each `<id>.json`; a test holds them equal

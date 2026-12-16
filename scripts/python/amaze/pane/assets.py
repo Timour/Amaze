@@ -145,7 +145,8 @@ class Assets:
         listed, active = model.version_list(row)
         return {"listed": listed, "active": active}
 
-    def edit_tile_icon(self, model, proxy, proxy_indexes, categories=(), reference_file=None) -> None:
+    def edit_tile_icon(self, model, proxy, proxy_indexes, categories=(), reference_file=None,
+                       noun: str = "material", import_tip: str = "") -> None:
         """Customize on any tile: one handler for every section, applied to the WHOLE selection."""
         if model is None or not proxy_indexes:
             return
@@ -193,6 +194,7 @@ class Assets:
             faces={face: model.shown_picture(rows[0], face) for face in ("image", "generic")},
             can_preview=any(model.can_preview(row) for row in rows),
             import_as=import_as,
+            import_tip=import_tip,
         )
 
         def apply(answer, tile_keys=frozenset(tile_keys)):
@@ -208,7 +210,7 @@ class Assets:
                     tile_keys, answer.name, answer.tags, answer.category, answer.import_as, written):
                 return False    # refused, and the user told: the icon is not written either
             if unwritten:
-                debug.refuse(messages.IMPORT_AS_KEPT_COPY % wording.count(len(unwritten), "material"))
+                debug.refuse(messages.IMPORT_AS_KEPT_COPY % wording.count(len(unwritten), noun))
             rows = [row for row in range(model.rowCount())    # by key, after that save: rows move
                     if model.tile_key(row) in tile_keys]
             if rows and answer.spec is not None:    # an icon not picked: each tile keeps its own

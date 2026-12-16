@@ -2,8 +2,9 @@
 
 import hou
 
+from amaze.actions import materials as material_actions
 from amaze.core import debug, material
-from amaze.render import cop_nodes, nodes
+from amaze.render import cop_nodes, nodes, setup_usd
 
 
 def add_asset(model, node: hou.Node, cats: str, tags: str,
@@ -36,10 +37,17 @@ def add_asset(model, node: hou.Node, cats: str, tags: str,
 
 def import_asset_to_scene(model, index, context_node=None):
     """Rebuild the saved network in the scene, in `context_node` when given: (ok, reason, created)."""
-    handler = nodes.NodeHandler(model.preferences)
-    return handler.import_cop_asset(
-        model.assets[index.row()], context_node=context_node
-    )
+    asset, preferences = model.assets[index.row()], model.preferences
+    lopnet = material_actions.reference_network(context_node)
+    path = (material_actions.reference_file(preferences, asset, setup_usd)
+            if lopnet is not None and setup_usd.is_setup(asset) else None)
+    if path is not None:    # a LOP setup set to Reference, into a LOP network: its file, no nodes
+        if not path:
+            return False, "", []
+        return True, "", [material_actions.file_lop(    # the LOP Import USD As names, as a USD file's
+            preferences, lopnet, asset, path, preferences.usd_import, wired=context_node is None)]
+    handler = nodes.NodeHandler(preferences)
+    return handler.import_cop_asset(asset, context_node=context_node)
 
 
 def render_thumbnail(model, row: int) -> None:
@@ -50,6 +58,8 @@ def render_thumbnail(model, row: int) -> None:
         from amaze.render import thumbs
         thumber = thumbs.ThumbNailRenderer(model.preferences)
         context = str(asset.renderer or "").upper()
+        if setup_usd.is_setup(asset):    # its picture is made from its USD file: written when it has none
+            setup_usd.ensure(model.preferences, asset)
         outcome = thumber.render_network_thumbnail(    # None for a context with no picture
             context, str(asset.mat_id),
             str(info.get("thumb_node", "")))
@@ -57,7 +67,7 @@ def render_thumbnail(model, row: int) -> None:
             debug.note(
                 "%s networks have no picture to render, so "
                 "this tile keeps its node icon. Only "
-                "Copernicus and SOP networks can be "
+                "Copernicus, SOP and LOP networks can be "
                 "rerendered." % context)
     except Exception as exc:
         debug.note(

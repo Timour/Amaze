@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import hou
 
-from amaze import messages
+from amaze import messages, tooltips
 from amaze.actions import nodes as node_actions
 from amaze.core import debug, section_list
-from amaze.render import cop_nodes, nodes as nodes_mod
+from amaze.render import cop_nodes, nodes as nodes_mod, setup_usd
 from amaze.sections import base
 from amaze.utils import rc_calls
 
@@ -36,6 +36,19 @@ class CopSection(base.AssetSection):
 
     DROP = base.DropRule(resolve="drop_cop_at_release",    # a saved network is built where its context allows, so the method finds the destination
                     click_resolve="click_import_cop")
+
+    import_as_tip = tooltips.CUSTOMIZE_IMPORT_AS_SETUP
+
+    @staticmethod
+    def reference_file(preferences, asset) -> bool:
+        """Import As Reference points at a LOP setup's `<id>.usd`: written when it has none."""
+        return setup_usd.ensure(preferences, asset)
+
+    def import_as_writer(self, indexes):
+        """Import As is for LOP setups: `reference_file` when every tile at `indexes` is one."""
+        model, rows = self._model_and_rows(indexes)
+        lops = rows and all(setup_usd.is_setup(model.assets[row]) for row in rows)
+        return self.reference_file if lops else None
 
     def click_import_cop(self, _index) -> bool:
         self.pane.loading.import_cop_assets()

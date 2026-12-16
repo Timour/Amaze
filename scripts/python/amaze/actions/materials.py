@@ -154,14 +154,14 @@ def render_thumbnails(model, rows) -> str:
     return said
 
 
-def reference_file(preferences, mat):
-    """The USD file of a material set to Reference: None for a copy, "" once told it is not there."""
+def reference_file(preferences, mat, writer=material_usd):
+    """The USD file of an asset set to Reference: None for a copy, "" once told it is not there."""
     if mat.import_as != material.REFERENCE:
         return None
-    if not material_usd.ensure(preferences, mat):
+    if not writer.ensure(preferences, mat):    # `material_usd`, or `setup_usd` for a LOP setup
         debug.refuse(messages.MATERIAL_USD_NOT_WRITTEN % mat.name)
         return ""
-    return material_usd.usd_path(preferences, mat.mat_id)
+    return writer.usd_path(preferences, mat.mat_id)
 
 
 def reference_network(network=None):
@@ -181,22 +181,27 @@ def goes_in_as_reference(network, mat) -> bool:
             and reference_network(network) is not None)
 
 
-def reference_into(preferences, lopnet, mat, path: str, wired: bool = True, above=None) -> tuple:
-    """A Reference LOP to `mat`'s USD file `path`, its prim free on the stage it joins: (node, prim)."""
-    name = nodes.usd_name(mat.name)
+def file_lop(preferences, lopnet, asset, path: str, kind: str, wired: bool = True, above=None):
+    """A `kind` LOP ("reference", "sublayer") on the USD file `path`, carrying `asset`'s id."""
     below = above is None and wired    # below the display node; `above`: wired in above that LOP
-    joined = above if above is not None else (lopnet.displayNode() if wired else None)
-    prim = lop_assign.free_prim_path(joined, "/materials/" + name)
-    node = nodes.make_node(lopnet, geo_library.USD_LAYERS["reference"], name, below)
+    node = nodes.make_node(lopnet, geo_library.USD_LAYERS[kind], nodes.usd_name(asset.name), below)
     if above is not None:
         helpers.wire_above(node, above)
     elif below:    # what is made after it takes the flag from it, so the viewport shows it
         node.setDisplayFlag(True)
     node.parm(geo_library.LAYER_PARM).set(
         helpers.houdini_path(path, getattr(preferences, "path_style", "home")))    # as Write Paths As says
-    node.parm("primpath1").set(prim)
-    nodes.stamp_asset_id(node, mat.mat_id)
+    nodes.stamp_asset_id(node, asset.mat_id)
     helpers.auto_place(node)
+    return node
+
+
+def reference_into(preferences, lopnet, mat, path: str, wired: bool = True, above=None) -> tuple:
+    """A Reference LOP to `mat`'s USD file `path`, its prim free on the stage it joins: (node, prim)."""
+    joined = above if above is not None else (lopnet.displayNode() if wired else None)
+    prim = lop_assign.free_prim_path(joined, "/materials/" + nodes.usd_name(mat.name))
+    node = file_lop(preferences, lopnet, mat, path, "reference", wired, above)
+    node.parm("primpath1").set(prim)
     return node, prim
 
 

@@ -388,6 +388,83 @@ class SavingTest(unittest.TestCase):
             self.assertEqual([(24.0, 0.7)], [(round(each.frame(), 3), round(each.value(), 3))
                                              for each in builder.parm("keyed_once").keyframes()])
 
+    def test_sl32_a_lop_setup_saves_what_its_nodes_produce_as_one_usd_file(self):
+        from pxr import Usd
+        model = cop_library.CopLibrary(preferences=self.prefs)
+        with hou.undos.disabler():
+            setup = hou.node("/stage").createNode("lopnet", "sl32_setup")
+            above = setup.createNode("sphere", "above")    # feeds the saved nodes, and is not saved
+            above.parm("primpath").set("/above")
+            crate = above.createOutputNode("sopcreate", "crate")
+            crate.node("sopnet/create").createNode("box").setDisplayFlag(True)
+            ball = crate.createOutputNode("sphere", "ball")
+            ball.parm("primpath").set("/ball")
+            ball.setDisplayFlag(True)
+            alone = hou.node("/stage").createNode("lopnet", "sl32_alone")
+            alone.createNode("sphere", "ball").parm("primpath").set("/ball")
+        for made in (setup, alone):
+            self.addCleanup(test_support.drop_node, made)
+        beside = os.path.join(hou.text.expandString("$HIP"), "usd", "crate.usd")    # a SOP Create's own layer
+        self.assertFalse(os.path.exists(beside), "premise: no layer of an earlier run")
+
+        def written(node, items=None) -> tuple:    # (root prims, default prim, layers used, a mesh under /crate)
+            self.assertEqual("LOP", node_actions.add_asset(model, node, "", "", items=items))
+            asset_id = node.userData("assetlib_id")
+            path = material.payload_path(self.prefs, asset_id, library_files.USD_SUFFIX, nodes.NODES)
+            self.assertTrue(os.path.isfile(path), "the setup has no <id>.usd")
+            stage = Usd.Stage.Open(path)
+            default = stage.GetDefaultPrim()
+            return (sorted(prim.GetName() for prim in stage.GetPseudoRoot().GetChildren()),
+                    default.GetName() if default else "",
+                    len([layer for layer in stage.GetUsedLayers() if layer != stage.GetSessionLayer()]),
+                    bool(stage.GetPrimAtPath("/crate") and stage.GetPrimAtPath("/crate").GetChildren()),
+                    sorted(name for name in os.listdir(os.path.dirname(path)) if name.endswith(".usd")))
+        roots, _default, layers, mesh, files = written(ball, [crate, ball])
+        self.assertEqual((["ball", "crate"], 1, True, 1, False),
+                         (roots, layers, mesh, len(files), os.path.exists(beside)),
+                         "(root prims, layers used, the box's mesh, USD files in the folder, a layer in $HIP/usd)")
+        self.assertEqual((["ball"], "ball"), written(alone)[:2], "one root prim is not the default prim")
+
+    def test_sl33_a_lop_setup_set_to_reference_comes_into_a_lop_network_as_its_usd_file(self):
+        from amaze.sections import node as node_section
+        model, writer = cop_library.CopLibrary(preferences=self.prefs), node_section.CopSection.reference_file
+        with hou.undos.disabler():
+            setup = hou.node("/stage").createNode("lopnet", "sl33_setup")
+            setup.createNode("sphere", "ball").parm("primpath").set("/ball")
+            sops = hou.node("/obj").createNode("geo", "sl33_sops")
+            sops.createNode("box")
+            into = hou.node("/stage").createNode("lopnet", "sl33_into")
+            into.createNode("sphere", "shown").setDisplayFlag(True)
+        for made in (setup, sops, into):
+            self.addCleanup(test_support.drop_node, made)
+        self.assertEqual(("LOP", "SOP"), (node_actions.add_asset(model, setup, "", ""),
+                                          node_actions.add_asset(model, sops, "", "")))
+        lop, sop = (model.find_asset_row_by_id(node.userData("assetlib_id")) for node in (setup, sops))
+        section = types.SimpleNamespace(reference_file=writer, _model_and_rows=lambda rows: (model, rows))
+        self.assertEqual([True, False, False],
+                         [node_section.CopSection.import_as_writer(section, rows) is not None
+                          for rows in ([lop], [sop], [lop, sop])], "Import As is for LOP setups alone")
+        asset_id = model.assets[lop].mat_id
+        usd = material.payload_path(self.prefs, asset_id, library_files.USD_SUFFIX, nodes.NODES)
+        os.remove(usd)    # as a setup saved before the file was written
+        model.edit_tiles({model.tile_key(lop)}, import_as="reference", reference_file=writer)
+        self.assertEqual(("reference", True), (model.assets[lop].import_as, os.path.isfile(usd)))
+
+        def brought_in(where) -> tuple:    # (the node types made, its file is the setup's, the id it carries)
+            ok, reason, created = node_actions.import_asset_to_scene(model, model.index(lop, 0), context_node=where)
+            self.assertTrue(ok, reason)
+            for node in created:
+                self.addCleanup(test_support.drop_node, node)
+            file_parm = created[0].parm("filepath1")
+            return ([node.type().name() for node in created],
+                    bool(file_parm) and os.path.samefile(file_parm.eval(), usd), created[0].userData("assetlib_id"))
+        made = []
+        for kind in ("reference", "sublayer"):
+            self.prefs.usd_import = kind
+            made.append(brought_in(into))
+        self.assertEqual([(["reference::2.0"], True, asset_id), (["sublayer"], True, asset_id)], made)
+        self.assertEqual((["lopnet"], False), brought_in(hou.node("/obj"))[:2], "outside Solaris it is not nodes")
+
     def test_sl21_a_node_setup_loads_back_with_its_notes_boxes_and_dots(self):
         model = cop_library.CopLibrary(preferences=self.prefs)
         with hou.undos.disabler():

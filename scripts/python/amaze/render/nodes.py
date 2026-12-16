@@ -1521,7 +1521,7 @@ class NodeHandler:
     ) -> None:
         """Save a COP network, or a selection in one; SaveRefused when it is empty. ▸r/node-items"""
         from amaze.helpers import helpers
-        from amaze.render import thumbs
+        from amaze.render import setup_usd, thumbs
         if items is not None:
             net = node.parent()
             selection_nodes = [i for i in items if isinstance(i, hou.Node)]
@@ -1535,25 +1535,27 @@ class NodeHandler:
         file_name = material.payload_path(
             self._preferences, str(asset_id), library_files.NETWORK_SUFFIX, NODES)
         saved_items = items if items is not None else net.allItems()
+        source = helpers.pick_cop_display_child(      # by NAME, read NOW from the scene
+            net, children=selection_nodes)
+        context = cop_nodes.context_of(node, items)
+        usd = (setup_usd.staged(self._preferences, str(asset_id), saved_items, source)
+               if context == setup_usd.CONTEXT and source is not None else ())
         self.save_asset_pair(
             file_name,
             lambda path: net.saveItemsToFile(
                 saved_items, path,
                 save_hda_fallbacks=hda_fallbacks_needed(saved_items),
             ),
-            builder_node=net, asset_id=str(asset_id), section=NODES,
+            builder_node=net, asset_id=str(asset_id), section=NODES, files=usd,
         )
 
         self._cop_info = {}
-        source = helpers.pick_cop_display_child(      # by NAME, read NOW from the scene
-            net, children=selection_nodes)
         if source is not None:
             self._cop_info = {"thumb_node": source.name()}
             debug.event("save", "cop thumb source", source=source.name())
         else:
             debug.event("save", "cop thumb source", source=None)
 
-        context = cop_nodes.context_of(node, items)
         thumb_node = self._cop_info.get("thumb_node", "")
 
         def render_later():    # a SOP thumbnail is rendered from the saved archive, so it runs after the commit

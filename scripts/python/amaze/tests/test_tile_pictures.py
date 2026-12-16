@@ -465,6 +465,32 @@ class PicturesTest(_Library):
         self.assertEqual([str(gold.mat_id)], [key for job in jobs for key, _path in job.frames])
 
     @needs_houdini
+    def test_tp33_a_lop_setups_picture_is_made_from_its_usd_file(self):
+        from amaze.actions import nodes as node_actions
+        from amaze.core import cop_library
+        from amaze.render import setup_usd, thumbs
+        test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it
+        prefs = test_support.fixture_prefs(self)
+        prefs.rendersize, prefs.render_on_import = 96, 1
+        networks = cop_library.CopLibrary(preferences=prefs)
+        with hou.undos.disabler():
+            setup = hou.node("/stage").createNode("lopnet", "tp33_setup")
+            setup.createNode("sopcreate", "crate").node("sopnet/create").createNode("box").setDisplayFlag(True)
+        self.addCleanup(test_support.drop_node, setup)
+        node_actions.add_asset(networks, setup, "", "")    # the save renders its picture
+        asset_id = setup.userData("assetlib_id")
+        picture = tile_icons.thumbnail_path(prefs, asset_id, library_files.NODES)
+        self.assertTrue(os.path.isfile(picture), "the save made no picture")
+        self.assertEqual((b"\x89PNG", (96, 96)), (self.shown(picture)[:4], QtGui.QImage(picture).size().toTuple()))
+        for gone in (picture, setup_usd.usd_path(prefs, asset_id)):    # as a setup saved before 3.6
+            os.remove(gone)
+        self.assertIs(False, thumbs.ThumbNailRenderer(prefs).render_network_thumbnail("LOP", asset_id),
+                      "a setup with no USD file was pictured")
+        node_actions.render_thumbnail(networks, networks.find_asset_row_by_id(asset_id))    # Render Image
+        self.assertEqual((True, True), (os.path.isfile(setup_usd.usd_path(prefs, asset_id)),
+                                        os.path.isfile(picture)), "(its USD file, its picture) after Render Image")
+
+    @needs_houdini
     def test_tp22_each_picture_is_a_png_of_its_own_shape_and_size(self):
         from amaze import preview
         from amaze.actions import nodes as node_actions

@@ -346,17 +346,31 @@ class ThumbNailRenderer:
 
     def render_network_thumbnail(self, context, asset_id: str,
                                  thumb_node: str = "") -> bool | None:
-        """Render a Cop or Sop thumbnail: None when the context has no image, else success."""
+        """Render a Cop, Sop or Lop thumbnail: None when the context has no image, else success."""
         ctx = str(context or "").strip().lower()
-        if ctx not in ("sop", "cop", ""):
+        if not renderers.can_hold_a_render(ctx):
             return None
         with hou.InterruptableOperation(
             "Rendering", "Performing Tasks", open_interrupt_dialog=True
         ):
             if ctx == "sop":  # an empty ctx falls through to the COP renderer below
                 return bool(self.create_thumb_sop(str(asset_id)))
+            if ctx == "lop":
+                return bool(self.create_thumb_lop(str(asset_id)))
             return bool(self.create_thumb_cop(str(asset_id),
                                               str(thumb_node)))
+
+    def create_thumb_lop(self, asset_id: str) -> bool:
+        """Thumbnail for a saved LOP setup, from its `<id>.usd`; False means no thumbnail."""
+        from amaze.render import setup_usd    # late: it imports this module's package
+        usd = setup_usd.usd_path(self._preferences, asset_id)
+        if not os.path.isfile(usd):
+            debug.note("LOP thumbnail - the setup has no USD file")
+            return False
+        out_path = tile_icons.thumbnail_path(self._preferences, asset_id, nodes.NODES)
+        size = int(self._preferences.rendersize)    # not thumbsize, the grid's size slider
+        return guard.put_rendered(out_path, lambda scratch: self.create_thumb_geo_file(
+            usd, scratch, size), self._user())
 
     @_leaves_no_trace
     def create_thumb_sop(self, asset_id: str) -> bool:

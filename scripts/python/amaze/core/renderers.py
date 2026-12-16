@@ -49,7 +49,7 @@ ALL = (KARMA, REDSHIFT, OCTANE)
 INTERMEDIATE = KARMA
 RENDER_TAB = (KARMA, OCTANE, REDSHIFT)    # the Render page's samples rows, as the P02 frame orders them
 
-RENDERABLE_CONTEXTS = ("SOP", "COP", "")    # node contexts whose tiles can hold a render; "" is a pre-context COP ▸p/nodes-section
+RENDERABLE_CONTEXTS = ("SOP", "COP", "LOP", "")    # node contexts whose tiles can hold a render; "" is a pre-context COP ▸p/nodes-section
 
 
 def can_hold_a_render(context) -> bool:

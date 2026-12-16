@@ -1,63 +1,26 @@
 """A material's `<id>.usd`: written from its nodes, staged with the save that changes its `.mat`."""
 
 import copy
-import functools
-import os
-import shutil
-import tempfile
 
 import hou
 
 from amaze import preview
-from amaze.core import asset_record, debug, library_files, material, versions
+from amaze.core import library_files, versions
 from amaze.helpers import helpers
-from amaze.render import nodes, thumbs
+from amaze.render import asset_usd, nodes, thumbs
 
 MATERIALS = library_files.MATERIALS
 
 
 def usd_path(preferences, mat_id) -> str:
     """The material's `<id>.usd` in its own folder; PathOutsideBase for an unsafe id."""
-    return material.payload_path(preferences, mat_id, library_files.USD_SUFFIX, MATERIALS)
-
-
-def _files_under(folder: str, usd_name: str) -> list:
-    """The files of `<id>.usd` in `folder`, relative with `/`: the file and the pictures it bakes."""
-    found = [usd_name] if os.path.isfile(os.path.join(folder, usd_name)) else []
-    baked = os.path.join(folder, usd_name + library_files.BAKED_TAIL)
-    for here, _folders, names in os.walk(baked):
-        found += [os.path.relpath(os.path.join(here, name), folder).replace(os.sep, "/")
-                  for name in names]
-    return found
+    return asset_usd.usd_path(preferences, mat_id, MATERIALS)
 
 
 def staged(preferences, mat_id, name: str, source_of) -> list:
     """`<id>.usd` written from `source_of(folder)` and staged; an older write's files staged to go."""
-    target = usd_path(preferences, mat_id)
-    own, usd_name = os.path.split(target)
-    older = _files_under(own, usd_name)    # before any scratch file is put beside them
-    scratch = tempfile.mkdtemp(prefix=library_files.SCRATCH_PREFIX, dir=preferences.dir)
-    entries = []
-    try:
-        out = os.path.join(scratch, os.path.basename(own))    # the asset folder's depth: paths out agree
-        os.mkdir(out)
-        try:
-            preview.write_material(source_of(out), os.path.join(out, usd_name),
-                                   nodes.usd_name(name), mat_id, preferences)
-        except hou.OperationFailed as exc:    # the material is saved without the file
-            debug.event("save", "material usd not written", mat_id=str(mat_id), error=str(exc))
-        written = _files_under(out, usd_name)
-        for relative in written:
-            entries.append(asset_record.staged_write(os.path.join(own, *relative.split("/")),
-                                                     functools.partial(os.replace, os.path.join(
-                                                         out, *relative.split("/")))))
-    except BaseException:
-        asset_record.discard(entries)
-        raise
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
-    return entries + [(asset_record.TRASH, os.path.join(own, *relative.split("/")), None)
-                      for relative in older if relative not in written]
+    return asset_usd.staged(preferences, mat_id, MATERIALS, lambda folder, path: preview.write_material(
+        source_of(folder), path, nodes.usd_name(name), mat_id, preferences))
 
 
 def staged_from_saved(preferences, mat, files=None) -> list:
@@ -90,11 +53,5 @@ def staged_for_version(preferences, mat, number: int) -> list:
 
 def ensure(preferences, mat) -> bool:
     """Write `mat`'s `<id>.usd` from its saved files when it has none; True when it is there."""
-    if os.path.isfile(usd_path(preferences, mat.mat_id)):
-        return True
-    try:
-        asset_record.commit_staged_files(preferences, staged_from_saved(preferences, mat))
-    except OSError as exc:
-        debug.event("save", "material usd not committed", mat_id=str(mat.mat_id), error=str(exc))
-        return False
-    return os.path.isfile(usd_path(preferences, mat.mat_id))
+    return asset_usd.ensure(preferences, mat.mat_id, MATERIALS,
+                            lambda: staged_from_saved(preferences, mat))

@@ -40,6 +40,7 @@ class Customize(QtCore.QObject):
         self.category = question.tile_category or ""    # as last committed; "" for mixed or none
         self.categories = menu_choices(question.categories, self.category)    # empty: no field
         self.import_as = question.import_as    # as last committed; "" for mixed, None: no row
+        self.import_tip = question.import_tip or tooltips.CUSTOMIZE_IMPORT_AS    # a material's by default
         self.import_choices = menu_choices(
             () if self.import_as is None else zip(material.IMPORT_AS, amazetheme.IMPORT_AS_LABELS),
             self.import_as)

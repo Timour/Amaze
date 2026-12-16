@@ -263,6 +263,24 @@ def write_material(source, path: str, prim_name: str, asset_id, preferences) -> 
             rop.render()
 
 
+def write_stage(node, path: str) -> None:
+    """Write the LOP `node`'s stage to the one USD file `path`; hou.Error, also for no prim."""
+    from amaze.render import nodes    # late, as above
+    roots = [prim.GetName() for prim in node.stage().GetPseudoRoot().GetChildren()
+             if prim.GetTypeName() != "HoudiniLayerInfo"]
+    if not roots:
+        raise hou.OperationFailed("the nodes produce no prim")
+    with hou.undos.disabler(), nodes.scratch_network("ropnet") as net:
+        rop = net.createNode("usd")
+        rop.parm("loppath").set(node.path())
+        rop.parm("lopoutput").set(path)
+        rop.parm("savestyle").set("flattenalllayers")    # one file, references kept ▸r/lop-setup-usd
+        if len(roots) == 1:    # a reference then names no prim
+            rop.parm("defaultprim").set("/" + roots[0])
+        with debug.timed("save", "write setup usd", node=node.path()):
+            rop.render()
+
+
 def write_batch(scaffold, items, out_dir: str) -> dict:
     """Write each (asset_id, source) to ONE USD file for husk, a prim each. ▸r/husk-startup"""
     net = scaffold["net"]

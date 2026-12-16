@@ -48,7 +48,7 @@ class CustomizeState(dialog_window.DialogState):
                           search=amazetheme.PLACEHOLDER_SEARCH_ICONS, apply=amazetheme.BTN_APPLY,
                           accept=amazetheme.BTN_ACCEPT)
         self.tips = {"name": tooltips.CUSTOMIZE_TILE_NAME, "category": tooltips.CUSTOMIZE_CATEGORY,
-                     "tags": chosen.tags_tip, "importAs": tooltips.CUSTOMIZE_IMPORT_AS,
+                     "tags": chosen.tags_tip, "importAs": chosen.import_tip,
                      "image": tooltips.CUSTOMIZE_ICON,
                      "light": tooltips.CUSTOMIZE_LIGHT_ICON, "colour": tooltips.CUSTOMIZE_CUSTOM_COLOR}
         self.categories, self.categoryRow = dialog_window.menu_rows(chosen.categories, chosen.category)

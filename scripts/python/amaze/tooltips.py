@@ -106,6 +106,8 @@ CUSTOMIZE_TAGS_MANY_TILES = 'Tags to add to every selected tile, separated by co
 
 CUSTOMIZE_IMPORT_AS = ('Decides what an import to Solaris creates: Copy builds the material in the '
                        'scene, Reference points at its USD file in the library.')
+CUSTOMIZE_IMPORT_AS_SETUP = ('Decides what an import to Solaris creates: Copy builds the nodes in the '
+                             'scene, Reference points at their USD file in the library.')
 
 CUSTOMIZE_ICON = 'What the tile shows.'
 

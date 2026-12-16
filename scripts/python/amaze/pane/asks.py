@@ -14,7 +14,8 @@ CodeAnswer = collections.namedtuple("CodeAnswer", "code name language category t
 
 CustomizeQuestion = collections.namedtuple(    # what Customize opens with; import_as None: no row
     "CustomizeQuestion", "icon stroke tile_name tile_name_enabled tile_tags categories "
-                         "tile_category face faces can_preview import_as", defaults=(None,))
+                         "tile_category face faces can_preview import_as import_tip",
+    defaults=(None, ""))
 CustomizeAnswer = collections.namedtuple("CustomizeAnswer", "spec name tags category import_as")
 
 

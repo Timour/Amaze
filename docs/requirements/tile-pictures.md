@@ -35,4 +35,5 @@ levels and the rules for tests are in the [README](README.md).
 - TP-29 Wrong output: A file's generated preview (geometry, image) is kept in the user's cache, never in the library; a file that cannot be read is not tried again until it changes or the user asks Render Image.
 - TP-30 Wrong output: A colour's picture runs top to bottom, the first colour at the top, for every interpolation.
 - TP-31 Wrong output: A geometry file's picture shows the whole geometry in the middle of the picture, filling it but for a narrow margin.
+- TP-33 Wrong output: A LOP setup's tile picture is made from its USD file, the same way as the picture of a USD file in the File section. It is made after a save and by Render Image. Render Image first writes the USD file if the setup has none. A LOP setup whose USD file cannot be written keeps the node icon.
 - TP-32 Wrong output: A husk starts only its own renderer: it loads no other renderer's Houdini plugin, and keeps Redshift's cache and log in Amaze's own folder, never the open Houdini's.
