@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.15.1
+
+- In list mode, dragging the edge of a column heading sets the column's width on every drag. Before, every second drag did nothing.
+- Dragging on a column heading no longer moves the list sideways.
+
 ## 2.15.0
 
 - A material node that was saved to the library or imported from it has **Show in Library** on its right-click menu, under **Amaze**. It selects the material's tile in the Amaze pane and scrolls to it, with the search and the filters cleared. A Reference LOP that Amaze made has the entry too.
