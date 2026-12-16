@@ -714,13 +714,19 @@ class WhatTheSceneHoldsTest(unittest.TestCase):
         held = matnet.createNode("subnet", "held")
         nodes.stamp_asset_id(held, gold.mat_id)
         nodes.stamp_asset_id(matnet.createNode("subnet", "other"), "no_such_asset")
+        glass = next(asset for asset in pane.material_model.assets if asset.name == "glass")
+        lopnet = hou.node("/stage").createNode("lopnet", "sl29")
+        self.addCleanup(test_support.drop_node, lopnet)
+        referenced = lopnet.createNode("reference::2.0")    # as a material dropped as a Reference
+        nodes.stamp_asset_id(referenced, glass.mat_id)
         pane.choose_filter("Scene")
         with_gold = shown()
         held.destroy()
+        referenced.destroy()
         pane.library.shared.scene_changed.emit()    # as Houdini opening another scene tells it
         without = shown()
         pane.choose_filter(section.ALL_ID)
-        self.assertEqual(([section.ALL_ID, "Scene"], (["gold"], 1), ([], 0), every),
+        self.assertEqual(([section.ALL_ID, "Scene"], (["glass", "gold"], 2), ([], 0), every),
                          ([entry.id for entry in section.filter_entries()][:2], with_gold, without, shown()))
 
 

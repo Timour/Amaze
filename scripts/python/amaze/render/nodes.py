@@ -428,9 +428,9 @@ def stamp_asset_id(node, asset_id) -> bool:
 
 
 def scene_asset_ids() -> frozenset:
-    """The asset ids named on the scene's VOP nodes: the library materials the scene holds."""
-    named = (node.userData("assetlib_id")
-             for node in hou.node("/").recursiveGlob("*", hou.nodeTypeFilter.Vop))
+    """The asset ids named on the scene's VOP and LOP nodes: the library materials it holds."""
+    root, kinds = hou.node("/"), (hou.nodeTypeFilter.Vop, hou.nodeTypeFilter.Lop)    # a copy, a reference
+    named = (node.userData("assetlib_id") for kind in kinds for node in root.recursiveGlob("*", kind))
     return frozenset(asset_id for asset_id in named if asset_id)
 
 
