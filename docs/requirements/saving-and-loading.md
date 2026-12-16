@@ -9,8 +9,8 @@ and `core/asset_record.py`, with `core/texstore.py` at save and load, `pane/savi
 
 ## Catastrophe
 
-- SL-01 Catastrophe: A new asset is saved whole or not at all: its row, network, record, textures and COP network arrive together, and a save that fails leaves no row, no file and no folder.
-- SL-02 Catastrophe: Saving over an asset replaces its network, record and COP network together; a save that fails at any step leaves the old ones as they were, and one the library refuses writes nothing and says why.
+- SL-01 Catastrophe: A new asset is saved whole or not at all: its row, network, record, USD file, textures and COP network arrive together, and a save that fails leaves no row, no file and no folder.
+- SL-02 Catastrophe: Saving over an asset replaces its network, record, USD file and COP network together; a save that fails at any step leaves the old ones as they were, and one the library refuses writes nothing and says why.
 - SL-03 Catastrophe: Saving over an asset is refused when another session changed its network since this one read it, and their files stay as they are.
 - SL-04 Catastrophe: An asset's record that cannot be read is never written over by a save.
 
@@ -27,7 +27,9 @@ and `core/asset_record.py`, with `core/texstore.py` at save and load, `pane/savi
 - SL-22 Wrong output: A material that uses a COP network loads with that network beside it and its references pointing at it; saving it over without one removes the old one.
 - SL-23 Wrong output: A loaded material's texture paths point into its own folder, written as Write Paths As says.
 - SL-24 Wrong output: An import that cannot work says why before it makes anything: an id that leads outside the library, a missing or empty network file, or a node type whose plugin is not loaded.
+- SL-25 Wrong output: A saved material's folder holds `<id>.usd`, written again at each save over it: the material is its default prim, named after it, reading its textures and its COP network's pictures from beside the file.
 - SL-26 Wrong output: A picture that fails to render costs only the picture: the asset is still saved and listed.
 - SL-27 Wrong output: An import goes into the network open in the editor when it is a Material Library, /mat or a Material Network; anywhere else nothing is made and the reason is said.
 - SL-28 Wrong output: Import in a tile's right-click menu does what a double-click on that tile does, in every section. The one exception is an image file while Double-Click Maximizes Images is on (FI-44).
 - SL-29 Wrong output: Scene, under All in the Material section's Filter menu, shows the library's materials that the open scene holds, found by the id on each node wherever it is, and the sidebar counts those alone. The scene is read when Scene is picked and when Houdini opens, clears or saves a scene.
+- SL-30 Wrong output: A material saved before library format 3.5 keeps its folder as it was until its USD file is asked for, which writes it.

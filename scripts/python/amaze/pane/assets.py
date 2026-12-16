@@ -8,6 +8,7 @@ from amaze.actions import materials as material_actions
 from amaze.core import captures, debug, grid_columns, guard, tile_icons, versions
 from amaze.helpers import wording
 from amaze.pane import asks
+from amaze.render import material_usd
 from amaze.utils import rc_calls
 
 
@@ -128,7 +129,7 @@ class Assets:
 
     def select_version(self, model, row: int, number: int) -> None:
         """Version `number` put on `row`; a refused switch says so on the status line itself."""
-        model.switch_version(row, number)
+        model.switch_version(row, number, material_usd.staged_for_version)
 
     def delete_version(self, model, row: int, number: int) -> dict:
         """Version `number` of `row` deleted once the question is answered Delete; the versions left."""
@@ -139,7 +140,7 @@ class Assets:
                 help=messages.HELP_DELETE_VERSION % guard.TRASH_DAYS,
                 buttons=messages.BUTTONS_DELETE, default_choice=1, close_choice=1,
                 title=messages.TITLE_AMAZE, severity=hou.severityType.Warning) == 0:
-            if not model.delete_version(row, number):
+            if not model.delete_version(row, number, material_usd.staged_for_version):
                 rc_calls.warn(messages.VERSION_NOT_DELETED % versions.version_label(entry))
         listed, active = model.version_list(row)
         return {"listed": listed, "active": active}

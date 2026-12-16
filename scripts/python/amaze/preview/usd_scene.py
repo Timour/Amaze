@@ -5,7 +5,7 @@ import os
 import hou
 
 import amaze
-from amaze.core import debug, renderers
+from amaze.core import debug, renderers, texstore
 from amaze.helpers import helpers
 from amaze.preview import thumbnail_scene
 
@@ -243,6 +243,24 @@ def _stage_material(lib, curr_nodes, asset_id, prim_path: str) -> str:
 def _placed(lib, source, asset_id) -> list:
     """What `source` puts in `lib`: a callable builds it there, a scene node or list is copied."""
     return list(source(lib)) if callable(source) else _copied_into(lib, source, asset_id)
+
+
+def write_material(source, path: str, prim_name: str, asset_id, preferences) -> None:
+    """Write what `source` places to the USD file `path`, the material its default prim; hou.Error."""
+    from amaze.render import nodes    # late, as above
+    with helpers.preserving_selection_and_current(), hou.undos.disabler(), \
+            nodes.scratch_network("lopnet") as net:    # copyNodesTo clears the selection ▸r/node-graph
+        lib = net.createNode("materiallibrary")
+        prim = _stage_material(lib, _placed(lib, source, asset_id), asset_id, "/" + prim_name)
+        if not prim:
+            raise hou.OperationFailed("no material node to write")
+        texstore.resolve_parms(lib, preferences, None, os.path.dirname(path))    # `$AMAZEASSET/` beside it
+        rop = net.createNode("usd_rop")
+        rop.setFirstInput(lib)
+        rop.parm("lopoutput").set(path)
+        rop.parm("defaultprim").set("/" + prim.strip("/").split("/")[0])    # a reference names no prim
+        with debug.timed("save", "write material usd", asset_id=str(asset_id)):
+            rop.render()
 
 
 def write_batch(scaffold, items, out_dir: str) -> dict:

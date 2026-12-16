@@ -40,6 +40,8 @@ NETWORK_SUFFIX = ".mat"    # `<id>.mat`: the asset's saved network, the one name
 RECORD_SUFFIX = ".json"    # `<id>.json`: metadata and builder, `core/asset_record.py`
 PICTURE_SUFFIX = ".png"    # `<id>.png`: the asset's one picture, rendered or captured
 COMPANION_TAIL = "_cop"    # `<id>_cop.mat`, a material's companion COP network
+USD_SUFFIX = ".usd"    # `<id>.usd`: a material written as USD from its `.mat`, by `render/material_usd.py`
+BAKED_TAIL = ".textures"    # `<id>.usd.textures/`: the pictures the USD ROP bakes from COP nodes
 VERSION_SUFFIXES = (NETWORK_SUFFIX, RECORD_SUFFIX, PICTURE_SUFFIX,
                     COMPANION_TAIL + NETWORK_SUFFIX)    # `<id>_<n>`
 

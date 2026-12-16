@@ -81,7 +81,7 @@ def unreadable(path: str) -> str:
         return ""
 
 
-TAKE, RECORD = "take", "record"    # a staged file: (TAKE, target, written) or (RECORD, path, sections)
+TAKE, RECORD, TRASH = "take", "record", "trash"    # (TAKE, target, written), (RECORD, path, sections), (TRASH, path, None)
 
 
 def staged_write(target: str, write) -> tuple:
@@ -100,10 +100,12 @@ def staged_write(target: str, write) -> tuple:
 def add_staged(change, held, staged: list, sections=None) -> None:
     """Each staged file into `change`; `sections` fills these sections of every record."""
     for kind, target, what in staged:
-        if kind != TAKE:
+        if kind == RECORD:
             put_sections(change, held, target, dict(what, **(sections or {})))
-            continue
-        change.take(held.relative(target), what)
+        elif kind == TRASH:
+            change.trash(held.relative(target))
+        else:
+            change.take(held.relative(target), what)
 
 
 def discard(staged: list) -> None:

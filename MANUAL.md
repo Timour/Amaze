@@ -183,6 +183,10 @@ node in its Copernicus network reads. A texture path that changes over
 time, such as an image sequence, stays as written. Its images are not
 copied, and a message after the save names the path.
 
+A save also writes the material as `<id>.usd` in its folder, with the
+material as the file's default prim and its textures read relative to
+the file.
+
 Previews use the display and view transform of the Scene Viewer and
 require `$OCIO`.
 
@@ -850,7 +854,7 @@ library.
 **Check Database** checks the open library's databases and folders. The
 light beside it shows the result, and its tooltip lists what the check
 found. Before a check, the line beside the button shows the library's
-format: 3.4 for a library this Amaze writes. After a check, it shows the
+format: 3.5 for a library this Amaze writes. After a check, it shows the
 first finding, or that there is nothing to repair. The light is green
 when the check found nothing, and yellow when it found something no fix
 covers or could not read part of the library. It is red when the check

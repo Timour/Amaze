@@ -158,6 +158,13 @@ def _archive_paths(preferences, mat_id: str, number: int) -> dict:
     return {kind: os.path.join(folder, stem + kind) for kind, _required in _KINDS}
 
 
+def archived(preferences, mat_id: str, number: int) -> tuple:
+    """Version `number`'s ({suffix: file}, {field: value} of the row's NETWORK_FIELDS it keeps)."""
+    paths = _archive_paths(preferences, mat_id, number)
+    kept = _archive_document(paths).get(asset_record.METADATA, {})
+    return paths, {field: kept.get(field) or {} for field in NETWORK_FIELDS}
+
+
 def _put_set(change, held, sources: dict, targets: dict, new: bool) -> None:
     """Each kind but the record put from `sources` at `targets`; one `sources` lacks is trashed."""
     for kind, required in _KINDS:
@@ -254,8 +261,8 @@ def keep_base(preferences, mat_id: str, base_paths: dict = None, name: str = "")
 
 
 def switch_active(preferences, mat_id: str, number: int, base_paths: dict = None,
-                  base_name: str = "") -> bool:
-    """Copy version `number` over the base and mark it active; an unarchived base is archived first."""
+                  base_name: str = "", staged=()) -> bool:
+    """Copy version `number` and the `staged` files over the base, marked active; the base kept first."""
     from amaze.core import library_db
     library_db.flush(preferences)    # every pending change is saved to the base's record before it is read
     ledger = read_ledger(preferences, mat_id)
@@ -277,14 +284,12 @@ def switch_active(preferences, mat_id: str, number: int, base_paths: dict = None
     was = held.get("assets", mat_id)
     if not isinstance(was, dict):
         return _not_selected(row)
-    kept = _archive_document(_archive_paths(preferences, mat_id, number)).get(
-        asset_record.METADATA, {})
+    kept = archived(preferences, mat_id, number)[1]
     with library_db.library_for(preferences).holding():    # saved below with the files, at once
         edited = held.edit("assets", mat_id, **{
-            field: kept.get(field) or {} for field in NETWORK_FIELDS
-            if (was.get(field) or {}) != (kept.get(field) or {})})
+            field: value for field, value in kept.items() if (was.get(field) or {}) != value})
     saved = library_db.save(preferences, library_files.MATERIALS, also=lambda change: _restore(
-        change, held, preferences, mat_id, int(number), base), report=False)    # told below
+        change, held, preferences, mat_id, int(number), base, staged), report=False)    # told below
     if not saved:
         if edited:
             with library_db.library_for(preferences).holding():
@@ -305,8 +310,8 @@ def _not_selected(entry: dict, why: str = "") -> bool:
     return False
 
 
-def _restore(change, held, preferences, mat_id: str, number: int, base: dict) -> None:
-    """`also` of a switch: the archive over the base, the row's record, the list naming it."""
+def _restore(change, held, preferences, mat_id: str, number: int, base: dict, staged) -> None:
+    """`also` of a switch: the archive and `staged` over the base, the row's record, the list."""
     from amaze.core import library_db
     ledger, raw = _ledger_read(_ledger_path(preferences, mat_id), mat_id)    # again on each try
     row = held.get("assets", mat_id)
@@ -315,6 +320,7 @@ def _restore(change, held, preferences, mat_id: str, number: int, base: dict) ->
     ledger["active"] = number
     archive = _archive_paths(preferences, mat_id, number)
     _put_set(change, held.guard, archive, base, new=False)
+    asset_record.add_staged(change, held.guard, staged)
     target = base.get(RECORD_SUFFIX) or asset_record.path_for(
         preferences, mat_id, library_files.MATERIALS)
     asset_record.put_sections(change, held.guard, target, dict(

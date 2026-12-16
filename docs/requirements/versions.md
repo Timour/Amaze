@@ -28,6 +28,7 @@ for tests are in the [README](README.md).
 - VS-21 Wrong output: Changing a material's name, category, tags or comments makes no new version.
 - VS-22 Wrong output: A fresh render goes into the active version only, and only while that version holds the material; every other version keeps its own picture.
 - VS-24 Wrong output: After a switch, saving over that material is not refused as changed elsewhere.
+- VS-25 Wrong output: Select writes the material's `<id>.usd` from that version; no version keeps a USD file of its own.
 - VS-26 Wrong output: With Versions off, saving over a material replaces it and makes no version; the versions it already has stay as they are.
 - VS-27 Wrong output: The Versions window opens for the material whose Versions row was picked; a row that is gone opens none.
 - VS-28 Wrong output: Delete in the Versions window asks first and names the version; Cancel there deletes nothing.

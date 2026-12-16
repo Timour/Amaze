@@ -48,7 +48,7 @@ def add_asset(model, node: hou.Node, cats: str, tags: str,
 
     def save(staging, own):
         handler.staging = staging    # the files are committed together with the row, as one change
-        handler.save_node(node, new_mat.mat_id, False)
+        handler.save_node(node, new_mat.mat_id, False, new_mat.name)
         for path in sources:    # a download's own files, at the folder's top level
             texstore.copy_file_into_library(path, model.preferences, own, staging, "")
         new_mat.cop_net = handler.cop_info
@@ -107,7 +107,7 @@ def update_asset_content(model, row: int, node: hou.Node) -> Saved:
             debug.event("versions", "overwrite refused - the material as it was "
                         "could not be kept as a version", mat_id=str(mat.mat_id), name=mat.name)
             raise UpdateRefused(messages.UPDATE_REFUSED_NOT_KEPT)
-    handler.save_node(node, mat.mat_id, True)  # its two checks already ran above
+    handler.save_node(node, mat.mat_id, True, mat.name)  # its two checks already ran above
     model.rebase_content(mat.mat_id)  # our own write is the new baseline for this id
     mat.cop_net = handler.cop_info
     keep_textures(mat, handler.texture_inventory)    # the new content's references replace the old

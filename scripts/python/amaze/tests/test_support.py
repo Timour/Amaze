@@ -551,6 +551,23 @@ def library_state(folder: str) -> dict:
     return found
 
 
+def usd_material(path: str) -> tuple:
+    """(default prim, {`<shader>.<input>`: value}, asset paths, those not a file beside it)."""
+    from pxr import Sdf, Usd, UsdShade
+    stage = Usd.Stage.Open(path)
+    values, assets = {}, []
+    for prim in stage.Traverse():
+        for attr in prim.GetAttributes():
+            value = attr.Get()
+            if isinstance(value, Sdf.AssetPath):
+                assets.append(value.path)
+            elif prim.IsA(UsdShade.Shader) and attr.GetName().startswith("inputs:"):
+                values["%s.%s" % (prim.GetName(), attr.GetName()[len("inputs:"):])] = value
+    return stage.GetRootLayer().defaultPrim, values, assets, [
+        one for one in assets
+        if not one.startswith("./") or not os.path.isfile(os.path.join(os.path.dirname(path), one))]
+
+
 def source_of(relative: str) -> str:
     """The text of a package file, named relative to the package: `core/notes.py`."""
     package = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

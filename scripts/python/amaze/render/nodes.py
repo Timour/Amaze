@@ -39,9 +39,14 @@ def make_karma_builder(parent: hou.Node, name: str) -> hou.Node:
     return builder
 
 
+def usd_name(name: str) -> str:
+    """The material `name` as a node or USD prim name; an empty name gives "material"."""
+    return wording.sanitize_usd_path(name) or "material"
+
+
 def name_after_material(node: hou.Node, name: str) -> None:
-    """Name `node` after the material `name`, made unique; an empty name gives "material"."""
-    node.setName(wording.sanitize_usd_path(name) or "material", unique_name=True)
+    """Name `node` after the material `name`, made unique."""
+    node.setName(usd_name(name), unique_name=True)
 
 
 def name_as_material(node: hou.Node, name: str) -> None:
@@ -818,6 +823,8 @@ class NodeHandler:
         self._hou_parent = None
         self._cop_info = {}
         self.texture_inventory, self.sequence_paths = [], []    # what the last save copied and left
+        self.files = {}    # {suffix: path} a load reads instead of the asset's own, such as a version's
+        self.own_dir = ""    # where a load reads `$AMAZEASSET/` paths; "" for the asset's own folder
         # Promoted with the .mat/.json unit ▸p/asset-write-unit
         self._pending_cop_promote = None
         self._context_override = None
@@ -881,8 +888,7 @@ class NodeHandler:
                         "name, so the files it points at cannot be trusted to "
                         "be inside your library" % mat.name))
         try:
-            return (material.payload_path(
-                self._preferences, mat.mat_id, library_files.NETWORK_SUFFIX, section), "")
+            return (self._saved_path(mat, library_files.NETWORK_SUFFIX, section), "")
         except hostos.PathOutsideBase:
             debug.event("import", "refused escaping asset path",
                         material=mat.name, mat_id=str(mat.mat_id)[:120])
@@ -1079,11 +1085,27 @@ class NodeHandler:
         """A material's `builder`, `<id>.json` first; cached only during one import or rebuild."""
         held = getattr(self, "_builder_cache", None)
         if held is None:    # outside an import nothing is cached, so nothing can be stale
-            return asset_record.saved_builder(self._preferences, mat.mat_id, MATERIALS)
+            return self._read_builder(mat)
         key = str(mat.mat_id)
         if key not in held:
-            held[key] = asset_record.saved_builder(self._preferences, mat.mat_id, MATERIALS)
+            held[key] = self._read_builder(mat)
         return held[key]
+
+    def _read_builder(self, mat: material.Material) -> dict:
+        """The builder of the record in `files`, else of the asset's own `<id>.json`."""
+        record = self.files.get(library_files.RECORD_SUFFIX)
+        if record:
+            return asset_record.builder_section(asset_record.read(record)[asset_record.BUILDER])
+        return asset_record.saved_builder(self._preferences, mat.mat_id, MATERIALS)
+
+    def _saved_path(self, mat: material.Material, suffix: str, section=MATERIALS) -> str:
+        """The saved file with `suffix` a load reads: the one in `files`, else the asset's own."""
+        return self.files.get(suffix) or material.payload_path(
+            self._preferences, mat.mat_id, suffix, section)
+
+    def _textures_in(self, mat: material.Material) -> str:
+        """The folder a load reads `$AMAZEASSET/` paths in: `own_dir`, else the asset's own."""
+        return self.own_dir or material.asset_dir(self._preferences, MATERIALS, mat.mat_id)
 
     def _load_saved(self, mat: material.Material, saved_type=None) -> tuple:
         """Rebuild the saved builder under `_hou_parent` by its renderer's record: (ok, refusal)."""
@@ -1159,8 +1181,7 @@ class NodeHandler:
 
     def load_items_file(self, mat: material.Material) -> None:
         """Load the .mat into the builder and move the builder, never its children, into place."""
-        file_name = material.payload_path(
-            self._preferences, mat.mat_id, library_files.NETWORK_SUFFIX, MATERIALS)
+        file_name = self._saved_path(mat, library_files.NETWORK_SUFFIX)
 
         problem = load_items_strict(self._builder_node, file_name)  # names an unreadable file; it raises no OSError
         from amaze.helpers import helpers
@@ -1168,7 +1189,7 @@ class NodeHandler:
             raise hou.OperationFailed(problem)
 
         texstore.resolve_parms(    # the whole container, before it moves
-            self._builder_node, self._preferences, helpers.houdini_path, os.path.dirname(file_name))
+            self._builder_node, self._preferences, helpers.houdini_path, self._textures_in(mat))
 
         new_mat = hou.moveNodesTo((self._builder_node,), self._import_path)  # type: ignore
         if not new_mat:
@@ -1181,8 +1202,7 @@ class NodeHandler:
 
     def _load_into_holder(self, mat: material.Material) -> list:
         """Load the .mat into the holder `_builder_node`: the nodes it added, textures resolved."""
-        file_name = material.payload_path(
-            self._preferences, mat.mat_id, library_files.NETWORK_SUFFIX, MATERIALS)
+        file_name = self._saved_path(mat, library_files.NETWORK_SUFFIX)
         pre_existing = set(self._builder_node.children())
         problem = load_items_strict(self._builder_node, file_name)
         if problem:
@@ -1194,7 +1214,7 @@ class NodeHandler:
             raise hou.OperationFailed(nothing_loaded(mat.name, file_name))
         from amaze.helpers import helpers
         texstore.resolve_parms(    # before any move, spelled as Write Paths As says
-            self._builder_node, self._preferences, helpers.houdini_path, os.path.dirname(file_name))
+            self._builder_node, self._preferences, helpers.houdini_path, self._textures_in(mat))
         return loaded
 
     def _place_whole_builder(self, mat: material.Material, inner) -> None:
@@ -1441,8 +1461,7 @@ class NodeHandler:
         info = getattr(mat, "cop_net", {}) or {}
         if not info or not info.get("name"):
             return
-        file_name = material.payload_path(      # the same call the writer uses
-            self._preferences, mat.mat_id, COMPANION_SUFFIX, MATERIALS)
+        file_name = self._saved_path(mat, COMPANION_SUFFIX)
         if not os.path.exists(file_name):
             debug.note("COP companion file missing for " + mat.name + " - skipped")
             return
@@ -1479,7 +1498,7 @@ class NodeHandler:
             return
         clear_inherited_stamps(copnet)    # ▸r/inherited-asset-ids
         texstore.resolve_parms(    # a File COP's own copy, spelled as Write Paths As says
-            copnet, self._preferences, helpers.houdini_path, os.path.dirname(file_name))
+            copnet, self._preferences, helpers.houdini_path, self._textures_in(mat))
         copnet.setUserData(COMPANION_OF, str(mat.mat_id))    # reused only for this asset
         helpers.auto_place(copnet)
         self._cop_companion_path = copnet.path()
@@ -1688,8 +1707,8 @@ class NodeHandler:
         self._imported_cop_nodes = [container]
         return (True, "")
 
-    def save_node(self, node: hou.Node, asset_id: str, update: bool) -> None:
-        """Save a material node's files and its thumbnail, else SaveRefused; the library is untouched."""
+    def save_node(self, node: hou.Node, asset_id: str, update: bool, name: str = "") -> None:
+        """Save a material `name` node's files and thumbnail, else SaveRefused; the library is untouched."""
         from amaze.helpers import helpers
         self.texture_inventory = []    # filled by the save; add_asset/update copy it onto the row
         self.sequence_paths = []    # the paths that change over time, left as written and not copied
@@ -1704,7 +1723,8 @@ class NodeHandler:
                     hou.InterruptableOperation(    # the staging copies select themselves
                         "Rendering", "Performing Tasks",
                         open_interrupt_dialog=True):
-                self._save_copy(node, asset_id, update, renderer)    # all scratch work ▸r/undo-groups
+                self._save_copy(node, asset_id, update, renderer,    # all scratch work ▸r/undo-groups
+                                name or node.name())
         finally:
             self._discard_pending_cop_promote()    # a save that never reached `save_asset_pair` keeps no companion
 
@@ -1715,10 +1735,10 @@ class NodeHandler:
             if token not in self.texture_inventory:    # a picture both the material and its COPs read
                 self.texture_inventory.append(token)
 
-    def _save_copy(self, node: hou.Node, asset_id: str, update: bool, renderer) -> None:
-        """Every material save: a scratch copy, its textures copied in, the pair written, a render."""
+    def _save_copy(self, node: hou.Node, asset_id: str, update: bool, renderer, name: str) -> None:
+        """Every material save: a scratch copy, its textures copied in, the files written, a render."""
         from amaze.helpers import helpers
-        from amaze.render import thumbs
+        from amaze.render import material_usd, thumbs
         asset_id = str(asset_id)
         kind = node.type().name()
         loose = renderer is renderers.KARMA and is_loose_surface(node)
@@ -1728,9 +1748,9 @@ class NodeHandler:
                    if loose else [node])    # kept as a list: the thumbnail stage reads it as one
         file_name = material.payload_path(
             self._preferences, asset_id, library_files.NETWORK_SUFFIX, MATERIALS)
-        textures, handed = [], False    # the save owns the staged textures once it is called
-        try:    # the staged textures are discarded on every path that does not hand them on
-            path_map = self.prepare_cop_companion(tuple(sources), asset_id, node.name(), textures)
+        staged, handed = [], False    # the save owns the staged files once it is called
+        try:    # the staged files are discarded on every path that does not hand them on
+            path_map = self.prepare_cop_companion(tuple(sources), asset_id, node.name(), staged)
             with scratch_network() as staging:    # in `save_node`'s undo disabler
                 root = (copy_network(sources, staging) if loose
                         else hou.copyNodesTo((node,), staging)[0])  # type: ignore
@@ -1738,21 +1758,24 @@ class NodeHandler:
                     root = engine.ready_for_solaris(root, renderer.key)
                     if root.type().name() != renderer.usd_builder:
                         raise hou.OperationFailed("it could not be rebuilt as %s" % renderer.usd_builder)
-                if path_map:
-                    self.rewrite_cop_refs((root,), path_map)
                 self._copy_textures(    # on the copy: the scene node stays untouched
-                    root, os.path.dirname(file_name), textures)
+                    root, os.path.dirname(file_name), staged)
                 holder, items = ((staging, (root,)) if whole    # a builder subnet keeps its own data
                                  else (root, root.allItems()))    # NOT children(): a dot is no child ▸r/node-items
+                staged.extend(material_usd.staged(    # before the rewrite: the scene's COPs are baked
+                    self._preferences, asset_id, name,
+                    lambda _folder: root if whole else list(items)))
+                if path_map:
+                    self.rewrite_cop_refs((root,), path_map)
                 handed = True
                 self.save_asset_pair(
                     file_name,
                     lambda path: holder.saveItemsToFile(
                         items, path, save_hda_fallbacks=hda_fallbacks_needed(items)),
-                    builder_node=root, asset_id=asset_id, files=textures)
+                    builder_node=root, asset_id=asset_id, files=staged)
         finally:
             if not handed:
-                asset_record.discard(textures)
+                asset_record.discard(staged)
         self.after_save_thumbnail(
             update, renderer.key, asset_id, node.path(),
             lambda: thumbs.ThumbNailRenderer(self._preferences).create_thumb(

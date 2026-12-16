@@ -93,8 +93,11 @@ class SavingTest(unittest.TestCase):
         def produce(builder):
             surface = builder.createNode("mtlxstandard_surface", "surface")
             surface.parm("specular_roughness").set(0.321)
-            builder.createNode("mtlximage", "texture").parm("file").set(self.texture)
-            builder.createNode("mtlximage", "plate").parm("file").set("op:" + self.plate.path())
+            for name, path, used_as in (("texture", self.texture, "base_color"),
+                                        ("plate", "op:" + self.plate.path(), "specular_color")):
+                image = builder.createNode("mtlximage", name)
+                image.parm("file").set(path)
+                surface.setNamedInput(used_as, image, 0)
             return surface
         with hou.undos.disabler():
             made = nodes.build_material(hou.node("/mat"), name, nodes.make_karma_builder, produce).builder
@@ -163,7 +166,8 @@ class SavingTest(unittest.TestCase):
         whole = self.arrived(counting)
         own = "materials/sl_brick__<id>/"
         self.assertEqual((1, {own + "<id>.mat", own + "<id>.json", own + "<id>_cop.mat",
-                              own + "textures/brick.png"}), whole)
+                              own + "textures/brick.png", own + "<id>.usd",
+                              own + "<id>.usd.textures/obj/sl_cops/plate.1.exr"}), whole)
         for step in range(1, counting.steps + 1):
             self.assertIn(self.arrived(faults.FaultDisk(cut_at=step)), ((0, set()), whole), step)
         self.fresh()
@@ -190,7 +194,7 @@ class SavingTest(unittest.TestCase):
             self.assertTrue(library_settings.set_allow_overwrite(self.prefs, False))    # VS's part
             self.add()
             own = self.saved()[2]
-            parts = (lambda: (read(own["mat"]), read(own["cop"]),
+            parts = (lambda: (read(own["mat"]), read(own["cop"]), read(self.usd()[0]),
                               asset_record.read(own["json"])[asset_record.BUILDER]))
             old = parts()
             self.change()
@@ -202,10 +206,10 @@ class SavingTest(unittest.TestCase):
             faults.crash(self.prefs)
             return [now == was for now, was in zip(parts(), old)]
         counting = faults.FaultDisk()
-        self.assertEqual([False] * 3, unchanged(counting))
+        self.assertEqual([False] * 4, unchanged(counting))
         for step in range(1, counting.steps + 1):
-            self.assertIn(unchanged(faults.FaultDisk(cut_at=step)), ([False] * 3, [True] * 3), step)
-        self.assertEqual([True] * 3, unchanged(faults.FaultDisk(full_from=1)))
+            self.assertIn(unchanged(faults.FaultDisk(cut_at=step)), ([False] * 4, [True] * 4), step)
+        self.assertEqual([True] * 4, unchanged(faults.FaultDisk(full_from=1)))
         self.assertEqual([], [name for _here, _dirs, names in os.walk(self.prefs.dir)
                               for name in names if name.endswith(guard.SCRATCH)])
         self.fresh()
@@ -589,6 +593,35 @@ class SavingTest(unittest.TestCase):
         asset_id, _row, own = self.saved()
         self.assertIn(asset_id, self.rows())
         self.assertTrue(os.path.isfile(own["mat"]))
+
+    def usd(self) -> tuple:
+        """(the saved material's USD file, what `test_support.usd_material` reads in it)."""
+        path = os.path.splitext(self.saved()[2]["mat"])[0] + ".usd"
+        return path, (test_support.usd_material(path) if os.path.isfile(path) else None)
+
+    def test_sl25_a_saved_material_holds_its_usd_written_again_at_each_save_over(self):
+        self.add()
+        prim, values, assets, unresolved = self.usd()[1]
+        self.assertEqual(("sl_brick", 0.321, []),
+                         (prim, round(values["surface.specular_roughness"], 4), unresolved))
+        self.assertIn("./textures/brick.png", assets)
+        self.change()
+        self.assertTrue(self.save_over())
+        self.assertEqual(0.5, round(self.usd()[1][1]["surface.specular_roughness"], 4))
+
+    def test_sl30_an_older_material_gets_its_usd_only_when_it_is_asked_for(self):
+        from amaze.render import material_usd
+        self.add()
+        path, _found = self.usd()
+        shutil.rmtree(path + ".textures")
+        os.remove(path)
+        test_support.reset_database_singletons()
+        self.model = library.MaterialLibrary(preferences=self.prefs)    # the library opened again
+        row = self.model.find_asset_row_by_id(self.saved()[0])
+        self.assertFalse(os.path.exists(path))
+        self.assertTrue(material_usd.ensure(self.prefs, self.model.assets[row]))
+        prim, _values, assets, unresolved = self.usd()[1]
+        self.assertEqual(("sl_brick", True, []), (prim, "./textures/brick.png" in assets, unresolved))
 
 
 class ImportIsTheDoubleClickTest(unittest.TestCase):

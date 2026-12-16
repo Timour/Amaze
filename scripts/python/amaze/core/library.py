@@ -872,12 +872,14 @@ class AssetLibrary(grid_engine.GridEngine,
         return (versions.list_versions(self.preferences, mat_id),
                 versions.active_version(self.preferences, mat_id))
 
-    def switch_version(self, row: int, number: int) -> bool:
-        """Make version `number` active for the asset at `row`, and refresh its caches and tile."""
+    def switch_version(self, row: int, number: int, usd_for) -> bool:
+        """Make version `number` active at `row`, with the `<id>.usd` `usd_for(prefs, mat, n)` stages."""
         if not (self.KEEPS_VERSIONS and 0 <= row < len(self._assets)):
             return False
         mat = self._assets[row]
-        if not versions.switch_active(self.preferences, mat.mat_id, number):
+        usd = usd_for(self.preferences, mat, number)
+        if not versions.switch_active(self.preferences, mat.mat_id, number, staged=usd):
+            asset_record.discard(usd)
             return False
         self.apply_refresh()    # the row's fields a version keeps, saved with its files
         self.rebase_content(mat.mat_id)
@@ -885,12 +887,12 @@ class AssetLibrary(grid_engine.GridEngine,
         self.versions_changed(mat)
         return True
 
-    def delete_version(self, row: int, number: int) -> bool:
+    def delete_version(self, row: int, number: int, usd_for) -> bool:
         """Delete version `number` at `row`; the one in use is first replaced by the newest left."""
         listed, active = self.version_list(row)
         left = [int(entry.get("n", 0)) for entry in reversed(listed)
                 if int(entry.get("n", 0)) != number]
-        if not left or (number == active and not self.switch_version(row, left[0])):
+        if not left or (number == active and not self.switch_version(row, left[0], usd_for)):
             return False
         if not versions.delete_version(self.preferences, self._assets[row].mat_id, number):
             return False

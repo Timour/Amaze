@@ -348,10 +348,13 @@ class NothingIsLostTest(_Library):
         self.assertTrue(locations.is_favourite(prefs, os.path.join(folder, "a.png")))
 
     def test_cl15_the_users_and_amazes_own_kept_files_are_never_leftovers_or_unknown(self):
+        usd = ["materials/Brick__A1/A1.usd", "materials/Brick__A1/A1.usd.textures/obj/c/p.1.exr"]
+        for path in usd:
+            put(self.dir, path, b"written by the USD ROP")
         found = check_library.survey(self.dir)
         flagged = set(found["leftovers"]) | set(found["unknown"]) | set(found["orphans"])
-        for kept in ["import/yarn.lock", "materials/Brick__A1/comments/%s.png" % ("a" * 32),
-                     "files/comments/%s.png" % ("b" * 32),
+        for kept in usd + ["import/yarn.lock", "materials/Brick__A1/comments/%s.png" % ("a" * 32),
+                           "files/comments/%s.png" % ("b" * 32),
                      "materials/Brick__A1/versions/A1_1.mat",
                      "materials/Brick__A1/versions/versions.json"] + FOLDER_ICONS:
             self.assertNotIn(kept, flagged)

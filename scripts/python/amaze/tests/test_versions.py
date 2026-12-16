@@ -16,6 +16,7 @@ from amaze.core import asset_files, asset_record, documents, guard, library, lib
 from amaze.core import library_settings, notes, versions
 from amaze.dialogs import versions_window
 from amaze.pane import assets
+from amaze.render import material_usd
 from amaze.tests import faults, test_support
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -23,6 +24,7 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 MATERIALS = library_files.MATERIALS
 GOLD, GLASS = "139888336889814930", "139888337058723210"    # two fixture materials
 FIXED_DATE = types.SimpleNamespace(strftime=lambda *_args: "2026-11-24 10:00")
+USD = material_usd.staged_for_version    # what a switch writes beside the version's files
 
 
 def read(path: str) -> bytes:
@@ -233,13 +235,13 @@ class StoreTest(unittest.TestCase):
         network = read(self.archive(1, ".mat"))
         os.remove(self.archive(1, ".mat"))    # version 1 cannot be put on the material
         before = test_support.library_state(self.prefs.dir)
-        self.assertFalse(model.delete_version(row, 2))
+        self.assertFalse(model.delete_version(row, 2, USD))
         self.assertEqual(before, test_support.library_state(self.prefs.dir))
         with open(self.archive(1, ".mat"), "wb") as handle:
             handle.write(network)
         with mock.patch.object(model, "switch_version", wraps=model.switch_version) as select:
-            self.assertTrue(model.delete_version(row, 2))
-        select.assert_called_once_with(row, 1)
+            self.assertTrue(model.delete_version(row, 2, USD))
+        select.assert_called_once_with(row, 1, USD)
         self.assertEqual((b"network 1", [1], 1), (
             read(self.files["mat"]), [entry["n"] for entry in versions.list_versions(self.prefs, GOLD)],
             versions.active_version(self.prefs, GOLD)))
@@ -254,11 +256,11 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(3, versions.create_version(self.prefs, GOLD))
         model = library.MaterialLibrary(preferences=self.prefs)
         row = model.find_asset_row_by_id(GOLD)
-        self.assertTrue(model.switch_version(row, 2))
+        self.assertTrue(model.switch_version(row, 2, USD))
         self.assertEqual((b"network 2", "builder 2", read(self.archive(2, ".png")), False, {}), (
             read(self.files["mat"]), self.builder(self.files["json"]),
             read(self.files["thumbnail"]), os.path.exists(companion), model._assets[row].cop_net))
-        self.assertTrue(model.switch_version(row, 3))
+        self.assertTrue(model.switch_version(row, 3, USD))
         self.assertEqual((b"network 3", "builder 3", False, b"cops of 3", net, net), (
             read(self.files["mat"]), self.builder(self.files["json"]),
             os.path.exists(self.files["thumbnail"]), read(companion), model._assets[row].cop_net,
@@ -464,9 +466,28 @@ class SavedOverTest(unittest.TestCase):
     def test_vs24_after_a_switch_saving_over_is_not_refused(self):
         self.change()
         self.assertTrue(self.save_over())
-        self.assertTrue(self.model.switch_version(self.row, 1))
+        self.assertTrue(self.model.switch_version(self.row, 1, USD))
         self.change()
         self.assertTrue(self.save_over())
+
+    def roughness(self):
+        """The specular roughness the material's `<id>.usd` holds; None with no file."""
+        path = os.path.splitext(self.mat)[0] + ".usd"
+        values = test_support.usd_material(path)[1] if os.path.isfile(path) else {}
+        return next((round(value, 4) for name, value in values.items()
+                     if name.endswith(".specular_roughness")), None)
+
+    def test_vs25_select_writes_the_materials_usd_from_that_version(self):
+        first = next(child.parm("specular_roughness").eval() for child in self.node.allSubChildren()
+                     if child.parm("specular_roughness") is not None)
+        self.change()
+        self.assertTrue(self.save_over())
+        second = self.roughness()
+        assets.Assets(None).select_version(self.model, self.row, 1)
+        self.assertEqual((round(first / 2 + 0.25, 4), round(first, 4)), (second, self.roughness()))
+        self.assertEqual(([], []), (
+            test_support.usd_material(os.path.splitext(self.mat)[0] + ".usd")[3],
+            [name for name in os.listdir(versions.versions_dir(self.prefs, GOLD)) if ".usd" in name]))
 
     def test_vs26_with_versions_off_a_save_over_makes_no_version(self):
         self.change()

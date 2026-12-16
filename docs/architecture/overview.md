@@ -390,8 +390,8 @@ on a file whose format OpenImageIO has no reader for. Qt only draws.
 
 ### 4c. The **Database Engine**: guard, documents, library_db {#o/keyed-store}
 
-Library format 3.4 (library version 7, database format 6, record format 2,
-`Current Library Format: 3.4`) keeps six databases at the library root, each a
+Library format 3.5 (library version 8, database format 6, record format 2,
+`Current Library Format: 3.5`) keeps six databases at the library root, each a
 JSON document of named sections, every section a table keyed by id or key:
 
 | File | Sections |
@@ -869,9 +869,31 @@ contexts never reference each other; a release where nothing takes the row is a 
 
 An asset is two files in its own folder, `<section>/<name>__<id>/`:
 `<id>.mat`, a Houdini-native node archive (via `saveItemsToFile`), and
-`<id>.json`, its `metadata`, its `builder` and its categories' names (library format 3.4).
+`<id>.json`, its `metadata`, its `builder` and its categories' names (library format 3.5).
 Recoverable with vanilla Houdini without the plugin, but not portable
 outside Houdini (not `.mtlx`/`.usda`).
+
+### A material's `<id>.usd`
+
+Since format 3.5 a material's folder also holds `<id>.usd`, a product of the `.mat`: one
+writer, `render/material_usd.staged`, places the material in a Material Library LOP the way a
+thumbnail batch does (`preview/usd_scene.write_material`, sharing `_placed` and
+`_stage_material`) and writes it with a USD ROP. The material is the root prim, named after
+the material (`nodes.usd_name`), and the layer's default prim, so a reference needs no prim
+path. Textures are written relative to the file (`./textures/...`, the ROP's Use Relative
+Paths); a texture that is a COP node is baked by the ROP into `<id>.usd.textures/`.
+
+The ROP writes into a scratch folder at the library root, `.amaze_scratch*/<asset folder
+name>/`, at the asset folder's depth, so a relative path to anything outside the folder comes
+out as it will be read; the material's own `$AMAZEASSET/` paths are read in that scratch
+folder. Each file is then staged beside its target and goes in with the save's other files as
+one change; files an older write left that this one did not make are staged to the trash.
+A write that fails leaves the material saved without a `.usd` (logged as `material usd not
+written`). It is written at a first save and a save over (`NodeHandler._save_copy`, from the
+staged copy before its COP references are rewritten, so the scene's COP nodes are baked) and
+at a version switch (`library.switch_version`, loaded from the version's own files through
+`NodeHandler.files` and `own_dir`). A version keeps no `.usd`; packages do not carry it. A
+material saved before 3.5 has none until `material_usd.ensure` writes it.
 
 The folder is found by its id, through one listing per section folder in `core/material.py`.
 Every asset folder Amaze makes, renames or removes is put in that listing as it happens: a
@@ -940,7 +962,7 @@ offers Overwrite. The value is stored in the library, so two machines
 using one library have the same value. A policy that cannot be read
 allows no save-over at all (`library_settings.policy_readable`, LS-20),
 checked in the function every caller calls. `library` holds the
-library's version (7, shown with the database and record formats as `3.4`).
+library's version (8, shown with the database and record formats as `3.5`).
 
 ### Housekeeping semantics (settled 2026-07-31)
 

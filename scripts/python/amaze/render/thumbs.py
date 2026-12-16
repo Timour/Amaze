@@ -70,6 +70,17 @@ def _imported_into(handler, mat, refused: list, library) -> list:
     return created
 
 
+def stage_source(handler, mat, refused: list, handlers: list):
+    """What a stage places for `mat`: built in its library LOP, else the /mat import; None for neither."""
+    if "lop" in handler.import_targets(mat):    # built once, in the stage
+        return functools.partial(_imported_into, handler, mat, refused)
+    ok, reason, _created = handler.import_asset_to_scene(mat, target="mat")
+    handlers.append(handler)    # a /mat-only container: copied into the stage, then cleaned up
+    if not ok and reason:
+        refused.append(reason)
+    return handler.builder_node if ok else None
+
+
 def usd_renderer(mat) -> str:
     """`Karma`, `Octane` or `Redshift`: the husk a material renders in; "" for a renderer with none."""
     if renderers.is_karma(mat.renderer):
@@ -159,17 +170,9 @@ class ThumbNailRenderer:
         with helpers.preserving_selection_and_current(), hou.undos.disabler():    # ▸r/undo-groups
             try:    # the imports select what they load; the stage goes with what is built in it
                 for mat in mats:
-                    handler = nodes.NodeHandler(preferences)
-                    if "lop" in handler.import_targets(mat):    # built once, in the stage
-                        items.append((mat.mat_id, functools.partial(
-                            _imported_into, handler, mat, refused)))
-                        continue
-                    ok, reason, _created = handler.import_asset_to_scene(mat, target="mat")
-                    handlers.append(handler)    # a /mat-only container: copied into the stage, then deleted
-                    if ok:
-                        items.append((mat.mat_id, handler.builder_node))
-                    elif reason:
-                        refused.append(reason)
+                    source = stage_source(nodes.NodeHandler(preferences), mat, refused, handlers)
+                    if source is not None:
+                        items.append((mat.mat_id, source))
                 ThumbNailRenderer.render_batch(preferences, renderer, items)
             finally:
                 for handler in handlers:
