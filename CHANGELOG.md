@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.15.0
+
+- A material node that was saved to the library or imported from it has **Show in Library** on its right-click menu, under **Amaze**. It selects the material's tile in the Amaze pane and scrolls to it, with the search and the filters cleared. A Reference LOP that Amaze made has the entry too.
+- **Change to Library Version**, on the same menu, replaces the node with the material as the library holds it. Amaze asks first. The new node has the old node's name and place, and one undo puts the old node back.
+- A material import that fails after its node was made removes that node.
+
 ## 2.14.0
 
 - A USD file's Info shows four more rows when the file has them: **Kind**, **Variant Sets**, **Materials** and **Missing Files**. Missing Files counts and names the layers and textures the file refers to that are not on disk.
