@@ -228,6 +228,12 @@ saves over the material and keeps no version.
   message says where to go.
 - **Dragging** the tile onto an object assigns the material; dragging it
   into a network imports it there. See [Drag and drop](#drag-and-drop).
+- A material whose **Import As** is **Reference** comes into Solaris as a
+  Reference LOP to its USD file in the library. Dropped on a prim it is
+  assigned to it; in a LOP network, Import adds it below the node shown and
+  a drop adds it at the drop point. In a Material Library, `/mat` and a
+  Material Network it is imported as nodes. The file's path is written as
+  [Write Paths As](#write-paths-as) says.
 - **Swap Material** replaces the material on the object or prim selected
   in the Scene View with this one, and removes the old material when
   nothing else uses it. It is offered with one tile and one object or
