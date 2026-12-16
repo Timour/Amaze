@@ -249,6 +249,38 @@ def _walk_connected(
     return selected
 
 
+def consumers(node) -> list:
+    """(consumer, input index) for each wire leaving `node`; a network dot is a consumer too."""
+    return [(wire.outputItem(), wire.inputIndex()) for wire in node.outputConnections()]
+
+
+def rewire(node, source, index: int, area: str) -> None:
+    """Every wire leaving `node` fed instead from `source`'s output `index`; None cuts them."""
+    from amaze.core import debug
+    for consumer, slot in consumers(node):
+        try:
+            if isinstance(consumer, hou.NetworkDot):
+                consumer.setInput(source, index)
+            elif consumer is not None:
+                consumer.setInput(slot, source, index)
+        except hou.Error as exc:    # InvalidInput is a sibling ▸r/hou-errors
+            debug.event(area, "wire not carried", node=node.path(), error=str(exc))
+
+
+def wire_above(node, below) -> None:
+    """`node` wired in between `below` and what feeds its first input."""
+    feed = [wire for wire in below.inputConnections() if wire.inputIndex() == 0]
+    if feed:
+        node.setInput(0, feed[0].inputItem(), feed[0].outputIndex())
+    below.setInput(0, node)
+
+
+def unwire(node, area: str) -> None:
+    """`node` taken out of its chain: what it fed is fed by its own first input instead."""
+    feed = [wire for wire in node.inputConnections() if wire.inputIndex() == 0]
+    rewire(node, *((feed[0].inputItem(), feed[0].outputIndex()) if feed else (None, 0)), area)
+
+
 def selected_in(networks) -> list:
     """The selected nodes inside `networks`: `hou.selectedNodes()` also holds other networks'."""
     return [node for node in hou.selectedNodes() if node.parent() in networks]

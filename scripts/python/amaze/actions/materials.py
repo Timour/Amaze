@@ -7,7 +7,8 @@ import hou
 from PySide6 import QtCore
 
 from amaze import messages
-from amaze.core import debug, geo_library, guard, library_db, material, renderers, texstore, versions
+from amaze.core import debug, geo_library, guard, library_db, lop_assign, material, renderers, texstore
+from amaze.core import versions
 from amaze.helpers import helpers
 from amaze.render import husk_job, material_usd, nodes
 from amaze.render.material_conversion import engine as conversion_engine
@@ -180,16 +181,23 @@ def goes_in_as_reference(network, mat) -> bool:
             and reference_network(network) is not None)
 
 
-def reference_into(preferences, lopnet, mat, path: str, wired: bool = True) -> tuple:
-    """A Reference LOP to `mat`'s USD file `path`, below the display node when `wired`: (node, prim)."""
+def reference_into(preferences, lopnet, mat, path: str, wired: bool = True, above=None) -> tuple:
+    """A Reference LOP to `mat`'s USD file `path`, its prim free on the stage it joins: (node, prim)."""
     name = nodes.usd_name(mat.name)
-    node = nodes.make_node(lopnet, geo_library.USD_LAYERS["reference"], name, wired)
+    below = above is None and wired    # below the display node; `above`: wired in above that LOP
+    joined = above if above is not None else (lopnet.displayNode() if wired else None)
+    prim = lop_assign.free_prim_path(joined, "/materials/" + name)
+    node = nodes.make_node(lopnet, geo_library.USD_LAYERS["reference"], name, below)
+    if above is not None:
+        helpers.wire_above(node, above)
+    elif below:    # what is made after it takes the flag from it, so the viewport shows it
+        node.setDisplayFlag(True)
     node.parm(geo_library.LAYER_PARM).set(
         helpers.houdini_path(path, getattr(preferences, "path_style", "home")))    # as Write Paths As says
-    node.parm("primpath1").set("/materials/" + name)
+    node.parm("primpath1").set(prim)
     nodes.stamp_asset_id(node, mat.mat_id)
     helpers.auto_place(node)
-    return node, "/materials/" + name
+    return node, prim
 
 
 def import_asset_to_scene(
@@ -206,9 +214,7 @@ def import_asset_to_scene(
         if not path:
             return False, "", []
         node, _prim = reference_into(model.preferences, lopnet, mat, path, wired=context_node is None)
-        if context_node is None:    # Import shows it, as a USD file's import does; a drop moves no flag
-            node.setDisplayFlag(True)
-        node.setCurrent(True, True)
+        node.setCurrent(True, True)    # Import wires and shows it; a drop on the network's space moves no flag
         return True, "", [node]
     importer = nodes.NodeHandler(model.preferences)
     ok, reason, created = importer.import_asset_to_scene(

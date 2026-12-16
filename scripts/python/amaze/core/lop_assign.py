@@ -1,10 +1,11 @@
 """LOP material assignment: find, rebind and remove bindings; no Qt here."""
 
 import functools
+import itertools
 
 import hou
 
-from amaze.core import debug
+from amaze.core import debug, geo_library
 from amaze.helpers import helpers, wording
 
 
@@ -94,12 +95,18 @@ def swap_assignments(stock, lopnet, liblop, anchor, targets, vop):
     except Exception as exc:
         debug.event("drag", "swap failed", error=str(exc))
         return "imported, but the swap failed: %s" % exc
+    rebind(stock, lopnet, anchor, targets, matpath)
+
+
+def rebind(stock, lopnet, anchor, targets, matpath: str) -> None:
+    """Bind `targets` to `matpath` from `anchor` on, drop unused old materials above. A refusal raises."""
     for _old, purpose, places in sorted(targets, key=lambda target: bool(target[1])):
         for pattern, parms in places:    # all-purpose first: assignMat adds to the last entry naming it
             anchor = _bind(stock, lopnet, anchor, pattern, matpath,    # hou.Error: Houdini refused the binding
                            parms + ((("bindpurpose", purpose),) if purpose else ()))
-    olds = list(dict.fromkeys(old for old, _purpose, _prims in targets))
-    removed = remove_unreferenced_material(lopnet, liblop, *olds)
+    olds = [old for old in dict.fromkeys(old for old, _purpose, _prims in targets) if old != matpath]
+    removed = [path for holder in _material_holders(anchor)
+               for path in remove_unreferenced_material(lopnet, holder, *olds)]
     debug.event("drag", "swap", new=matpath, old=olds, removed=removed)
 
 
@@ -150,11 +157,65 @@ def used_by_a_node(vop) -> bool:
                for node in vop.dependents())
 
 
-def remove_unreferenced_material(lopnet, liblop, *matprimpaths) -> list:
-    """Delete each material's explicit entries and VOP when nothing still uses it; those deleted."""
+def remove_unreferenced_material(lopnet, holder, *matprimpaths) -> list:
+    """Delete each material `holder` brings in when nothing still uses it; those deleted."""
     stages = functools.cache(lambda: _bound_on_stages(    # read once, when a material gets that far
-        node for node in _branch_ends(liblop) + [lopnet.displayNode()] if node is not None))
-    return [path for path in matprimpaths if _remove_if_unused(lopnet, liblop, path, stages)]
+        node for node in _branch_ends(holder) + [lopnet.displayNode()] if node is not None))
+    remove = _remove_reference_if_unused if _own_reference(holder) else _remove_if_unused
+    return [path for path in matprimpaths if remove(lopnet, holder, path, stages)]
+
+
+def _own_reference(node) -> bool:
+    """Whether `node` is a Reference LOP carrying a library asset's id: one Amaze made."""
+    return (node.type().name() == geo_library.USD_LAYERS["reference"]
+            and bool(node.userData("assetlib_id")))
+
+
+def _material_holders(node) -> list:
+    """The Material Library LOPs and Amaze's own Reference LOPs at `node` and above it."""
+    return [each for each in (node, *node.inputAncestors())
+            if each.type().name() == "materiallibrary" or _own_reference(each)]
+
+
+def _still_bound(lopnet, matprimpath, stages) -> bool:
+    """Whether an Assign Material entry names the material, or a stage of `stages()` binds it."""
+    for node in lopnet.children():
+        if node.type().name() != "assignmaterial":
+            continue
+        num = node.parm("nummaterials")
+        for j in range(1, (num.eval() if num else 0) + 1):
+            spec = node.parm("matspecpath%d" % j)
+            pat = node.parm("primpattern%d" % j)
+            if spec is not None and spec.eval() == matprimpath \
+                    and pat is not None and pat.eval().strip():
+                return True
+    bound = stages()    # a file a branch loads may bind it: only its stage shows it
+    if bound is None or matprimpath in bound:
+        debug.event("lop", "material kept - a stage still binds it", material=matprimpath)
+        return True
+    return False
+
+
+def _remove_reference_if_unused(lopnet, node, matprimpath, stages) -> bool:
+    """Take the Reference LOP `node` out of its chain when its material is unused; whether it did."""
+    if node.parm("primpath1").eval() != matprimpath or _still_bound(lopnet, matprimpath, stages):
+        return False
+    helpers.unwire(node, "lop")
+    node.destroy()
+    return True
+
+
+def free_prim_path(lop, path: str) -> str:
+    """`path`, numbered until the stage of `lop` has no prim there; `path` when no stage is read."""
+    try:
+        stage = lop.stage() if lop is not None else None
+    except hou.Error as exc:
+        debug.event("lop", "stage unreadable - prim path not checked", error=str(exc), node=lop.path())
+        stage = None
+    if stage is None:
+        return path
+    return next(each for each in itertools.chain([path], (path + str(at) for at in itertools.count(1)))
+                if not stage.GetPrimAtPath(each))
 
 
 def _remove_if_unused(lopnet, liblop, matprimpath, stages) -> bool:
@@ -188,19 +249,7 @@ def _remove_if_unused(lopnet, liblop, matprimpath, stages) -> bool:
         return False
     if any(_assigns_geometry(liblop, i) for i in explicit + covering):
         return False    # the entry's own Assign to Geometry still binds it
-    for node in lopnet.children():
-        if node.type().name() != "assignmaterial":
-            continue
-        num = node.parm("nummaterials")
-        for j in range(1, (num.eval() if num else 0) + 1):
-            spec = node.parm("matspecpath%d" % j)
-            pat = node.parm("primpattern%d" % j)
-            if spec is not None and spec.eval() == matprimpath \
-                    and pat is not None and pat.eval().strip():
-                return False
-    bound = stages()    # a file a branch loads may bind it: only its stage shows it
-    if bound is None or matprimpath in bound:
-        debug.event("lop", "material kept - a stage still binds it", material=matprimpath)
+    if _still_bound(lopnet, matprimpath, stages):
         return False
     if vop is not None and not vop.path().startswith(
             liblop.path() + "/"):

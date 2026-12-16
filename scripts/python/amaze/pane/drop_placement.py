@@ -282,8 +282,8 @@ class DropPlacement:
             self._refused(refusal, "material")
 
     def _assign_dropped(self, stock, lopnet, target_lop, ids, choice) -> bool:
-        """A `drop_choices` row: import into a library LOP, then assign or swap; for Swap Material."""
-        from amaze.core import lop_assign
+        """A `drop_choices` row: each tile comes in by its Import As, the pressed one assigned or swapped."""
+        from amaze.actions import materials as material_actions
         kind, _label, payload = choice
         assign_path = payload if kind == "assign" else None
         swap_targets = payload if kind == "swap" else None
@@ -294,37 +294,54 @@ class DropPlacement:
         with hou.undos.group(undo_label):    # the library, the import and the assign revert as one step
             ids = list(ids)[:1] if swap_targets is not None else list(ids)    # a swap replaces one
             before = set(lopnet.children())
-            referenced = None if swap_targets is not None else self.pane.loading.material_reference(ids[0])
-            if referenced is not None:    # Import As Reference: no library and no nodes
-                return self._assign_reference(stock, lopnet, before, referenced, assign_path)
-            imported = self._import_into_library_lop(stock, lopnet, target_lop, ids)
-            if imported is None:
+            references = {aid: found for aid in ids
+                          if (found := self.pane.loading.material_reference(aid)) is not None}
+            copies = [aid for aid in ids if aid not in references]
+            if ids[0] in references:    # Import As Reference: no library and no nodes
+                if not self._bind_reference(stock, lopnet, before, references[ids[0]], assign_path,
+                                            (target_lop, swap_targets)):
+                    return False
+                if copies:    # the copies dragged with it go into Houdini's pick of library below
+                    self._import_into_library_lop(stock, lopnet, lopnet.displayNode(), copies)
+            elif not self._bind_copy(stock, lopnet, before, target_lop, copies, (assign_path, swap_targets)):
                 return False
-            node2, liblop, pressed_vop = imported
-            debug.event("drag", "lop assign", assign=str(assign_path),
-                        swap=bool(swap_targets))
-            if swap_targets is not None:
-                try:
-                    reason = lop_assign.swap_assignments(    # lop_assign edits the USD and returns a reason; the pane shows it
-                        stock, lopnet, liblop, node2, swap_targets,
-                        pressed_vop
-                    )
-                except hou.Error as refusal:    # Houdini refused the new binding: the import goes again
-                    debug.event("drag", "swap bind refused", error=str(refusal))
-                    self._take_back(stock, lopnet, before, liblop, pressed_vop)
-                    reason = messages.SWAP_NOT_BOUND % refusal
-                if reason:
-                    debug.refuse(reason)
-            elif assign_path:
-                try:
-                    matpath = stock.getMaterialPrimPathForNode(
-                        liblop, pressed_vop
-                    )
-                    self._assign(stock, lopnet, assign_path, matpath, node2)
-                except Exception as exc:
-                    debug.event("drag", "lop assign failed", error=str(exc))
-                    self._take_back(stock, lopnet, before, liblop, pressed_vop)    # as a refused swap
-                    debug.refuse(messages.MATERIAL_ASSIGN_FAILED % exc)
+            for path, mat in (references[aid] for aid in ids[1:] if aid in references):
+                if path:    # the others set to Reference: a Reference LOP each, below the last
+                    material_actions.reference_into(self.pane.prefs, lopnet, mat, path)
+        return True
+
+    def _bind_copy(self, stock, lopnet, before, target_lop, ids, bind) -> bool:
+        """`ids` imported into a library LOP, the first assigned or swapped in; False once told."""
+        from amaze.core import lop_assign
+        assign_path, swap_targets = bind
+        imported = self._import_into_library_lop(stock, lopnet, target_lop, ids)
+        if imported is None:
+            return False
+        node2, liblop, pressed_vop = imported
+        debug.event("drag", "lop assign", assign=str(assign_path),
+                    swap=bool(swap_targets))
+        if swap_targets is not None:
+            try:
+                reason = lop_assign.swap_assignments(    # edits the USD; a reason back is shown by the pane
+                    stock, lopnet, liblop, node2, swap_targets,
+                    pressed_vop
+                )
+            except hou.Error as refusal:    # Houdini refused the new binding: the import goes again
+                debug.event("drag", "swap bind refused", error=str(refusal))
+                self._take_back(stock, lopnet, before, liblop, pressed_vop)
+                reason = messages.SWAP_NOT_BOUND % refusal
+            if reason:
+                debug.refuse(reason)
+        elif assign_path:
+            try:
+                matpath = stock.getMaterialPrimPathForNode(
+                    liblop, pressed_vop
+                )
+                self._assign(stock, lopnet, assign_path, matpath, node2)
+            except Exception as exc:
+                debug.event("drag", "lop assign failed", error=str(exc))
+                self._take_back(stock, lopnet, before, liblop, pressed_vop)    # as a refused swap
+                debug.refuse(messages.MATERIAL_ASSIGN_FAILED % exc)
         return True
 
     @staticmethod
@@ -335,19 +352,25 @@ class DropPlacement:
         stock.assignMat(assign_path, str(matpath), anchor)
         lop_assign.name_new_assign(lopnet, assigns, assign_path)
 
-    def _assign_reference(self, stock, lopnet, before, referenced, assign_path) -> bool:
-        """The material's Reference LOP made and its prim assigned to `assign_path`; False once told."""
+    def _bind_reference(self, stock, lopnet, before, referenced, assign_path, swap) -> bool:
+        """The material's Reference LOP made, its prim assigned or swapped in; False once told."""
         from amaze.actions import materials as material_actions
+        from amaze.core import lop_assign
         path, mat = referenced
+        shown, targets = swap
         if not path:    # its file could not be written
             return False
         try:
-            node, prim = material_actions.reference_into(self.pane.prefs, lopnet, mat, path)
-            self._assign(stock, lopnet, assign_path, prim, node)
+            if targets is None:
+                node, prim = material_actions.reference_into(self.pane.prefs, lopnet, mat, path)
+                self._assign(stock, lopnet, assign_path, prim, node)
+            else:    # above the node shown: an Assign Material there is the one edited
+                _node, prim = material_actions.reference_into(self.pane.prefs, lopnet, mat, path, above=shown)
+                lop_assign.rebind(stock, lopnet, shown, targets, prim)
         except Exception as exc:    # noqa: BLE001 - as the assign of a copy
-            debug.event("drag", "lop assign failed", error=str(exc))
+            debug.event("drag", "lop assign failed", error=str(exc), swap=targets is not None)
             _destroy_new(lopnet, before)
-            debug.refuse(messages.MATERIAL_ASSIGN_FAILED % exc)
+            debug.refuse((messages.MATERIAL_ASSIGN_FAILED if targets is None else messages.SWAP_NOT_BOUND) % exc)
         return True
 
     @staticmethod
@@ -445,5 +468,7 @@ class DropPlacement:
 
 def _destroy_new(network, before) -> None:
     """Every child of `network` not in `before` destroyed: what a failed import or swap made."""
+    from amaze.helpers import helpers
     for made in set(network.children()) - before:
+        helpers.unwire(made, "drag")    # one wired in above a node gives that node its input back
         made.destroy()

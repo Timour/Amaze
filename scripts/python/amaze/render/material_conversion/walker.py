@@ -6,7 +6,7 @@ import hou
 
 from amaze import messages
 from amaze.core import debug
-from amaze.helpers import wording
+from amaze.helpers import helpers, wording
 
 
 def feeds(node) -> dict:
@@ -22,21 +22,7 @@ def named_inputs(node) -> dict:
     return {name: upstream for name, (upstream, _output) in feeds(node).items()}
 
 
-def consumers(node) -> list:
-    """(consumer, input index) for each wire leaving `node`; a network dot is a consumer too."""
-    return [(wire.outputItem(), wire.inputIndex()) for wire in node.outputConnections()]
-
-
-def rewire(node, source, index: int, area: str) -> None:
-    """Every wire leaving `node` fed instead from `source`'s output `index`; None cuts them."""
-    for consumer, slot in consumers(node):
-        try:
-            if isinstance(consumer, hou.NetworkDot):
-                consumer.setInput(source, index)
-            elif consumer is not None:
-                consumer.setInput(slot, source, index)
-        except hou.Error as exc:    # InvalidInput is a sibling ▸r/hou-errors
-            debug.event(area, "wire not carried", node=node.path(), error=str(exc))
+consumers, rewire = helpers.consumers, helpers.rewire    # the converters' names for them
 
 
 def effective_signature(node) -> str:

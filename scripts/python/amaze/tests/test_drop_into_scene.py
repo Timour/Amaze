@@ -567,6 +567,34 @@ class SwapMaterialTest(_Drops):
             self.assertEqual(1, len(self.refused), "a refused swap said nothing")
             self.assertTrue(self.refused[0].startswith(messages.SWAP_NOT_BOUND.split("%")[0]), self.refused)
 
+    def test_dd32_swap_material_with_a_reference_material_wires_its_reference_lop_above_the_node_shown(self):
+        folder = test_support.scratch_dir("amaze_dd32_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        files = {name: test_support.put(folder, name + ".usda", '#usda 1.0\n(\n    defaultPrim = "%s"\n)\n'
+                                        'def Material "%s"\n{\n}\n' % (name, name)) for name in self.ids}
+        lopnet, library = self.bound()
+        shown, assets, api = lopnet.displayNode(), self.pane.material_model.assets, UsdShade.MaterialBindingAPI
+
+        def swapped() -> tuple:    # the pressed tile set to Reference, swapped in on /world/ball
+            assets[0].import_as = "reference"
+            with mock.patch.object(loading.material_actions, "reference_file", lambda prefs, mat: files[mat.name]):
+                self.swap(_Viewer(lopnet, chosen=["/world/ball"]))
+            stage = lopnet.displayNode().stage()
+            made = [child for child in lopnet.children() if child.type().name() == "reference::2.0"]
+            return ([str(api(stage.GetPrimAtPath(path)).ComputeBoundMaterial()[0].GetPath())
+                     for path in ("/world/ball/body", "/world/ball/cap", "/world/other")],
+                    [(node.userData("assetlib_id"), node.inputs(), node.outputs()) for node in made],
+                    self.names(library), lopnet.displayNode(), self.imported)
+        self.assertEqual((["/materials/dd_mat", "/materials/dd_mat", "/materials/old_c"],
+                          [("dd_mat", (library,), (shown,))], ["old_c"], shown, []), swapped())
+        assets.reverse()    # dd_other is the pressed tile: the old material is now a Reference LOP
+        self.assertEqual((["/materials/dd_other", "/materials/dd_other", "/materials/old_c"],
+                          [("dd_other", (library,), (shown,))], ["old_c"], shown, []), swapped(),
+                         "the Reference LOP of an old material nothing uses was left in the network")
+        hou.undos.performUndo()
+        self.assertEqual(["dd_mat"], [node.userData("assetlib_id") for node in lopnet.children()
+                                      if node.type().name() == "reference::2.0"], "one undo did not take the swap back")
+
 
 class WhereADropGoesTest(_Drops):
 
@@ -805,6 +833,36 @@ class WhereADropGoesTest(_Drops):
              (assigns[0].parm("primpattern1").eval(), assigns[0].parm("matspecpath1").eval()),
              [child.name() for child in self.lopnet.children() if child.type().name() == "materiallibrary"],
              self.imported))
+        self.assertEqual(assigns[0], self.lopnet.displayNode(), "the viewport does not show the assignment")
+        library = self.sphere.createOutputNode("materiallibrary")    # a stage that has /materials/dd_mat
+        nodes.make_karma_builder(library, "dd_mat")
+        self.assertEqual(("/materials/dd_mat1", "/materials/free", "/materials/dd_mat"), (
+            lop_assign.free_prim_path(library, "/materials/dd_mat"),
+            lop_assign.free_prim_path(library, "/materials/free"), lop_assign.free_prim_path(None, "/materials/dd_mat")))
+
+    def test_dd33_several_tiles_dropped_on_a_prim_each_come_in_by_their_own_import_as(self):
+        usd, host = "/library/materials/dd_mat__1/1.usd", _MenuHost("Set as Material on ball", True)
+        self.pane.loading.material_reference = lambda asset_id: (
+            (usd, types.SimpleNamespace(name="dd_mat", mat_id="dd_mat")) if asset_id == "dd_mat" else None)
+
+        def dropped(ids) -> tuple:    # (what was imported as nodes, the Reference LOPs, the material assigned)
+            lopnet = hou.node("/stage").createNode("lopnet")
+            self.addCleanup(test_support.drop_node, lopnet)
+            sphere = lopnet.createNode("sphere")
+            sphere.parm("primpath").set("/world/ball")
+            sphere.setDisplayFlag(True)
+            self.ids, self.imported = ids, []
+            self.drag(_Viewer(lopnet, "/world/ball"), host)
+            kinds = {kind: [node for node in lopnet.children() if node.type().name() == kind]
+                     for kind in ("reference::2.0", "assignmaterial", "materiallibrary")}
+            shown = lopnet.displayNode()    # every node made is in the one chain the viewport shows
+            return (self.imported, [node.userData("assetlib_id") for node in kinds["reference::2.0"]],
+                    [node.parm("matspecpath1").eval() for node in kinds["assignmaterial"]],
+                    len(kinds["materiallibrary"]), set(lopnet.children()) - {shown, *shown.inputAncestors()})
+        self.assertEqual((["dd_other"], ["dd_mat"], ["/materials/dd_mat"], 1, set()),
+                         dropped(["dd_mat", "dd_other"]), "a Reference pressed, a copy dragged with it")
+        self.assertEqual((["dd_other"], ["dd_mat"], ["/materials/dd_other"], 1, set()),
+                         dropped(["dd_other", "dd_mat"]), "a copy pressed, a Reference dragged with it")
 
     def test_dd25_a_material_dropped_on_an_object_is_imported_into_mat_and_set_as_its_material(self):
         imported = []
