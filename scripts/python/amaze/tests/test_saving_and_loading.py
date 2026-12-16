@@ -696,6 +696,50 @@ class ImportIsTheDoubleClickTest(unittest.TestCase):
 
 class WhatTheSceneHoldsTest(unittest.TestCase):
 
+    def test_sl31_a_material_set_to_reference_goes_into_a_lop_network_as_a_reference_lop(self):
+        from amaze.helpers import helpers
+        from amaze.render import material_usd
+        pane = test_support.fixture_pane(self)
+        model, prefs = pane.material_model, pane.prefs
+        row = next(row for row in range(model.rowCount()) if model.assets[row].name == "gold")
+        gold, index = model.assets[row], model.index(row, 0)
+        gold.import_as = "reference"
+        lopnet = hou.node("/stage").createNode("lopnet", "sl31")
+        matnet = hou.node("/obj").createNode("matnet", "sl31")
+        for made in (lopnet, matnet):
+            self.addCleanup(test_support.drop_node, made)
+        sphere = lopnet.createNode("sphere")
+        sphere.setDisplayFlag(True)
+        written = helpers.houdini_path(material_usd.usd_path(prefs, gold.mat_id), prefs.path_style)
+
+        def brought(**where) -> tuple:
+            """(type, inputs, file, prim, id) of what an import of gold makes."""
+            ok, _reason, created = material_actions.import_asset_to_scene(model, index, **where)
+            node = created[0] if ok and created else None
+            if node is None or node.type().name() != "reference::2.0":
+                return (node.type().category().name() if node is not None else None,)
+            return (node.type().name(), list(node.inputs()), node.parm("filepath1").rawValue(),
+                    node.parm("primpath1").eval(), node.userData("assetlib_id"))
+        dropped = brought(context_node=lopnet)    # on the network's space: placed by the drop, unwired
+        shown = staticmethod(lambda: [types.SimpleNamespace(pwd=lambda: lopnet)])
+        with mock.patch.object(nodes.NodeHandler, "network_editors", shown):
+            imported = brought()    # Import: below the node shown
+        reference = ("reference::2.0", [], written, "/materials/gold", gold.mat_id)
+        self.assertEqual((reference, reference[:1] + ([sphere],) + reference[2:], ("Vop",), True),
+                         (dropped, imported, brought(context_node=matnet),
+                          os.path.isfile(material_usd.usd_path(prefs, gold.mat_id))))
+        pane.choose_tab("material")
+        section, pressed = pane.sections["material"], pane.material_sorted_model.mapFromSource(index)
+        flag = QtCore.QItemSelectionModel.SelectionFlag
+        section.grid_selection_model().select(pressed, flag.ClearAndSelect | flag.Rows)    # as a press does
+        with mock.patch.object(pane.drop_placement, "context_under_cursor", return_value=lopnet), \
+                mock.patch.object(pane.drop_placement, "release_position_in", return_value=hou.Vector2(3, 4)):
+            released = section.drop_material_at_release(pressed)
+        self.assertEqual((True, 3, "reference::2.0", nodes.BUILDER_TYPE),
+                         (released, len([made for made in lopnet.children() if made.type().name() == "reference::2.0"]),
+                          section.material_holder_node_type(pressed, lopnet),
+                          section.material_holder_node_type(pressed, matnet)), "(the drop on the network's space)")
+
     def test_sl29_scene_in_the_filter_menu_shows_the_materials_the_scene_holds(self):
         from amaze.core import category
         pane = test_support.fixture_pane(self)

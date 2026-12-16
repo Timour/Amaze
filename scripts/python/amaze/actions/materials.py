@@ -163,6 +163,23 @@ def reference_file(preferences, mat):
     return material_usd.usd_path(preferences, mat.mat_id)
 
 
+def reference_network(network=None):
+    """`network`, by default the one the editor shows, when its nodes are LOPs; else None."""
+    if network is None:
+        editors = nodes.NodeHandler.network_editors()
+        network = editors[0].pwd() if editors else None
+    try:
+        return network if network.childTypeCategory() == hou.lopNodeTypeCategory() else None
+    except (AttributeError, hou.Error):
+        return None
+
+
+def goes_in_as_reference(network, mat) -> bool:
+    """Whether `mat` is brought into `network` as a Reference LOP: set to Reference, a LOP network."""
+    return (mat is not None and network is not None and mat.import_as == material.REFERENCE
+            and reference_network(network) is not None)
+
+
 def reference_into(preferences, lopnet, mat, path: str, wired: bool = True) -> tuple:
     """A Reference LOP to `mat`'s USD file `path`, below the display node when `wired`: (node, prim)."""
     name = nodes.usd_name(mat.name)
@@ -182,9 +199,20 @@ def import_asset_to_scene(
     context_node=None,
 ):
     """Load `index` into the scene by `target`: (ok, reason, created). ▸p/material-import-entry"""
+    mat = model.assets[index.row()]
+    lopnet = reference_network(context_node) if target == "auto" else None
+    path = reference_file(model.preferences, mat) if lopnet is not None else None
+    if path is not None:    # set to Reference, into a LOP network: no nodes
+        if not path:
+            return False, "", []
+        node, _prim = reference_into(model.preferences, lopnet, mat, path, wired=context_node is None)
+        if context_node is None:    # Import shows it, as a USD file's import does; a drop moves no flag
+            node.setDisplayFlag(True)
+        node.setCurrent(True, True)
+        return True, "", [node]
     importer = nodes.NodeHandler(model.preferences)
     ok, reason, created = importer.import_asset_to_scene(
-        model.assets[index.row()], target, context_node=context_node
+        mat, target, context_node=context_node
     )
     for node in created:
         node.setCurrent(True, True)    # current and selected, as a node from the Tab menu is

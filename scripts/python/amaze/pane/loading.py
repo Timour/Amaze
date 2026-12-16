@@ -150,10 +150,15 @@ class Loading:
 
     def material_reference(self, asset_id):
         """None for a material that is copied; else (its USD file, the material), the file "" once told."""
+        mat = self.material(asset_id)
+        path = material_actions.reference_file(self.pane.prefs, mat) if mat is not None else None
+        return None if path is None else (path, mat)
+
+    def material(self, asset_id):
+        """The library material with this id, or None."""
         model = self.pane.material_model
         row = model.find_asset_row_by_id(str(asset_id)) if model else -1
-        path = material_actions.reference_file(self.pane.prefs, model.assets[row]) if row >= 0 else None
-        return None if path is None else (path, model.assets[row])
+        return model.assets[row] if row >= 0 else None
 
     def import_material_into_container(self, asset_id, container):
         """For a drop in a LOP viewport: import into the given materiallibrary."""

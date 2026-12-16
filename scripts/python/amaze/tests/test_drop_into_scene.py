@@ -55,6 +55,9 @@ class _Snippets(QtCore.QAbstractListModel):
     def tile_key(self, row: int) -> str:
         return self.assets[row].mat_id
 
+    def find_asset_row_by_id(self, mat_id: str) -> int:
+        return next((row for row, asset in enumerate(self.assets) if asset.mat_id == mat_id), -1)
+
 
 HOUDINI_QT = types.SimpleNamespace(    # hou.qt, absent headless: what Houdini's drop script reads of it
     Icon=lambda *args, **kwargs: None,
@@ -195,8 +198,10 @@ class _Drops(unittest.TestCase):
         self.ids = ["dd_mat", "dd_other"]    # the selection a material drag carries, the pressed one first
         self.pane.loading = types.SimpleNamespace(import_material_into_container=self.material_into,
                                                   material_reference=lambda asset_id: None,
+                                                  material=lambda asset_id: None,
                                                   selected_material_ids=lambda index: list(self.ids))
-        self.pane.material_model = _Snippets([types.SimpleNamespace(mat_id=aid, name=aid) for aid in self.ids])
+        self.pane.material_model = _Snippets([types.SimpleNamespace(mat_id=aid, name=aid, import_as="copy")
+                                              for aid in self.ids])
         self.pane.material_sorted_model = QtCore.QIdentityProxyModel()
         self.pane.material_sorted_model.setSourceModel(self.pane.material_model)
         self.pane.category_model = object()

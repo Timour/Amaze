@@ -6,7 +6,7 @@ import hou
 
 from amaze import messages
 from amaze.actions import materials as material_actions
-from amaze.core import debug, renderers, section_list
+from amaze.core import debug, geo_library, renderers, section_list
 from amaze.render import cop_nodes, material_usd, nodes as nodes_mod
 from amaze.sections import base
 from amaze.utils import rc_calls
@@ -43,10 +43,17 @@ class MaterialSection(base.AssetSection):
         """Import As Reference points at the material's `<id>.usd`: written when it has none."""
         return material_usd.ensure(preferences, asset)
 
-    @staticmethod
-    def material_holder_node_type(_index, dest) -> str:
-        """The builder a release makes in `dest`; "" where `material_destination` refuses `dest`."""
-        return nodes_mod.BUILDER_TYPE if nodes_mod.material_destination(dest) is not None else ""
+    def material_holder_node_type(self, index, dest) -> str:
+        """What a release makes in `dest`: a builder, a Reference LOP, or "" where neither goes."""
+        if nodes_mod.material_destination(dest) is not None:
+            return nodes_mod.BUILDER_TYPE
+        ids = self.pane.loading.selected_material_ids(index) if index is not None else []
+        return geo_library.USD_LAYERS["reference"] if self._dropped_as_reference(dest, ids) else ""
+
+    def _dropped_as_reference(self, dest, ids) -> bool:
+        """Whether the pressed material of `ids` goes into `dest` as a Reference LOP."""
+        mat = self.pane.loading.material(ids[0]) if ids else None
+        return material_actions.goes_in_as_reference(dest, mat)
 
     def click_import_material(self, _index) -> bool:
         """The material import reads the selection and the network under the cursor itself."""
@@ -82,7 +89,8 @@ class MaterialSection(base.AssetSection):
             return False
         ids = pane.loading.selected_material_ids(index)
         context = pane.drop_placement.context_under_cursor("materiallibrary")
-        if nodes_mod.material_destination(context) is None:    # the outline asks the same rule
+        if (nodes_mod.material_destination(context) is None    # the outline asks the same rule
+                and not self._dropped_as_reference(context, ids)):
             debug.event("drag", "material release", target="miss",
                         context=context.path() if context else "")
             if not cop_nodes.accepts_context(context, "Vop"):
