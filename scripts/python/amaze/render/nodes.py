@@ -44,6 +44,12 @@ def usd_name(name: str) -> str:
     return wording.sanitize_usd_path(name) or "material"
 
 
+def make_node(network, type_name: str, name: str, wired: bool):
+    """A new node; `wired`, it goes below the display node, as Houdini's Create File Node wires one."""
+    shown = network.displayNode() if wired else None
+    return shown.createOutputNode(type_name, name) if shown is not None else network.createNode(type_name, name)
+
+
 def name_after_material(node: hou.Node, name: str) -> None:
     """Name `node` after the material `name`, made unique."""
     node.setName(usd_name(name), unique_name=True)

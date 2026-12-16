@@ -15,11 +15,7 @@ FILE_TYPES = {    # the hou.fileType of a parameter that reads a file of each ki
     locations.KIND_HIP: hou.fileType.Hip,
 }
 
-USD_LAYERS = {    # Import USD As -> the LOP a USD file becomes, as Houdini's Create File Node makes it
-    "reference": "reference::2.0",
-    "sublayer": "sublayer",
-}
-LAYER_PARM = "filepath1"    # where both take the file; the Reference LOP's is no file-type parameter
+USD_LAYERS, LAYER_PARM = geo_library.USD_LAYERS, geo_library.LAYER_PARM
 
 MAKERS = {    # a geometry file, by the child category of the network it goes into; any other: a geo at /obj
     "Sop": "_loader",
@@ -176,12 +172,12 @@ class FileImports:
 
     def _sop_create(self, network, name, path, holders, wired):
         """In Solaris: a SOP Create, the loader inside it."""
-        holders.append(make_node(network, self.made_type(path, network), name, wired))
+        holders.append(nodes.make_node(network, self.made_type(path, network), name, wired))
         return _with_file_parm(_loader_inside(holders[0], geo_library.loader_sop_for(path)))
 
     def _layer(self, network, name, path, _holders, wired):
         """A USD file in Solaris: a Reference or a Sublayer, as Import USD As says."""
-        layer = make_node(network, self.made_type(path, network), name, wired)
+        layer = nodes.make_node(network, self.made_type(path, network), name, wired)
         return layer, layer.parm(LAYER_PARM)
 
     def image_into(self, path: str, network, type_name: str, position) -> bool:
@@ -213,12 +209,6 @@ class FileImports:
 
 def _with_file_parm(loader) -> tuple:
     return loader, helpers.find_file_parm(loader)
-
-
-def make_node(network, type_name: str, name: str, wired: bool):
-    """A new node; `wired`, it goes below the display node, as Houdini's Create File Node wires one."""
-    shown = network.displayNode() if wired else None
-    return shown.createOutputNode(type_name, name) if shown is not None else network.createNode(type_name, name)
 
 
 def _loader_inside(container, loader_type: str):

@@ -296,7 +296,7 @@ class DropPlacement:
             before = set(lopnet.children())
             referenced = None if swap_targets is not None else self.pane.loading.material_reference(ids[0])
             if referenced is not None:    # Import As Reference: no library and no nodes
-                return self._assign_reference(stock, lopnet, before, ids[0], referenced, assign_path)
+                return self._assign_reference(stock, lopnet, before, referenced, assign_path)
             imported = self._import_into_library_lop(stock, lopnet, target_lop, ids)
             if imported is None:
                 return False
@@ -335,25 +335,14 @@ class DropPlacement:
         stock.assignMat(assign_path, str(matpath), anchor)
         lop_assign.name_new_assign(lopnet, assigns, assign_path)
 
-    def reference_lop(self, lopnet, referenced, asset_id) -> tuple:
-        """A Reference LOP to a material's USD file below the display node: (the node, its prim)."""
-        from amaze.pane import file_imports
-        from amaze.render import nodes
-        path, name = referenced
-        node = file_imports.make_node(lopnet, file_imports.USD_LAYERS["reference"], nodes.usd_name(name), True)
-        prim = "/materials/" + nodes.usd_name(name)
-        node.parm(file_imports.LAYER_PARM).set(self.scene_path(path))
-        node.parm("primpath1").set(prim)
-        nodes.stamp_asset_id(node, asset_id)
-        helpers.auto_place(node)
-        return node, prim
-
-    def _assign_reference(self, stock, lopnet, before, asset_id, referenced, assign_path) -> bool:
+    def _assign_reference(self, stock, lopnet, before, referenced, assign_path) -> bool:
         """The material's Reference LOP made and its prim assigned to `assign_path`; False once told."""
-        if not referenced[0]:    # its file could not be written
+        from amaze.actions import materials as material_actions
+        path, mat = referenced
+        if not path:    # its file could not be written
             return False
         try:
-            node, prim = self.reference_lop(lopnet, referenced, asset_id)
+            node, prim = material_actions.reference_into(self.pane.prefs, lopnet, mat, path)
             self._assign(stock, lopnet, assign_path, prim, node)
         except Exception as exc:    # noqa: BLE001 - as the assign of a copy
             debug.event("drag", "lop assign failed", error=str(exc))

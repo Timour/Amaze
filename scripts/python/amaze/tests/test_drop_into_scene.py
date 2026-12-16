@@ -786,7 +786,8 @@ class WhereADropGoesTest(_Drops):
 
     def test_dd31_a_reference_material_dropped_on_a_prim_is_a_reference_lop_assigned_to_it(self):
         usd = "/library/materials/dd_mat__1/1.usd"
-        self.pane.loading.material_reference = lambda asset_id: (usd, "dd_mat")
+        self.pane.loading.material_reference = lambda asset_id: (
+            usd, types.SimpleNamespace(name="dd_mat", mat_id="dd_mat"))
         self.ids = ["dd_mat"]
         self.assertEqual(0, self.drag(_Viewer(self.lopnet, "/world/ball"), _MenuHost("Set as Material on ball", True)))
         made = [child for child in self.lopnet.children() if child.type().name() == "reference::2.0"]

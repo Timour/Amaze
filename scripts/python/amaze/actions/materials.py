@@ -7,8 +7,9 @@ import hou
 from PySide6 import QtCore
 
 from amaze import messages
-from amaze.core import debug, guard, library_db, material, renderers, texstore, versions
-from amaze.render import husk_job, nodes
+from amaze.core import debug, geo_library, guard, library_db, material, renderers, texstore, versions
+from amaze.helpers import helpers
+from amaze.render import husk_job, material_usd, nodes
 from amaze.render.material_conversion import engine as conversion_engine
 from amaze.render.material_conversion import report as conversion_report
 
@@ -150,6 +151,28 @@ def render_thumbnails(model, rows) -> str:
     for row in rows:
         model.repaint_tile(row)
     return said
+
+
+def reference_file(preferences, mat):
+    """The USD file of a material set to Reference: None for a copy, "" once told it is not there."""
+    if mat.import_as != material.REFERENCE:
+        return None
+    if not material_usd.ensure(preferences, mat):
+        debug.refuse(messages.MATERIAL_USD_NOT_WRITTEN % mat.name)
+        return ""
+    return material_usd.usd_path(preferences, mat.mat_id)
+
+
+def reference_into(preferences, lopnet, mat, path: str, wired: bool = True) -> tuple:
+    """A Reference LOP to `mat`'s USD file `path`, below the display node when `wired`: (node, prim)."""
+    name = nodes.usd_name(mat.name)
+    node = nodes.make_node(lopnet, geo_library.USD_LAYERS["reference"], name, wired)
+    node.parm(geo_library.LAYER_PARM).set(
+        helpers.houdini_path(path, getattr(preferences, "path_style", "home")))    # as Write Paths As says
+    node.parm("primpath1").set("/materials/" + name)
+    nodes.stamp_asset_id(node, mat.mat_id)
+    helpers.auto_place(node)
+    return node, "/materials/" + name
 
 
 def import_asset_to_scene(

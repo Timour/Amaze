@@ -36,6 +36,11 @@ CACHE_EXTENSIONS = (
 )
 
 USD_ENDINGS = (".usd", ".usda", ".usdc", ".usdz")
+USD_LAYERS = {    # Import USD As -> the LOP a USD file becomes, as Houdini's Create File Node makes it
+    "reference": "reference::2.0",
+    "sublayer": "sublayer",
+}
+LAYER_PARM = "filepath1"    # where both take the file; the Reference LOP's is no file-type parameter
 
 
 def matched_extension(name: str) -> str:
