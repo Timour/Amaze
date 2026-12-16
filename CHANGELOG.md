@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.14.0
+
+- A USD file's Info shows four more rows when the file has them: **Kind**, **Variant Sets**, **Materials** and **Missing Files**. Missing Files counts and names the layers and textures the file refers to that are not on disk.
+- **Render Image** on a USD file in the File section renders it with Karma and the file's own materials, in the background. Before, it made the viewport picture.
+- **Render Image** on a LOP setup in the Node section renders its USD file the same way.
+
 ## 2.13.0
 
 - Library format 3.6: a LOP setup in the Node section is also saved as a USD file, `<id>.usd`, in its folder. The file holds what the saved nodes produce by themselves, at the frame of the save. A LOP setup saved before 2.13.0 gets its file the next time it is saved, set to Reference or rendered with Render Image. A library at format 3.6 opens in Amaze 2.13.0 and later.
