@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.12.0
+
+- Library format 3.5: every material is also saved as a USD file, `<id>.usd`, in its folder. The file is written again each time the material is saved. A material saved before 2.12.0 gets its file the next time it is saved or set to Reference. A library at format 3.5 opens in Amaze 2.12.0 and later.
+- A material's **Settings** window has a new menu, **Import As**, with **Copy** and **Reference**. Copy builds the material in the scene, as before. Reference brings the material into Solaris as a Reference LOP that points at its USD file in the library.
+- A material set to Reference comes in as a Reference LOP on a drop on a prim, a drop in a LOP network, **Import** and **Swap Material**. In a Material Library LOP, in `/mat` and in a Material Network it is imported as nodes.
+- The Material section's Filter menu entry **Scene** is now called **Current File** and has an icon of its own. MaterialX has a new icon in the menus.
+
 ## 2.11.0
 
 - The Material section's Filter menu has **Scene**, which shows the library's materials that the open scene holds.
