@@ -88,6 +88,7 @@ class AssetLibrary(grid_engine.GridEngine,
         super().__init__()
         self.preferences = preferences  # required, and shared with the panel ▸p/delete-both-duplicates
         self._removed_ids = set()    # ids this model removed, dropped from the database at its save
+        self.renders_connected = False    # set by actions/materials.connect, once per model
         self._assets = self._read_rows()
         self._categories_seen = self._categories_held()
         self._remember_content_state()
@@ -95,6 +96,12 @@ class AssetLibrary(grid_engine.GridEngine,
         captures.signals.tiles_changed.connect(self._on_tiles_changed)    # from any panel or the shelf
         self.rebuild_thumbs()
         self.order_rows()    # in the grid's order before any view has the rows
+
+    def thumbnail_written(self, asset_id: str) -> None:
+        """A background render's PNG was written: repaint that one tile, wherever its row is now."""
+        row = self.find_asset_row_by_id(asset_id)
+        if row >= 0:
+            self.repaint_tile(row)
 
     def _doc(self) -> documents.Document:
         """This model's database, from `library_db`."""
@@ -998,13 +1005,6 @@ class MaterialLibrary(AssetLibrary):
         super().__init__(preferences)
         self._usd_cache = {}  # both derived by reading the saved files, so cached per material id
         self._shader_type_cache = {}
-        self.renders_connected = False    # set by actions/materials.connect, once per model
-
-    def thumbnail_written(self, asset_id: str) -> None:
-        """A background render's PNG was written: repaint that one tile, wherever its row is now."""
-        row = self.find_asset_row_by_id(asset_id)
-        if row >= 0:
-            self.repaint_tile(row)
 
     def _drop_content_label_caches(self, mat_id=None) -> None:
         if not hasattr(self, "_usd_cache"):  # the base constructor reloads before this subclass's __init__ makes the caches

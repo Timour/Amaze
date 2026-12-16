@@ -1,11 +1,12 @@
 """Houdini calls the File models use, and their geometry render. ▸archive/actions/files.py"""
 
+import functools
 import os
 
 import hou
 from PySide6 import QtCore, QtGui
 
-from amaze import messages
+from amaze import messages, preview
 from amaze.core import debug, file_library, geo_library, scene_captures, scene_files, thumbnails
 from amaze.helpers import hostos
 from amaze.render import thumbs
@@ -20,6 +21,7 @@ def connect(files_model, os_icon=None) -> None:
     files_model.hfs = hou.text.expandString("$HFS")
     files_model.open_scene = lambda: scene_captures.current_scene_path()
     files_model.render_geo = lambda misses: render_geo_misses(files_model, misses)
+    files_model.render_usd = lambda paths: render_usd_files(files_model, paths)
     files_model.os_icon = os_icon
 
 
@@ -77,6 +79,45 @@ def unwatch_scene(callback, *_destroyed) -> None:
         pass
 
 
+def _pictured(model, cache, full: str, tmp_path: str, ok: bool, failed: list) -> bool:
+    """The picture at `tmp_path` put in `cache` as `full`'s and shown on its rows; whether it was."""
+    pictured, png = False, ""
+    try:
+        if ok and not QtGui.QImage(tmp_path).isNull():    # a PNG Qt cannot read gets the failed face
+            png = cache.png_path(full)
+            hostos.replace_with_scratch(tmp_path, png)
+            pictured = cache.record_png(full, png)
+    except (OSError, hostos.WriteOutsideSandbox) as exc:    # the cache folder cannot take it
+        failed.append(full)
+        debug.event("file", "geo thumbnail not written", file=full, error=str(exc))
+    finally:  # deleted before the next item, so no later render reads it
+        hostos.discard_scratch(tmp_path)
+    if pictured:
+        model.picture_made(("geo", full, cache.cache_dir), png)    # its rows read the PNG alone
+        thumbnails.engine.picture_made(("geo", full, cache.cache_dir))
+    return pictured
+
+
+def render_usd_files(model, paths: list) -> str:
+    """Render Image on USD files, each by Karma in a background husk: the text to show, or none."""
+    if not preview.ocio_from_viewer():    # as a material's render: its colours come from a viewer
+        return messages.NO_SCENE_VIEWER_FOR_THUMBNAIL
+    cache = model.geo_cache()
+    cache.ensure_dir()
+
+    def put(full, _target, write) -> bool:    # husk's picture in: over the one the cache holds
+        tmp_path = hostos.render_scratch(os.path.join(cache.cache_dir, "geo_render.png"))
+        ok = write(tmp_path) is not False
+        thumbnails.engine.discard(("geo", full, cache.cache_dir))
+        pictured = _pictured(model, cache, full, tmp_path, ok, [])
+        cache.save()
+        return pictured
+    for full in paths:    # one that shows nothing starts no husk and keeps its picture
+        thumbs.ThumbNailRenderer.render_usd_file(
+            model.preferences, full, full, cache.png_path(full), functools.partial(put, full))
+    return ""
+
+
 def render_geo_misses(model, misses: list) -> None:
     """Render `model`'s missing geometry thumbnails: blocking, Esc stops it, each shown at once."""
     misses = [pair for pair in misses  # a CACHE file gets no thumbnail unless requested
@@ -119,21 +160,7 @@ def render_geo_misses(model, misses: list) -> None:
                                          GEO_PASS_LOG_BUDGET):
                         debug.event("file", "geo thumbnail failed",
                                     file=full, error=str(exc))
-                pictured = False
-                try:
-                    if ok and not QtGui.QImage(tmp_path).isNull():    # a PNG Qt cannot read gets the failed face
-                        png = cache.png_path(full)
-                        hostos.replace_with_scratch(tmp_path, png)
-                        pictured = cache.record_png(full, png)
-                except (OSError, hostos.WriteOutsideSandbox) as exc:    # the cache folder cannot take it
-                    failed.append(full)
-                    debug.event("file", "geo thumbnail not written", file=full, error=str(exc))
-                finally:  # deleted before the next item, so no later render reads it
-                    hostos.discard_scratch(tmp_path)
-                if pictured:
-                    model.picture_made(("geo", full, cache.cache_dir), png)    # its rows read the PNG alone
-                    thumbnails.engine.picture_made(("geo", full, cache.cache_dir))
-                else:
+                if not _pictured(model, cache, full, tmp_path, ok, failed):
                     operation.updateProgress(done / total)    # a render stopped by Esc has no image either; this raises
                     cache.remember_failure(full)
                     model.mark_missing(("geo", full, cache.cache_dir), full)

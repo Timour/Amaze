@@ -134,10 +134,11 @@ class CopSection(base.AssetSection):
             rc_calls.warn(messages.NODE_SAVE_FAILED % node.name())
 
     def update_preview(self, indexes) -> None:
-        """Update Render on Node tiles: each network's thumbnail re-rendered by `node_actions`."""
+        """Render Image on Node tiles: each network's picture made again by `node_actions`."""
         model, rows = self._model_and_rows(indexes)
-        if rows:
-            node_actions.render_thumbnails(model, rows)
+        said = node_actions.render_thumbnails(model, rows) if rows else ""
+        if said:
+            rc_calls.warn(said)
 
     @classmethod
     def save_rank(cls, nodes) -> int:

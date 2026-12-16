@@ -307,6 +307,7 @@ class FileFiles(grid_engine.GridEngine,
         self.hfs = os.environ.get("HFS", "")    # Houdini's install, for the converter; the panel sets $HFS
         self.open_scene = lambda: ""    # the scene Houdini has open; the panel sets the live function
         self.render_geo = None    # the geometry render pass; the panel sets it, a model without it renders none
+        self.render_usd = None    # Render Image on USD files, by husk: `(paths) -> the text to show`
         self.os_icon = None    # the system's file icons; the panel sets them, a model without them draws none
         self._colour_cache: dict = {}  # folder -> owning location's colour band; paint path; cleared on rescan and by colours_changed()
         thumbnails.signals.ready.connect(self._on_thumb_key_ready)  # the relay, not the engine a reload replaces
@@ -617,11 +618,12 @@ class FileFiles(grid_engine.GridEngine,
             return self._kinds[row]
         return ""
 
-    def rerender_thumbnails(self, rows: list) -> None:
-        """Force-regenerate thumbnails: images re-convert, geometry re-renders; hip and other rows skip."""
+    def rerender_thumbnails(self, rows: list) -> str:
+        """Render Image: images re-convert, geometry re-renders, USD by husk; the text to show."""
         image_cache = self._get_image_cache()
         geo_cache = self.geo_cache()
         geo_misses = []
+        usd_asks = []    # each keeps its picture until husk's is in
         queued = set()
         for row in rows:
             full = self._full_path(row)
@@ -642,6 +644,9 @@ class FileFiles(grid_engine.GridEngine,
                 self._pending_writes[key] = full
                 self._progress_keys.add(key)
                 queued.add(key)
+            elif kind == locations.KIND_GEO and self.render_usd is not None and geo_library.is_usd(full):
+                usd_asks.append(full)
+                continue
             elif kind == locations.KIND_GEO:
                 geo_cache.invalidate(full, flush=False)
                 key = ("geo", full, geo_cache.cache_dir)
@@ -664,6 +669,7 @@ class FileFiles(grid_engine.GridEngine,
                 self._progress_done, self._progress_total)
         if geo_misses and self.render_geo is not None:
             self.render_geo(geo_misses)
+        return self.render_usd(usd_asks) if usd_asks else ""
 
     def file_key(self, row: int) -> str:  # `loc:<id>/<relative>` for a file a location owns, else its canonical path
         if not 0 <= row < len(self._files):

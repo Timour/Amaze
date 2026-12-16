@@ -14,6 +14,7 @@ from amaze.core import (debug, file_library, file_moves, grid_columns, image_pre
 from amaze.helpers import wording
 from amaze.pane import file_imports, files as pane_files
 from amaze.sections import base
+from amaze.utils import rc_calls
 
 
 UNDO_MOVE = (    # first in both File menus while the last move can be undone
@@ -496,8 +497,9 @@ class FolderSection(base.Section):
 
     def update_preview(self, indexes) -> None:
         files, rows = self._model_and_rows(indexes)    # ONE batch: images re-convert, scenes re-read
-        if rows:
-            files.rerender_thumbnails(rows)
+        said = files.rerender_thumbnails(rows) if rows else ""
+        if said:
+            rc_calls.warn(said)
 
     def comment_subject(self, index):
         model, proxy = self.tile_models()    # a row here is a file, keyed by its path

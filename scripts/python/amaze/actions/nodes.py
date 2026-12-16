@@ -2,8 +2,9 @@
 
 import hou
 
+from amaze import messages
 from amaze.actions import materials as material_actions
-from amaze.core import debug, material
+from amaze.core import debug, material, tile_icons
 from amaze.render import cop_nodes, nodes, setup_usd
 
 
@@ -50,16 +51,33 @@ def import_asset_to_scene(model, index, context_node=None):
     return handler.import_cop_asset(asset, context_node=context_node)
 
 
-def render_thumbnail(model, row: int) -> None:
-    """Re-render one asset's tile from saved files; a context with no image shows a note instead."""
+def _render_setup(model, asset) -> str:
+    """Render Image on a LOP setup: its USD file through husk; the text to show, empty for none."""
+    from amaze import preview
+    from amaze.render import thumbs
+    asset_id = str(asset.mat_id)
+    if not setup_usd.ensure(model.preferences, asset):    # written first when the setup has none
+        return ""
+    if not preview.ocio_from_viewer():
+        return messages.NO_SCENE_VIEWER_FOR_THUMBNAIL
+    material_actions.connect(model)    # its tile is repainted when the picture is in
+    thumbs.ThumbNailRenderer.render_usd_file(
+        model.preferences, setup_usd.usd_path(model.preferences, asset_id), asset_id,
+        tile_icons.thumbnail_path(model.preferences, asset_id, nodes.NODES))
+    return ""
+
+
+def render_thumbnail(model, row: int) -> str:
+    """Re-render one asset's tile from saved files: the text to show, empty for none."""
+    said = ""
     try:
         asset = model.assets[row]
         info = asset.cop_net or {}
         from amaze.render import thumbs
         thumber = thumbs.ThumbNailRenderer(model.preferences)
         context = str(asset.renderer or "").upper()
-        if setup_usd.is_setup(asset):    # its picture is made from its USD file: written when it has none
-            setup_usd.ensure(model.preferences, asset)
+        if setup_usd.is_setup(asset):
+            return _render_setup(model, asset)
         outcome = thumber.render_network_thumbnail(    # None for a context with no picture
             context, str(asset.mat_id),
             str(info.get("thumb_node", "")))
@@ -76,10 +94,10 @@ def render_thumbnail(model, row: int) -> None:
             "unchanged." % exc)
     finally:
         model.repaint_tile(row)
+    return said
 
 
-def render_thumbnails(model, rows) -> None:
-    """Update Render on Node tiles: each row re-rendered in turn, as the model's base loop did."""
-    for row in rows:
-        if 0 <= row < model.rowCount():
-            render_thumbnail(model, row)
+def render_thumbnails(model, rows) -> str:
+    """Render Image on Node tiles, each row in turn: the text to show, empty for none."""
+    said = [render_thumbnail(model, row) for row in rows if 0 <= row < model.rowCount()]
+    return next((text for text in said if text), "")

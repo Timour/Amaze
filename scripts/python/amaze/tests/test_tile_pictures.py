@@ -486,9 +486,56 @@ class PicturesTest(_Library):
             os.remove(gone)
         self.assertIs(False, thumbs.ThumbNailRenderer(prefs).render_network_thumbnail("LOP", asset_id),
                       "a setup with no USD file was pictured")
-        node_actions.render_thumbnail(networks, networks.find_asset_row_by_id(asset_id))    # Render Image
-        self.assertEqual((True, True), (os.path.isfile(setup_usd.usd_path(prefs, asset_id)),
-                                        os.path.isfile(picture)), "(its USD file, its picture) after Render Image")
+        said = node_actions.render_thumbnail(networks, networks.find_asset_row_by_id(asset_id))    # Render Image
+        self.assertEqual((True, messages.NO_SCENE_VIEWER_FOR_THUMBNAIL),
+                         (os.path.isfile(setup_usd.usd_path(prefs, asset_id)), said),
+                         "(its USD file written, what Render Image says with no Scene Viewer open)")
+
+    @needs_houdini
+    def test_tp34_render_image_on_a_lop_setup_renders_its_usd_file_through_husk(self):
+        from pxr import Usd, UsdGeom, UsdLux
+        from amaze import preview
+        from amaze.actions import nodes as node_actions
+        from amaze.core import cop_library
+        from amaze.preview import usd_scene
+        from amaze.render import thumbs
+        test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it
+        prefs = test_support.fixture_prefs(self)
+        prefs.render_on_import, prefs.rendersize = 0, 16
+        ocio, submitted = {"display": "sRGB - Display", "view": "ACES 1.0 - SDR Video"}, []
+        for patcher in (
+                mock.patch.object(preview.thumbnail_scene, "ocio_from_viewer", lambda: ocio),
+                mock.patch.object(preview, "ocio_from_viewer", lambda: ocio),
+                mock.patch.object(husk_job.jobs, "submit", lambda job, **k: submitted.append(job)),
+                mock.patch.object(thumbs.ThumbNailRenderer, "create_thumb_geo_file",
+                                  side_effect=AssertionError("the viewport picture was made"))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(lambda: [job.discard() for job in submitted])
+        networks = cop_library.CopLibrary(preferences=prefs)
+        with hou.undos.disabler():
+            setup = hou.node("/stage").createNode("lopnet", "tp34_setup")
+            crate = setup.createNode("sopcreate", "crate")
+            crate.node("sopnet/create").createNode("box").setDisplayFlag(True)
+            lit = hou.node("/stage").createNode("lopnet", "tp34_lit")
+            lit.createNode("sphere", "ball").createOutputNode("light", "lamp").setDisplayFlag(True)
+        for made in (setup, lit):
+            self.addCleanup(test_support.drop_node, made)
+
+        def asked(node) -> tuple:    # Render Image on the saved setup: (its job's frame, what its stage holds)
+            node_actions.add_asset(networks, node, "", "")
+            asset_id = node.userData("assetlib_id")
+            del submitted[:]
+            node_actions.render_thumbnail(networks, networks.find_asset_row_by_id(asset_id))
+            self.assertEqual(1, len(submitted), "Render Image started no husk")
+            job = submitted[0]
+            stage = Usd.Stage.Open(job.batch["usd"])
+            lights = [str(prim.GetPath()) for prim in stage.Traverse() if prim.HasAPI(UsdLux.LightAPI)]
+            return (job.frames == [(asset_id, tile_icons.thumbnail_path(prefs, asset_id, library_files.NODES))],
+                    job.renderer, bool(job.batch.get("ball")),
+                    stage.GetPrimAtPath(usd_scene.FILE_CAMERA).IsA(UsdGeom.Camera), lights)
+        self.assertEqual((True, "Karma", False, True, [usd_scene.FILE_LIGHT]), asked(setup))
+        self.assertEqual(["/lights/lamp"], asked(lit)[4], "a file with a light of its own was given another")
 
     @needs_houdini
     def test_tp22_each_picture_is_a_png_of_its_own_shape_and_size(self):

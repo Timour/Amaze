@@ -44,24 +44,6 @@ def shading_token(stored: str) -> str:
     return stored if stored in _shading_menu().menuItems() else prefs.GEOMETRY_SHADING
 
 
-def _framed(corners, slope: float) -> tuple:
-    """Camera x, y, z looking down -Z that shows `corners` centred with a 10% margin."""
-    reach = slope / 1.1
-    fits = [(max(c[axis] + reach * c[2] for c in corners)
-             - min(c[axis] - reach * c[2] for c in corners)) / (2.0 * reach) for axis in (0, 1)]
-    z = max(fits + [max(c[2] for c in corners) + 0.0005])
-
-    def middle(axis):
-        """The camera's place along `axis` that centres the corners' picture, found by halving."""
-        low, high = min(c[axis] for c in corners), max(c[axis] for c in corners)
-        for _ in range(40):
-            mid = (low + high) * 0.5
-            shown = [(c[axis] - mid) / (z - c[2]) for c in corners]
-            low, high = (mid, high) if max(shown) + min(shown) > 0 else (low, mid)
-        return (low + high) * 0.5
-    return middle(0), middle(1), z
-
-
 def _imported_into(handler, mat, refused: list, library) -> list:
     """`mat` imported into the batch stage's `library` LOP: the nodes made, [] with the reason kept."""
     ok, reason, created = handler.import_asset_to_scene(mat, context_node=library, verify=False)
@@ -134,6 +116,26 @@ class ThumbNailRenderer:
             shutil.rmtree(job_dir, ignore_errors=True)
             return False
         husk_job.jobs.submit(husk_job.HuskJob(batch, job_dir, frames),
+                             blocking=not hou.isUIAvailable())
+        return True
+
+    @staticmethod
+    def render_usd_file(preferences, path: str, key: str, png: str, put=None) -> bool:
+        """`path` rendered by Karma in a background husk into `png`; False when none can start."""
+        job_dir = tempfile.mkdtemp(prefix="amaze_thumbs_",
+                                   dir=hou.getenv("HOUDINI_TEMP_DIR") or None)
+        batch = None
+        try:
+            batch = preview.write_file_batch(path, job_dir, preferences)
+        except hou.Error as exc:    # a file Houdini cannot load, or a stage it cannot write
+            debug.exception("file stage", exc, file=path)
+        finally:
+            if batch is None:
+                shutil.rmtree(job_dir, ignore_errors=True)
+        if batch is None:    # no Scene Viewer to read OCIO from, or nothing in the file to show
+            return False
+        batch["user"], batch["put"] = library_db.user(preferences), put
+        husk_job.jobs.submit(husk_job.HuskJob(batch, job_dir, [(key, png)]),
                              blocking=not hou.isUIAvailable())
         return True
 
@@ -228,9 +230,10 @@ class ThumbNailRenderer:
                 debug.event("geo", "thumb failed", file=base,
                             reason="no cookable geometry")
                 return False
-            preview.safe_set(geo, "rOrd", "yxz")  # turned, then tilted: vertical lines stay vertical
-            preview.safe_set(geo, "rx", 20.0)  # tilted toward the camera, so it is seen from slightly above
-            preview.safe_set(geo, "ry", 35.0)  # the 3/4 view rotates the geo container; the camera only moves
+            view = preview.thumbnail_scene
+            preview.safe_set(geo, "rOrd", view.VIEW_ORDER)  # turned, then tilted: vertical lines stay vertical
+            preview.safe_set(geo, "rx", view.VIEW_TILT)  # tilted toward the camera, so it is seen from slightly above
+            preview.safe_set(geo, "ry", view.VIEW_TURN)  # the 3/4 view rotates the geo container; the camera only moves
             rot = geo.worldTransform()  # the container's rotation above
 
             cam = hou.node("/obj").createNode("cam")
@@ -244,7 +247,7 @@ class ThumbNailRenderer:
                        for y in (min_vec[1], max_vec[1])
                        for z in (min_vec[2], max_vec[2])]
             slope = cam.evalParm("aperture") * 0.5 / cam.evalParm("focal")  # half view width per unit away
-            x, y, z = _framed(corners, slope)
+            x, y, z = view.framed(corners, slope)
             distance = z - min(c[2] for c in corners)    # to the farthest corner
 
             preview.safe_set(cam, "tx", x)

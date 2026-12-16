@@ -12,6 +12,9 @@ from amaze.preview import thumbnail_scene
 RENDER_CAMERA = "/shaderBallScene/cameras/RenderCam"
 BALL = "/shaderBallScene/geo/ball"    # the prim every thumbnail material is bound to
 BATCH_MATERIAL = "/materials/amaze_thumb_%d"    # one per material in a batch's stage
+FILE_CAMERA = "/amaze_render/camera"    # the camera a USD file's picture is taken with
+FILE_LIGHT = "/amaze_render/light"    # the dome light given to a file that holds no light
+FILE_FOCAL = 100.0    # a long lens, as the geometry picture's: little convergence
 FLOOR_TEXTURE = {    # Octane and Redshift read no `.rat` here ▸r/octane-thumbnail ▸r/redshift-thumbnail-paths
     "Karma": "$AMAZE/scripts/python/amaze/res/img/FloorTexture.rat",
     "Octane": "$AMAZE/scripts/python/amaze/res/img/FloorTexture.exr",
@@ -315,6 +318,66 @@ def write_batch(scaffold, items, out_dir: str) -> dict:
         "renderer": scaffold["renderer"],
         "ocio": (scaffold["display"], scaffold["view"]),
     }
+
+
+def _placed_camera(camera, stage, up_axis: str) -> bool:
+    """Place the Camera LOP `camera` to show all of `stage` in the 3/4 view; False: nothing to show."""
+    from pxr import Usd, UsdGeom
+
+    purposes = [UsdGeom.Tokens.default_, UsdGeom.Tokens.render]
+    box = UsdGeom.BBoxCache(Usd.TimeCode.Default(), purposes).ComputeWorldBound(
+        stage.GetPseudoRoot()).ComputeAlignedRange()
+    if box.IsEmpty():
+        return False
+    turn = thumbnail_scene.view_rotation()
+    if up_axis == "Z":    # a Z-up file stands upright in the picture too
+        turn = hou.hmath.buildRotate(-90.0, 0.0, 0.0) * turn
+    low, high = box.GetMin(), box.GetMax()
+    corners = [hou.Vector3(x, y, z) * turn for x in (low[0], high[0]) for y in (low[1], high[1])
+               for z in (low[2], high[2])]
+    camera.parm("focalLength").set(FILE_FOCAL)
+    x, y, z = thumbnail_scene.framed(corners, camera.evalParm("horizontalAperture") * 0.5 / FILE_FOCAL)
+    placed = hou.hmath.buildTranslate(x, y, z) * turn.inverted()    # out of the turned frame again
+    camera.parmTuple("t").set(tuple(placed.extractTranslates()))
+    camera.parmTuple("r").set(tuple(placed.extractRotates()))
+    distance = z - min(corner[2] for corner in corners)    # to the farthest corner
+    camera.parm("clippingRange_control").set("set")
+    camera.parm("clippingRange1").set(max(distance * 0.001, 0.00001))
+    camera.parm("clippingRange2").set(distance * 2.0)
+    return True
+
+
+def write_file_batch(path: str, out_dir: str, preferences):
+    """The USD file `path` as a Karma stage for husk, camera framed on it; None: nothing to render."""
+    from pxr import Usd, UsdGeom, UsdLux
+
+    from amaze.render import nodes    # late, as above
+    ocio = thumbnail_scene.ocio_from_viewer()
+    if not ocio:
+        return None
+    with helpers.preserving_selection_and_current(), hou.undos.disabler(), \
+            nodes.scratch_network("lopnet") as net:
+        layer = net.createNode("sublayer")    # a Reference LOP would take one root prim ▸r/lop-setup-usd
+        layer.parm("filepath1").set(path)
+        stage = layer.stage()
+        camera = layer.createOutputNode("camera")
+        camera.parm("primpath").set(FILE_CAMERA)
+        opened = Usd.Stage.Open(path, Usd.Stage.LoadNone)    # held in a name ▸r/lop-setup-usd
+        if not _placed_camera(camera, stage, str(UsdGeom.GetStageUpAxis(opened))):
+            return None
+        last = camera
+        if not any(prim.HasAPI(UsdLux.LightAPI) for prim in stage.Traverse()):
+            last = camera.createOutputNode("domelight")
+            last.parm("primpath").set(FILE_LIGHT)
+        render_props, rop = _karma_settings(net, preferences)
+        render_props.parm("camera").set(FILE_CAMERA)
+        render_props.setFirstInput(last)
+        rop.parm("runcommand").set(0)    # the caller starts husk, in the background
+        rop.parm("savetodirectory_directory").set(out_dir)
+        with debug.timed("batch", "write file stage", file=path):
+            rop.render()
+        return {"usd": os.path.join(out_dir, rop.parm("lopoutput").evalAsString()),
+                "renderer": "Karma", "ocio": (ocio["display"], ocio["view"])}
 
 
 def exr_to_png(exr_path: str, png_path: str, ocio, asset_id: str = "") -> bool:

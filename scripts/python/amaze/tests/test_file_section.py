@@ -293,6 +293,39 @@ class LocationsTest(_Folders):
             files_actions.render_geo_misses(grid, misses)
         renderer.assert_not_called()
 
+    def test_fi48_render_image_on_a_usd_file_goes_to_husk_and_keeps_its_picture_until_then(self):
+        usd = test_support.put(self.a, "chair.usda", '#usda 1.0\ndef Xform "chair" {}\n')
+        grid = file_library.FileFiles(self.prefs)
+        grid.set_folder(self.a)
+        test_support.listed(grid)
+        rows = {os.path.basename(grid._full_path(row)): row for row in range(grid.rowCount())}
+        cube = grid._full_path(rows["cube.bgeo"])
+        asked, viewport = [], []
+        grid.render_geo = lambda misses: viewport.append([full for _row, full in misses])
+        grid.render_usd = lambda paths: asked.append(list(paths)) or "told"
+        cache = grid.geo_cache()
+        with mock.patch.object(cache, "invalidate", wraps=cache.invalidate) as dropped:
+            said = grid.rerender_thumbnails([rows["chair.usda"], rows["cube.bgeo"]])
+        self.assertEqual(("told", [[grid._full_path(rows["chair.usda"])]], [[cube]], [cube]),
+                         (said, asked, viewport, [call.args[0] for call in dropped.call_args_list]),
+                         "(what it says, sent to husk, sent to the viewport render, pictures dropped at once)")
+        started = []
+        with mock.patch.object(files_actions.preview, "ocio_from_viewer", lambda: None), \
+                mock.patch.object(files_actions.thumbs.ThumbNailRenderer, "render_usd_file",
+                                  lambda *args: started.append(args) or True):
+            unseen = files_actions.render_usd_files(grid, [usd])
+            with mock.patch.object(files_actions.preview, "ocio_from_viewer", lambda: {"display": "d"}):
+                seen = files_actions.render_usd_files(grid, [usd])
+        self.assertEqual((messages.NO_SCENE_VIEWER_FOR_THUMBNAIL, "", 1), (unseen, seen, len(started)))
+        put = started[0][4]    # how husk's picture comes in: over the one the cache holds
+
+        def painted(path) -> bool:
+            image = QtGui.QImage(8, 8, QtGui.QImage.Format.Format_RGB32)
+            image.fill(QtGui.QColor("orange"))
+            return image.save(path, "PNG")
+        self.assertTrue(put(started[0][3], painted), "husk's picture was not put in the cache")
+        self.assertEqual(cache.png_path(usd), cache.valid_path(usd))
+
     def test_fi21_one_id_for_every_user_and_each_users_own_name_colour_and_place(self):
         second = prefs_mod.Prefs()
         second.dir, second.path = self.prefs.dir, test_support.scratch_dir("amaze_fi_second_")

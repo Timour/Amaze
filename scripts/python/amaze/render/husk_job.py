@@ -94,9 +94,10 @@ class HuskJob(QtCore.QObject):
                "-R", DELEGATES[self.renderer],
                "--purpose", "geometry,render", "--complexity", "veryhigh",    # the ROP's own
                "-f", "1", "-n", str(len(self.frames)),
-               "--preframe-script", _script_arg(prefr),
                "--postframe-script", _script_arg(postfr),
                "-o", os.path.join(self.job_dir, "frame.$F4.exr")]
+        if self.batch.get("ball"):    # the script that binds each frame's material
+            cmd += ["--preframe-script", _script_arg(prefr)]
         restart = RESTART_EVERY.get(self.renderer)
         if restart:
             cmd += ["--restart-delegate", str(restart)]
@@ -114,9 +115,10 @@ class HuskJob(QtCore.QObject):
         return env
 
     def _write_scripts(self) -> None:
-        with open(os.path.join(self.job_dir, "preframe.py"), "w", encoding="utf-8",
-                  newline="\n") as fh:    # husk reads Python source as UTF-8, and a prim or a path may not be ASCII
-            fh.write(PREFRAME % {"prims": self.batch["prims"], "ball": self.batch["ball"]})
+        if self.batch.get("ball"):    # a USD file's stage binds nothing: no pre-frame script ▸r/usd-file-facts
+            with open(os.path.join(self.job_dir, "preframe.py"), "w", encoding="utf-8",
+                      newline="\n") as fh:    # husk reads Python source as UTF-8, and a prim or a path may not be ASCII
+                fh.write(PREFRAME % {"prims": self.batch["prims"], "ball": self.batch["ball"]})
         with open(os.path.join(self.job_dir, "postframe.py"), "w", encoding="utf-8",
                   newline="\n") as fh:
             fh.write(POSTFRAME % {"dir": self.job_dir, "done": DONE})
@@ -346,9 +348,10 @@ class Jobs(QtCore.QObject):
         asset_id, png = job.frames[frame - 1]
         exr = job.exr(frame)
         from amaze import preview
-        if os.path.exists(exr) and guard.put_rendered(
-                png, lambda scratch: preview.exr_to_png(exr, scratch, job.batch["ocio"], asset_id),
-                job.batch.get("user", "")):
+        put = job.batch.get("put") or (    # a picture outside a library has its own way in
+            lambda target, write: guard.put_rendered(target, write, job.batch.get("user", "")))
+        if os.path.exists(exr) and put(
+                png, lambda scratch: preview.exr_to_png(exr, scratch, job.batch["ocio"], asset_id)):
             self.thumbnailWritten.emit(asset_id)
         else:    # the tile keeps its old image: this log record is the only one
             debug.event("thumb", "frame done without a picture", asset_id=asset_id,
