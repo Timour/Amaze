@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.16.4
+
+- In list mode, a click on a column heading sorts the list also when the pointer moves a little while the button is down.
+- In list mode, a click on a row selects it also when the pointer moves a little while the button is down. Before, such a click started a drag of the row.
+
 ## 2.16.3
 
 - An online material with no preview shows the material icon.
