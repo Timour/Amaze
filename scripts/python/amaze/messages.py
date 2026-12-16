@@ -510,6 +510,23 @@ CONVERSION_STOPPED = 'the conversion stopped, so no copy was made: %s'
 
 SWAP_KEPT_OLD_NODE = 'not swapped: the old node is kept, and the copy is beside it'
 
+NOT_IN_OPEN_LIBRARY = '"%s" is not in the open library.'
+
+CHANGE_TO_LIBRARY_ASK = 'Replace "%s" with the library version?'
+
+CHANGE_TO_LIBRARY_ASK_MANY = 'Replace %d materials with their library versions?'
+
+CHANGE_TO_LIBRARY_HELP = ('The node keeps its name and its place. '
+                          'Changes made to it in this scene are replaced.')
+
+BUTTONS_REPLACE = ('Replace', 'Cancel')
+
+NODE_CHANGED_TO_LIBRARY = '"%s" changed to the library version.'
+
+NODES_CHANGED_TO_LIBRARY = '%d materials changed to their library versions.'
+
+CHANGED_TO_LIBRARY_SUMMARY = '%d of %d materials changed to their library versions.'
+
 NODE_ASSETS_IMPORT_FAILURES = "Some node assets couldn't be imported."
 MATERIALS_SAVE_FAILURES = "Some materials could not be saved."
 MATERIALS_IMPORT_FAILURES = "Some materials could not be imported."

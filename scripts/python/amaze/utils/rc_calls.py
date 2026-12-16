@@ -112,6 +112,59 @@ def save(node=None) -> None:
     save_from_node(node)    # the node alone when it is not selected; the selection stays as it is
 
 
+def library_id(node, reference: bool = True) -> str:
+    """The library id on a material node, with `reference` on a material's Reference LOP too."""
+    from amaze.core import lop_assign
+    try:
+        asset_id = node.userData("assetlib_id") or ""
+    except (AttributeError, hou.ObjectWasDeleted):
+        return ""
+    material = asset_id and (node_renderer(node) or (reference and lop_assign.own_reference(node)))
+    return asset_id if material else ""
+
+
+def show_in_library(node=None) -> None:
+    """Right-click `Show in Library`: the tile of the asset `node` came from, selected and in view."""
+    start()
+    pane = getattr(_find_panel(), "pane", None)
+    if pane is not None and not pane.show_asset(library_id(node)):
+        warn(messages.NOT_IN_OPEN_LIBRARY % node.name())
+
+
+def change_to_library(node=None) -> None:
+    """Right-click `Change to Library Version`: each chosen material built again in its place."""
+    start()
+    pane, ui = getattr(_find_panel(), "pane", None), getattr(hou, "ui", None)
+    chosen = [each for each in helpers.chosen_with(node) if library_id(each, reference=False)] if node else []
+    if pane is None or ui is None or not chosen:
+        return
+    question = (messages.CHANGE_TO_LIBRARY_ASK % chosen[0].name() if len(chosen) == 1
+                else messages.CHANGE_TO_LIBRARY_ASK_MANY % len(chosen))
+    if ui.displayMessage(question, buttons=messages.BUTTONS_REPLACE, default_choice=0, close_choice=1,
+                         help=messages.CHANGE_TO_LIBRARY_HELP, title=messages.TITLE_AMAZE,
+                         severity=hou.severityType.Message) != 0:
+        return
+    from amaze.actions import materials
+    names, made, refused = [each.name() for each in chosen], [], []
+    with hou.undos.group("Change to Library Version"):    # one undo step; it covers the destroys
+        for name, each in zip(names, chosen):
+            new, reason = materials.replace_node(pane.material_model, each)
+            if new is None:
+                refused.append((name, reason))
+            else:
+                made.append(new)
+        for index, new in enumerate(made):
+            new.setSelected(True, clear_all_selected=not index)
+    if not refused:
+        HoudiniUI.status(messages.NODE_CHANGED_TO_LIBRARY % names[0] if len(names) == 1
+                         else messages.NODES_CHANGED_TO_LIBRARY % len(made))
+    elif len(names) == 1:    # one node refused: its reason is the only message
+        warn(refused[0][1])
+    else:
+        warn(messages.CHANGED_TO_LIBRARY_SUMMARY % (len(made), len(names)),
+             "\n".join(messages.NODE_SKIPPED_LINE % (name, reason) for name, reason in refused))
+
+
 def node_renderer(node) -> str:
     """The renderer of a scene node's type, `""` for none, detected as Save to Amaze does."""
     if node is None:
@@ -156,9 +209,7 @@ def _convert_one(node, renderer, target, word, swap, report):
     made.builder.setPosition(old_position)    # a scripted createNode is placed at the origin
     helpers.auto_place(made.builder)    # to a free position beside it, moving no other node
     if swap and made.wired:    # only a whole copy replaces the old node
-        node.destroy()
-        made.builder.setName(old_name)    # exact: path references now find the copy
-        made.builder.setPosition(old_position)
+        helpers.take_place(made.builder, node)
     elif swap:
         report.skip(messages.SWAP_KEPT_OLD_NODE)
     made.builder.setCurrent(True, True)    # current and selected, as a node from the Tab menu is

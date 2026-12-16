@@ -281,6 +281,14 @@ def unwire(node, area: str) -> None:
     rewire(node, *((feed[0].inputItem(), feed[0].outputIndex()) if feed else (None, 0)), area)
 
 
+def take_place(node, old) -> None:
+    """`node` at `old`'s name and position, so a reference by path reaches it; `old` is destroyed."""
+    name, position = old.name(), old.position()
+    old.destroy()
+    node.setName(name)
+    node.setPosition(position)
+
+
 def selected_in(networks) -> list:
     """The selected nodes inside `networks`: `hou.selectedNodes()` also holds other networks'."""
     return [node for node in hou.selectedNodes() if node.parent() in networks]

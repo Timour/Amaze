@@ -32,6 +32,7 @@ class Pane(QtCore.QObject):
     sidebar_reveal = QtCore.Signal(str)    # unfold the sidebar down to this folder
     grid_reordered = QtCore.Signal()    # a grid proxy was sorted, maybe by another pane
     grid_to_top = QtCore.Signal()    # the grid shows its first row
+    asset_shown = QtCore.Signal()    # one tile is selected and every filter cleared: the host follows
     progress_shown = QtCore.Signal(bool)    # background work's bar shown or hidden
     progress = QtCore.Signal(int, int)    # background work done, of total
     empty_changed = QtCore.Signal()    # the shown grid's rows changed: `empty_state.verdict()` may differ
@@ -253,6 +254,32 @@ class Pane(QtCore.QObject):
 
     def scroll_grid_to_top(self) -> None:
         self.grid_to_top.emit()
+
+    def show_asset(self, asset_id: str) -> bool:
+        """Select the tile of the library asset with this id, every filter cleared; False for none."""
+        held = ((self.sections[key], self.sections[key].asset_row(asset_id)) for key, _label in self.ALL_SECTIONS
+                if key in self.sections and key in self.prefs.enabled_sections)
+        section, row = next((found for found in held if found[1] >= 0), (None, -1))
+        if section is None:
+            return False
+        self.leave_online()
+        if self.current_section != section.key:
+            self.choose_tab(section.key)
+        model, proxy = section.tile_models()
+        with proxy.one_pass():    # search, heart, Filter menu and category, as one filter pass
+            self._search_timer.stop()
+            self.search_text, self.favourites_only = "", False
+            section.filter_text("")
+            section.filter_favorites(False)
+            entries = self.filter_entries()
+            if entries and self.filter_choice() != entries[0].id:
+                self.choose_filter(entries[0].id)
+            section.select_sidebar_key("")
+        flag = QtCore.QItemSelectionModel.SelectionFlag
+        section.grid_selection_model().setCurrentIndex(
+            proxy.mapFromSource(model.index(row, 0)), flag.ClearAndSelect | flag.Rows)
+        self.asset_shown.emit()
+        return True
 
     def type_search(self, text: str) -> None:
         """The search box was typed in: the shown context is filtered once typing pauses."""

@@ -161,11 +161,11 @@ def remove_unreferenced_material(lopnet, holder, *matprimpaths) -> list:
     """Delete each material `holder` brings in when nothing still uses it; those deleted."""
     stages = functools.cache(lambda: _bound_on_stages(    # read once, when a material gets that far
         node for node in _branch_ends(holder) + [lopnet.displayNode()] if node is not None))
-    remove = _remove_reference_if_unused if _own_reference(holder) else _remove_if_unused
+    remove = _remove_reference_if_unused if own_reference(holder) else _remove_if_unused
     return [path for path in matprimpaths if remove(lopnet, holder, path, stages)]
 
 
-def _own_reference(node) -> bool:
+def own_reference(node) -> bool:
     """Whether `node` is a Reference LOP carrying a library asset's id: one Amaze made."""
     return (node.type().name() == geo_library.USD_LAYERS["reference"]
             and bool(node.userData("assetlib_id")))
@@ -174,7 +174,7 @@ def _own_reference(node) -> bool:
 def _material_holders(node) -> list:
     """The Material Library LOPs and Amaze's own Reference LOPs at `node` and above it."""
     return [each for each in (node, *node.inputAncestors())
-            if each.type().name() == "materiallibrary" or _own_reference(each)]
+            if each.type().name() == "materiallibrary" or own_reference(each)]
 
 
 def _still_bound(lopnet, matprimpath, stages) -> bool:

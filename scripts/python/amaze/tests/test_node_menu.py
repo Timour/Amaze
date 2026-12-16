@@ -17,8 +17,9 @@ from amaze.tests import test_support  # noqa: E402
 
 try:    # without Houdini every test here skips
     import hou
+    from amaze.actions import materials as material_actions
     from amaze.pane import saving as pane_saving
-    from amaze.render import nodes
+    from amaze.render import material_usd, nodes
     from amaze.render.material_conversion import engine
     from amaze.utils import rc_calls
 except ImportError:
@@ -48,9 +49,16 @@ class _Menu(unittest.TestCase):
     """`hou.ui` recording what is said, Redshift loaded, and test materials in /mat."""
 
     def setUp(self):
-        self.said, self.bar = [], []
+        self.said, self.bar, self.asked, self.answer = [], [], [], 0
+
+        def say(text, *args, **kwargs):
+            """A message recorded; one with buttons is a question, answered with `self.answer`."""
+            self.said.append((text, kwargs.get("details", "")))
+            if "buttons" in kwargs:
+                self.asked.append((text, kwargs.get("help"), kwargs["buttons"]))
+            return self.answer
         ui = types.SimpleNamespace(
-            displayMessage=lambda text, *a, **k: self.said.append((text, k.get("details", ""))),
+            displayMessage=say,
             setStatusMessage=lambda text, *a, **k: self.bar.append(text), paneTabs=lambda: ())
         for patcher in (mock.patch.object(hou, "ui", ui, create=True),
                         test_support.plugins_loaded("Redshift")):
@@ -77,6 +85,28 @@ class _Menu(unittest.TestCase):
         patcher = mock.patch.object(engine, "convert", convert)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def opened(self, panel) -> None:
+        """`panel` found as the open Amaze pane, under a tab the user renamed."""
+        tab = types.SimpleNamespace(
+            type=lambda: hou.paneTabType.PythonPanel, label=lambda: "Library",
+            activeInterface=lambda: types.SimpleNamespace(name=lambda: branding.APP_NAME),
+            activeInterfaceRootWidget=lambda: panel)
+        patcher = mock.patch.object(hou.ui, "paneTabs", lambda: (tab,))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def gold(self, pane, **where):
+        """The fixture library's gold and its nodes imported, in /mat or `context_node`."""
+        model = pane.material_model
+        row = next(row for row, asset in enumerate(model.assets) if asset.name == "gold")
+        ok, reason, created = material_actions.import_asset_to_scene(
+            model, model.index(row, 0), **(where or {"target": "mat"}))
+        self.assertTrue(ok, reason)
+        path = created[0].path()    # the node at this path at the end, which a change replaced
+        self.addCleanup(lambda: hou.node(path) and test_support.drop_node(hou.node(path)))
+        created[0].createNode("null", "changed_here")    # a change made in the scene
+        return model.assets[row], created[0]
 
     @staticmethod
     def inside(path: str) -> list:
@@ -228,13 +258,9 @@ class ConvertTest(_Menu):
                          [text for text, _details in self.said])
         self.assertEqual([other], list(hou.selectedNodes()))
         saved = []
-        renamed = types.SimpleNamespace(    # an Amaze pane whose tab the user renamed
-            type=lambda: hou.paneTabType.PythonPanel, label=lambda: "Library",
-            activeInterface=lambda: types.SimpleNamespace(name=lambda: branding.APP_NAME),
-            activeInterfaceRootWidget=lambda: types.SimpleNamespace(pane=types.SimpleNamespace(
-                saving=types.SimpleNamespace(save_from_node=saved.append))))
-        with mock.patch.object(hou.ui, "paneTabs", lambda: (renamed,)):
-            rc_calls.save(source)
+        self.opened(types.SimpleNamespace(pane=types.SimpleNamespace(
+            saving=types.SimpleNamespace(save_from_node=saved.append))))
+        rc_calls.save(source)
         self.assertEqual([source], saved, "the pane was looked for by its tab's label")
         from amaze.sections import color
         pane = types.SimpleNamespace(
@@ -245,6 +271,160 @@ class ConvertTest(_Menu):
         pane.active_section = lambda: colors
         self.assertEqual("k2", colors.save_categories()[1],
                          "the Colors Save window opens on another row than the sidebar's")
+
+
+def _entries(library) -> list:
+    """Each entry of a Material Library LOP: (its node pattern, its material path)."""
+    return [(library.parm("matnode%d" % row).eval(), library.parm("matpath%d" % row).eval())
+            for row in range(1, library.parm("materials").evalAsInt() + 1)]
+
+
+def _material_prims(lop) -> list:
+    return sorted(str(prim.GetPath()) for prim in lop.stage().Traverse()
+                  if prim.GetTypeName() == "Material")
+
+
+class FromTheLibraryTest(_Menu):
+    """A fixture pane found as the open one, and its material gold imported into the scene."""
+
+    def test_nm04_a_change_keeps_the_old_node_when_the_build_fails_or_is_cancelled(self):
+        pane = test_support.fixture_pane(self)
+        self.opened(types.SimpleNamespace(pane=pane))
+        _gold, node = self.gold(pane)
+        path, before, inside = node.path(), self.children(), self.inside(node.path())
+        self.answer = 1    # Cancel
+        rc_calls.change_to_library(node)
+        self.assertEqual((before, inside, 1), (self.children(), self.inside(path), len(self.asked)),
+                         "a cancelled question changed the scene")
+        self.answer = 0
+        failures = {
+            "refused": mock.patch.object(nodes.NodeHandler, "_load_saved", lambda *a, **k: (False, "no")),
+            "raises": mock.patch.object(nodes, "apply_node_color",
+                                        side_effect=hou.OperationFailed("the build failed"))}
+        for outcome, failure in failures.items():
+            with self.subTest(outcome), failure:
+                self.said = []
+                rc_calls.change_to_library(node)
+                self.assertEqual((before, inside), (self.children(), self.inside(path)),
+                                 "the old node was replaced, or a half-built one was left")
+                self.assertEqual(1, len([text for text, _d in self.said if "?" not in text]),
+                                 "the failure was not shown")
+
+    def test_nm27_show_in_library_selects_the_tile_with_every_filter_cleared(self):
+        from PySide6 import QtQuick
+        from amaze.core import grid_columns
+        with mock.patch.object(hou, "ui", None):    # built as with no Houdini window, as every pane test
+            panel = test_support.fixture_qml_pane(self)
+        pane, state, root = panel.pane, panel.state, panel.view.rootObject()
+        self.opened(panel)
+        gold, node = self.gold(pane)
+        lopnet = hou.node("/stage").createNode("lopnet", "nm27")
+        self.addCleanup(test_support.drop_node, lopnet)
+        reference, _prim = material_actions.reference_into(
+            pane.prefs, lopnet, gold, material_usd.usd_path(pane.prefs, gold.mat_id), wired=False)
+        unsaved, plain = self.material("nm27_unsaved"), hou.node("/mat").createNode("null", "nm27_plain")
+        nodes.stamp_asset_id(plain, gold.mat_id)
+        self.assertEqual([True, True, False, False],
+                         [_offered("amazeShowInLibrary", each) for each in (node, reference, unsaved, plain)],
+                         "offered on: (a material node, its Reference LOP, one never saved, a plain node)")
+        section, items = pane.sections["material"], root.findChildren(QtQuick.QQuickItem)
+        field = next(item for item in items if item.metaObject().className().startswith("SearchField"))
+        grid = next(item for item in items if item.metaObject().className().startswith("QQuickGridView"))
+
+        def narrowed() -> tuple:
+            """The pane on Code after Material was narrowed four ways; what it shows of that."""
+            pane.choose_tab("material")
+            key = pane.category_model.check_add_category("nm27")
+            pane.sidebar.refresh()
+            section.select_sidebar_key(key)
+            pane.choose_filter(pane.filter_entries()[-1].id)
+            state.showFavouritesOnly(True)
+            field.setProperty("text", "no such tile")
+            test_support.pump_until(lambda: pane.material_sorted_model.rowCount() == 0)
+            pane.choose_tab("code")
+            return shown()
+
+        def shown() -> tuple:
+            pane_tab = pane.current_section
+            filtered = pane.prefs.section_filter("material")
+            return (pane_tab, field.property("text"), state.favouritesOnly, pane.favourites_only,
+                    filtered, section.shown_sidebar_key() if pane_tab == "material" else None)
+        panel.resize(400, 200)    # one tile a row, so the grid scrolls
+        before = narrowed()
+        self.assertNotIn("", before[1:2] + before[4:5], "premise: no search or no Filter choice was set")
+        rc_calls.show_in_library(reference)
+        QtWidgets.QApplication.processEvents()
+        chosen = [pane.material_sorted_model.mapToSource(index).row()
+                  for index in grid_columns.selected_rows(section.grid_selection_model())]
+        self.assertEqual((("material", "", False, False, section.ALL_ID, ""), [gold.mat_id]),
+                         (shown(), [pane.material_model.assets[row].mat_id for row in chosen]),
+                         "((tab, search, heart, Favorite filter, Filter menu, category), the tiles selected)")
+        row = section.grid_selection_model().currentIndex().row()
+        top = (row // max(1, int(grid.width() // grid.property("cellWidth")))) * grid.property("cellHeight")
+        self.assertGreater(top, grid.height(), "premise: the tile is in view with the grid at its top")
+        self.assertTrue(grid.property("contentY") <= top < grid.property("contentY") + grid.height(),
+                        "the tile is not in view: it is at %s, the grid shows %s to %s" % (
+                            top, grid.property("contentY"), grid.property("contentY") + grid.height()))
+        before, self.said = narrowed(), []
+        nodes.stamp_asset_id(unsaved, "not-in-this-library")
+        rc_calls.show_in_library(unsaved)
+        self.assertEqual((before, [messages.NOT_IN_OPEN_LIBRARY % "nm27_unsaved"]),
+                         (shown(), [text for text, _details in self.said]),
+                         "an id the library does not hold changed the pane, or was not told")
+
+    def test_nm28_change_to_library_version_puts_the_librarys_material_in_the_nodes_place(self):
+        pane = test_support.fixture_pane(self)
+        self.opened(types.SimpleNamespace(pane=pane))
+        gold, node = self.gold(pane)
+        lopnet = hou.node("/stage").createNode("lopnet", "nm28")
+        geo = hou.node("/obj").createNode("geo", "nm28_geo")
+        for made in (lopnet, geo):
+            self.addCleanup(test_support.drop_node, made)
+        reference, _prim = material_actions.reference_into(
+            pane.prefs, lopnet, gold, material_usd.usd_path(pane.prefs, gold.mat_id), wired=False)
+        self.assertEqual([True, False, False],
+                         [_offered("amazeChangeToLibrary", each)
+                          for each in (node, reference, self.material("nm28_unsaved"))],
+                         "offered on: (a material node, its Reference LOP, one never saved)")
+        node.setPosition(hou.Vector2(4, 1))
+        geo.parm("shop_materialpath").set(node.path())
+        name, path = node.name(), node.path()
+        hou.undos.clear()
+        rc_calls.change_to_library(node)
+        changed = hou.node(geo.parm("shop_materialpath").eval())
+        self.assertEqual(
+            ([(messages.CHANGE_TO_LIBRARY_ASK % name, messages.CHANGE_TO_LIBRARY_HELP, messages.BUTTONS_REPLACE)],
+             (path, hou.Vector2(4, 1), gold.mat_id, False),
+             ["Amaze: " + messages.NODE_CHANGED_TO_LIBRARY % name]),
+            (self.asked, (changed.path(), changed.position(), changed.userData("assetlib_id"),
+                          "changed_here" in self.inside(path)), self.bar),
+            "(the question; the node's path, position, id, the scene's change kept; the status line)")
+        hou.undos.performUndo()
+        self.assertIn("changed_here", self.inside(path), "one undo did not put the old node back")
+
+        library = lopnet.createNode("materiallibrary")
+        library.parm("matnode1").set("")    # its entries name each material one by one
+        _gold, held = self.gold(pane, context_node=library)
+        library.parm("matpath1").set("/materials/renamed_here")
+        entries = _entries(library)
+        others = [self.gold(pane)[1], self.gold(pane)[1]]    # in /mat, another network
+        paths = [held.path()] + [each.path() for each in others]
+        for each in [held] + others:
+            each.setSelected(True, clear_all_selected=each is held)
+        rc_calls.change_to_library(held)    # its own network's selection: itself
+        self.assertEqual((entries, ["/materials/renamed_here"], [False, True, True]),
+                         (_entries(library), _material_prims(library),
+                          ["changed_here" in self.inside(path) for path in paths]),
+                         "(the library's entries, its materials, which nodes still hold the scene's change)")
+        for each in others:
+            each.setSelected(True, clear_all_selected=each is others[0])
+        self.asked, self.bar = [], []
+        rc_calls.change_to_library(others[1])
+        self.assertEqual(([messages.CHANGE_TO_LIBRARY_ASK_MANY % 2], [False, False],
+                          ["Amaze: " + messages.NODES_CHANGED_TO_LIBRARY % 2]),
+                         ([text for text, _help, _buttons in self.asked],
+                          ["changed_here" in self.inside(path) for path in paths[1:]], self.bar),
+                         "(asked once for both, both changed, one status line)")
 
 
 if __name__ == "__main__":

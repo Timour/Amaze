@@ -834,6 +834,7 @@ class NodeHandler:
         # Promoted with the .mat/.json unit ▸p/asset-write-unit
         self._pending_cop_promote = None
         self._context_override = None
+        self._replacing = None    # the scene node an import takes the place of, that import only
 
     @staticmethod
     def network_editors() -> list:
@@ -909,10 +910,12 @@ class NodeHandler:
         target: str = "auto",
         context_node: hou.Node | None = None,
         verify: bool = True,
+        replacing: hou.Node | None = None,
     ):
-        """Import `mat`: (ok, reason or warning, created); `verify` False to stage."""
+        """Import `mat`: (ok, reason or warning, created); `verify` False to stage or replace."""
         self._builder_node = None
         self._context_override = context_node    # the network the target is read from, this import only
+        self._replacing = replacing    # built in its network, then at its name and position in its place
         self._builder_cache = {}    # the builder is read once for this import, and only for it
         try:
             ok, reason = self._import_asset_to_scene_inner(mat, target)
@@ -920,6 +923,7 @@ class NodeHandler:
                 reason = self._verify_import_registration(mat)
         finally:
             self._context_override = None
+            self._replacing = None
             self._builder_cache = None
         created = ([self._builder_node]
                    if ok and self._builder_node is not None else [])
@@ -976,7 +980,7 @@ class NodeHandler:
                             self._builder_node = moved[0]
                             helpers.auto_place(self._builder_node)
 
-                if self._import_path.type().name() == "materiallibrary":
+                if self._replacing is None and self._import_path.type().name() == "materiallibrary":
                     with debug.timed("import", "amaze wiring"):
                         self._entry_covered = register_in_materiallibrary(
                             self._import_path, self._builder_node
@@ -984,6 +988,8 @@ class NodeHandler:
 
                 stamp_asset_id(self._builder_node, mat.mat_id)
                 apply_node_color(self._builder_node, mat.node_color)
+                if self._replacing is not None:    # last, and under the old name: its library entry is kept
+                    helpers.take_place(self._builder_node, self._replacing)
                 completed = True
         except hou.Error as exc:
             if self._hou_parent is None:    # the staging failed before any load
@@ -1007,7 +1013,17 @@ class NodeHandler:
             self._hou_parent = None    # removed by `scratch_network`
             if not completed:
                 self._undo_cop_companion()
+                self._drop_unfinished_builder()
         return (True, "")
+
+    def _drop_unfinished_builder(self) -> None:
+        """Remove a builder a failed import had moved into its network; one gone already is fine."""
+        builder, self._builder_node = self._builder_node, None
+        try:
+            if builder is not None:
+                builder.destroy()
+        except (hou.OperationFailed, hou.ObjectWasDeleted):
+            pass
 
     def _verify_import_registration(self, mat) -> str:
         """Will it SHOW as a material? The warning to show, or empty. Parms only. ▸r/matlib-entries"""

@@ -225,6 +225,9 @@ PaneRoot {
                     function onGridToTop() {
                         (grid.active ? grid : list).item?.toTop()
                     }
+                    function onTileRevealed() {
+                        (grid.active ? grid : list).item?.reveal()
+                    }
                     function onImageHomed() {
                         image.item?.home()
                     }

@@ -230,6 +230,16 @@ def import_asset_to_scene(
     return ok, reason, created
 
 
+def replace_node(model, node) -> tuple:
+    """The library material whose id `node` carries, built in its place: (the new node or None, why)."""
+    row = model.find_asset_row_by_id(node.userData("assetlib_id") or "") if model else -1
+    if row < 0:    # no library open, or another one than the node came from
+        return None, messages.NOT_IN_OPEN_LIBRARY % node.name()
+    ok, reason, created = nodes.NodeHandler(model.preferences).import_asset_to_scene(
+        model.assets[row], context_node=node.parent(), verify=False, replacing=node)
+    return (created[0] if ok and created else None), reason
+
+
 @contextlib.contextmanager
 def rebuilt_as(preferences, mat, target: str, report):
     """`mat` rebuilt from its files and converted to `target`; all of it is removed afterwards."""

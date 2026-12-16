@@ -176,6 +176,10 @@ class Section:
         """(model, proxy) for the tile a menu is acting on - what the shared Customize handler needs."""
         return None, None
 
+    def asset_row(self, asset_id: str) -> int:
+        """The model row of the library asset with this id, -1 where this section holds none."""
+        return -1
+
     def _model_and_rows(self, indexes):
         """(tile model, SOURCE rows) behind proxy indexes; one that no longer maps is skipped."""
         model, proxy = self.tile_models()
@@ -604,6 +608,10 @@ class AssetSection(Section):
         st = self.stack()
         return ((st.model, st.proxy) if st is not None
                 else (None, None))
+
+    def asset_row(self, asset_id: str) -> int:
+        st = self.stack()
+        return st.model.find_asset_row_by_id(asset_id) if st is not None else -1
 
     def save_categories(self) -> tuple:
         """(this section's (key, name) choices, the sidebar's row while it shows this section)."""
