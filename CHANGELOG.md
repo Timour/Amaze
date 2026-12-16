@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.13.0
+
+- Library format 3.6: a LOP setup in the Node section is also saved as a USD file, `<id>.usd`, in its folder. The file holds what the saved nodes produce by themselves, at the frame of the save. A LOP setup saved before 2.13.0 gets its file the next time it is saved, set to Reference or rendered with Render Image. A library at format 3.6 opens in Amaze 2.13.0 and later.
+- A LOP setup's **Settings** window has **Import As**, with **Copy** and **Reference**. Copy builds the nodes in the scene, as before. Reference brings the setup's USD file into Solaris as a Reference or a Sublayer, as **Import USD As** in Preferences ▸ Library is set.
+- A LOP setup's tile shows a picture of its geometry, and **Render Image** is offered for it.
+
 ## 2.12.0
 
 - Library format 3.5: every material is also saved as a USD file, `<id>.usd`, in its folder. The file is written again each time the material is saved. A material saved before 2.12.0 gets its file the next time it is saved or set to Reference. A library at format 3.5 opens in Amaze 2.12.0 and later.
