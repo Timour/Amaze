@@ -83,7 +83,7 @@ def _stat_once(known: dict):
 GEO_FAILURE_TAG = "png-scratch"  # untagged failures came from a scratch Qt could not read; retried once
 IMAGE_FAILURE_TAG = "openimageio"  # a failure stored before OpenImageIO read alone is retried once
 FACE_ART = {    # an ending's own generic file icon; any other file takes the plain file's
-    ".rat": "face_rat", ".vdb": "face_vdb", ".pdb": "face_pdb",
+    ".rat": "face_rat", ".tex": "face_tex", ".vdb": "face_vdb", ".pdb": "face_pdb",
     ".bgeo.sc": "face_sc", ".bgeo.gz": "face_sc",
     ".off": "face_mesh", ".poly": "face_mesh", ".bpoly": "face_mesh",
     **dict.fromkeys((".psb", ".sgi", ".rgb", ".cin", ".kdk", ".rla", ".rlb", ".tif3", ".tif16",
@@ -764,12 +764,13 @@ class FileFiles(grid_engine.GridEngine,
             if pending:    # a conversion under way: nothing until its file is
                 return grid_engine.Picture(files)
             return grid_engine.Picture(files, art=self.tile_face_art(row))    # nothing is being made
-        if source == "os-icon" and self.preferences.system_file_icons:    # one per type, as Qt gives it
-            side = int(getattr(self.preferences, "rendersize", 512) or 512)
+        art = self.tile_face_art(row)    # an ending's own icon is shown in place of the system's
+        if source == "os-icon" and art == "face_file" and self.preferences.system_file_icons:
+            side = int(getattr(self.preferences, "rendersize", 512) or 512)    # one per type, as Qt gives it
             paint = functools.partial(self.os_icon, payload, side) if self.os_icon is not None else None
             stamp = ("os-icon", os.path.splitext(payload)[1].lower(), side)
             return grid_engine.Picture(files, paint=paint, stamp=stamp)
-        return grid_engine.Picture(files, art="face_file" if source == "os-icon" else self.tile_face_art(row))
+        return grid_engine.Picture(files, art=art)
 
     def row_data(self, row, role):
         folder, name = self._files[row]

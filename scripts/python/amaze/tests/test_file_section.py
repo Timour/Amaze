@@ -256,14 +256,16 @@ class LocationsTest(_Folders):
     def test_fi33_a_file_with_no_picture_shows_its_kinds_generic_file_icon(self):
         icons = {"cloud.vdb": "face_vdb", "box.off": "face_mesh", "box.poly": "face_mesh",
                  "box.bpoly": "face_mesh", "atoms.pdb": "face_pdb", "sim.bgeo.sc": "face_sc",
-                 "sim.bgeo.gz": "face_sc", "box.obj": "face_file"}
+                 "sim.bgeo.gz": "face_sc", "box.obj": "face_file", "plate.tex": "face_tex"}
         for name in icons:
             test_support.put(self.root, "c/" + name, "geometry")
         grid = file_library.FileFiles(self.prefs)
         grid.set_folder(self.c)
         test_support.listed(grid)
-        self.assertEqual(icons, {grid.index(row, 0).data(): grid.picture_for_view(row)["art"]
-                                 for row in range(grid.rowCount())})
+        for system_icons in (True, False):    # a `.tex` shows its own icon either way
+            self.prefs.system_file_icons = system_icons
+            self.assertEqual(icons, {grid.index(row, 0).data(): grid.picture_for_view(row)["art"]
+                                     for row in range(grid.rowCount())}, "system icons: %s" % system_icons)
         self.assertEqual({"face_image"}, {file_library.FACE_ART[ending] for ending in PICTURES_ADDED})
         for art in set(icons.values()) | {"face_image"}:
             self.assertTrue(os.path.isfile(amaze.package_file("ui", art + ".svg")), art)
