@@ -154,6 +154,7 @@ BUTTONS_OVERWRITE_OR_SKIP = ('Overwrite', 'Skip', 'Cancel')
 STOCK_LOP_HELPERS_UNAVAILABLE = "Could not load Houdini's material-assignment helpers — material not imported."
 NETWORK_REFUSED_MATERIAL_LIBRARY = "%s can't take a Material Library, so the material was not imported.\n\n%s"
 MATERIAL_ASSIGN_FAILED = "Imported, but assigning failed: %s"
+MATERIAL_USD_NOT_WRITTEN = '"%s" is set to Reference, and its USD file could not be written.'
 NO_MATERIAL_DESTINATION_NETWORK = "No place to create the material — dive into a Material Library, /mat or a Material Network first."
 
 IMPORTING_ONLINE_MATERIALS = 'Importing online materials'

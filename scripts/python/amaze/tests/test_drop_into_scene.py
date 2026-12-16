@@ -194,6 +194,7 @@ class _Drops(unittest.TestCase):
         self.pane = types.SimpleNamespace(prefs=types.SimpleNamespace(path_style="home"))
         self.ids = ["dd_mat", "dd_other"]    # the selection a material drag carries, the pressed one first
         self.pane.loading = types.SimpleNamespace(import_material_into_container=self.material_into,
+                                                  material_reference=lambda asset_id: None,
                                                   selected_material_ids=lambda index: list(self.ids))
         self.pane.material_model = _Snippets([types.SimpleNamespace(mat_id=aid, name=aid) for aid in self.ids])
         self.pane.material_sorted_model = QtCore.QIdentityProxyModel()
@@ -782,6 +783,22 @@ class WhereADropGoesTest(_Drops):
             with mock.patch.object(self.pane, "material_selection_model", broken), \
                     self.assertRaises(RuntimeError, msg="a drop went on with the pressed tile alone"):
                 loading.Loading(self.pane).selected_material_ids(self.pane.material_sorted_model.index(0, 0))
+
+    def test_dd31_a_reference_material_dropped_on_a_prim_is_a_reference_lop_assigned_to_it(self):
+        usd = "/library/materials/dd_mat__1/1.usd"
+        self.pane.loading.material_reference = lambda asset_id: (usd, "dd_mat")
+        self.ids = ["dd_mat"]
+        self.assertEqual(0, self.drag(_Viewer(self.lopnet, "/world/ball"), _MenuHost("Set as Material on ball", True)))
+        made = [child for child in self.lopnet.children() if child.type().name() == "reference::2.0"]
+        assigns = [child for child in self.lopnet.children() if child.type().name() == "assignmaterial"]
+        self.assertEqual((1, 1), (len(made), len(assigns)), "premise: one Reference LOP, one assign")
+        self.assertEqual(
+            ([self.sphere], usd, "/materials/dd_mat", "dd_mat", ("/world/ball", "/materials/dd_mat"), [], []),
+            (list(made[0].inputs()), made[0].parm("filepath1").rawValue(), made[0].parm("primpath1").eval(),
+             made[0].userData("assetlib_id"),
+             (assigns[0].parm("primpattern1").eval(), assigns[0].parm("matspecpath1").eval()),
+             [child.name() for child in self.lopnet.children() if child.type().name() == "materiallibrary"],
+             self.imported))
 
     def test_dd25_a_material_dropped_on_an_object_is_imported_into_mat_and_set_as_its_material(self):
         imported = []

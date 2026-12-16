@@ -294,6 +294,9 @@ class DropPlacement:
         with hou.undos.group(undo_label):    # the library, the import and the assign revert as one step
             ids = list(ids)[:1] if swap_targets is not None else list(ids)    # a swap replaces one
             before = set(lopnet.children())
+            referenced = None if swap_targets is not None else self.pane.loading.material_reference(ids[0])
+            if referenced is not None:    # Import As Reference: no library and no nodes
+                return self._assign_reference(stock, lopnet, before, ids[0], referenced, assign_path)
             imported = self._import_into_library_lop(stock, lopnet, target_lop, ids)
             if imported is None:
                 return False
@@ -317,16 +320,45 @@ class DropPlacement:
                     matpath = stock.getMaterialPrimPathForNode(
                         liblop, pressed_vop
                     )
-                    assigns = {
-                        n for n in lopnet.children()
-                        if n.type().name() == "assignmaterial"
-                    }
-                    stock.assignMat(assign_path, str(matpath), node2)
-                    lop_assign.name_new_assign(lopnet, assigns, assign_path)
+                    self._assign(stock, lopnet, assign_path, matpath, node2)
                 except Exception as exc:
                     debug.event("drag", "lop assign failed", error=str(exc))
                     self._take_back(stock, lopnet, before, liblop, pressed_vop)    # as a refused swap
                     debug.refuse(messages.MATERIAL_ASSIGN_FAILED % exc)
+        return True
+
+    @staticmethod
+    def _assign(stock, lopnet, assign_path, matpath, anchor) -> None:
+        """Houdini's own assign of `matpath` to `assign_path` after `anchor`, the new node named."""
+        from amaze.core import lop_assign
+        assigns = {node for node in lopnet.children() if node.type().name() == "assignmaterial"}
+        stock.assignMat(assign_path, str(matpath), anchor)
+        lop_assign.name_new_assign(lopnet, assigns, assign_path)
+
+    def reference_lop(self, lopnet, referenced, asset_id) -> tuple:
+        """A Reference LOP to a material's USD file below the display node: (the node, its prim)."""
+        from amaze.pane import file_imports
+        from amaze.render import nodes
+        path, name = referenced
+        node = file_imports.make_node(lopnet, file_imports.USD_LAYERS["reference"], nodes.usd_name(name), True)
+        prim = "/materials/" + nodes.usd_name(name)
+        node.parm(file_imports.LAYER_PARM).set(self.scene_path(path))
+        node.parm("primpath1").set(prim)
+        nodes.stamp_asset_id(node, asset_id)
+        helpers.auto_place(node)
+        return node, prim
+
+    def _assign_reference(self, stock, lopnet, before, asset_id, referenced, assign_path) -> bool:
+        """The material's Reference LOP made and its prim assigned to `assign_path`; False once told."""
+        if not referenced[0]:    # its file could not be written
+            return False
+        try:
+            node, prim = self.reference_lop(lopnet, referenced, asset_id)
+            self._assign(stock, lopnet, assign_path, prim, node)
+        except Exception as exc:    # noqa: BLE001 - as the assign of a copy
+            debug.event("drag", "lop assign failed", error=str(exc))
+            _destroy_new(lopnet, before)
+            debug.refuse(messages.MATERIAL_ASSIGN_FAILED % exc)
         return True
 
     @staticmethod

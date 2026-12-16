@@ -5,9 +5,9 @@ import hou
 from amaze import messages
 from amaze.actions import materials as material_actions
 from amaze.actions import nodes as node_actions
-from amaze.core import debug, grid_columns
+from amaze.core import debug, grid_columns, material
 from amaze.sections import base as section_base
-from amaze.render import nodes
+from amaze.render import material_usd, nodes
 from amaze.utils import rc_calls
 
 
@@ -147,6 +147,18 @@ class Loading:
         if reason:    # the import's warning
             rc_calls.warn(reason)
         return handler.builder_node
+
+    def material_reference(self, asset_id):
+        """None for a material that is copied; else (its USD file, its name), the file "" once told."""
+        model = self.pane.material_model
+        row = model.find_asset_row_by_id(str(asset_id)) if model else -1
+        if row < 0 or model.assets[row].import_as != material.REFERENCE:
+            return None
+        mat = model.assets[row]
+        if not material_usd.ensure(self.pane.prefs, mat):
+            debug.refuse(messages.MATERIAL_USD_NOT_WRITTEN % mat.name)
+            return "", mat.name
+        return material_usd.usd_path(self.pane.prefs, mat.mat_id), mat.name
 
     def import_material_into_container(self, asset_id, container):
         """For a drop in a LOP viewport: import into the given materiallibrary."""

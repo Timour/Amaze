@@ -176,12 +176,12 @@ class FileImports:
 
     def _sop_create(self, network, name, path, holders, wired):
         """In Solaris: a SOP Create, the loader inside it."""
-        holders.append(_made(network, self.made_type(path, network), name, wired))
+        holders.append(make_node(network, self.made_type(path, network), name, wired))
         return _with_file_parm(_loader_inside(holders[0], geo_library.loader_sop_for(path)))
 
     def _layer(self, network, name, path, _holders, wired):
         """A USD file in Solaris: a Reference or a Sublayer, as Import USD As says."""
-        layer = _made(network, self.made_type(path, network), name, wired)
+        layer = make_node(network, self.made_type(path, network), name, wired)
         return layer, layer.parm(LAYER_PARM)
 
     def image_into(self, path: str, network, type_name: str, position) -> bool:
@@ -215,7 +215,7 @@ def _with_file_parm(loader) -> tuple:
     return loader, helpers.find_file_parm(loader)
 
 
-def _made(network, type_name: str, name: str, wired: bool):
+def make_node(network, type_name: str, name: str, wired: bool):
     """A new node; `wired`, it goes below the display node, as Houdini's Create File Node wires one."""
     shown = network.displayNode() if wired else None
     return shown.createOutputNode(type_name, name) if shown is not None else network.createNode(type_name, name)
