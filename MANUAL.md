@@ -406,7 +406,15 @@ under the pointer.
 Assets load only into networks of their own context.
 
 Previews follow the context: a Copernicus asset shows its output image,
-a SOP asset shows its geometry, and other contexts show the node icon.
+a SOP asset shows its geometry, a LOP asset shows the geometry of its USD
+file, and other contexts show the node icon.
+
+A LOP setup is also saved as a USD file, `<id>.usd`, in its folder in the
+library. The file holds what the saved nodes produce by themselves, at
+the frame of the save. In the **Settings** window, **Import As** decides
+what an import to Solaris creates. **Copy**, the default, builds the
+nodes in the scene. **Reference** brings in the USD file as a Reference
+or a Sublayer, as **Import USD As** in Preferences ▸ Library is set.
 
 ---
 
@@ -663,7 +671,7 @@ The **Image** menu sets what the tile shows:
   **Light Icons** draws the symbol light.
 
 Image is the default, and a tile shows its Generic icon until its
-picture exists. Node networks outside SOP and COP default to Generic
+picture exists. Node networks outside SOP, COP and LOP default to Generic
 Icon, with Image greyed. A scene's image is its capture; any other
 file's is its preview, which is the system icon for the file type, or
 the generic file icon.

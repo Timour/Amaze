@@ -895,6 +895,20 @@ at a version switch (`library.switch_version`, loaded from the version's own fil
 `NodeHandler.files` and `own_dir`). A version keeps no `.usd`; packages do not carry it. A
 material saved before 3.5 has none until `material_usd.ensure` writes it.
 
+### A LOP setup's `<id>.usd`
+
+Since format 3.6 a Node asset saved from a LOP network keeps `<id>.usd` too.
+`render/asset_usd.py` is the part both kinds share: the scratch folder, the staging and the
+older files. `render/material_usd.py` and `render/setup_usd.py` say what is written. A
+setup's file is the stage of the node shown among the saved items, written by
+`preview/usd_scene.write_stage`: a USD ROP with Save Style Flatten All Layers, so geometry
+from a SOP Create is inside the one file and a reference to another file stays a reference.
+When nodes outside the saved items feed them, the stage is taken from a scratch copy of the
+items. The file holds the frame of the save. Set to Reference in Settings, the setup comes
+into a LOP network as the LOP that Import USD As names (`actions/materials.file_lop`), and
+anywhere else as nodes. Its tile picture is `thumbs.create_thumb_lop`: the File section's
+picture of a USD file. Node assets keep no versions, so only a save writes the file.
+
 The folder is found by its id, through one listing per section folder in `core/material.py`.
 Every asset folder Amaze makes, renames or removes is put in that listing as it happens: a
 first save's `claim_asset_dir` and `release_asset_dir`, `material.make_folders` for any
