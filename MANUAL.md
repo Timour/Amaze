@@ -99,8 +99,8 @@ The **Import/Export** and **Filter** menus:
 <img src="docs/images/menu_import_export.png" width="202">
 <img src="docs/images/menu_filter.png" width="202">
 
-In Material, **Scene** shows the library's materials that the open scene
-holds.
+In Material, **Current File** shows the library's materials that the open
+scene file uses.
 
 The Filter menu in Color, Node, Code and File:
 
@@ -229,11 +229,12 @@ saves over the material and keeps no version.
 - **Dragging** the tile onto an object assigns the material; dragging it
   into a network imports it there. See [Drag and drop](#drag-and-drop).
 - A material whose **Import As** is **Reference** comes into Solaris as a
-  Reference LOP to its USD file in the library. Dropped on a prim it is
-  assigned to it; in a LOP network, Import adds it below the node shown and
-  a drop adds it at the drop point. In a Material Library, `/mat` and a
-  Material Network it is imported as nodes. The file's path is written as
-  [Write Paths As](#write-paths-as) says.
+  Reference LOP that points at its USD file in the library. Dropped on a
+  prim, it is assigned to the prim. **Import** adds the Reference LOP below
+  the node with the display flag. A drop on empty space in a LOP network
+  adds it at the drop point. Inside a Material Library LOP, in `/mat` and
+  in a Material Network the material is imported as nodes. The file's path
+  is written the way [Write Paths As](#write-paths-as) is set.
 - **Swap Material** replaces the material on the object or prim selected
   in the Scene View with this one, and removes the old material when
   nothing else uses it. It is offered with one tile and one object or
@@ -678,10 +679,12 @@ each tile's tags. An image, icon or colour picked in the window goes to
 every selected tile. With none picked, each tile keeps its own.
 **Apply** saves and keeps the window open; **Accept** saves and closes it.
 
-For a material, **Import As** after Tags sets what a drop in Solaris
-makes of it: **Copy**, the default, or **Reference**. Setting Reference
-writes the material's `<id>.usd` if it has none yet. A material whose
-file cannot be written stays Copy, and the status line says so.
+For a material, **Import As** after Tags decides what an import to
+Solaris creates. **Copy**, the default, builds the material in the scene.
+**Reference** points at the material's USD file in the library. Setting
+Reference writes the material's `<id>.usd` if it has none yet. If the
+file cannot be written, the material stays Copy and the status line says
+so.
 
 - Changes apply to the whole selection.
 - A custom icon is stored next to the render, and a capture in the
