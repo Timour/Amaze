@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.16.0
+
+- The **Amaze** menu on a node's right-click is in a new order: **Save to Library**, **Show in Library**, **Load Library Version**, **Convert to Redshift**, **Convert to Karma**. A divider separates **Amaze** from Houdini's own entries above it.
+- **Save** is renamed **Save to Library**. **Change to Library Version** is renamed **Load Library Version**.
+- **Convert to Redshift** and **Convert to Karma** ask first. **New Material** builds the converted material beside the old one, and **Swap** puts it in the old one's place. The two **Convert and Swap** entries are removed.
+
 ## 2.15.1
 
 - In list mode, dragging the edge of a column heading sets the column's width on every drag. Before, every second drag did nothing.
