@@ -50,9 +50,8 @@ Item {
     HoverHandler {
         id: hover
     }
-    TapHandler {    // exclusive, so a badge's own click is not also a click on the tile
+    Click {    // it takes the press, so a badge's own click is not also a click on the tile
         id: tap
-        gesturePolicy: TapHandler.WithinBounds
         onTapped: root.clicked(point.modifiers)
         onDoubleTapped: root.doubleClicked()
     }
@@ -171,10 +170,9 @@ Item {
                     id: overBadge
                     enabled: badge.modelData.button
                 }
-                TapHandler {
+                Click {
                     id: press
                     enabled: badge.modelData.button
-                    gesturePolicy: TapHandler.WithinBounds
                     onTapped: root.badgeClicked(badge.modelData.name)
                 }
             }

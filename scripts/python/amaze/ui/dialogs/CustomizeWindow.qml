@@ -40,7 +40,7 @@ DialogRoot {
         ToolTip.visible: SharedState.tipsShown && over.hovered && swatch.tip !== ""
         ToolTip.delay: Config.toolTipDelay
 
-        TapHandler {
+        Click {
             onTapped: swatch.picked()
         }
         HoverHandler {

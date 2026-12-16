@@ -136,8 +136,7 @@ ScrollArea {
             z: -1
             width: view.width
             height: Math.max(view.height, view.contentHeight)
-            TapHandler {
-                gesturePolicy: TapHandler.WithinBounds
+            Click {
                 onTapped: view.clickedOn(-1, point.modifiers)
             }
         }

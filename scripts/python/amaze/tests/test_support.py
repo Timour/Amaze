@@ -14,6 +14,7 @@ import types
 from amaze.helpers import hostos
 
 os.environ[hostos.SANDBOX_VAR] = "1"    # set at IMPORT, however the test was started ▸p/hand-run-script-is-unguarded
+os.environ.setdefault("QT_QUICK_CONTROLS_HOVER_ENABLED", "1")    # Qt's controls take hover, as on a desktop
 
 
 def call_as_amaze(fn):

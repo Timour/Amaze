@@ -40,7 +40,7 @@ PrefsPage {
             HoverHandler {
                 cursorShape: Qt.PointingHandCursor
             }
-            TapHandler {
+            Click {
                 onTapped: SharedState.openRepo()
             }
         }

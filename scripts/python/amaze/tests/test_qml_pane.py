@@ -54,11 +54,11 @@ def list_in_a_window(panel) -> tuple:
                  for name in ("HeaderView", "QQuickTableView"))
 
 
-def drag_sideways(panel, item, x, by, held=lambda: None) -> tuple:
+def drag_sideways(panel, item, x, by, held=lambda: None, y=None) -> tuple:
     """A press at `x` on `item`, moved `by` px, released: where, and `held()` before the release."""
     handle, button = panel.window().windowHandle(), QtCore.Qt.MouseButton.LeftButton
-    none = QtCore.Qt.KeyboardModifier.NoModifier
-    at = handle.mapFromGlobal(panel.view.mapToGlobal(item.mapToScene(QtCore.QPointF(x, item.height() / 2)).toPoint()))
+    none, y = QtCore.Qt.KeyboardModifier.NoModifier, item.height() / 2 if y is None else y
+    at = handle.mapFromGlobal(panel.view.mapToGlobal(item.mapToScene(QtCore.QPointF(x, y)).toPoint()))
     QtTest.QTest.mouseMove(handle, at)
     QtTest.QTest.mousePress(handle, button, none, at)
     for moved in ([*range(4, abs(by), 4), abs(by)] if by else []):    # 4 px a step, then the rest
@@ -148,12 +148,16 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertEqual((panel.view, 1), (holder, panel.state.currentTab),
                          "(the widget with the keyboard once the frame is given it, the pane's tab after the click)")
 
-    def test_qm23_a_click_on_a_heading_sorts_and_a_drag_on_its_border_resizes(self):
+    def test_qm23_a_click_in_the_list_counts_with_a_moving_hand_and_a_border_drag_resizes(self):
         from PySide6 import QtQml
         panel = test_support.fixture_qml_pane(self)
         heading, rows = list_in_a_window(panel)
         shown = [column for column, drawn in enumerate(panel.state.listColumns) if drawn["width"]]
         first, second = shown[:2]
+        table, dragged = rows.parentItem(), []
+        while not table.metaObject().className().startswith("RowsTable"):
+            table = table.parentItem()
+        table.rowDragged.connect(lambda row, _modifiers: dragged.append(row))
 
         def width(column) -> float:    # the heading row's own figure: a cell Qt has put away stays visible
             return QtQml.QQmlExpression(QtQml.QQmlEngine.contextForObject(heading), heading,
@@ -165,16 +169,19 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         def sort() -> tuple:
             return panel.state.sortColumn, panel.state.sortDescending
 
-        drag_sideways(panel, rows, 60, 0)    # a click in the rows gives them the keyboard
+        drag_sideways(panel, rows, 60, 1, y=30)    # a hand moves as it clicks: the second row, 1 px
+        clicked = (panel.state.gridSelection.currentIndex().row(), list(dragged))
         sorts = []
-        for column, moved in ((second, 1), (first, 0), (first, 3), (second, 1)):    # a hand moves as it clicks
+        for column, moved in ((second, 1), (first, 0), (first, 3), (second, 1)):
             drag_sideways(panel, heading, edge(column) - width(column) / 2, moved)
             sorts.append(sort())
         at, _held = drag_sideways(panel, heading, edge(first) - width(first) / 2, 0)    # then a second click at once
         QtTest.QTest.mouseDClick(panel.window().windowHandle(), QtCore.Qt.MouseButton.LeftButton,
                                  QtCore.Qt.KeyboardModifier.NoModifier, at)
         sorts.append(sort())
-        drag_sideways(panel, heading, edge(second) - width(second) / 2, -20)    # a drag inside a heading
+        drag_sideways(panel, heading, edge(second) - width(second) / 2, -20)    # released on the same heading
+        sorts.append(sort())
+        drag_sideways(panel, heading, edge(first) - 20, 40)    # released on the next heading
         grown = {}
         for left in shown[:5]:    # each border from both sides; the fifth follows a hidden column
             start = width(left)
@@ -183,10 +190,11 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                 panel.view.grabFramebuffer()
             grown[left] = width(left) - start
         self.assertEqual(
-            ([(second, False), (first, False), (first, True), (second, False), (first, False), (first, False)],
-             dict.fromkeys(shown[:5], 20.0), rows),
-            (sorts + [sort()], grown, panel.view.quickWindow().activeFocusItem()),
-            "(the sort after four clicks, three clicks more, and the drags; each column's growth; who has the keys)")
+            ((1, []), [(second, False), (first, False), (first, True), (second, False), (first, False),
+                       (second, False), (second, False)], dict.fromkeys(shown[:5], 20.0), rows),
+            (clicked, sorts + [sort()], grown, panel.view.quickWindow().activeFocusItem()),
+            "(the row a moving click chose and the drags it began; the sort after each heading click, the two"
+            " drags and the border drags; each column's growth; who has the keys)")
 
     def test_qm17_show_tooltips_off_in_preferences_shows_no_tip_anywhere(self):
         """Every QML tip reads `tipsShown` first (check-code's `tips_follow_the_switch`)."""

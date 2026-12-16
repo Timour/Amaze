@@ -417,20 +417,30 @@ def doc_pictures() -> list:
     return found
 
 
-def tips_follow_the_switch() -> list:
-    """Every QML tip opens only while Preferences' Show Tooltips is on: it reads it first."""
-    found = []
+def qml_lines():
+    """Every line of the package's QML: its file from the repository's root, its number, its text."""
     for folder, dirs, files in os.walk(os.path.join(PACKAGE, "ui")):
         dirs.sort()
         for name in sorted(f for f in files if f.endswith(".qml")):
             path = os.path.join(folder, name)
             with open(path, encoding="utf-8") as handle:
                 for number, line in enumerate(handle, 1):
-                    if ("ToolTip.visible:" in line and "ToolTip.visible: SharedState.tipsShown &&"
-                            not in line) or "ToolTip.show(" in line:
-                        found.append("%s:%d shows a tip Show Tooltips does not turn off" % (
-                            os.path.relpath(path, ROOT).replace(os.sep, "/"), number))
-    return found
+                    yield os.path.relpath(path, ROOT).replace(os.sep, "/"), number, line
+
+
+def tips_follow_the_switch() -> list:
+    """Every QML tip opens only while Preferences' Show Tooltips is on: it reads it first."""
+    return ["%s:%d shows a tip Show Tooltips does not turn off" % (path, number)
+            for path, number, line in qml_lines()
+            if ("ToolTip.visible:" in line and "ToolTip.visible: SharedState.tipsShown &&" not in line)
+            or "ToolTip.show(" in line]
+
+
+def clicks_take_the_press() -> list:
+    """Every QML click is `Click`, which takes the press; a TapHandler of its own only listens."""
+    return ["%s:%d has a TapHandler of its own, not ui/shared/Click.qml" % (path, number)
+            for path, number, line in qml_lines()
+            if re.search(r"\bTapHandler\s*\{", line) and not path.endswith("/Click.qml")]
 
 
 def _text(*parts) -> str:
@@ -597,8 +607,8 @@ def test_modules() -> list:
 
 RULES = (layers, engine_widgets, preview_api, host_checks, unbound_names, defined_twice,
          event_pumps, unowned_styles, colour_pickers, text_names, placeholders, text_literals)
-CHECKS = (comment_length, doc_pictures, tips_follow_the_switch, suite_lists, test_runner, tool_scripts,
-          test_modules)
+CHECKS = (comment_length, doc_pictures, tips_follow_the_switch, clicks_take_the_press, suite_lists,
+          test_runner, tool_scripts, test_modules)
 
 
 def refusals() -> list:

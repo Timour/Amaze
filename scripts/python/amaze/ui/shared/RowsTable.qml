@@ -67,6 +67,12 @@ Item {
             edge += root.widthOf(at)
         return edge
     }
+    function columnAt(x) {    // the shown column at `x` in the table's content, -1 past the last
+        for (const column of root.shown)
+            if (x < root.edgeOf(column))
+                return column
+        return -1
+    }
     function widthOf(column) {    // the user's dragged width, else L01's; the last one fills the row
         const drawn = column < root.columns.length ? root.columns[column].width : 0
         if (!drawn)
@@ -92,15 +98,14 @@ Item {
         interactive: false    // no drag scrolling, as the rows
         resizableColumns: false    // the grips below resize: Qt's own misplaces a click that moves
         pointerNavigationEnabled: false    // Qt's own click would take the keyboard from the rows
-        delegate: HeadingCell {
+        delegate: HeadingCellDelegate {    // it draws; the click is taken over it, below
             required property string display
             required property int column
             implicitHeight: root.drawn.header_h
-            cellPadding: root.drawn.text_inset / 2    // the heading pads its text twice this
+            cellPadding: root.drawn.text_inset / 2    // Houdini's heading pads its text twice this
             text: display
             isSortColumn: column === root.sortColumn
             reversed: root.descending
-            onTapped: root.headingClicked(column)
         }
 
         WheelScroll {    // Qt's own wheel is off with its drag scrolling: the headings scroll sideways
@@ -114,6 +119,13 @@ Item {
             width: header.width
             height: header.height
 
+            Click {    // pressed and released on one heading: a click on it, as in Houdini's tables
+                onTapped: {
+                    const column = root.columnAt(point.pressPosition.x + header.contentX)
+                    if (column >= 0 && column === root.columnAt(point.position.x + header.contentX))
+                        root.headingClicked(column)
+                }
+            }
             Repeater {
                 model: root.shown
 
@@ -190,7 +202,7 @@ Item {
                 z: -2
                 width: Math.max(view.width, view.contentWidth)
                 height: Math.max(view.height, view.contentHeight)
-                TapHandler {    // a tap handler gives no focus (Qt gives it only to an item taking the press)
+                Click {    // a tap handler gives no focus (Qt gives it only to an item taking the press)
                     id: tap
                     onTapped: {
                         view.forceActiveFocus(Qt.MouseFocusReason)
