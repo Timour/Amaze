@@ -12,10 +12,10 @@ CodeQuestion = collections.namedtuple(    # what the code editor opens with; Non
     defaults=(None,) * 2)
 CodeAnswer = collections.namedtuple("CodeAnswer", "code name language category tags")
 
-CustomizeQuestion = collections.namedtuple(    # what Customize opens with
+CustomizeQuestion = collections.namedtuple(    # what Customize opens with; import_as None: no row
     "CustomizeQuestion", "icon stroke tile_name tile_name_enabled tile_tags categories "
-                         "tile_category face faces can_preview")
-CustomizeAnswer = collections.namedtuple("CustomizeAnswer", "spec name tags category")
+                         "tile_category face faces can_preview import_as", defaults=(None,))
+CustomizeAnswer = collections.namedtuple("CustomizeAnswer", "spec name tags category import_as")
 
 
 def answers(host, ask: str) -> bool:
@@ -51,7 +51,7 @@ class Asks:
         raise NotImplementedError
 
     def open_customize(self, question, apply) -> None:
-        """Customize: Apply and Accept call `apply(CustomizeAnswer)`, which answers whether it wrote."""
+        """Customize: Apply and Accept call `apply(CustomizeAnswer)`: what it wrote, or False."""
         raise NotImplementedError
 
     def show_prefs(self, page: str = "") -> None:

@@ -268,7 +268,8 @@ class AssetLibrary(grid_engine.GridEngine,
             return self._assets[row]
         return None
 
-    def edit_tiles(self, keys, name: str = "", tags=None, category: str = "") -> bool:
+    def edit_tiles(self, keys, name: str = "", tags=None, category: str = "", import_as: str = "",
+                   reference_file=None) -> bool:
         """Customize on the tiles keyed `keys`, in one save; False, the user told, when refused."""
         if not self.takes_edits():
             return False
@@ -282,6 +283,9 @@ class AssetLibrary(grid_engine.GridEngine,
             edited.update(row for row in rows if tag(row, tags, save=False))
         if category and "category" in self.TILE_FIELDS:
             edited.update(row for row in rows if self.set_tile_category(row, category, save=False))
+        if import_as:
+            edited.update(row for row in rows
+                          if self.set_tile_import_as(row, import_as, reference_file, save=False))
         if edited:
             self.commit_tile_edits({self.tile_key(row) for row in edited})
         return True
@@ -320,6 +324,22 @@ class AssetLibrary(grid_engine.GridEngine,
         if asset is None or asset.categories == [key]:
             return False
         asset.categories = [key]
+        self._edited(asset, save)
+        return True
+
+    def tile_import_as(self, row: int) -> str:
+        """This asset's Import As, as the Customize dialog's Import As menu holds it."""
+        if not 0 <= row < len(self._assets):
+            return ""
+        return self._assets[row].import_as
+
+    def set_tile_import_as(self, row: int, value: str, reference_file, save: bool = True) -> bool:
+        """Set Import As; REFERENCE only once `reference_file(preferences, asset)` says its file is there."""
+        asset = self._changeable(row)
+        if asset is None or value == asset.import_as or (
+                value == material.REFERENCE and not reference_file(self.preferences, asset)):
+            return False
+        asset.import_as = value
         self._edited(asset, save)
         return True
 

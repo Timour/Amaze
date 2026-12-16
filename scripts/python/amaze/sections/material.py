@@ -7,7 +7,7 @@ import hou
 from amaze import messages
 from amaze.actions import materials as material_actions
 from amaze.core import debug, renderers, section_list
-from amaze.render import cop_nodes, nodes as nodes_mod
+from amaze.render import cop_nodes, material_usd, nodes as nodes_mod
 from amaze.sections import base
 from amaze.utils import rc_calls
 
@@ -37,6 +37,11 @@ class MaterialSection(base.AssetSection):
                     click_resolve="click_import_material",
                     holder_node_type="material_holder_node_type",    # the outline asks where it is made
                     on_viewer="drop_material_in_viewer")    # an object gets it; a prim, Houdini's rows
+
+    @staticmethod
+    def reference_file(preferences, asset) -> bool:
+        """Import As Reference points at the material's `<id>.usd`: written when it has none."""
+        return material_usd.ensure(preferences, asset)
 
     @staticmethod
     def material_holder_node_type(_index, dest) -> str:

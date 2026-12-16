@@ -672,6 +672,11 @@ each tile's tags. An image, icon or colour picked in the window goes to
 every selected tile. With none picked, each tile keeps its own.
 **Apply** saves and keeps the window open; **Accept** saves and closes it.
 
+For a material, **Import As** after Tags sets what a drop in Solaris
+makes of it: **Copy**, the default, or **Reference**. Setting Reference
+writes the material's `<id>.usd` if it has none yet. A material whose
+file cannot be written stays Copy, and the status line says so.
+
 - Changes apply to the whole selection.
 - A custom icon is stored next to the render, and a capture in the
   `captures` folder.

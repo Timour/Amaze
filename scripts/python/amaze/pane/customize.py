@@ -3,10 +3,18 @@
 from PySide6 import QtCore
 
 from amaze import amazetheme, tooltips
-from amaze.core import tile_icons
+from amaze.core import material, tile_icons
 from amaze.pane import asks
 
 PREVIEW_PX = 256    # the size a custom icon is composed at for the preview
+
+
+def menu_choices(choices, current: str) -> list:
+    """A menu's (key, name) rows, led by an empty row that changes nothing when `current` is none."""
+    rows = list(choices or ())
+    if rows and current not in dict(rows):
+        rows.insert(0, ("", ""))
+    return rows
 
 
 class Customize(QtCore.QObject):
@@ -30,9 +38,11 @@ class Customize(QtCore.QObject):
         self.tags_tip = (tooltips.CUSTOMIZE_TAGS_ONE_TILE if self.name_enabled
                          else tooltips.CUSTOMIZE_TAGS_MANY_TILES)    # several tiles: the tags are added
         self.category = question.tile_category or ""    # as last committed; "" for mixed or none
-        self.categories = list(question.categories or [])    # (key, name) rows; empty: no field
-        if self.categories and (not self.category or self.category not in dict(self.categories)):
-            self.categories.insert(0, ("", ""))    # an empty first row, which changes no category
+        self.categories = menu_choices(question.categories, self.category)    # empty: no field
+        self.import_as = question.import_as    # as last committed; "" for mixed, None: no row
+        self.import_choices = menu_choices(
+            () if self.import_as is None else zip(material.IMPORT_AS, amazetheme.IMPORT_AS_LABELS),
+            self.import_as)
         self.faces = tuple(    # the Image menu's rows: (face, label, whether it can be chosen)
             (face, label, face != "image" or bool(question.can_preview))
             for face, label in zip(tile_icons.FACES, amazetheme.FACE_LABELS))
@@ -92,7 +102,8 @@ class Customize(QtCore.QObject):
             return tile_icons.compose(self.icon, self.background, PREVIEW_PX, self._stroke, self.ink)
         return self._pictures.get(self.face) or self._pictures.get("generic")
 
-    def answer(self, name: str = "", tags: str = "", category: str = "") -> asks.CustomizeAnswer:
+    def answer(self, name: str = "", tags: str = "", category: str = "",
+               import_as: str = "") -> asks.CustomizeAnswer:
         """What a commit writes: None for a field absent, off, blank or unchanged, and an icon not picked."""
         if not self._picked:
             spec = None    # each tile keeps its own face and icon
@@ -104,13 +115,17 @@ class Customize(QtCore.QObject):
         renames = self.name is not None and self.name_enabled and name and name != self.name
         retags = self.tags is not None and tags != self.tags.strip()    # an empty field clears the tags
         moves = self.categories and category and category != self.category.strip()
+        switches = self.import_choices and import_as and import_as != self.import_as
         return asks.CustomizeAnswer(spec=spec, name=name if renames else None,
-                                    tags=tags if retags else None, category=category if moves else None)
+                                    tags=tags if retags else None, category=category if moves else None,
+                                    import_as=import_as if switches else None)
 
-    def commit(self, name: str = "", tags: str = "", category: str = "") -> asks.CustomizeAnswer:
+    def commit(self, name: str = "", tags: str = "", category: str = "",
+               import_as: str = "") -> asks.CustomizeAnswer:
         """Apply or Accept: the asker gets the edits; the next commit compares against those it wrote."""
-        answer = self.answer(name, tags, category)
-        if not self._apply(answer):
+        answer = self.answer(name, tags, category, import_as)
+        written = self._apply(answer)
+        if not written:
             return answer    # refused: nothing was written, so the next commit hands on the same edits
         self._picked = False
         if answer.name is not None:
@@ -119,4 +134,6 @@ class Customize(QtCore.QObject):
             self.tags = answer.tags
         if answer.category is not None:
             self.category = answer.category
+        if answer.import_as is not None:
+            self.import_as = written.import_as    # as the tiles hold it: "" when some kept Copy
         return answer

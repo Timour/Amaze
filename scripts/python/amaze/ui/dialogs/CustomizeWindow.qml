@@ -20,7 +20,8 @@ DialogRoot {
     marginTop: drawn.top
     rowsGap: drawn.button_gap
     marginBottom: drawn.bottom
-    answer: ({name: form.name.text, tags: form.tags.text, category: form.category.currentValue ?? ""})
+    answer: ({name: form.name.text, tags: form.tags.text, category: form.category.currentValue ?? "",
+              importAs: form.importAs.currentValue ?? ""})
 
     component Swatch: ColorChip {    // Houdini's colour chip as a button, as its Preferences' colour rows
         id: swatch
@@ -52,7 +53,7 @@ DialogRoot {
         height: parent.height
         spacing: 0
 
-        AssetForm {    // Name, Category and Tags; a row the selection has no field for is left out
+        AssetForm {    // Name, Category, Tags, Import As; a row the selection has no field for is left out
             id: form
             Layout.fillWidth: true
             columnSpacing: root.drawn.label_gap
@@ -68,6 +69,9 @@ DialogRoot {
             language.visible: false
             tags.visible: SharedState.question.hasTags
             tags.text: SharedState.question.tags
+            importAs.visible: SharedState.question.hasImportAs
+            importAs.model: SharedState.importChoices
+            importAs.currentIndex: SharedState.importRow
             onEntered: root.accept()
             onCanceled: root.reject()
         }

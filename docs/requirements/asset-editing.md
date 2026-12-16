@@ -33,3 +33,5 @@ tests are in the [README](README.md).
 - ED-37 Wrong output: In Settings, Esc or closing the window writes nothing.
 - ED-38 Wrong output: In Settings, Image shows the picture the tile itself shows.
 - ED-39 Wrong output: A Favorite keeps one of the 16 favourite icons for one tile and one user: `true` for the heart, the icon's name for the others. A left click turns any of them off.
+- ED-40 Wrong output: In Settings, Import As says what a drop in Solaris makes of a material: Copy, which a material with none stored has, or Reference. It is kept in the material's record, changes the tiles only when an entry is picked, and a section that does not offer it shows no such row.
+- ED-41 Wrong output: Setting a material to Reference writes its USD file when it has none; a material whose file cannot be written keeps Copy, the user is told once for the selection, and the next Apply tries it again.

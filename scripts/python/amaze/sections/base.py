@@ -189,6 +189,7 @@ class Section:
         return list(self.pane.sidebar.rows())
 
     takes_language = False    # D09's Language row is enabled only for a section that stores one
+    reference_file = None    # Settings' Import As row: `(preferences, asset) -> bool`, its file written
 
     def can_save(self, nodes) -> bool:
         """Whether these scene nodes can be saved into this section. ▸p/save-section-row"""
@@ -403,7 +404,8 @@ class Section:
         if model is None or proxy is None:
             return
         self.pane.assets.edit_tile_icon(model, proxy, indexes,
-                                        categories=self.save_categories()[0])    # THIS section's list
+                                        categories=self.save_categories()[0],    # THIS section's list
+                                        reference_file=self.reference_file)
 
     def menu_capture_enabled(self, indexes, current) -> bool:
         """One tile at a time: a capture is one image."""

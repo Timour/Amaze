@@ -1,4 +1,4 @@
-// The Section, Name, Category, Language and Tags rows of the Save, Code and Customize windows.
+// Section, Name, Category, Language, Tags, Import As: the Save, Code and Customize windows' rows.
 // Each label at the right of its column, as Houdini's Create Asset window; a hidden row is left out.
 import QtQuick
 import QtQuick.Layouts
@@ -8,14 +8,15 @@ import houdini.ui
 GridLayout {
     id: form
 
-    property var words: SharedState.words    // the labels: section, name, category, language, tags
+    property var words: SharedState.words    // the labels: section, name, category, language, tags, importAs
     property real labelWidth: 0    // the labels' column at least this wide, where a frame draws it
-    property var tips: ({})    // the rows' tooltips: name, category, tags; a row with none shows none
+    property var tips: ({})    // name, category, tags, importAs: their tooltips; a row with none shows none
     property alias section: sectionBox    // hidden unless a window shows it
     property alias name: nameField
     property alias category: categoryBox
     property alias language: languageBox
     property alias tags: tagsField
+    property alias importAs: importAsBox    // hidden unless a window shows it
 
     signal entered()    // Return in a field, or in a menu while its list is closed
     signal canceled()    // Esc in a field
@@ -98,5 +99,21 @@ GridLayout {
         ToolTip.delay: Config.toolTipDelay
         onEntered: form.entered()
         onCanceled: form.canceled()
+    }
+    RowLabel {
+        text: form.words.importAs
+        visible: importAsBox.visible
+    }
+    MenuBox {
+        id: importAsBox
+        Layout.fillWidth: true
+        Layout.horizontalStretchFactor: 1
+        visible: false
+        textRole: "text"
+        valueRole: "value"
+        ToolTip.text: form.tips.importAs || ""
+        ToolTip.visible: SharedState.tipsShown && hovered && ToolTip.text !== ""
+        ToolTip.delay: Config.toolTipDelay
+        onEntered: form.entered()
     }
 }

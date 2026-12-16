@@ -145,7 +145,7 @@ class Assets:
         listed, active = model.version_list(row)
         return {"listed": listed, "active": active}
 
-    def edit_tile_icon(self, model, proxy, proxy_indexes, categories=()) -> None:
+    def edit_tile_icon(self, model, proxy, proxy_indexes, categories=(), reference_file=None) -> None:
         """Customize on any tile: one handler for every section, applied to the WHOLE selection."""
         if model is None or not proxy_indexes:
             return
@@ -175,6 +175,12 @@ class Assets:
             offered = list(categories)    # the OWNING section's list, passed in by its menu
             shared = {model.tile_category(row) for row in rows}
             tile_category = shared.pop() if len(shared) == 1 else ""    # mixed: the field starts empty
+
+        def import_as_of(rows) -> str:
+            """The Import As `rows` share, "" when they differ."""
+            shared = {model.tile_import_as(row) for row in rows}
+            return shared.pop() if len(shared) == 1 else ""
+        import_as = import_as_of(rows) if reference_file is not None else None    # None: no row
         question = asks.CustomizeQuestion(
             icon=model.tile_icon(rows[0]),
             stroke=tile_icons.stroke_for(self.pane.prefs),
@@ -186,17 +192,28 @@ class Assets:
             face=tile_icons.face_for(model, rows[0]),
             faces={face: model.shown_picture(rows[0], face) for face in ("image", "generic")},
             can_preview=any(model.can_preview(row) for row in rows),
+            import_as=import_as,
         )
 
-        def apply(answer, tile_keys=frozenset(tile_keys)) -> bool:
+        def apply(answer, tile_keys=frozenset(tile_keys)):
+            """The answer as written, Import As as the tiles hold it now; False when refused."""
+            unwritten = []
+
+            def written(preferences, asset) -> bool:
+                if reference_file(preferences, asset):
+                    return True
+                unwritten.append(asset)
+                return False
             if model.TILE_FIELDS and not model.edit_tiles(
-                    tile_keys, answer.name, answer.tags, answer.category):
+                    tile_keys, answer.name, answer.tags, answer.category, answer.import_as, written):
                 return False    # refused, and the user told: the icon is not written either
+            if unwritten:
+                debug.refuse(messages.IMPORT_AS_KEPT_COPY % wording.count(len(unwritten), "material"))
             rows = [row for row in range(model.rowCount())    # by key, after that save: rows move
                     if model.tile_key(row) in tile_keys]
             if rows and answer.spec is not None:    # an icon not picked: each tile keeps its own
                 self.apply_icon_spec(model, rows, answer.spec)
-            return True
+            return answer if answer.import_as is None else answer._replace(import_as=import_as_of(rows))
 
         self.pane.ui.open_customize(question, apply)
 

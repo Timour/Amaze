@@ -22,7 +22,9 @@ try:    # without Houdini the tests of the Name window, the palette menu and a r
     from amaze.pane import assets as pane_assets
     from amaze.pane import menus
     from amaze.qml import pane as qml_pane
+    from amaze.render import material_usd
     from amaze.sections import color as color_section
+    from amaze.sections import material as material_section
 except ImportError:
     hou = None
 
@@ -234,6 +236,48 @@ class AssetEditingTest(_Edits):
                          "(stored, (gold's icon, its list tick, Favorites only), after two left clicks and an "
                          "unknown name, a file's icon and heart)")
 
+    def settings(self, names, reference_file):
+        """Settings' engine as the pane opens it on the tiles `names`, with a section's Reference writer."""
+        opened = []
+        pane = types.SimpleNamespace(prefs=self.prefs, ui=types.SimpleNamespace(
+            open_customize=lambda question, apply: opened.append((question, apply))))
+        pane_assets.Assets(pane).edit_tile_icon(
+            self.model, None, [self.model.index(self.row(name), 0) for name in names],
+            reference_file=reference_file)
+        return customize.Customize(*opened[0], ask_colour=None)
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_ed40_a_materials_import_as_is_copy_or_reference_kept_in_its_record(self):
+        blank = material.Material.from_dict({})
+        self.assertEqual(("copy", False), (blank.import_as, "import_as" in blank.get_as_dict()))
+        offered = self.settings(["gold"], lambda _prefs, _asset: True)
+        not_offered = self.settings(["gold"], None)
+        self.assertEqual((True, False), tuple(customize_window.CustomizeState(engine).question["hasImportAs"]
+                                              for engine in (offered, not_offered)))
+        window = self.settings(["gold", "Bricks"], lambda _prefs, _asset: True)
+        self.assertIsNone(window.commit("", "").import_as, "Import As written without a pick")
+        window.commit("", "", "", "reference")
+        stored = self.on_disk()["assets"]
+        self.assertEqual(["reference", "reference"],
+                         [stored[self.key(name)].get("import_as") for name in ("gold", "Bricks")])
+        self.model.edit_tiles({self.key("gold")}, import_as="copy")
+        mixed = self.settings(["gold", "Bricks"], lambda _prefs, _asset: True)
+        self.assertEqual(("", ("", "")), (mixed.import_as, mixed.import_choices[0]))
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_ed41_reference_writes_the_usd_file_and_one_not_written_keeps_copy(self):
+        with mock.patch.object(material_usd, "ensure",
+                               side_effect=lambda _prefs, asset: asset.name == "gold") as ensure, \
+                mock.patch.object(debug, "refuse") as told:
+            window = self.settings(["gold", "Bricks"], material_section.MaterialSection.reference_file)
+            window.commit("", "", "", "reference")
+            again = window.answer("", "", "", "reference").import_as    # still to write for Bricks
+        self.assertEqual((["Bricks", "gold"], "reference", "copy",
+                          [messages.IMPORT_AS_KEPT_COPY % "1 material"], "reference"),
+                         (sorted(call.args[1].name for call in ensure.call_args_list),
+                          self.field("gold", "import_as"), self.field("Bricks", "import_as"),
+                          [call.args[0] for call in told.call_args_list], again))
+
     def test_ed28_customize_writes_one_save_for_the_whole_selection(self):
         keys, shelf = {self.key(name) for name in ("gold", "glass", "Bricks")}, self.cat("Shelf")
         window = customize.Customize(
@@ -245,7 +289,7 @@ class AssetEditingTest(_Edits):
         with mock.patch.object(self.model, "save", wraps=self.model.save) as saves:
             applied = window.commit("Other", "probe", shelf)
             accepted = window.commit("Other", "probe", shelf)
-        self.assertEqual((1, (None, None, "probe", shelf), (None, None, None, None)),
+        self.assertEqual((1, (None, None, "probe", shelf, None), (None,) * 5),
                          (saves.call_count, tuple(applied), tuple(accepted)))
         window.set_face("generic")
         self.assertEqual(({"face": "generic"}, None), (

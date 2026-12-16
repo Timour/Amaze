@@ -11,7 +11,7 @@ from hutil.qt.common import qmlviews    # Houdini's own QML windows' base ▸r/q
 _open: dict = {}    # the one open window of each kind, by its class
 FORM_WORDS = {"section": amazetheme.LABEL_SECTION, "name": amazetheme.LABEL_NAME,    # AssetForm's labels
               "category": amazetheme.LABEL_CATEGORY, "language": amazetheme.LABEL_LANGUAGE,
-              "tags": amazetheme.LABEL_TAGS}
+              "tags": amazetheme.LABEL_TAGS, "importAs": amazetheme.LABEL_IMPORT_AS}
 
 
 def menu_rows(choices, current: str) -> tuple:

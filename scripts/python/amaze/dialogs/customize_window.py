@@ -21,6 +21,8 @@ class CustomizeState(dialog_window.DialogState):
     tips: dict = {}
     categories: list = []    # the Category menu's rows, as {text, value: its key}
     categoryRow: int = -1
+    importChoices: list = []    # the Import As menu's rows, as {text, value: its key}
+    importRow: int = -1
     faces: list = []    # the Image menu's rows, as {text, value, enabled}
     faceRow: int = 0
     custom: bool = False    # a custom icon is chosen: only then are its icon and colours live
@@ -36,7 +38,8 @@ class CustomizeState(dialog_window.DialogState):
         super().__init__(question={"name": chosen.name or "", "hasName": chosen.name is not None,
                                    "nameEnabled": chosen.name_enabled, "tags": chosen.tags or "",
                                    "hasTags": chosen.tags is not None,
-                                   "hasCategory": bool(chosen.categories)}, **kwargs)
+                                   "hasCategory": bool(chosen.categories),
+                                   "hasImportAs": bool(chosen.import_choices)}, **kwargs)
         self._customize = chosen
         chosen.setParent(self)    # Qt deletes it with the window
         self.drawn = amazetheme.drawn_customize(FRAME)
@@ -45,9 +48,12 @@ class CustomizeState(dialog_window.DialogState):
                           search=amazetheme.PLACEHOLDER_SEARCH_ICONS, apply=amazetheme.BTN_APPLY,
                           accept=amazetheme.BTN_ACCEPT)
         self.tips = {"name": tooltips.CUSTOMIZE_TILE_NAME, "category": tooltips.CUSTOMIZE_CATEGORY,
-                     "tags": chosen.tags_tip, "image": tooltips.CUSTOMIZE_ICON,
+                     "tags": chosen.tags_tip, "importAs": tooltips.CUSTOMIZE_IMPORT_AS,
+                     "image": tooltips.CUSTOMIZE_ICON,
                      "light": tooltips.CUSTOMIZE_LIGHT_ICON, "colour": tooltips.CUSTOMIZE_CUSTOM_COLOR}
         self.categories, self.categoryRow = dialog_window.menu_rows(chosen.categories, chosen.category)
+        self.importChoices, self.importRow = dialog_window.menu_rows(chosen.import_choices,
+                                                                     chosen.import_as)
         self.faces = [{"text": label, "value": face, "enabled": offered}
                       for face, label, offered in chosen.faces]
         self.presets = [{"text": label, "value": colour} for label, colour in tile_icons.PRESETS]
@@ -119,5 +125,6 @@ def ask(owner, question, apply) -> CustomizeWindow:
 
     def committed(fields):
         if fields is not None:    # Apply, or Accept once the window has closed; None is a close
-            chosen.commit(str(fields["name"]), str(fields["tags"]), str(fields["category"]))
+            chosen.commit(str(fields["name"]), str(fields["tags"]), str(fields["category"]),
+                          str(fields["importAs"]))
     return CustomizeWindow.ask(owner, chosen.title, chosen, committed)

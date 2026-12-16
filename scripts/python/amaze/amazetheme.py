@@ -84,6 +84,8 @@ LABEL_LIGHT_ICON = "Light Icons"    # the D02 toggle that replaced the Lines dro
 LABEL_NAME = "Name"
 LABEL_SECTION = "Section"
 LABEL_LANGUAGE = "Language"
+LABEL_IMPORT_AS = "Import As"    # the D02 menu after Tags
+IMPORT_AS_LABELS = ("Copy", "Reference")    # its items, in `material.IMPORT_AS` order
 PLACEHOLDER_SEARCH_ICONS = "Search"     # D02 drew the count in it; it does not any more
 LABEL_NOT_CONNECTED = "not connected"    # D15: a listed library whose folder cannot be reached
 LABEL_LIBRARY_FORMAT = "Current Library Format: %s"    # ▸ P01, beside Check
@@ -141,7 +143,7 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
         ),
     },
     "D02": {   # Settings (Tile Icon)
-        "frame": (335, 586),
+        "frame": (335, 617),
         "nodes": (
             ("QLineEdit", 71, 12, 256, 22, None),
             ("QLabel", 33, 16, 30, 15, "Name"),
@@ -150,26 +152,28 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
             ("QLabel", 18, 47, 45, 15, "Category"),
             ("QLineEdit", 71, 74, 255, 22, None),
             ("QLabel", 40, 77, 23, 15, "Tags"),
-            ("QLabel", 8, 107, 150, 150, None),
-            ("QLabel", 171, 109, 31, 15, "Image"),
-            ("QComboBox", 208, 105, 118, 22, None),
-            ("QLabel", 202, 165, 55, 15, "Light Icons"),
-            ("ToggleSwitch", 171, 165, 23, 15, None),
-            ("QToolButton", 171, 190, 35, 28, None),
-            ("QLabel", 212, 196, 68, 15, "Custom Color"),
-            ("QToolButton", 171, 228, 35, 28, None),
-            ("QToolButton", 212, 228, 34, 28, None),
-            ("QToolButton", 252, 228, 35, 28, None),
-            ("QToolButton", 293, 228, 34, 28, None),
-            ("QLineEdit", 8, 266, 319, 22, None),
-            ("QLineEdit ▸ text", 14, 270, 35, 15, "Search"),
-            ("icon grid ▸ 287 cells (collapsed)", 8, 294, 319, 250, None),
-            ("QScrollBar", 311, 299, 16, 240, None),
-            ("icon grid ▸ note", 16, 381, 136, 11, "287 icon cells, 34×34 — scrolls"),
-            ("QPushButton", 184, 552, 65, 22, None),
-            ("QPushButton", 255, 552, 72, 22, None),
-            ("QPushButton ▸ text", 202, 555, 29, 15, "Apply"),
-            ("QPushButton ▸ text", 274, 555, 34, 15, "Accept"),
+            ("QComboBox", 71, 105, 255, 22, None),
+            ("QLabel", 14, 109, 49, 15, "Import As"),
+            ("QLabel", 8, 138, 150, 150, None),
+            ("QLabel", 171, 140, 31, 15, "Image"),
+            ("QComboBox", 208, 136, 118, 22, None),
+            ("QLabel", 202, 196, 55, 15, "Light Icons"),
+            ("ToggleSwitch", 171, 196, 23, 15, None),
+            ("QToolButton", 171, 221, 35, 28, None),
+            ("QLabel", 212, 227, 68, 15, "Custom Color"),
+            ("QToolButton", 171, 259, 35, 28, None),
+            ("QToolButton", 212, 259, 34, 28, None),
+            ("QToolButton", 252, 259, 35, 28, None),
+            ("QToolButton", 293, 259, 34, 28, None),
+            ("QLineEdit", 8, 297, 319, 22, None),
+            ("QLineEdit ▸ text", 14, 301, 35, 15, "Search"),
+            ("icon grid ▸ 287 cells (collapsed)", 8, 325, 319, 250, None),
+            ("QScrollBar", 311, 330, 16, 240, None),
+            ("icon grid ▸ note", 16, 412, 136, 11, "287 icon cells, 34×34 — scrolls"),
+            ("QPushButton", 184, 583, 65, 22, None),
+            ("QPushButton", 255, 583, 72, 22, None),
+            ("QPushButton ▸ text", 202, 586, 29, 15, "Apply"),
+            ("QPushButton ▸ text", 274, 586, 34, 15, "Accept"),
         ),
     },
     "P01": {   # Preferences - Library
@@ -1229,7 +1233,7 @@ def drawn_customize(frame_key: str = "D02") -> dict:
         """From `box`'s right edge to `other`'s left."""
         return other[0] - (box[0] + box[2])
 
-    (name, tags, search), (category, face) = boxes("QLineEdit"), boxes("QComboBox")
+    (name, _tags, search), (category, import_as, face) = boxes("QLineEdit"), boxes("QComboBox")
     (preview,), (light,), (chip, *presets) = boxes("QLabel"), boxes("ToggleSwitch"), boxes("QToolButton")
     apply, accept = boxes("QPushButton")
     grid = drawn_node(frame_key, "icon grid")
@@ -1245,7 +1249,7 @@ def drawn_customize(frame_key: str = "D02") -> dict:
         "label_width": name[0] - label_gap - left,    # the labels' column, which ends label_gap left of a field
         "label_gap": label_gap,
         "row_gap": category[1] - (name[1] + name[3]),
-        "block_gap": top - (tags[1] + tags[3]),    # the Tags row to the fixed parts
+        "block_gap": top - (import_as[1] + import_as[3]),    # the last row to the fixed parts
         "block": bottom - top,    # the fixed parts' height
         "preview": placed(preview),
         "face_label": label(LABEL_ICON)[0] - left,

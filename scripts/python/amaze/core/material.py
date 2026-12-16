@@ -14,6 +14,9 @@ DATE_FORMAT = "%Y-%m-%d %H:%M:%S"    # the stored `date`, seconds always present
 
 CM_TO_SCENE_UNITS = 0.01    # a measured scattering radius is in cm, a scene in metres ▸r/rgl-values
 
+COPY, REFERENCE = "copy", "reference"
+IMPORT_AS = (COPY, REFERENCE)    # what a drop in Solaris makes of an asset; COPY when none is stored
+
 
 def is_safe_asset_id(raw) -> bool:
     """True when this id can be used in a filename: no separators, no `.` or `..`."""
@@ -240,6 +243,7 @@ class Material:
         self._about = ""
         self._license = ""
         self._node_color: list = []
+        self._import_as = COPY
         self._extra: dict = {}
 
     _RETIRED_KEYS = frozenset({"favorite", "icon", "builder"})
@@ -247,7 +251,7 @@ class Material:
     _KNOWN_KEYS = frozenset({
         "id", "name", "categories", "tags", "date",
         "renderer", "usd", "cop_net", "code", "description",
-        "about", "license", "node_color",
+        "about", "license", "node_color", "import_as",
     }) | _RETIRED_KEYS
 
     @classmethod
@@ -268,6 +272,7 @@ class Material:
         mat.about = material_dict.get("about", "")
         mat.license = material_dict.get("license", "")
         mat.node_color = material_dict.get("node_color", [])
+        mat.import_as = material_dict.get("import_as", COPY)
         mat._extra = {
             key: value for key, value in material_dict.items()
             if key not in cls._KNOWN_KEYS
@@ -275,7 +280,7 @@ class Material:
         return mat
 
     def get_as_dict(self) -> dict:
-        """The record as saved - known fields first, then `_extra` last, never overwriting a known key."""
+        """The record as saved: known fields, `import_as` only when not COPY, then `_extra` unless known."""
         material_dict = {
             "id": self._mat_id,
             "name": self._name,
@@ -291,6 +296,8 @@ class Material:
             "license": self._license,
             "node_color": self._node_color,
         }
+        if self._import_as != COPY:
+            material_dict["import_as"] = self._import_as
         for key, value in self._extra.items():
             material_dict.setdefault(key, value)
 
@@ -399,6 +406,15 @@ class Material:
     def usd(self) -> int:
         """The stored `usd` flag."""
         return self._usd
+
+    @property
+    def import_as(self) -> str:
+        """What a drop in Solaris makes of this asset: COPY or REFERENCE, the one reader of the field."""
+        return self._import_as
+
+    @import_as.setter
+    def import_as(self, value) -> None:
+        self._import_as = value if value in IMPORT_AS else COPY    # a value no build knows is a copy
 
     @property
     def categories(self) -> list[str]:

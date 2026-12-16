@@ -780,7 +780,7 @@ shows it.
 | **Save window** | the Amaze pane | `dialogs/save_window.py` on **DialogWindow** — D09's rows in Houdini's controls: Section, Name, Category (the picked section's (key, name) list), Language (for a section that stores one), Tags; OK hands on a SaveAnswer. Its drop-down lists are `ui/shared/MenuBox.qml`, Houdini's ComboBox with its menu sized by its rows |
 | **Versions window** | the Amaze pane | `dialogs/versions_window.py` on **DialogWindow** — a material's versions newest first in the shared `RowsTable` (name, then the day it was saved), the active one picked; Select makes the picked one active. Opened by the tile's versions badge |
 | **Name window** | the Amaze pane | `dialogs/name_window.py` on **DialogWindow** — the one name field (`ui/shared/NameForm.qml`), OK and Cancel; asked by Add, Rename, New Folder and Save Scene. Not modal: Houdini stays usable while it is open |
-| **Settings window** | the Amaze pane | `dialogs/customize_window.py` on **DialogWindow** — the second view of `pane/customize.py`, in Houdini's controls at the places `amazetheme.drawn_customize` reads off the design record: Name, Category, Tags, the preview, the Image menu, Light Icons, the colour chip and presets (Houdini's ColorChip), Houdini's SearchField over the icons (a GridView of Houdini's tool buttons, made only while on screen), then Apply and Accept. Apply commits and keeps the window, Accept closes it and then commits, Esc and the window's close commit nothing. The colour chip opens the host's `ask_colour` |
+| **Settings window** | the Amaze pane | `dialogs/customize_window.py` on **DialogWindow** — the second view of `pane/customize.py`, in Houdini's controls at the places `amazetheme.drawn_customize` reads off the design record: Name, Category, Tags, Import As (shown where the section names a `reference_file` writer: Material, whose `material_usd.ensure` writes `<id>.usd` before a Reference is kept; the record's `import_as`, stored only as `reference`, is read through `Material.import_as`), the preview, the Image menu, Light Icons, the colour chip and presets (Houdini's ColorChip), Houdini's SearchField over the icons (a GridView of Houdini's tool buttons, made only while on screen), then Apply and Accept. Apply commits and keeps the window, Accept closes it and then commits, Esc and the window's close commit nothing. The colour chip opens the host's `ask_colour` |
 
 The pane's dialogs are separate windows on one engine, **DialogWindow**
 (`qml/dialog_window.py`), made as Houdini makes its own (`qmlviews.BaseQmlView`,
@@ -1127,8 +1127,8 @@ pane/sidebar.py           the sidebar's rows and selection (`pane.sidebar`)
 pane/assets.py            favourite, delete, render, convert, Versions,
                           Settings, export (`pane.assets`)
 pane/customize.py         SETTINGS WINDOW ENGINE - one Settings window's choices:
-                          the face, icon and colours, the icon search, and
-                          what Apply and Accept hand on
+                          the face, icon and colours, Import As, the icon
+                          search, and what Apply and Accept hand on
 pane/loading.py           a click on a row and Import into the scene
                           (`pane.loading`)
 pane/saving.py            scene nodes saved through D09, versions, snippets,
