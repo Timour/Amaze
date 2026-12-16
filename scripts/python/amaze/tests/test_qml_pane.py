@@ -43,6 +43,32 @@ def show_as_a_window(panel) -> None:
     QtWidgets.QApplication.processEvents()    # the platform's activation is a posted event
 
 
+def list_in_a_window(panel) -> tuple:
+    """The pane in list mode as a laid-out window: the list's heading row and its rows."""
+    panel.state.setViewMode("list")    # the heading row is a view of its own over the rows
+    panel.resize(840, 420)
+    show_as_a_window(panel)
+    panel.view.grabFramebuffer()    # a frame lays the list out
+    return tuple(next(item for item in drawn_below(panel.view.rootObject())
+                      if name in item.metaObject().className() and item.isVisible())
+                 for name in ("HeaderView", "QQuickTableView"))
+
+
+def drag_sideways(panel, item, x, by, held=lambda: None) -> tuple:
+    """A press at `x` on `item`, moved `by` px, released: where, and `held()` before the release."""
+    handle, button = panel.window().windowHandle(), QtCore.Qt.MouseButton.LeftButton
+    none = QtCore.Qt.KeyboardModifier.NoModifier
+    at = handle.mapFromGlobal(panel.view.mapToGlobal(item.mapToScene(QtCore.QPointF(x, item.height() / 2)).toPoint()))
+    QtTest.QTest.mouseMove(handle, at)
+    QtTest.QTest.mousePress(handle, button, none, at)
+    for moved in range(4, abs(by) + 4, 4):
+        QtTest.QTest.mouseMove(handle, at + QtCore.QPoint(moved if by > 0 else -moved, 0))
+        QtWidgets.QApplication.processEvents()
+    seen = held()
+    QtTest.QTest.mouseRelease(handle, button, none, at + QtCore.QPoint(by, 0))
+    return at, seen
+
+
 class TheQmlPaneOpensAndCloses(unittest.TestCase):
 
     def test_qm15_qt_deletes_the_pane_and_its_engine_on_the_main_thread(self):
@@ -95,6 +121,15 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         pane.scroll_grid_to_top()    # what an Online category pick asks for
         self.assertEqual((kept[1], 40.0, 0.0), (restored, scrolled, grid.property("contentY")),
                          "(back on Material, the row chosen; the grid scrolled; after a category pick, its top)")
+        heading, rows = list_in_a_window(panel)
+        at, dragged = drag_sideways(panel, heading, 60, -40, lambda: rows.property("contentX"))    # on Name
+        handle = panel.window().windowHandle()
+        QtWidgets.QApplication.sendEvent(handle, QtGui.QWheelEvent(
+            QtCore.QPointF(at), QtCore.QPointF(handle.mapToGlobal(at)), QtCore.QPoint(-60, 0), QtCore.QPoint(-120, 0),
+            QtCore.Qt.MouseButton.NoButton, QtCore.Qt.KeyboardModifier.NoModifier,
+            QtCore.Qt.ScrollPhase.NoScrollPhase, False))
+        self.assertEqual((0.0, 60.0), (dragged, rows.property("contentX")),
+                         "(the list after a drag on a heading; after a wheel of 60 px sideways over the headings)")
 
         panel = test_support.fixture_qml_pane(self)    # a click on a section tab, as Houdini lets it arrive
         show_as_a_window(panel)    # only an active window has a focus widget
@@ -112,6 +147,32 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         QtWidgets.QApplication.processEvents()
         self.assertEqual((panel.view, 1), (holder, panel.state.currentTab),
                          "(the widget with the keyboard once the frame is given it, the pane's tab after the click)")
+
+    def test_qm23_every_drag_on_a_heading_border_resizes_and_only_a_click_sorts(self):
+        from PySide6 import QtQml
+        panel = test_support.fixture_qml_pane(self)
+        heading, _rows = list_in_a_window(panel)
+        shown = [column for column, drawn in enumerate(panel.state.listColumns) if drawn["width"]]
+
+        def width(column) -> float:    # the heading row's own figure: a cell Qt has put away stays visible
+            return QtQml.QQmlExpression(QtQml.QQmlEngine.contextForObject(heading), heading,
+                                        f"columnWidth({column})").evaluate()[0]
+
+        def sort() -> tuple:
+            return panel.state.sortColumn, panel.state.sortDescending
+
+        widths, before = [], sort()
+        for _drag in range(4):    # the first heading's right border, 40 px to the right
+            drag_sideways(panel, heading, width(shown[0]), 40)
+            panel.view.grabFramebuffer()
+            widths.append(width(shown[0]))
+        resized, other = sort(), next(column for column in shown[1:] if column != before[0])
+        inside = sum(map(width, shown[:shown.index(other)])) + width(other) / 2
+        drag_sideways(panel, heading, inside, -20)    # from inside a heading
+        dragged = sort()
+        drag_sideways(panel, heading, inside, 0)    # a click
+        self.assertEqual((4, before, before, (other, False)), (len(set(widths)), resized, dragged, sort()),
+                         f"(widths of four border drags {widths}, the sort after them, after a drag, after a click)")
 
     def test_qm17_show_tooltips_off_in_preferences_shows_no_tip_anywhere(self):
         """Every QML tip reads `tipsShown` first (check-code's `tips_follow_the_switch`)."""

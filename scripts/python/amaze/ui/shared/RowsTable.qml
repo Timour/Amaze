@@ -77,15 +77,22 @@ Item {
         visible: root.headings
         syncView: view
         clip: true
-        delegate: HeadingCellDelegate {
+        interactive: false    // no drag scrolling, as the rows
+        delegate: HeadingCell {
             required property string display
             required property int column
             implicitHeight: root.drawn.header_h
-            cellPadding: root.drawn.text_inset / 2    // Houdini's heading pads its text twice this
+            cellPadding: root.drawn.text_inset / 2    // the heading pads its text twice this
             text: display
             isSortColumn: column === root.sortColumn
             reversed: root.descending
             onTapped: root.headingClicked(column)
+        }
+
+        WheelScroll {    // Qt's own wheel is off with its drag scrolling: the headings scroll sideways
+            enabled: root.scrolls
+            view: header
+            orientation: Qt.Horizontal
         }
     }
 
