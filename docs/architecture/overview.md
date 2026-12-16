@@ -569,7 +569,7 @@ Structured session logging, JSON Lines. **Two tiers:**
   refusal's status line and the session header's Houdini facts go
   through what `set_ui` was given: `utils/rc_calls.HoudiniUI`,
   passed in by `rc_calls.start()`, the first call of the pane, of every
-  shelf tool and of the node menu's Amaze ▸ Save and Convert to entries.
+  shelf tool and of the node menu's Amaze ▸ Save to Library and Convert to entries.
   Until then alerts and refusals print.
 - **`$AMAZE_LOG_DIR` moves the whole log dir, read ONCE at import** so a
   process can be isolated before any module has logged anything. The
@@ -1391,9 +1391,9 @@ helpers/ui_helpers.py     the drag tag and miss mark, SVG and file icons,
 helpers/theme.py          Houdini's UI scale, screen ratio, readable colours
 helpers/vex_syntax.py     VEX colours for the Code tile preview
 utils/rc_calls.py         the entry points Houdini itself calls: the
-                          OPmenu's Amaze submenu (Convert to Redshift,
-                          Convert to Karma, Save, Show in Library,
-                          Change to Library Version), and the shelf's
+                          OPmenu's Amaze submenu (Save to Library, Show
+                          in Library, Load Library Version, Convert to
+                          Redshift, Convert to Karma), and the shelf's
                           Capture, Updates and Reload, one call each -
                           finds the open pane by its pane-tab label;
                           `start()` gives the log its `HoudiniUI`

@@ -169,7 +169,7 @@ are Redshift, Karma (MaterialX) and Octane.
 
 ### Saving
 
-**Amaze ▸ Save**, on the right-click menu of a material node in the
+**Amaze ▸ Save to Library**, on the right-click menu of a material node in the
 network editor, opens the save dialog. The dialog sets the name,
 category and tags, and **Section** sets the section the material is
 saved to. Amaze renders a preview and adds the material to the library.
@@ -259,11 +259,11 @@ the material for that renderer next to the original, with the same name
 and textures. Anything that cannot be converted is listed in a report.
 
 **Amaze ▸ Convert to Redshift** and **Amaze ▸ Convert to Karma**, on the
-right-click menu of a material node in the network editor, build the
-converted material beside the node and select it. **Amaze ▸ Convert and
-Swap to Redshift** and **Convert and Swap to Karma** convert, delete the
-old material and give the new one its exact name and place, so every
-reference by path still finds it; one undo puts the old material back.
+right-click menu of a material node in the network editor, convert the
+material. Amaze asks first. **New Material** builds the converted
+material beside the node and selects it. **Swap** deletes the old
+material and gives the new one its exact name and place, so every
+reference by path still finds it. One undo puts the old material back.
 Each entry is offered when the node's material has a route to that
 renderer and its plugin is loaded. With several materials selected, an
 entry acts on all of them, in one undo step.
@@ -275,7 +275,7 @@ in the Amaze pane. The pane clears the search, **Favorites**, the
 scrolls to it. A Reference LOP that Amaze made for a library asset has
 the entry too.
 
-**Amaze ▸ Change to Library Version** replaces the material node with
+**Amaze ▸ Load Library Version** replaces the material node with
 the material as the library holds it. Amaze asks first. The new node has
 the old node's name and place, so every reference by path still finds
 it, and one undo puts the old node back. With several materials
@@ -361,7 +361,7 @@ materials: about a third have a clearcoat, and very few emit.
 
 The **node comment** of a generated material records the measurement it
 started from and what was varied. Generated materials are scene nodes,
-added to the library with **Amaze ▸ Save**.
+added to the library with **Amaze ▸ Save to Library**.
 
 ---
 
@@ -391,7 +391,7 @@ The right-click menu:
 <img src="docs/images/menu_interpolation.png" width="202">
 <img src="docs/images/menu_copy_color.png" width="202">
 
-**Amaze ▸ Save** on a node with a colour ramp, with **Section** set to
+**Amaze ▸ Save to Library** on a node with a colour ramp, with **Section** set to
 Color, saves the ramp as a palette.
 
 ---
@@ -405,7 +405,7 @@ tile.
 
 <img src="docs/images/node_grid.png" width="820">
 
-**Amaze ▸ Save**, with **Section** set to Node, saves the contents of a
+**Amaze ▸ Save to Library**, with **Section** set to Node, saves the contents of a
 network container (a `geo`, `copnet`, `lopnet` or `subnet`) or the
 selected nodes.
 
