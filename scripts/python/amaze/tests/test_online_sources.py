@@ -346,7 +346,7 @@ class OnlineSourceTest(unittest.TestCase):
         model.tile_picture(0)
         test_support.pump_until(lambda: fetched)
         model._on_preview_failed(model._preview_key(lost))
-        self.assertEqual("face_online", model.picture_for_view(0)["art"], "a failed picture is empty")
+        self.assertEqual("face_material", model.picture_for_view(0)["art"], "a failed picture is empty")
         model.reload()    # the Online view opened again
         model.tile_picture(0)
         test_support.pump_until(lambda: len(fetched) == 2)

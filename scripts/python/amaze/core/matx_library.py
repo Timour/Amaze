@@ -16,7 +16,7 @@ from PySide6 import QtCore, QtGui
 from amaze.core import category, debug, matx_sources, renderers, sidebar_model, workers
 from amaze.core import grid_engine, library, section_list
 
-ONLINE_FACE = "face_online"    # T12: an online material with no picture
+ONLINE_FACE = library.MaterialLibrary.TILE_FACE    # T12: no picture shows the material's icon
 PREVIEW_DIR_NAME = "matx_previews"    # a NAME only - its folder is resolved per call in preview_cache(), like CATALOGUE_NAME below
 
 
