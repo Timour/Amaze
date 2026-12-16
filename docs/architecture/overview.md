@@ -1392,7 +1392,8 @@ helpers/theme.py          Houdini's UI scale, screen ratio, readable colours
 helpers/vex_syntax.py     VEX colours for the Code tile preview
 utils/rc_calls.py         the entry points Houdini itself calls: the
                           OPmenu's Amaze submenu (Convert to Redshift,
-                          Convert to Karma, Save), and the shelf's
+                          Convert to Karma, Save, Show in Library,
+                          Change to Library Version), and the shelf's
                           Capture, Updates and Reload, one call each -
                           finds the open pane by its pane-tab label;
                           `start()` gives the log its `HoudiniUI`

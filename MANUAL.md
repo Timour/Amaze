@@ -268,6 +268,19 @@ Each entry is offered when the node's material has a route to that
 renderer and its plugin is loaded. With several materials selected, an
 entry acts on all of them, in one undo step.
 
+**Amaze ▸ Show in Library**, on the right-click menu of a material node
+that was saved to the library or imported from it, shows that material
+in the Amaze pane. The pane clears the search, **Favorites**, the
+**Filter** menu and the category, selects the material's tile and
+scrolls to it. A Reference LOP that Amaze made for a library asset has
+the entry too.
+
+**Amaze ▸ Change to Library Version** replaces the material node with
+the material as the library holds it. Amaze asks first. The new node has
+the old node's name and place, so every reference by path still finds
+it, and one undo puts the old node back. With several materials
+selected, the entry acts on all of them.
+
 All conversions go through MaterialX. Redshift to Octane, for example,
 converts Redshift to MaterialX and then MaterialX to Octane. Octane
 materials are built in Octane's own material builder.
