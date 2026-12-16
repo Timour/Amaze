@@ -1,4 +1,4 @@
-// A table's heading, drawn as Houdini's HeadingCellDelegate; its tap leaves the press to Qt's resize.
+// A table's heading, drawn as Houdini's HeadingCellDelegate; a click on it is `tapped`.
 import QtQuick
 import houdini.pluto
 import houdini.ui

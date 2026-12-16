@@ -47,20 +47,32 @@ Item {
 
     Keys.forwardTo: root.ownKeys ? [view] : []    // the table given the keys: the rows take them
 
-    readonly property int last: {    // the last shown column, which takes the rest of the width
-        let found = -1
+    readonly property var shown: {    // the shown columns, left to right
+        const found = []
         for (let column = 0; column < root.columns.length; column++)
             if (root.columns[column].width)
-                found = column
+                found.push(column)
         return found
     }
+    readonly property int last: shown.length ? shown[shown.length - 1] : -1    // it takes the rest of the width
+    property var dragged: ({})    // by column, the width the user dragged its border to
 
+    function resize(column, width) {    // a drag on the column's right border
+        root.dragged = Object.assign({}, root.dragged, {[column]: Math.max(1, Math.round(width))})
+        view.forceLayout()
+    }
+    function edgeOf(column) {    // where the column ends in the table's content
+        let edge = 0
+        for (let at = 0; at <= column; at++)
+            edge += root.widthOf(at)
+        return edge
+    }
     function widthOf(column) {    // the user's dragged width, else L01's; the last one fills the row
         const drawn = column < root.columns.length ? root.columns[column].width : 0
         if (!drawn)
             return 0
-        const set = view.explicitColumnWidth(column)
-        if (set >= 0)
+        const set = root.dragged[column]
+        if (set !== undefined)
             return set
         if (column !== root.last)
             return drawn
@@ -78,6 +90,8 @@ Item {
         syncView: view
         clip: true
         interactive: false    // no drag scrolling, as the rows
+        resizableColumns: false    // the grips below resize: Qt's own misplaces a click that moves
+        pointerNavigationEnabled: false    // Qt's own click would take the keyboard from the rows
         delegate: HeadingCell {
             required property string display
             required property int column
@@ -93,6 +107,33 @@ Item {
             enabled: root.scrolls
             view: header
             orientation: Qt.Horizontal
+        }
+        Item {    // over the headings, not in them: Qt hands a heading on to another column
+            parent: header
+            z: 1
+            width: header.width
+            height: header.height
+
+            Repeater {
+                model: root.shown
+
+                MouseArea {    // the grip on a column's right border, built as Houdini's ResizeHandle
+                    required property int modelData
+                    property real from: 0    // the pointer in the table at the press
+                    property real start: 0    // the column's width at the press
+
+                    x: root.edgeOf(modelData) - header.contentX - width / 2
+                    width: 10    // 5 px each side of the border, Qt's own reach
+                    height: parent.height
+                    cursorShape: Qt.SplitHCursor
+                    preventStealing: true
+                    onPressed: mouse => {
+                        from = mapToItem(root, mouse.x, 0).x
+                        start = root.widthOf(modelData)
+                    }
+                    onPositionChanged: mouse => root.resize(modelData, start + mapToItem(root, mouse.x, 0).x - from)
+                }
+            }
         }
     }
 
