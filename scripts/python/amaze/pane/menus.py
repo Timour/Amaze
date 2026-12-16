@@ -5,7 +5,6 @@ import functools
 from PySide6 import QtCore, QtSvg
 
 import amaze
-from amaze import amazetheme
 from amaze.core import debug
 from amaze.pane import asks
 from amaze.sections import base
@@ -34,9 +33,9 @@ def enabled(context, entry, indexes, current) -> bool:
 
 @functools.lru_cache(maxsize=None)
 def row_art(icon: str) -> dict:
-    """A row's ui/ art for MenuRow: its file, the file's own box and its gap before the text."""
+    """A row's ui/ art for MenuRow: its file and the file's own box."""
     box = QtSvg.QSvgRenderer(amaze.package_file("ui", icon + ".svg")).viewBoxF()
-    return {"file": icon + ".svg", "width": box.width(), "height": box.height(), "gap": amazetheme.MENU_ART_GAP}
+    return {"file": icon + ".svg", "width": box.width(), "height": box.height()}
 
 
 def is_chip(icon) -> bool:

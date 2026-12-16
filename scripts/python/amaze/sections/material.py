@@ -11,7 +11,7 @@ from amaze.render import cop_nodes, material_usd, nodes as nodes_mod
 from amaze.sections import base
 from amaze.utils import rc_calls
 
-IN_SCENE = "Scene"    # the Filter entry that shows what the open scene holds
+IN_SCENE = "Scene"    # the id, kept in preferences, of the Filter entry Current File
 
 
 class MaterialSection(base.AssetSection):
@@ -183,7 +183,7 @@ class MaterialSection(base.AssetSection):
     def filter_entries(self) -> tuple:
         """Rebuilt, never hidden: the pane uses All for a saved choice no longer offered."""
         return (base.FilterEntry(self.ALL_ID, self.ALL_LABEL, self._offered_kinds(), base.ALL_GLYPH),
-                base.FilterEntry(IN_SCENE, "Scene", IN_SCENE, base.Glyph("cube"))) + tuple(
+                base.FilterEntry(IN_SCENE, "Current File", IN_SCENE, "filter_current_file")) + tuple(
             base.FilterEntry(renderer.key, renderer.label, renderer.key, renderer.icon)
             for renderer in renderers.offered(self.pane.prefs))
 

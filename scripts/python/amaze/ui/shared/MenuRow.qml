@@ -7,7 +7,7 @@ MenuItem {
     id: row
 
     property real uiScale: SharedState?.uiScale || 1.0    // 1 for a row inside a list that is scaled itself
-    property var art: null    // a ui/ file drawn at its own box: {file, width, height, gap}, from menus.row_art
+    property var art: null    // a ui/ file drawn at its own box: {file, width, height}, from menus.row_art
 
     leftPadding: 4 * uiScale    // Houdini's paddings, in window px
     rightPadding: 4 * uiScale
@@ -65,13 +65,13 @@ MenuItem {
                 symbol: row.symbol
                 color: row.enabled && (row.down || row.hovered) ? Theme.highlightFg : row.symbolColor
             }
-            AmazeIcon {    // C01b: right edge `gap` before the text
+            AmazeIcon {    // C13: centred in the slot a glyph takes, on a whole pixel
                 objectName: "art"
                 visible: !!row.art && row.symbol === ""
                 file: row.art ? row.art.file : ""
                 width: row.art ? row.art.width : 0
                 height: row.art ? row.art.height : 0
-                x: parent.textX - (row.art ? row.art.gap : 0) - width
+                x: row.textPadding + Math.floor((parent.slot - width) / 2)
                 anchors.verticalCenter: parent.verticalCenter
                 color: row.effectiveTextColor
             }

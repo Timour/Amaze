@@ -136,7 +136,7 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             self.assertTrue(houdini_tip.called, "Control held, the row's tip did not show")
 
     def test_qm18_a_menu_rows_art_takes_its_text_colour_and_its_own_box(self):
-        """C01b: the art at its file's box, MENU_ART_GAP before the text, in the text's colour."""
+        """The art at its file's box, centred in the row's 16 px icon slot, in the text's colour."""
         from PySide6 import QtQml
         import amaze
         from amaze.pane import menus
@@ -157,9 +157,10 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             colours.append((drawn.property("color").name(), words.property("color").name()))
         self.assertEqual([(text, text) for _art, text in colours], colours,
                          "(art, text) at rest, under the pointer, greyed, greyed under it: not one colour")
-        self.assertEqual((art["width"], art["height"], words.x() - art["gap"]),
-                         (drawn.width(), drawn.height(), drawn.x() + drawn.width()),
-                         "(width, height, right edge): the art is not at its file's box, the gap before the text")
+        slot = words.x() - row.property("spacing") - 16    # the text follows the slot and the row's spacing
+        self.assertEqual((art["width"], art["height"], slot + (16 - art["width"]) // 2),
+                         (drawn.width(), drawn.height(), drawn.x()),
+                         "(width, height, x): the art is not at its file's box, centred in the icon slot")
 
         root = panel.view.rootObject()    # Qt gives a row that opens a submenu the submenu's 0 x 0 icon
         QtCore.QMetaObject.invokeMethod(root, "openMenu", QtCore.Qt.ConnectionType.DirectConnection,
