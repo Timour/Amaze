@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.16.2
+
+- The RAT file icon is redrawn.
+- A `.tex` file shows its own icon. It shows it whether **Show Generic File Icons** is on or off.
+
 ## 2.16.1
 
 - In list mode, a click on a column heading sorts the list on every click. In 2.15.1 and 2.16.0 the click did nothing when the pointer moved while the button was down.
