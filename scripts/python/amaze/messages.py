@@ -470,12 +470,22 @@ BUTTONS_OVERWRITE_OR_NEW = ('Overwrite', 'Save New', 'Cancel')
 
 BUTTONS_SAVE_NEW = ('Save New', 'Cancel')
 
+BUTTONS_NEW_OR_SWAP = ('New Material', 'Swap', 'Cancel')
+
+BUTTONS_REPLACE = ('Replace', 'Cancel')
+
 
 HELP_MATERIAL_VERSIONS = "This is shared: everyone working from this library gets the same setting.\n\nWith it on, saving over an existing material keeps the previous version."
 HELP_DELETE_USER = 'Their favorites and registered folders are removed from this library everywhere it syncs. A machine signed in as "%s" will ask who is using the library the next time it opens. This cannot be undone.'
 HELP_DELETE_VERSION = 'Moves the version to the library trash. It will be deleted after %d days.'
 
 HELP_LOG_SAVED = 'It contains your file paths, asset and material names - check before sharing it.'
+
+HELP_CONVERT = ('New Material builds the converted material beside the old one. '
+                "Swap puts it in the old one's place, with the same name.")
+
+HELP_CHANGE_TO_LIBRARY = ('The node keeps its name and its place. '
+                          'Changes made to it in this scene are replaced.')
 
 
 SNIPPET_HAS_NO_CODE = "No code to save."
@@ -510,16 +520,15 @@ CONVERSION_STOPPED = 'the conversion stopped, so no copy was made: %s'
 
 SWAP_KEPT_OLD_NODE = 'not swapped: the old node is kept, and the copy is beside it'
 
+CONVERT_ASK = 'Convert "%s" to %s?'
+
+CONVERT_ASK_MANY = 'Convert %d materials to %s?'
+
 NOT_IN_OPEN_LIBRARY = '"%s" is not in the open library.'
 
 CHANGE_TO_LIBRARY_ASK = 'Replace "%s" with the library version?'
 
 CHANGE_TO_LIBRARY_ASK_MANY = 'Replace %d materials with their library versions?'
-
-CHANGE_TO_LIBRARY_HELP = ('The node keeps its name and its place. '
-                          'Changes made to it in this scene are replaced.')
-
-BUTTONS_REPLACE = ('Replace', 'Cancel')
 
 NODE_CHANGED_TO_LIBRARY = '"%s" changed to the library version.'
 

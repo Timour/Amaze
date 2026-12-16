@@ -52,11 +52,12 @@ class _Menu(unittest.TestCase):
         self.said, self.bar, self.asked, self.answer = [], [], [], 0
 
         def say(text, *args, **kwargs):
-            """A message recorded; one with buttons is a question, answered with `self.answer`."""
-            self.said.append((text, kwargs.get("details", "")))
+            """A message goes to `said`; one with buttons is a question: to `asked`, answered."""
             if "buttons" in kwargs:
                 self.asked.append((text, kwargs.get("help"), kwargs["buttons"]))
-            return self.answer
+                return self.answer
+            self.said.append((text, kwargs.get("details", "")))
+            return 0
         ui = types.SimpleNamespace(
             displayMessage=say,
             setStatusMessage=lambda text, *a, **k: self.bar.append(text), paneTabs=lambda: ())
@@ -154,9 +155,9 @@ class SwapTest(_Menu):
     def test_nm03_a_broken_install_or_a_missing_plugin_never_breaks_the_menu(self):
         source = self.material("nm03")
         with mock.patch.object(rc_calls, "convertible", side_effect=ImportError("broken install")):
-            self.assertFalse(_offered("amazeSwapToRedshift", source), "a broken install showed it")
+            self.assertFalse(_offered("amazeConvertToRedshift", source), "a broken install showed it")
         with test_support.plugins_loaded():
-            self.assertFalse(_offered("amazeSwapToRedshift", source), "offered with no plugin")
+            self.assertFalse(_offered("amazeConvertToRedshift", source), "offered with no plugin")
         self.converter("raises")
         rc_calls.convert(source, "Redshift", swap=True)    # a raise out of it stops the menu
         self.assertEqual(1, len(self.said), "the failure was not shown")
@@ -226,13 +227,13 @@ class ConvertTest(_Menu):
                          [name for name in self.children() if name.endswith("_redshift")])
 
     def test_nm24_each_command_is_one_undo_step_named_after_it(self):
-        for swap, label in ((False, "Convert to Redshift"), (True, "Convert and Swap to Redshift")):
-            with self.subTest(label):
+        for swap in (False, True):
+            with self.subTest(swap=swap):
                 source = self.material("nm24_%d" % swap)
                 self.converter()
                 hou.undos.clear()
                 rc_calls.convert(source, "Redshift", swap=swap)
-                self.assertEqual((label,), hou.undos.undoLabels())
+                self.assertEqual(("Convert to Redshift",), hou.undos.undoLabels())
 
     def test_nm25_a_node_that_cannot_convert_is_skipped_and_the_rest_convert(self):
         a, b = self.material("nm25_a"), self.material("nm25_b")
@@ -249,6 +250,31 @@ class ConvertTest(_Menu):
         rc_calls.convert(self.material("nm25_clean"), "Redshift")
         self.assertEqual(([], ["Amaze: " + messages.NODE_CONVERTED % ("nm25_clean", "Redshift")]),
                          (self.said, self.bar))
+
+    def test_nm29_convert_asks_new_material_or_swap_before_it_changes_anything(self):
+        a, b = self.material("nm29_a"), self.material("nm29_b")
+        hou.clearAllSelected()
+        self.converter()
+        before = self.children()
+        self.answer = 2    # Cancel
+        rc_calls.convert(a, "Redshift")
+        self.assertEqual(
+            (before, [(messages.CONVERT_ASK % ("nm29_a", "Redshift"), messages.HELP_CONVERT,
+                       messages.BUTTONS_NEW_OR_SWAP)]),
+            (self.children(), self.asked), "(the scene after Cancel; the question)")
+        self.answer = 0    # New Material
+        rc_calls.convert(a, "Redshift")
+        self.assertEqual((sorted(before + ["nm29_a_redshift"]), False),
+                         (self.children(), "null1" in self.inside("/mat/nm29_a")),
+                         "(the copy beside the source; the source replaced)")
+        for node in (a, b):
+            node.setSelected(True, clear_all_selected=node is a)
+        self.answer, self.asked = 1, []    # Swap
+        rc_calls.convert(b, "Redshift")
+        self.assertEqual(([messages.CONVERT_ASK_MANY % (2, "Redshift")], [True, True]),
+                         ([text for text, _help, _buttons in self.asked],
+                          ["null1" in self.inside("/mat/" + name) for name in ("nm29_a", "nm29_b")]),
+                         "(asked once for both; both swapped)")
 
     def test_nm26_save_with_no_amaze_panel_open_tells_the_user_and_changes_nothing(self):
         source, other = self.material("nm26"), self.material("nm26_other")
@@ -307,8 +333,7 @@ class FromTheLibraryTest(_Menu):
                 rc_calls.change_to_library(node)
                 self.assertEqual((before, inside), (self.children(), self.inside(path)),
                                  "the old node was replaced, or a half-built one was left")
-                self.assertEqual(1, len([text for text, _d in self.said if "?" not in text]),
-                                 "the failure was not shown")
+                self.assertEqual(1, len(self.said), "the failure was not shown")
 
     def test_nm27_show_in_library_selects_the_tile_with_every_filter_cleared(self):
         from PySide6 import QtQuick
@@ -393,7 +418,7 @@ class FromTheLibraryTest(_Menu):
         rc_calls.change_to_library(node)
         changed = hou.node(geo.parm("shop_materialpath").eval())
         self.assertEqual(
-            ([(messages.CHANGE_TO_LIBRARY_ASK % name, messages.CHANGE_TO_LIBRARY_HELP, messages.BUTTONS_REPLACE)],
+            ([(messages.CHANGE_TO_LIBRARY_ASK % name, messages.HELP_CHANGE_TO_LIBRARY, messages.BUTTONS_REPLACE)],
              (path, hou.Vector2(4, 1), gold.mat_id, False),
              ["Amaze: " + messages.NODE_CHANGED_TO_LIBRARY % name]),
             (self.asked, (changed.path(), changed.position(), changed.userData("assetlib_id"),

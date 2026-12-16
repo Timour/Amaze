@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <menuDocument>
     <menu>
+        <separatorItem id="amazeSeparatorAbove"/>
         <subMenu id="amaze">
             <label>Amaze</label>
             <context>
                 <expression>
 <![CDATA[
-# ONE entry for every section: the save dialog's Section row picks where
-# it lands. Offered when ANY section could take the node - the union of
+# ONE entry for every section: the save dialog's Section row picks the section
+# it is saved to. Offered when ANY section could take the node - the union of
 # what the panel's can_save answers, kept literal so a right-click never
 # depends on importing the package.
 n = kwargs.get("node", None)
@@ -33,6 +34,74 @@ except Exception:
 return False ]]>
                     </expression>
             </context>
+            <scriptItem id="amazeSave">
+                <label>Save to Library</label>
+                <scriptCode>
+<![CDATA[
+import os
+from amaze.utils import rc_calls
+# Reload only with the dev switch on, as the pypanel does.
+if os.environ.get("AMAZE_DEV_RELOAD"):
+    import importlib
+    importlib.reload(rc_calls)
+rc_calls.save(kwargs.get("node", None))
+]]>
+                </scriptCode>
+            </scriptItem>
+            <scriptItem id="amazeShowInLibrary">
+                <label>Show in Library</label>
+                <context>
+                    <expression>
+<![CDATA[
+# Context code asks the package and shows nothing: a broken install hides the item, never the menu.
+try:
+    from amaze.utils import rc_calls
+    return bool(rc_calls.library_id(kwargs.get("node", None)))
+except Exception:
+    return False
+]]>
+                    </expression>
+                </context>
+                <scriptCode>
+<![CDATA[
+import os
+from amaze.utils import rc_calls
+# Reload only with the dev switch on, as the pypanel does.
+if os.environ.get("AMAZE_DEV_RELOAD"):
+    import importlib
+    importlib.reload(rc_calls)
+rc_calls.show_in_library(kwargs.get("node", None))
+]]>
+                </scriptCode>
+            </scriptItem>
+            <separatorItem id="amazeSeparator"/>
+            <scriptItem id="amazeChangeToLibrary">
+                <label>Load Library Version</label>
+                <context>
+                    <expression>
+<![CDATA[
+# Context code asks the package and shows nothing: a broken install hides the item, never the menu.
+try:
+    from amaze.utils import rc_calls
+    return bool(rc_calls.library_id(kwargs.get("node", None), reference=False))
+except Exception:
+    return False
+]]>
+                    </expression>
+                </context>
+                <scriptCode>
+<![CDATA[
+import os
+from amaze.utils import rc_calls
+# Reload only with the dev switch on, as the pypanel does.
+if os.environ.get("AMAZE_DEV_RELOAD"):
+    import importlib
+    importlib.reload(rc_calls)
+rc_calls.change_to_library(kwargs.get("node", None))
+]]>
+                </scriptCode>
+            </scriptItem>
+            <separatorItem id="amazeSeparator2"/>
             <scriptItem id="amazeConvertToRedshift">
                 <label>Convert to Redshift</label>
                 <context>
@@ -82,126 +151,6 @@ if os.environ.get("AMAZE_DEV_RELOAD"):
     import importlib
     importlib.reload(rc_calls)
 rc_calls.convert(kwargs.get("node", None), "Karma")
-]]>
-                </scriptCode>
-            </scriptItem>
-            <separatorItem id="amazeSeparator"/>
-            <scriptItem id="amazeSwapToRedshift">
-                <label>Convert and Swap to Redshift</label>
-                <context>
-                    <expression>
-<![CDATA[
-# Context code asks the package and shows nothing: a broken install hides the item, never the menu.
-try:
-    from amaze.utils import rc_calls
-    return rc_calls.convertible(kwargs.get("node", None), "Redshift")
-except Exception:
-    return False
-]]>
-                    </expression>
-                </context>
-                <scriptCode>
-<![CDATA[
-import os
-from amaze.utils import rc_calls
-# Reload only with the dev switch on, as the pypanel does.
-if os.environ.get("AMAZE_DEV_RELOAD"):
-    import importlib
-    importlib.reload(rc_calls)
-rc_calls.convert(kwargs.get("node", None), "Redshift", swap=True)
-]]>
-                </scriptCode>
-            </scriptItem>
-            <scriptItem id="amazeSwapToKarma">
-                <label>Convert and Swap to Karma</label>
-                <context>
-                    <expression>
-<![CDATA[
-# Context code asks the package and shows nothing: a broken install hides the item, never the menu.
-try:
-    from amaze.utils import rc_calls
-    return rc_calls.convertible(kwargs.get("node", None), "Karma")
-except Exception:
-    return False
-]]>
-                    </expression>
-                </context>
-                <scriptCode>
-<![CDATA[
-import os
-from amaze.utils import rc_calls
-# Reload only with the dev switch on, as the pypanel does.
-if os.environ.get("AMAZE_DEV_RELOAD"):
-    import importlib
-    importlib.reload(rc_calls)
-rc_calls.convert(kwargs.get("node", None), "Karma", swap=True)
-]]>
-                </scriptCode>
-            </scriptItem>
-            <separatorItem id="amazeSeparator2"/>
-            <scriptItem id="amazeSave">
-                <label>Save</label>
-                <scriptCode>
-<![CDATA[
-import os
-from amaze.utils import rc_calls
-# Reload only with the dev switch on, as the pypanel does.
-if os.environ.get("AMAZE_DEV_RELOAD"):
-    import importlib
-    importlib.reload(rc_calls)
-rc_calls.save(kwargs.get("node", None))
-]]>
-                </scriptCode>
-            </scriptItem>
-            <scriptItem id="amazeShowInLibrary">
-                <label>Show in Library</label>
-                <context>
-                    <expression>
-<![CDATA[
-# Context code asks the package and shows nothing: a broken install hides the item, never the menu.
-try:
-    from amaze.utils import rc_calls
-    return bool(rc_calls.library_id(kwargs.get("node", None)))
-except Exception:
-    return False
-]]>
-                    </expression>
-                </context>
-                <scriptCode>
-<![CDATA[
-import os
-from amaze.utils import rc_calls
-# Reload only with the dev switch on, as the pypanel does.
-if os.environ.get("AMAZE_DEV_RELOAD"):
-    import importlib
-    importlib.reload(rc_calls)
-rc_calls.show_in_library(kwargs.get("node", None))
-]]>
-                </scriptCode>
-            </scriptItem>
-            <scriptItem id="amazeChangeToLibrary">
-                <label>Change to Library Version</label>
-                <context>
-                    <expression>
-<![CDATA[
-# Context code asks the package and shows nothing: a broken install hides the item, never the menu.
-try:
-    from amaze.utils import rc_calls
-    return bool(rc_calls.library_id(kwargs.get("node", None), reference=False))
-except Exception:
-    return False
-]]>
-                    </expression>
-                </context>
-                <scriptCode>
-<![CDATA[
-import os
-from amaze.utils import rc_calls
-# Reload only with the dev switch on, as the pypanel does.
-if os.environ.get("AMAZE_DEV_RELOAD"):
-    import importlib
-    importlib.reload(rc_calls)
-rc_calls.change_to_library(kwargs.get("node", None))
 ]]>
                 </scriptCode>
             </scriptItem>

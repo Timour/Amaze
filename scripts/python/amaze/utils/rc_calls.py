@@ -97,7 +97,7 @@ def _find_panel():
 
 
 def save(node=None) -> None:
-    """Right-click `Save to Amaze`. ▸p/save-section-row"""
+    """Right-click `Save to Library`. ▸p/save-section-row"""
     start()
     panel = _find_panel()   # first: a refused save must not change the selection
     if not panel:
@@ -132,7 +132,7 @@ def show_in_library(node=None) -> None:
 
 
 def change_to_library(node=None) -> None:
-    """Right-click `Change to Library Version`: each chosen material built again in its place."""
+    """Right-click `Load Library Version`: each chosen material built again in its place."""
     start()
     pane, ui = getattr(_find_panel(), "pane", None), getattr(hou, "ui", None)
     chosen = [each for each in helpers.chosen_with(node) if library_id(each, reference=False)] if node else []
@@ -141,12 +141,12 @@ def change_to_library(node=None) -> None:
     question = (messages.CHANGE_TO_LIBRARY_ASK % chosen[0].name() if len(chosen) == 1
                 else messages.CHANGE_TO_LIBRARY_ASK_MANY % len(chosen))
     if ui.displayMessage(question, buttons=messages.BUTTONS_REPLACE, default_choice=0, close_choice=1,
-                         help=messages.CHANGE_TO_LIBRARY_HELP, title=messages.TITLE_AMAZE,
+                         help=messages.HELP_CHANGE_TO_LIBRARY, title=messages.TITLE_AMAZE,
                          severity=hou.severityType.Message) != 0:
         return
     from amaze.actions import materials
     names, made, refused = [each.name() for each in chosen], [], []
-    with hou.undos.group("Change to Library Version"):    # one undo step; it covers the destroys
+    with hou.undos.group("Load Library Version"):    # one undo step; it covers the destroys
         for name, each in zip(names, chosen):
             new, reason = materials.replace_node(pane.material_model, each)
             if new is None:
@@ -216,8 +216,21 @@ def _convert_one(node, renderer, target, word, swap, report):
     return made
 
 
-def convert(node, target, swap=False) -> None:
-    """Right-click `Convert to <target>`: each chosen node's twin, or with `swap` in its place."""
+def _new_or_swap(chosen, word):
+    """`Convert to <word>` asked: False for a new material, True for a swap, None for Cancel."""
+    ui = getattr(hou, "ui", None)
+    if ui is None:    # no UI to ask in: the new material, which changes no node of the scene
+        return False
+    question = (messages.CONVERT_ASK % (chosen[0].name(), word) if len(chosen) == 1
+                else messages.CONVERT_ASK_MANY % (len(chosen), word))
+    answer = ui.displayMessage(question, buttons=messages.BUTTONS_NEW_OR_SWAP, default_choice=0,
+                               close_choice=2, help=messages.HELP_CONVERT, title=messages.TITLE_AMAZE,
+                               severity=hou.severityType.Message)
+    return None if answer == 2 else answer == 1
+
+
+def convert(node, target, swap=None) -> None:
+    """Right-click `Convert to <target>`: asked first, then each chosen node's twin or its swap."""
     start()
     if node is None:
         return
@@ -227,9 +240,12 @@ def convert(node, target, swap=False) -> None:
     ui = getattr(hou, "ui", None)
     chosen = helpers.chosen_with(node)
     word = renderers.get(target).engine    # the menu item's name, Karma, where the library label shows MaterialX
-    label = ("Convert and Swap to %s" if swap else "Convert to %s") % word
+    if swap is None:    # the menu's call: the user says which
+        swap = _new_or_swap(chosen, word)
+        if swap is None:
+            return
     skipped, reports, sources, twins = [], [], set(), []
-    with hou.undos.group(label):    # one undo step per menu command, as Houdini's own; it covers the destroys
+    with hou.undos.group("Convert to %s" % word):    # one undo step per menu command; it covers the destroys
         for each in chosen:
             renderer = node_renderer(each)
             reason = _refusal(each, renderer, target)    # before the build: a missing plugin makes it raise
