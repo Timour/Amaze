@@ -1065,6 +1065,7 @@ so a script can fail on it).
 | `…/<id>.mat` | the asset's nodes |
 | `…/<id>.json` | everything else about the asset, through `core/asset_record.py` alone: `metadata` (the row as its database holds it - what a lost database is rebuilt from, an unlisted asset added back by, and the rows a put-back brings up to date) and `builder` (the container's type, its interface as a dialog script, and its changed values - read, never executed). Two writers share it, the save and the background metadata writer, so each replaces only its own section, under one lock |
 | `…/<id>_cop.mat` | a material's companion COP network |
+| `…/<id>_links.mat` | a node setup's linked nodes: the materials and COP networks its nodes point to outside themselves, and theirs. Each is in a network that names, as user data, the network it was saved from and the network the setup was saved from. The files they read are in `textures/`, as a material's are. A load puts each back in its network and sets the paths that name a node whose path changed (`render/nodes.py` `_staged_links`, `_restore_links`; `render/node_paths.py`). Written only when the setup has linked nodes; since library version 10 |
 | `…/<id>.png` | **the asset's only picture**: a render or a capture, each replacing the other in place (`tile_icons.thumbnail_path`). The Icon menu's Image face shows it; Generic and Custom are composed for display and write no file. Code and Colors rows paint their own preview and have a picture file only once one is captured |
 | `…/textures/` | a material's own copy of every file its network references, written in its `.mat` as `$AMAZEASSET/textures/<file>`; a different file of a taken name is numbered (`texstore.copy_into_library`, at save). At load each `$AMAZEASSET/` path is written into the scene once, in the Write Paths As style (`texstore.resolve_parms`). Check Library does not enter it |
 | `…/versions/` | a material's version store (*Where version files live*): each version's `.mat`, its `.json` holding the builder and the `cop_net` ALONE (so a metadata edit never makes two versions differ), its `.png`, its `_cop.mat` when it has a companion, and the version list `versions.json`. The BASE files are always the active version's - losing this folder loses the history, never the material |
@@ -1226,6 +1227,9 @@ render/nodes.py           MATERIAL ENGINE (build_material) + save/import
 render/cop_nodes.py       the Node section's contexts and containers: which context
                           a network holds, which container to create, and
                           where saved nodes load inside a wrapper HDA
+render/node_paths.py      node paths written in parameters: found, and set to where
+                          their nodes are now; used for a material's COP network
+                          and for a node setup's linked nodes
 core/debug.py             DEBUG ENGINE
 core/workers.py           how every engine stops its QThreads (one shared
                           timeout, then terminate, then kept until exit) and
