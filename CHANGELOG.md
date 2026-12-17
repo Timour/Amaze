@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.17.1
+
+- A material whose COP network holds a sticky note or a network box is saved with its texture paths intact. Before, such a path could name no node after an import.
+- A node setup imported twice into the same network reads its own nodes each time. In 2.17.0 the second import's materials read the first import's COP network.
+- A node setup's `op:` paths to its own nodes follow the setup when it comes in under another name. In 2.17.0 they did so only for a setup with linked materials or COP networks.
+
 ## 2.17.0
 
 - A node setup saved in the **Node** section takes along the materials and the COP networks that its nodes point to in other networks. A material in `/mat` that a Material SOP names is one, and so is a material in the object's own **Material** parameter. The files they read are copied into the setup's folder in the library.
