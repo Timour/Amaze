@@ -418,6 +418,19 @@ under the pointer.
 
 Assets load only into networks of their own context.
 
+A node setup is saved with the materials and the COP networks that its
+nodes point to in other networks. A material in `/mat` that a Material
+SOP names is one, and so is a material in the object's own **Material**
+parameter. The materials and COP networks that these point to are saved
+too. The files they read are copied into the setup's folder in the
+library. Every other path in the setup is saved as it is written.
+
+An import puts each of these materials and COP networks back in the
+network it was saved from, under the name it had. When a node there
+already has that name, the new one gets the next number, and the
+imported nodes read the new one. An object saved whole comes in with the
+values it was saved with, its transform and its **Material** among them.
+
 Previews follow the context: a Copernicus asset shows its output image,
 a SOP asset shows its geometry, a LOP asset shows the geometry of its USD
 file, and other contexts show the node icon. **Render Image** on a LOP
