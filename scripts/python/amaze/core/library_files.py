@@ -40,6 +40,7 @@ NETWORK_SUFFIX = ".mat"    # `<id>.mat`: the asset's saved network, the one name
 RECORD_SUFFIX = ".json"    # `<id>.json`: metadata and builder, `core/asset_record.py`
 PICTURE_SUFFIX = ".png"    # `<id>.png`: the asset's one picture, rendered or captured
 COMPANION_TAIL = "_cop"    # `<id>_cop.mat`, a material's companion COP network
+LINKS_TAIL = "_links"    # `<id>_links.mat`, the materials and COP networks a node setup points to
 USD_SUFFIX = ".usd"    # `<id>.usd`: a material or a LOP setup written as USD, by `render/asset_usd.py`
 BAKED_TAIL = ".textures"    # `<id>.usd.textures/`: the pictures the USD ROP bakes from COP nodes
 VERSION_SUFFIXES = (NETWORK_SUFFIX, RECORD_SUFFIX, PICTURE_SUFFIX,
@@ -171,10 +172,11 @@ def _in_asset_folder(rest: list, owner: str):
 
 
 def _asset_file(name: str):
-    if name[: -len(NETWORK_SUFFIX)].endswith(COMPANION_TAIL):
-        found = asset_id(name, (NETWORK_SUFFIX,), COMPANION_TAIL)
-        if found:
-            return COMPANION, found
+    for tail in (COMPANION_TAIL, LINKS_TAIL):
+        if name[: -len(NETWORK_SUFFIX)].endswith(tail):
+            found = asset_id(name, (NETWORK_SUFFIX,), tail)
+            if found:
+                return COMPANION, found
     for suffix, kind in ((NETWORK_SUFFIX, ASSET), (RECORD_SUFFIX, RECORD), (PICTURE_SUFFIX, RENDER)):
         found = asset_id(name, (suffix,))
         if found:

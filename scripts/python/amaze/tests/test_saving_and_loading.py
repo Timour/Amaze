@@ -340,6 +340,17 @@ class SavingTest(unittest.TestCase):
             ok, _reason, created = material_actions.import_asset_to_scene(
                 self.model, self.model.index(row, 0), context_node=context)
             self.assertEqual((False, [], before), (ok, created, scene()), context.path())
+        with self.subTest("a node setup whose linked nodes do not load"):
+            networks = cop_library.CopLibrary(preferences=self.prefs)
+            vase = self.vase()
+            node_actions.add_asset(networks, vase, "", "")
+            with open(networks.asset_files(vase.userData("assetlib_id"))["links"], "wb") as handle:
+                handle.write(b"no network Houdini can load")
+            index = networks.index(networks.find_asset_row_by_id(vase.userData("assetlib_id")), 0)
+            for context in (geometry, hou.node("/obj")):
+                before = scene()
+                ok, _reason, created = node_actions.import_asset_to_scene(networks, index, context_node=context)
+                self.assertEqual((False, [], before), (ok, created, scene()), context.path())
 
     def test_sl20_a_saved_material_loads_back_as_it_was_saved(self):
         surface = self.node.node("surface")
@@ -699,6 +710,121 @@ class SavingTest(unittest.TestCase):
         self.assertTrue(material_usd.ensure(self.prefs, self.model.assets[row]))
         prim, _values, assets, unresolved = self.usd()[1]
         self.assertEqual(("sl_brick", True, []), (prim, "./textures/brick.png" in assets, unresolved))
+
+    def vase(self):
+        """A geo that names the scene material twice; the material reads a COP network inside it."""
+        with hou.undos.disabler():
+            vase = hou.node("/obj").createNode("geo", "sl_vase")
+            vase.parmTuple("t").set((3.0, 0.5, -2.0))
+            vase.parm("shop_materialpath").set(self.node.path())    # on the object, by its full path
+            canvas = vase.createNode("copnet", "paint").createNode("constant", "canvas")
+            assign = vase.createNode("box", "the_box").createOutputNode("material", "assign")
+            assign.parm("shop_materialpath1").set("../../../mat/" + self.node.name())    # by a relative one
+            self.node.createNode("mtlximage", "back").parm("file").set("op:" + canvas.path())
+        self.addCleanup(test_support.drop_node, vase)
+        return vase
+
+    def test_sl34_a_node_setup_is_saved_with_the_materials_and_cop_networks_it_points_to(self):
+        model = cop_library.CopLibrary(preferences=self.prefs)
+        vase = self.vase()
+        with hou.undos.disabler():
+            plain = hou.node("/obj").createNode("geo", "sl_plain")
+            plain.createNode("box")
+        self.addCleanup(test_support.drop_node, plain)
+        before = [digest(node) for node in (vase, self.node, self.cops)]
+        self.assertEqual(("SOP", "SOP"), (node_actions.add_asset(model, vase, "", ""),
+                                          node_actions.add_asset(model, plain, "", "")))
+        self.assertEqual(before, [digest(node) for node in (vase, self.node, self.cops)],
+                         "the save changed a node in the scene")
+        asset_id = vase.userData("assetlib_id")
+        own, bare = (model.asset_files(node.userData("assetlib_id")) for node in (vase, plain))
+        textures = os.path.join(os.path.dirname(own["links"]), library_files.TEXTURES)
+        self.assertEqual((True, False, ["brick.png"], ["$AMAZEASSET/textures/brick.png"]), (
+            os.path.isfile(own["links"]), os.path.exists(bare["links"]),
+            os.listdir(textures) if os.path.isdir(textures) else [],
+            model.assets[model.find_asset_row_by_id(asset_id)]._extra.get("textures")),
+            "(a links file, none for a setup with no links, the texture's copy, the row's texture list)")
+
+    def test_sl35_a_node_setup_loads_with_its_linked_nodes_where_they_were_saved_from(self):
+        model = cop_library.CopLibrary(preferences=self.prefs)
+        vase = self.vase()
+        node_actions.add_asset(model, vase, "", "")
+        asset_id = vase.userData("assetlib_id")
+        index = model.index(model.find_asset_row_by_id(asset_id), 0)
+        textures = os.path.realpath(os.path.join(
+            os.path.dirname(model.asset_files(asset_id)["links"]), library_files.TEXTURES))
+        for gone in (vase, self.node, self.cops):    # a scene that never held them
+            test_support.drop_node(gone)
+
+        def dropped(number: str) -> list:
+            """The node each path of a dropped vase and of its material names, read as text."""
+            before = scene()
+            ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=hou.node("/obj"))
+            self.assertTrue(ok, reason)
+            for path in sorted(scene() - before):
+                if os.path.dirname(path) in before:
+                    self.addCleanup(test_support.drop_node, hou.node(path))
+            brick = hou.node("/mat/sl_brick" + number)
+            self.assertEqual("/obj/sl_vase" + number, created[0].path())
+            self.assertIsNotNone(brick, "the material is not at its saved path")
+            texture = hou.text.expandString(brick.node("texture").parm("file").unexpandedString())
+            return [created[0].node("assign").parm("shop_materialpath1").evalAsNode().path(),
+                    created[0].parm("shop_materialpath").unexpandedString(),
+                    brick.node("plate").parm("file").unexpandedString(),
+                    brick.node("back").parm("file").unexpandedString(),
+                    os.path.realpath(os.path.dirname(texture)) == textures and os.path.isfile(texture),
+                    hou.node("/obj/sl_cops%s/plate" % number) is not None]
+        self.assertEqual(["/mat/sl_brick", "/mat/sl_brick", "op:/obj/sl_cops/plate",
+                          "op:/obj/sl_vase/paint/canvas", True, True], dropped(""))
+        self.assertEqual(["/mat/sl_brick1", "/mat/sl_brick1", "op:/obj/sl_cops1/plate",
+                          "op:/obj/sl_vase1/paint/canvas", True, True], dropped("1"),
+                         "with the names taken, a path does not name the copy this load made")
+        self.assertEqual(("op:/obj/sl_cops/plate", "/mat/sl_brick"), (
+            hou.node("/mat/sl_brick/plate").parm("file").unexpandedString(),
+            hou.node("/obj/sl_vase").parm("shop_materialpath").unexpandedString()),
+            "the second load changed a path of the first")
+        with hou.undos.disabler():    # a material in a network the scene then lacks
+            shaders = hou.node("/obj").createNode("matnet", "sl_shaders")
+            pot = hou.node("/obj").createNode("geo", "sl_pot")
+            pot.createNode("box").createOutputNode("material", "assign").parm(
+                "shop_materialpath1").set(shaders.createNode("subnet", "glaze").path())
+        self.addCleanup(test_support.drop_node, pot)
+        node_actions.add_asset(model, pot, "", "")
+        index = model.index(model.find_asset_row_by_id(pot.userData("assetlib_id")), 0)
+        test_support.drop_node(shaders)
+        before = scene()
+        ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=hou.node("/obj"))
+        self.assertEqual((False, [], before, messages.LINKED_NETWORK_MISSING % ("sl_pot", "/obj/sl_shaders")),
+                         (ok, created, scene(), str(reason)))
+
+    def test_sl36_a_new_node_gets_the_values_saved_from_the_node(self):
+        model = cop_library.CopLibrary(preferences=self.prefs)
+        with hou.undos.disabler():
+            setup = hou.node("/obj").createNode("geo", "sl_placed")
+            setup.createNode("box")
+            setup.parmTuple("t").set((3.0, 0.5, -2.0))
+            setup.parm("ry").setExpression("$F * 2")
+            loose = hou.node("/obj").createNode("geo", "sl_loose")
+        for made in (setup, loose):
+            self.addCleanup(test_support.drop_node, made)
+        node_actions.add_asset(model, setup, "", "")
+        index = model.index(model.find_asset_row_by_id(setup.userData("assetlib_id")), 0)
+        ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=hou.node("/obj"))
+        self.assertTrue(ok, reason)
+        self.addCleanup(test_support.drop_node, created[0])
+        self.assertEqual(((3.0, 0.5, -2.0), ["$F * 2"]), (
+            created[0].parmTuple("t").eval(), [key.expression() for key in created[0].parm("ry").keyframes()]))
+        ok, reason, _created = node_actions.import_asset_to_scene(model, index, context_node=loose)
+        self.assertTrue(ok, reason)
+        self.assertEqual((0.0, 0.0, 0.0), loose.parmTuple("t").eval(), "a network already there took the values")
+        box = setup.children()[0]
+        node_actions.add_asset(model, box, "", "", items=[box])
+        index = model.index(model.find_asset_row_by_id(box.userData("assetlib_id")), 0)
+        ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=hou.node("/obj"))
+        self.assertTrue(ok, reason)
+        self.addCleanup(test_support.drop_node, created[0])
+        self.assertEqual((0.0, 0.0, 0.0), created[0].parmTuple("t").eval(),
+                         "a selection came in with the values of the network it was saved from")
 
 
 class ImportIsTheDoubleClickTest(unittest.TestCase):

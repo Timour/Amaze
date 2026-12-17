@@ -16,7 +16,7 @@ import hou  # noqa: E402
 from amaze import messages  # noqa: E402
 from amaze.actions import materials as material_actions  # noqa: E402
 from amaze.core import guard, library, library_db, library_files, locations, notes  # noqa: E402
-from amaze.render import nodes  # noqa: E402
+from amaze.render import node_paths, nodes  # noqa: E402
 from amaze.render.material_conversion import engine  # noqa: E402
 from amaze.render.material_conversion.report import ConversionReport  # noqa: E402
 from amaze.tests import faults, test_support  # noqa: E402
@@ -309,7 +309,7 @@ class ConvertTest(_Convert):
             for node in set(hou.node("/obj").children()) - scene:    # the copy's COP network
                 self.addCleanup(test_support.drop_node, node)
             self.addCleanup(test_support.drop_node, made[0])
-            read = [raw.split("op:", 1)[1] for _parm, raw in nodes.op_path_parms(made)]
+            read = [raw.split("op:", 1)[1] for _parm, raw in node_paths.op_path_parms(made)]
             self.assertTrue(read)
             self.assertEqual([], [path for path in read if not hou.node(path)], "reads nothing")
         with self.subTest("another material's COP network of the same name is not saved into the copy"):
@@ -334,7 +334,7 @@ class ConvertTest(_Convert):
                 ok, reason, made = nodes.NodeHandler(self.prefs).import_asset_to_scene(asset, target="mat")
                 self.assertTrue(ok, reason)
                 self.addCleanup(test_support.drop_node, made[0])
-                path = next(raw for _parm, raw in nodes.op_path_parms(made)).split("op:", 1)[1]
+                path = next(raw for _parm, raw in node_paths.op_path_parms(made)).split("op:", 1)[1]
                 return hou.node(path).comment() if hou.node(path) else "nothing"
             red, blue = colour_saved("red"), colour_saved("blue")
             self.assertEqual("red", plate_read_by(red))

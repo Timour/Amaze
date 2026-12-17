@@ -22,5 +22,6 @@ def asset_files_for(preferences, mat_id: str, section: str) -> dict:
         "mat": owned(library_files.NETWORK_SUFFIX),
         "json": owned(material.RECORD_SUFFIX),
         "cop": owned(library_files.COMPANION_TAIL + library_files.NETWORK_SUFFIX),
+        "links": owned(library_files.LINKS_TAIL + library_files.NETWORK_SUFFIX),
     })
     return found

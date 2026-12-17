@@ -14,7 +14,7 @@ from amaze.core import texstore
 from amaze.prefs import prefs
 from amaze.core import debug
 from amaze.helpers import hostos, wording
-from amaze.render import cop_nodes
+from amaze.render import cop_nodes, node_paths
 from amaze.render.material_conversion import engine
 
 
@@ -306,6 +306,9 @@ def activate_shader_inputs(builder) -> int:
 
 MATERIALS, NODES = library_files.MATERIALS, library_files.NODES    # the two sections this module saves
 COMPANION_SUFFIX = library_files.COMPANION_TAIL + library_files.NETWORK_SUFFIX    # `<id>_cop.mat`
+LINKS_SUFFIX = library_files.LINKS_TAIL + library_files.NETWORK_SUFFIX    # `<id>_links.mat`
+LINKED_FROM = "amaze_linked_from"    # user data on a network in `<id>_links.mat`: where its nodes were
+LINKED_SETUP = "amaze_linked_setup"    # and the network the setup's own nodes were saved from
 
 
 def ensure_asset_folder(preferences, path: str) -> None:
@@ -322,10 +325,10 @@ def ensure_asset_folder(preferences, path: str) -> None:
     material.make_folders(path)
 
 
-def capture_builder(node) -> dict:
-    """The `builder` section: type, interface, non-default values. ▸p/structure-signature"""
-    values = {}
-    for parm in node.parms():
+def capture_builder(node, own: bool = True) -> dict:
+    """The `builder` section: type, and with `own` its interface and non-default values."""
+    values = {}    # ▸p/structure-signature
+    for parm in node.parms() if own else ():
         try:
             keys = parm.keyframes()
         except hou.Error:
@@ -351,7 +354,7 @@ def capture_builder(node) -> dict:
                         parm=parm.name(), error=str(exc))
     return {
         "type": node.type().name(),
-        "interface": node.parmTemplateGroup().asDialogScript(),
+        "interface": node.parmTemplateGroup().asDialogScript() if own else "",
         "values": values,
     }
 
@@ -407,22 +410,6 @@ def apply_builder(node, data: dict) -> None:
                         node=node.path(), parm=name, error=str(exc))
 
 
-def op_path_parms(nodes):
-    """(parm, unexpanded text) for each parm on `nodes` and everything under them holding `op:`."""
-    scan = []
-    for node in nodes:
-        scan.append(node)
-        scan.extend(node.allSubChildren())
-    for n in scan:
-        for parm in n.parms():
-            try:
-                raw = parm.unexpandedString()
-            except hou.OperationFailed:
-                continue
-            if "op:" in raw:
-                yield parm, raw
-
-
 def stamp_asset_id(node, asset_id) -> bool:
     """Name on `node` the asset it was saved as or loaded from, off the undo list; False if gone."""
     try:
@@ -455,6 +442,12 @@ def clear_inherited_stamps(container: hou.Node, include_self=False) -> int:
             continue    # a dot or box carries no userData at all, and a deleted node has nothing left to clear
         cleared += 1
     return cleared
+
+
+def require_written(scratch: str, what: str, target: str) -> None:
+    """Raise unless the save of `what` put bytes in `scratch`, the file that becomes `target`."""
+    if not os.path.exists(scratch) or os.path.getsize(scratch) == 0:
+        raise hou.OperationFailed("the %s file was not written (%s)" % (what, target))
 
 
 def empty_file_reason(file_name: str) -> str:
@@ -723,7 +716,7 @@ class NodeHandler:
     """Save, import and convert, in the user's open scene."""
 
     def save_asset_pair(self, mat_path, write_mat, builder_node=None, asset_id="",
-                        section=MATERIALS, files=()) -> None:
+                        section=MATERIALS, files=(), own: bool = True) -> None:
         """Write `.mat`, `<id>.json`'s builder and the staged `files` as one unit ▸p/asset-write-unit"""
         record_path, builder = "", {}
         preferences = self._preferences
@@ -731,7 +724,7 @@ class NodeHandler:
             try:
                 record_path = asset_record.path_for(
                     preferences, str(asset_id), section)
-                builder = capture_builder(builder_node)
+                builder = capture_builder(builder_node, own)
             except (hou.Error, hostos.PathOutsideBase, OSError) as exc:
                 debug.event("save", "builder not captured - the asset keeps its .mat",
                             asset_id=str(asset_id), error=str(exc))
@@ -744,10 +737,7 @@ class NodeHandler:
                     ensure_asset_folder(preferences, destination)
             tmp_mat = hostos.unique_scratch(mat_path)
             write_mat(tmp_mat)
-            if not os.path.exists(tmp_mat) or os.path.getsize(tmp_mat) == 0:
-                raise hou.OperationFailed(
-                    "the material file was not written (%s)" % mat_path
-                )
+            require_written(tmp_mat, "material", mat_path)
             staged = list(files)    # (target, a completely written file) and (record, its sections): one change
             pending = getattr(self, "_pending_cop_promote", None)
             if pending:
@@ -1125,9 +1115,9 @@ class NodeHandler:
         return self.files.get(suffix) or material.payload_path(
             self._preferences, mat.mat_id, suffix, section)
 
-    def _textures_in(self, mat: material.Material) -> str:
+    def _textures_in(self, mat: material.Material, section=MATERIALS) -> str:
         """The folder a load reads `$AMAZEASSET/` paths in: `own_dir`, else the asset's own."""
-        return self.own_dir or material.asset_dir(self._preferences, MATERIALS, mat.mat_id)
+        return self.own_dir or material.asset_dir(self._preferences, section, mat.mat_id)
 
     def _load_saved(self, mat: material.Material, saved_type=None) -> tuple:
         """Rebuild the saved builder under `_hou_parent` by its renderer's record: (ok, refusal)."""
@@ -1334,7 +1324,7 @@ class NodeHandler:
     def _collect_cop_refs(self, nodes) -> list:
         """op: parms referencing COPs, as (parm, cop_node, container)."""
         refs = []
-        for parm, raw in op_path_parms(nodes):
+        for parm, raw in node_paths.op_path_parms(nodes):
             for p in re.findall(r"op:(/[\w/\.\-]+)", raw):
                 target = hou.node(p)
                 if target is None:
@@ -1403,11 +1393,7 @@ class NodeHandler:
                     save_hda_fallbacks=hda_fallbacks_needed(
                         staging.allItems())
                 )
-                if not os.path.exists(scratch) or \
-                        os.path.getsize(scratch) == 0:
-                    raise hou.OperationFailed(
-                        "the companion network file was not written (%s)"
-                        % file_name)
+                require_written(scratch, "companion network", file_name)
             except Exception:
                 self._discard_pending_cop_promote()
                 raise
@@ -1430,18 +1416,8 @@ class NodeHandler:
 
     def rewrite_cop_refs(self, nodes, path_map: dict) -> None:
         """Rewrite op: refs on Amaze's own copies, never on the artist's nodes."""
-        if not path_map:
-            return
-        keys = sorted(path_map.keys(), key=len, reverse=True)
-        for parm, raw in list(op_path_parms(nodes)):
-            new = raw
-            for key in keys:
-                new = new.replace(key, path_map[key])
-            if new != raw:
-                try:
-                    parm.set(new)
-                except (hou.OperationFailed, hou.PermissionError) as exc:    # locked or keyframed ▸r/hou-errors
-                    debug.event("cop", "op: path not rewritten", parm=parm.path(), error=str(exc))
+        cut = len(node_paths.OP)    # the map's paths are written with `op:` before them
+        node_paths.repoint(nodes, {was[cut:]: now[cut:] for was, now in path_map.items()})
 
     def _undo_cop_companion(self) -> None:
         """Remove a companion THIS import created; a reused one is left."""
@@ -1528,6 +1504,121 @@ class NodeHandler:
                     name=info["name"], reused=False)
         return copnet
 
+    def _link_owner(self, node):
+        """The material or COP network `node` is part of; None for a node of any other kind."""
+        try:
+            kind = node.type().category().name()
+        except AttributeError:    # the root has no type
+            return None
+        if kind in cop_nodes.COP_CATEGORIES:
+            return self._find_cop_container(node)
+        if kind != "Vop":
+            return None
+        while node.parent().type().category().name() == "Vop":    # up to the material's own node
+            node = node.parent()
+        return node if material_destination(node.parent()) is not None else None
+
+    def _linked_nodes(self, saved) -> list:
+        """The materials and COP networks `saved` point to outside themselves, theirs too."""
+        from amaze.helpers import helpers
+        found, asked = [], list(saved)
+
+        def apart(node) -> bool:    # neither in what is saved or found, nor around it
+            return not any(one == node or one.path().startswith(node.path() + "/")
+                           or node.path().startswith(one.path() + "/") for one in list(saved) + found)
+        for node in asked:    # extended while it is read: a linked node's own links count too
+            for target in node.references():    # Houdini's own list, no cook needed ▸r/node-links
+                owner = self._link_owner(target)
+                if owner is None or not apart(owner):
+                    continue
+                whole = (helpers.get_connected_nodes(owner)    # a material's wired nodes are its own
+                         if owner.type().category().name() == "Vop" else [owner])
+                for one in whole:
+                    if apart(one):
+                        found.append(one)
+                        asked.append(one)
+        return found
+
+    def _staged_links(self, saved, net, asset_id: str) -> list:
+        """`saved`'s linked nodes written to `<id>_links.mat`, their files copied: what was staged."""
+        from amaze.helpers import helpers
+        linked = self._linked_nodes(saved)
+        if not linked:
+            return []
+        target = material.payload_path(self._preferences, asset_id, LINKS_SUFFIX, NODES)
+        staged = []
+        try:    # on copies: the scene's nodes, its selection and its undo list stay as they were
+            with helpers.preserving_selection_and_current(), hou.undos.disabler(), \
+                    scratch_network("subnet") as scratch:
+                for network in dict.fromkeys(node.parent() for node in linked):
+                    kind = cop_nodes.CONTAINER_FOR.get(cop_nodes.context_of(network))
+                    if kind is None:
+                        debug.event("save", "linked nodes left out", network=network.path())
+                        continue
+                    holder = scratch.createNode(kind)
+                    for child in holder.children():    # a new network's own default nodes
+                        child.destroy()
+                    holder.setUserData(LINKED_FROM, network.path())
+                    holder.setUserData(LINKED_SETUP, net.path())
+                    copy_with_dots([node for node in linked if node.parent() == network], holder)
+                if not scratch.children():    # no network here can hold what was found
+                    return []
+                ensure_asset_folder(self._preferences, target)    # ▸p/asset-write-unit
+                self._copy_textures(scratch, os.path.dirname(target), staged)
+                held = scratch.allItems()
+
+                def write(path):
+                    scratch.saveItemsToFile(held, path, save_hda_fallbacks=hda_fallbacks_needed(held))
+                    require_written(path, "linked nodes", target)
+                staged.append(asset_record.staged_write(target, write))
+        except BaseException:
+            asset_record.discard(staged)
+            raise
+        debug.event("save", "linked nodes saved", count=len(linked))
+        return staged
+
+    def _restore_links(self, mat: material.Material, into, made) -> str:
+        """Put the setup's linked nodes where they were saved from, `made`'s paths set: why not, or ""."""
+        from amaze.helpers import helpers
+        file_name = self._saved_path(mat, LINKS_SUFFIX, NODES)
+        if not os.path.exists(file_name):
+            return ""
+        moved, brought = {}, []
+        with scratch_network("subnet") as scratch:
+            try:
+                try:
+                    scratch.loadItemsFromFile(file_name)
+                except hou.LoadWarning as warning:    # before hou.Error: loaded, with warnings ▸r/node-items
+                    debug.event("import", "linked nodes load warning", file=file_name,
+                                warning=str(warning)[:300])
+                holders = [(holder, hou.node(holder.userData(LINKED_FROM) or ""))
+                           for holder in scratch.children()]
+                lost = [holder.userData(LINKED_FROM) for holder, network in holders if network is None]
+                if lost or not holders:    # before anything is made: a refusal leaves the scene as it was
+                    return (messages.LINKED_NETWORK_MISSING % (mat.name, lost[0]) if lost and lost[0]
+                            else debug.Damage(nothing_loaded(mat.name, file_name)))
+                for holder, network in holders:
+                    moved[holder.userData(LINKED_SETUP) or into.path()] = into.path()
+                    items = holder.allItems()
+                    copies = network.copyItems(items, connect_outputs_to_multi_inputs=False)
+                    for item, copy in zip(items, copies):    # in order: a taken name got a number
+                        if isinstance(copy, hou.Node):
+                            moved[network.path() + "/" + item.name()] = copy.path()
+                            brought.append(copy)
+            except (OSError, hou.Error) as exc:
+                for node in brought:
+                    node.destroy()
+                return debug.Damage('"%s": failed to load its linked nodes (%s).' % (mat.name, exc))
+        for node in brought:
+            clear_inherited_stamps(node, include_self=True)    # ▸r/inherited-asset-ids
+            texstore.resolve_parms(node, self._preferences, helpers.houdini_path,
+                                   self._textures_in(mat, NODES))
+            node.setSelected(False)    # a copy arrives selected
+            helpers.auto_place(node)
+        node_paths.repoint(list(made) + brought, moved)
+        debug.event("import", "linked nodes restored", count=len(brought))
+        return ""
+
     def save_node_cop(
         self,
         node: hou.Node,
@@ -1554,15 +1645,22 @@ class NodeHandler:
         source = helpers.pick_cop_display_child(      # by NAME, read NOW from the scene
             net, children=selection_nodes)
         context = cop_nodes.context_of(node, items)
-        usd = (setup_usd.staged(self._preferences, str(asset_id), saved_items, source)
-               if context == setup_usd.CONTEXT and source is not None else ())
+        staged = list(setup_usd.staged(self._preferences, str(asset_id), saved_items, source)
+                      if context == setup_usd.CONTEXT and source is not None else ())
+        self.texture_inventory, self.sequence_paths = [], []    # what the linked nodes' save fills
+        try:
+            staged += self._staged_links(selection_nodes or [net], net, str(asset_id))
+        except BaseException:
+            asset_record.discard(staged)
+            raise
         self.save_asset_pair(
             file_name,
             lambda path: net.saveItemsToFile(
                 saved_items, path,
                 save_hda_fallbacks=hda_fallbacks_needed(saved_items),
             ),
-            builder_node=net, asset_id=str(asset_id), section=NODES, files=usd,
+            builder_node=net, asset_id=str(asset_id), section=NODES, files=staged,
+            own=items is None,    # a selection's network is not what was saved, so its values are not
         )
 
         self._cop_info = {}
@@ -1616,8 +1714,8 @@ class NodeHandler:
             return (False, debug.Damage('"%s": %s.' % (mat.name, problem)))
         context = str(getattr(mat, "renderer", "") or "").strip().title() \
             or "Cop"
-        net_type = material_files.get_saved_node_type(self._preferences, mat, NODES) or \
-            cop_nodes.CONTAINER_FOR.get(context, "copnet")
+        builder = asset_record.saved_builder(self._preferences, mat.mat_id, NODES)
+        net_type = builder.get("type") or cop_nodes.CONTAINER_FOR.get(context, "copnet")
 
         dest = context_node
         if dest is None:
@@ -1647,15 +1745,17 @@ class NodeHandler:
                 new_children = [
                     c for c in dest.children() if c not in before
                 ]
-                if missing or not new_children:    # the load added no node, whatever its messages ▸r/node-items
+                refusal = (messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing) if missing
+                           else debug.Damage(nothing_loaded(mat.name, file_name)) if not new_children
+                           else self._restore_links(mat, dest, new_children))    # ▸r/node-items
+                if refusal:
                     for item in dest.allItems():
                         if item.path() not in held:
                             try:
                                 item.destroy()    # the refusal leaves the artist's network as it was
                             except hou.ObjectWasDeleted:
                                 pass
-                    return (False, messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing) if missing
-                            else debug.Damage(nothing_loaded(mat.name, file_name)))
+                    return (False, refusal)
                 for loaded in new_children:    # only what this load added ▸r/inherited-asset-ids
                     clear_inherited_stamps(loaded, include_self=True)
                 self._imported_cop_nodes = list(new_children)
@@ -1724,6 +1824,12 @@ class NodeHandler:
             container.destroy()    # created here and empty: never left in the scene with a stamp
             return (False, debug.Damage(nothing_loaded(mat.name, file_name)))
         clear_inherited_stamps(container)    # before the container's own stamp below ▸r/inherited-asset-ids
+        if builder.get("type") == container.type().name():    # the node it was saved from: its values back
+            apply_builder(container, builder)
+        refusal = self._restore_links(mat, target, [container])
+        if refusal:
+            container.destroy()
+            return (False, refusal)
         helpers.auto_place(container)
         stamp_asset_id(container, mat.mat_id)
         apply_node_color(container, mat.node_color)

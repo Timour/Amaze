@@ -892,9 +892,9 @@ class ThroughThePreferencesTest(_Settings):
                          "library_policy.py names a number the code does not write")
         self.assertTrue(prefs_mod.create_library(self.dir))
         self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(self.dir))
-        self.assertEqual("3.6", library_settings.version_label(
-            library_settings.library_formats(self.dir)), "a LOP setup's USD file: six steps up")
-        test_support.set_library_version(test_support.with_fixture_user(self.dir), 8)    # one behind
+        self.assertEqual("3.7", library_settings.version_label(
+            library_settings.library_formats(self.dir)), "a node setup's linked nodes: seven steps up")
+        test_support.set_library_version(test_support.with_fixture_user(self.dir), 9)    # one behind
         test_support.reset_database_singletons()
         before = {path: data for path, data in state(self.dir).items() if path != guard.MASTER}
         self.assertTrue(library_actions.update(self.prefs))

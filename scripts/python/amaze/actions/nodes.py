@@ -22,6 +22,7 @@ def add_asset(model, node: hou.Node, cats: str, tags: str,
         handler.staging = staging    # the files are committed together with the row, as one change
         handler.save_node_cop(node, new_mat.mat_id, items=items)
         new_mat.cop_net = handler.cop_info    # holds `thumb_node`, read from the display flag
+        material_actions.keep_textures(new_mat, handler.texture_inventory)    # its linked nodes' files
         return True
     if not model.save_new(new_mat, save):
         return ""
