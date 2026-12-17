@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.17.0
+
+- A node setup saved in the **Node** section takes along the materials and the COP networks that its nodes point to in other networks. A material in `/mat` that a Material SOP names is one, and so is a material in the object's own **Material** parameter. The files they read are copied into the setup's folder in the library.
+- An import puts each of these materials and COP networks back in the network it was saved from, under the name it had. When a node there already has that name, the new one gets the next number, and the imported nodes read the new one.
+- An object saved whole in the **Node** section comes back with the values it was saved with, its transform and its **Material** among them.
+- Library format 3.7: a node setup keeps its linked materials and COP networks in the file `<id>_links.mat` in its folder. A setup saved before 2.17.0 has no such file and stays as it is. A library at format 3.7 opens in Amaze 2.17.0 and later.
+
 ## 2.16.4
 
 - In list mode, a click on a column heading sorts the list also when the pointer moves a little while the button is down.
