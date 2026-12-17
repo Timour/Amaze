@@ -308,7 +308,8 @@ MATERIALS, NODES = library_files.MATERIALS, library_files.NODES    # the two sec
 COMPANION_SUFFIX = library_files.COMPANION_TAIL + library_files.NETWORK_SUFFIX    # `<id>_cop.mat`
 LINKS_SUFFIX = library_files.LINKS_TAIL + library_files.NETWORK_SUFFIX    # `<id>_links.mat`
 LINKED_FROM = "amaze_linked_from"    # user data on a network in `<id>_links.mat`: where its nodes were
-LINKED_SETUP = "amaze_linked_setup"    # and the network the setup's own nodes were saved from
+COPY_OF = "amaze_copy_of"    # user data on a staged node while `copy_paired` copies it: its name
+SAVED_FROM = "from"    # in a node asset's `cop_net`: the path of the network its nodes were saved from
 
 
 def ensure_asset_folder(preferences, path: str) -> None:
@@ -491,6 +492,20 @@ def load_items_strict(node: hou.Node, file_name: str) -> str:
                    or "Houdini gave no reason"))
     clear_inherited_stamps(node)    # the file's inner nodes have stale stamps ▸r/inherited-asset-ids
     return ""
+
+
+def copy_paired(items, into) -> tuple:
+    """Amaze's own `items` copied into `into`: (the copies, {a node's name: its copy}). ▸r/node-links"""
+    for item in items:
+        if isinstance(item, hou.Node):
+            item.setUserData(COPY_OF, item.name())    # the copies come back in another order
+    copies = into.copyItems(items, connect_outputs_to_multi_inputs=False)
+    named = {}
+    for copy in copies:
+        if isinstance(copy, hou.Node):
+            named[copy.userData(COPY_OF)] = copy
+            copy.destroyUserData(COPY_OF)
+    return copies, named
 
 
 def copy_with_dots(nodes, parent) -> tuple:
@@ -1374,15 +1389,14 @@ class NodeHandler:
                 net_type = cop_nodes.CONTAINER_FOR.get(cop_nodes.context_of(containers[0]), "copnet")
                 staging = staging_parent.createNode(net_type)
             for container in containers:
-                items = container.allItems()
+                fresh = staging_parent.createNode(net_type)    # empty: each copy keeps its name
                 try:
-                    copies = staging.copyItems(items)
-                except (AttributeError, hou.OperationFailed):
-                    items = container.children()
-                    copies = hou.copyNodesTo(items, staging)
-                for orig, copy in zip(items, copies):
-                    if isinstance(orig, hou.Node):
-                        rename_map[orig.path()] = copy.name()
+                    fresh.copyItems(container.allItems(), connect_outputs_to_multi_inputs=False)
+                except hou.OperationFailed:
+                    hou.copyNodesTo(container.children(), fresh)
+                for name, copy in copy_paired(fresh.allItems(), staging)[1].items():
+                    rename_map[container.path() + "/" + name] = copy.name()
+                fresh.destroy()
             ensure_asset_folder(self._preferences, file_name)  # staged before save_asset_pair runs ▸p/asset-write-unit
             self._copy_textures(staging, os.path.dirname(file_name), textures)    # a File COP's picture
             scratch = hostos.unique_scratch(file_name)
@@ -1539,7 +1553,7 @@ class NodeHandler:
                         asked.append(one)
         return found
 
-    def _staged_links(self, saved, net, asset_id: str) -> list:
+    def _staged_links(self, saved, asset_id: str) -> list:
         """`saved`'s linked nodes written to `<id>_links.mat`, their files copied: what was staged."""
         from amaze.helpers import helpers
         linked = self._linked_nodes(saved)
@@ -1559,7 +1573,6 @@ class NodeHandler:
                     for child in holder.children():    # a new network's own default nodes
                         child.destroy()
                     holder.setUserData(LINKED_FROM, network.path())
-                    holder.setUserData(LINKED_SETUP, net.path())
                     copy_with_dots([node for node in linked if node.parent() == network], holder)
                 if not scratch.children():    # no network here can hold what was found
                     return []
@@ -1577,13 +1590,11 @@ class NodeHandler:
         debug.event("save", "linked nodes saved", count=len(linked))
         return staged
 
-    def _restore_links(self, mat: material.Material, into, made) -> str:
-        """Put the setup's linked nodes where they were saved from, `made`'s paths set: why not, or ""."""
-        from amaze.helpers import helpers
-        file_name = self._saved_path(mat, LINKS_SUFFIX, NODES)
+    def _linked_back(self, mat: material.Material, moved: dict) -> tuple:
+        """The setup's linked nodes copied into their networks, added to `moved`: (they, why not)."""
+        file_name, brought = self._saved_path(mat, LINKS_SUFFIX, NODES), []
         if not os.path.exists(file_name):
-            return ""
-        moved, brought = {}, []
+            return brought, ""
         with scratch_network("subnet") as scratch:
             try:
                 try:
@@ -1595,20 +1606,24 @@ class NodeHandler:
                            for holder in scratch.children()]
                 lost = [holder.userData(LINKED_FROM) for holder, network in holders if network is None]
                 if lost or not holders:    # before anything is made: a refusal leaves the scene as it was
-                    return (messages.LINKED_NETWORK_MISSING % (mat.name, lost[0]) if lost and lost[0]
-                            else debug.Damage(nothing_loaded(mat.name, file_name)))
+                    return [], (messages.LINKED_NETWORK_MISSING % (mat.name, lost[0]) if lost and lost[0]
+                                else debug.Damage(nothing_loaded(mat.name, file_name)))
                 for holder, network in holders:
-                    moved[holder.userData(LINKED_SETUP) or into.path()] = into.path()
-                    items = holder.allItems()
-                    copies = network.copyItems(items, connect_outputs_to_multi_inputs=False)
-                    for item, copy in zip(items, copies):    # in order: a taken name got a number
-                        if isinstance(copy, hou.Node):
-                            moved[network.path() + "/" + item.name()] = copy.path()
-                            brought.append(copy)
+                    for name, copy in copy_paired(holder.allItems(), network)[1].items():
+                        moved[network.path() + "/" + name] = copy.path()    # a taken name got a number
+                        brought.append(copy)
             except (OSError, hou.Error) as exc:
                 for node in brought:
                     node.destroy()
-                return debug.Damage('"%s": failed to load its linked nodes (%s).' % (mat.name, exc))
+                return [], debug.Damage('"%s": failed to load its linked nodes (%s).' % (mat.name, exc))
+        return brought, ""
+
+    def _restore_links(self, mat: material.Material, moved: dict, made) -> str:
+        """Put the setup's linked nodes back and set `made`'s paths by `moved`: why not, or ""."""
+        from amaze.helpers import helpers
+        brought, refusal = self._linked_back(mat, moved)
+        if refusal:
+            return refusal
         for node in brought:
             clear_inherited_stamps(node, include_self=True)    # ▸r/inherited-asset-ids
             texstore.resolve_parms(node, self._preferences, helpers.houdini_path,
@@ -1649,7 +1664,7 @@ class NodeHandler:
                       if context == setup_usd.CONTEXT and source is not None else ())
         self.texture_inventory, self.sequence_paths = [], []    # what the linked nodes' save fills
         try:
-            staged += self._staged_links(selection_nodes or [net], net, str(asset_id))
+            staged += self._staged_links(selection_nodes or [net], str(asset_id))
         except BaseException:
             asset_record.discard(staged)
             raise
@@ -1663,9 +1678,9 @@ class NodeHandler:
             own=items is None,    # a selection's network is not what was saved, so its values are not
         )
 
-        self._cop_info = {}
+        self._cop_info = {SAVED_FROM: net.path()}    # a load sets the paths that name a node of it
         if source is not None:
-            self._cop_info = {"thumb_node": source.name()}
+            self._cop_info["thumb_node"] = source.name()
             debug.event("save", "cop thumb source", source=source.name())
         else:
             debug.event("save", "cop thumb source", source=None)
@@ -1696,6 +1711,48 @@ class NodeHandler:
                    + list(self._imported_cop_notes_boxes_dots)) if ok else []
         return ok, reason, created
 
+    def _import_among(self, mat, dest, file_name: str, context: str, net_type: str, setup: str):
+        """The saved nodes put among `dest`'s own, as a paste puts them: (ok, why not)."""
+        from amaze.helpers import helpers
+        held = list(dest.allItems())    # notes, boxes and dots too
+        with scratch_network("subnet") as scratch:    # loaded apart first: every name as it was saved
+            try:
+                stage = cop_nodes.load_target_in(scratch.createNode(
+                    cop_nodes.container_type_in(scratch, context, net_type) or net_type), context)
+                own, missing = {item.path() for item in stage.allItems()}, ""
+                try:
+                    stage.loadItemsFromFile(file_name)
+                except hou.LoadWarning as warning:    # before hou.Error: loaded, with warnings ▸r/node-items
+                    missing = missing_node_type(warning)    # a stand-in of another type was made
+                    debug.event("import", "network load warning", file=file_name, node=dest.path(),
+                                warning=str(warning)[:300])
+                items = [item for item in stage.allItems() if item.path() not in own]
+                if missing or not any(isinstance(item, hou.Node) for item in items):
+                    return (False, messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing) if missing
+                            else debug.Damage(nothing_loaded(mat.name, file_name)))
+                copies, named = copy_paired(items, dest)
+            except (OSError, hou.Error) as exc:
+                return (False, debug.Damage(
+                    '"%s": failed to load into %s (%s).' % (mat.name, dest.path(), exc)))
+        moved = {setup: dest.path()} if setup else {}    # then each node by itself: a taken name
+        moved.update({setup + "/" + name: copy.path() for name, copy in named.items()} if setup else {})
+        refusal = self._restore_links(mat, moved, list(named.values()))
+        if refusal:
+            for copy in copies:
+                try:
+                    copy.destroy()    # the refusal leaves the artist's network as it was
+                except hou.ObjectWasDeleted:
+                    pass
+            return (False, refusal)
+        for loaded in named.values():    # only what this load added ▸r/inherited-asset-ids
+            clear_inherited_stamps(loaded, include_self=True)
+        self._imported_cop_nodes = [copy for copy in copies if isinstance(copy, hou.Node)]
+        self._imported_cop_notes_boxes_dots = [    # moved with the nodes, as a paste moves them
+            copy for copy in copies if not isinstance(copy, hou.Node)]
+        helpers.clear_of(    # saved arrangement kept, as a paste keeps it; a drop point moves it after
+            self._imported_cop_nodes + self._imported_cop_notes_boxes_dots, held)
+        return (True, "")
+
     def _import_cop_asset_inner(
         self,
         mat: material.Material,
@@ -1716,6 +1773,7 @@ class NodeHandler:
             or "Cop"
         builder = asset_record.saved_builder(self._preferences, mat.mat_id, NODES)
         net_type = builder.get("type") or cop_nodes.CONTAINER_FOR.get(context, "copnet")
+        setup = str((getattr(mat, "cop_net", None) or {}).get(SAVED_FROM) or "")
 
         dest = context_node
         if dest is None:
@@ -1725,47 +1783,7 @@ class NodeHandler:
         dest_context = cop_nodes.context_of(dest) if dest is not None else ""
         if dest is not None:
             if dest_context == context:
-                before = set(dest.children())
-                held = {item.path() for item in dest.allItems()}    # notes, boxes and dots too
-                missing = ""
-                try:
-                    dest.loadItemsFromFile(file_name)
-                except hou.LoadWarning as warning:    # before hou.Error: loaded, with warnings ▸r/node-items
-                    missing = missing_node_type(warning)    # a stand-in of another type was made
-                    debug.event("import", "network load warning",
-                                file=file_name, node=dest.path(),
-                                warning=str(warning)[:300])
-                except (OSError, hou.Error) as exc:
-                    return (
-                        False,
-                        debug.Damage(
-                            '"%s": failed to load into %s (%s).'
-                            % (mat.name, dest.path(), exc)),
-                    )
-                new_children = [
-                    c for c in dest.children() if c not in before
-                ]
-                refusal = (messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing) if missing
-                           else debug.Damage(nothing_loaded(mat.name, file_name)) if not new_children
-                           else self._restore_links(mat, dest, new_children))    # ▸r/node-items
-                if refusal:
-                    for item in dest.allItems():
-                        if item.path() not in held:
-                            try:
-                                item.destroy()    # the refusal leaves the artist's network as it was
-                            except hou.ObjectWasDeleted:
-                                pass
-                    return (False, refusal)
-                for loaded in new_children:    # only what this load added ▸r/inherited-asset-ids
-                    clear_inherited_stamps(loaded, include_self=True)
-                self._imported_cop_nodes = list(new_children)
-                self._imported_cop_notes_boxes_dots = [    # moved with the nodes, as a paste moves them
-                    item for item in dest.allItems()
-                    if item.path() not in held and not isinstance(item, hou.Node)]
-                helpers.clear_of(    # saved arrangement kept, as a paste keeps it; a drop point moves it after
-                    self._imported_cop_nodes + self._imported_cop_notes_boxes_dots,
-                    [item for item in dest.allItems() if item.path() in held])
-                return (True, "")
+                return self._import_among(mat, dest, file_name, context, net_type, setup)
 
         container = None
         if dest is not None:
@@ -1826,7 +1844,7 @@ class NodeHandler:
         clear_inherited_stamps(container)    # before the container's own stamp below ▸r/inherited-asset-ids
         if builder.get("type") == container.type().name():    # the node it was saved from: its values back
             apply_builder(container, builder)
-        refusal = self._restore_links(mat, target, [container])
+        refusal = self._restore_links(mat, {setup: target.path()} if setup else {}, [container])
         if refusal:
             container.destroy()
             return (False, refusal)

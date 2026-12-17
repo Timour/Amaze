@@ -78,6 +78,8 @@ class SavingTest(unittest.TestCase):
         with hou.undos.disabler():
             self.cops = hou.node("/obj").createNode("copnet", "sl_cops")
             self.plate = self.cops.createNode("constant", "plate")
+            self.cops.createStickyNote()    # a note and a box: a copy of the network holds them too
+            self.cops.createNetworkBox().addItem(self.plate)
         self.addCleanup(test_support.drop_node, self.cops)
         self.node = self.karma("sl_brick")
         self.changes = 0
@@ -783,6 +785,33 @@ class SavingTest(unittest.TestCase):
             hou.node("/mat/sl_brick/plate").parm("file").unexpandedString(),
             hou.node("/obj/sl_vase").parm("shop_materialpath").unexpandedString()),
             "the second load changed a path of the first")
+        with hou.undos.disabler():
+            into = hou.node("/obj").createNode("geo", "sl_into")
+        self.addCleanup(test_support.drop_node, into)
+        for number, paint in (("2", "paint"), ("3", "paint1")):    # twice among one network's own nodes
+            before = scene()
+            ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=into)
+            self.assertTrue(ok, reason)
+            for path in sorted(scene() - before):
+                if os.path.dirname(path) in before and not path.startswith(into.path() + "/"):
+                    self.addCleanup(test_support.drop_node, hou.node(path))
+            assign = next(node for node in created if node.type().name() == "material")
+            self.assertEqual(("/mat/sl_brick" + number, "op:%s/%s/canvas" % (into.path(), paint)), (
+                assign.parm("shop_materialpath1").evalAsNode().path(),
+                hou.node("/mat/sl_brick%s/back" % number).parm("file").unexpandedString()),
+                "a load among a network's own nodes names another load's node")
+        with hou.undos.disabler():    # no linked node, and a path to a node of its own by its full path
+            own = hou.node("/obj").createNode("geo", "sl_own")
+            canvas = own.createNode("copnet", "paint").createNode("constant", "canvas")
+            own.createNode("attribfrommap", "read").parm("filename").set("op:" + canvas.path())
+        self.addCleanup(test_support.drop_node, own)
+        node_actions.add_asset(model, own, "", "")
+        ok, reason, created = node_actions.import_asset_to_scene(model, model.index(
+            model.find_asset_row_by_id(own.userData("assetlib_id")), 0), context_node=hou.node("/obj"))
+        self.assertTrue(ok, reason)
+        self.addCleanup(test_support.drop_node, created[0])
+        self.assertEqual("op:%s/paint/canvas" % created[0].path(),
+                         created[0].node("read").parm("filename").unexpandedString())
         with hou.undos.disabler():    # a material in a network the scene then lacks
             shaders = hou.node("/obj").createNode("matnet", "sl_shaders")
             pot = hou.node("/obj").createNode("geo", "sl_pot")
