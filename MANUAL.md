@@ -429,8 +429,12 @@ An import puts each of these materials and COP networks back in the
 network it was saved from, under the name it had. A network that is
 missing from the scene is made first, with the type and name it had.
 When a node in the network already has the name, the new one gets the
-next number, and the imported nodes read the new one. An object saved whole comes in with the
-values it was saved with, its transform and its **Material** among them.
+next number, and the imported nodes read the new one.
+
+An object saved whole comes in with the values it was saved with, its
+transform and its **Material** among them. When an import makes a new
+container for a selection of nodes, the container gets the values of the
+network the nodes were saved from.
 
 Previews follow the context: a Copernicus asset shows its output image,
 a SOP asset shows its geometry, a LOP asset shows the geometry of its USD
