@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.17.3
+
+- When an import makes a new container for a selection of nodes, the container gets the values of the network the nodes were saved from, its transform among them. A selection saved with 2.17.0 to 2.17.2 has no such values and comes in plain.
+
 ## 2.17.2
 
 - A node setup whose linked material or COP network was saved from a network that is not in the scene: the import makes that network, with the type and name it had, and each missing network above it. In 2.17.0 the import was refused.
