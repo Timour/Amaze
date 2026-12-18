@@ -426,9 +426,10 @@ too. The files they read are copied into the setup's folder in the
 library. Every other path in the setup is saved as it is written.
 
 An import puts each of these materials and COP networks back in the
-network it was saved from, under the name it had. When a node there
-already has that name, the new one gets the next number, and the
-imported nodes read the new one. An object saved whole comes in with the
+network it was saved from, under the name it had. A network that is
+missing from the scene is made first, with the type and name it had.
+When a node in the network already has the name, the new one gets the
+next number, and the imported nodes read the new one. An object saved whole comes in with the
 values it was saved with, its transform and its **Material** among them.
 
 Previews follow the context: a Copernicus asset shows its output image,
