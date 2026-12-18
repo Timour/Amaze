@@ -327,10 +327,10 @@ def ensure_asset_folder(preferences, path: str) -> None:
     material.make_folders(path)
 
 
-def capture_builder(node, own: bool = True) -> dict:
-    """The `builder` section: type, and with `own` its interface and non-default values."""
-    values = {}    # ▸p/structure-signature
-    for parm in node.parms() if own else ():
+def capture_builder(node) -> dict:
+    """The `builder` section: type, interface, non-default values. ▸p/structure-signature"""
+    values = {}
+    for parm in node.parms():
         try:
             keys = parm.keyframes()
         except hou.Error:
@@ -356,7 +356,7 @@ def capture_builder(node, own: bool = True) -> dict:
                         parm=parm.name(), error=str(exc))
     return {
         "type": node.type().name(),
-        "interface": node.parmTemplateGroup().asDialogScript() if own else "",
+        "interface": node.parmTemplateGroup().asDialogScript(),
         "values": values,
     }
 
@@ -763,7 +763,7 @@ class NodeHandler:
     """Save, import and convert, in the user's open scene."""
 
     def save_asset_pair(self, mat_path, write_mat, builder_node=None, asset_id="",
-                        section=MATERIALS, files=(), own: bool = True) -> None:
+                        section=MATERIALS, files=()) -> None:
         """Write `.mat`, `<id>.json`'s builder and the staged `files` as one unit ▸p/asset-write-unit"""
         record_path, builder = "", {}
         preferences = self._preferences
@@ -771,7 +771,7 @@ class NodeHandler:
             try:
                 record_path = asset_record.path_for(
                     preferences, str(asset_id), section)
-                builder = capture_builder(builder_node, own)
+                builder = capture_builder(builder_node)
             except (hou.Error, hostos.PathOutsideBase, OSError) as exc:
                 debug.event("save", "builder not captured - the asset keeps its .mat",
                             asset_id=str(asset_id), error=str(exc))
@@ -1714,7 +1714,6 @@ class NodeHandler:
                 save_hda_fallbacks=hda_fallbacks_needed(saved_items),
             ),
             builder_node=net, asset_id=str(asset_id), section=NODES, files=staged,
-            own=items is None,    # a selection's network is not what was saved, so its values are not
         )
 
         self._cop_info = {SAVED_FROM: net.path()}    # a load sets the paths that name a node of it

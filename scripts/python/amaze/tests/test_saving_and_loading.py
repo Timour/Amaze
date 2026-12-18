@@ -868,8 +868,8 @@ class SavingTest(unittest.TestCase):
         ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=hou.node("/obj"))
         self.assertTrue(ok, reason)
         self.addCleanup(test_support.drop_node, created[0])
-        self.assertEqual((0.0, 0.0, 0.0), created[0].parmTuple("t").eval(),
-                         "a selection came in with the values of the network it was saved from")
+        self.assertEqual((3.0, 0.5, -2.0), created[0].parmTuple("t").eval(),
+                         "a selection's new network lacks the values of the one it was saved from")
 
 
 class ImportIsTheDoubleClickTest(unittest.TestCase):
