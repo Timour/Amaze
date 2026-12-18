@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.17.2
+
+- A node setup whose linked material or COP network was saved from a network that is not in the scene: the import makes that network, with the type and name it had, and each missing network above it. In 2.17.0 the import was refused.
+
 ## 2.17.1
 
 - A material whose COP network holds a sticky note or a network box is saved with its texture paths intact. Before, such a path could name no node after an import.
