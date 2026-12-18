@@ -812,18 +812,34 @@ class SavingTest(unittest.TestCase):
         self.addCleanup(test_support.drop_node, created[0])
         self.assertEqual("op:%s/paint/canvas" % created[0].path(),
                          created[0].node("read").parm("filename").unexpandedString())
-        with hou.undos.disabler():    # a material in a network the scene then lacks
-            shaders = hou.node("/obj").createNode("matnet", "sl_shaders")
+        with hou.undos.disabler():    # a material two networks down, which the scene then lacks
+            kit = hou.node("/obj").createNode("subnet", "sl_kit")
+            glaze = kit.createNode("matnet", "shaders").createNode("subnet", "glaze")
             pot = hou.node("/obj").createNode("geo", "sl_pot")
             pot.createNode("box").createOutputNode("material", "assign").parm(
-                "shop_materialpath1").set(shaders.createNode("subnet", "glaze").path())
+                "shop_materialpath1").set(glaze.path())
         self.addCleanup(test_support.drop_node, pot)
         node_actions.add_asset(model, pot, "", "")
         index = model.index(model.find_asset_row_by_id(pot.userData("assetlib_id")), 0)
-        test_support.drop_node(shaders)
+        test_support.drop_node(kit)
+        ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=hou.node("/obj"))
+        self.assertTrue(ok, reason)
+        self.addCleanup(test_support.drop_node, created[0])
+        made = hou.node("/obj/sl_kit")
+        self.assertIsNotNone(made, "the network above the material's own was not made")
+        self.addCleanup(test_support.drop_node, made)
+        self.assertEqual(("subnet", "matnet", "/obj/sl_kit/shaders/glaze"), (
+            made.type().name(), made.node("shaders").type().name(),
+            created[0].node("assign").parm("shop_materialpath1").evalAsNode().path()))
+        test_support.drop_node(made)
+        links = model.asset_files(pot.userData("assetlib_id"))["links"]
+        with open(links, "rb") as handle:    # as a session that lacks the network's type reads it
+            held = handle.read()
+        with open(links, "wb") as handle:
+            handle.write(held.replace(b'shaders": "matnet"', b'shaders": "matneQ"'))
         before = scene()
         ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=hou.node("/obj"))
-        self.assertEqual((False, [], before, messages.LINKED_NETWORK_MISSING % ("sl_pot", "/obj/sl_shaders")),
+        self.assertEqual((False, [], before, messages.LINKED_NETWORK_MISSING % ("sl_pot", "/obj/sl_kit/shaders")),
                          (ok, created, scene(), str(reason)))
 
     def test_sl36_a_new_node_gets_the_values_saved_from_the_node(self):

@@ -308,6 +308,7 @@ MATERIALS, NODES = library_files.MATERIALS, library_files.NODES    # the two sec
 COMPANION_SUFFIX = library_files.COMPANION_TAIL + library_files.NETWORK_SUFFIX    # `<id>_cop.mat`
 LINKS_SUFFIX = library_files.LINKS_TAIL + library_files.NETWORK_SUFFIX    # `<id>_links.mat`
 LINKED_FROM = "amaze_linked_from"    # user data on a network in `<id>_links.mat`: where its nodes were
+LINKED_KINDS = "amaze_linked_kinds"    # and `network_kinds` of that network, as JSON
 COPY_OF = "amaze_copy_of"    # user data on a staged node while `copy_paired` copies it: its name
 SAVED_FROM = "from"    # in a node asset's `cop_net`: the path of the network its nodes were saved from
 
@@ -492,6 +493,37 @@ def load_items_strict(node: hou.Node, file_name: str) -> str:
                    or "Houdini gave no reason"))
     clear_inherited_stamps(node)    # the file's inner nodes have stale stamps ▸r/inherited-asset-ids
     return ""
+
+
+def network_kinds(network) -> dict:
+    """{path: node type name} of `network` and of each network above it, the root left out."""
+    kinds = {}
+    while network is not None and network.path() != "/":
+        kinds[network.path()] = network.type().name()
+        network = network.parent()
+    return kinds
+
+
+def linked_kinds(holder) -> dict:
+    """The `network_kinds` a network in `<id>_links.mat` records; {} for none or unreadable."""
+    try:
+        found = json.loads(holder.userData(LINKED_KINDS) or "{}")
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def network_at(path: str, kinds: dict, made: list):
+    """The network at `path`, made with each missing one above it by `kinds`; None if it cannot be."""
+    found = hou.node(path) if path else None
+    if found is not None or path not in kinds:
+        return found
+    above = network_at(path.rsplit("/", 1)[0], kinds, made)
+    try:
+        made.append(above.createNode(kinds[path], path.rsplit("/", 1)[1]))
+    except (AttributeError, hou.Error):    # nothing above it, or it takes no such node
+        return None
+    return made[-1]
 
 
 def copy_paired(items, into) -> tuple:
@@ -1573,6 +1605,7 @@ class NodeHandler:
                     for child in holder.children():    # a new network's own default nodes
                         child.destroy()
                     holder.setUserData(LINKED_FROM, network.path())
+                    holder.setUserData(LINKED_KINDS, json.dumps(network_kinds(network)))
                     copy_with_dots([node for node in linked if node.parent() == network], holder)
                 if not scratch.children():    # no network here can hold what was found
                     return []
@@ -1602,10 +1635,13 @@ class NodeHandler:
                 except hou.LoadWarning as warning:    # before hou.Error: loaded, with warnings ▸r/node-items
                     debug.event("import", "linked nodes load warning", file=file_name,
                                 warning=str(warning)[:300])
-                holders = [(holder, hou.node(holder.userData(LINKED_FROM) or ""))
-                           for holder in scratch.children()]
+                holders = [(holder, network_at(holder.userData(LINKED_FROM) or "",
+                                               linked_kinds(holder), brought))
+                           for holder in scratch.children()]    # a missing network is made as it was
                 lost = [holder.userData(LINKED_FROM) for holder, network in holders if network is None]
-                if lost or not holders:    # before anything is made: a refusal leaves the scene as it was
+                if lost or not holders:    # a refusal leaves the scene as it was
+                    for node in reversed(brought):
+                        node.destroy()
                     return [], (messages.LINKED_NETWORK_MISSING % (mat.name, lost[0]) if lost and lost[0]
                                 else debug.Damage(nothing_loaded(mat.name, file_name)))
                 for holder, network in holders:
@@ -1613,8 +1649,11 @@ class NodeHandler:
                         moved[network.path() + "/" + name] = copy.path()    # a taken name got a number
                         brought.append(copy)
             except (OSError, hou.Error) as exc:
-                for node in brought:
-                    node.destroy()
+                for node in reversed(brought):
+                    try:
+                        node.destroy()
+                    except hou.ObjectWasDeleted:    # it went with a network made above it
+                        pass
                 return [], debug.Damage('"%s": failed to load its linked nodes (%s).' % (mat.name, exc))
         return brought, ""
 
