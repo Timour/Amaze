@@ -92,8 +92,8 @@ T.ComboBox {
         y: root.height
         popupType: Platforms.comboBoxType
         implicitWidth: root.width * list.uiScale
-        // no taller than the menu's window, as Qt's own drop-downs ▸r/qml-combobox-menu-and-the-screen
-        implicitHeight: Math.min(root.count, Math.floor(root.Window.height / list.row)) * list.row
+        // no taller than its screen's usable height ▸r/qml-combobox-menu-and-the-screen
+        implicitHeight: Math.min(root.count, Math.floor((root.Window.window?.screenRoom ?? 0) / list.row)) * list.row
         margins: 0
         padding: 0
 

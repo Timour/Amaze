@@ -58,7 +58,32 @@ class DialogState(qmlviews.SharedState):
         self.windowCloseRequested.emit()
 
 
-class DialogWindow(qmlviews.BaseQmlView):
+class ScreenView(qmlviews.BaseQmlView):
+    """Houdini's QML window with `screenRoom`, its screen's usable height: a `MenuBox` list's limit."""
+
+    screenRoomChanged = QtCore.Signal()
+    _watched = None    # the screen whose usable height is followed
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.screenChanged.connect(self._follow)
+        self._follow(self.screen())
+
+    def _follow(self, screen) -> None:
+        if self._watched is not None:
+            self._watched.availableGeometryChanged.disconnect(self.screenRoomChanged)
+        self._watched = screen
+        if screen is not None:
+            screen.availableGeometryChanged.connect(self.screenRoomChanged)
+        self.screenRoomChanged.emit()
+
+    def _room(self) -> int:
+        return self._watched.availableGeometry().height() if self._watched is not None else 0
+
+    screenRoom =QtCore.Property(int, _room, notify=screenRoomChanged)
+
+
+class DialogWindow(ScreenView):
     """A dialog window, each kind a subclass naming its QML and width: not modal, one open per kind."""
 
     STATE = DialogState    # what the kind's QML reads: a kind with more to show names its own

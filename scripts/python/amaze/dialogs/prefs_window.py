@@ -14,10 +14,9 @@ from amaze.core import (check_library, debug, library_db, library_settings, mode
 from amaze.helpers import hostos, ui_helpers
 from amaze.pane import files as pane_files
 from amaze.prefs import prefs as prefs_mod
-from amaze.qml import rows_model
+from amaze.qml import dialog_window, rows_model
 from amaze.render import thumbs
 from amaze.utils import rc_calls
-from hutil.qt.common import qmlviews    # Houdini's own QML windows' base ▸r/qml-widget-blackout
 from hutil.qt.prefs import mainprefs    # Houdini's Preferences window: its state is the base here
 
 PAGES_FOLDER = amaze.package_file("ui", "prefs")    # the window's QML and its pages
@@ -999,7 +998,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         super().showHelpTip(title, text, tip_id, x, y, w, h, alignment)
 
 
-class AmazePrefsWindow(qmlviews.BaseQmlView):
+class AmazePrefsWindow(dialog_window.ScreenView):
     """Amaze Preferences: a QML window made as Houdini makes its Preferences window."""
 
     SOURCE_URL = QtCore.QUrl.fromLocalFile(os.path.join(PAGES_FOLDER, "Preferences.qml")).toString()
