@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 import platform
-import re
 import shutil
 import tempfile
 import urllib.error
@@ -14,10 +13,9 @@ import urllib.request
 from amaze import branding
 from amaze.core import debug
 
-RELEASES_URL = "https://api.github.com/repos/Timour/Amaze/releases/latest"    # unauthenticated, rate-limited per IP ▸p/updater-shape
+LATEST = "amaze/latest.json"    # in the store: the newest release's version, zip, size, digest, library
 REPO_URL = "https://github.com/Timour/Amaze"    # the About page's address
 NEW_ISSUE_URL = "https://github.com/Timour/Amaze/issues/new"    # the repo URLs are defined HERE; pre-fillable with `?body=` ▸r/github-issue-url
-LIBRARY_POLICY_URL = "https://raw.githubusercontent.com/Timour/Amaze/%s/scripts/python/amaze/core/library_policy.py"    # a release's own code
 
 
 def bug_report_url() -> str:
@@ -44,8 +42,8 @@ class Update:
         self.version = version
         self.url = url
         self.sentence = sentence
-        self.digest = digest    # `sha256:<hex>` for an uploaded asset, empty for the zipball ▸r/release-digest
-        self.size = size        # the asset's declared byte count, 0 when unknown
+        self.digest = digest    # `sha256:<hex>` from latest.json; empty when it names none ▸r/release-digest
+        self.size = size        # the zip's declared byte count, 0 when unknown
         self.library_version = library_version    # what the release updates libraries to; 0 when not read
         self.library_since = library_since or version    # the first Amaze that reads that version
         self.formats = tuple(formats)    # the release's database and record formats; 0 when not read
@@ -84,13 +82,14 @@ def _open(url):
 
 
 def check(current: str = "") -> Update:
-    """Ask the release feed what the newest published version is."""
+    """Ask the store's latest.json what the newest published version is: one request."""
+    from amaze.core import matx_sources
     current = current or branding.APP_VERSION
     try:
-        with _open(RELEASES_URL) as response:
+        with _open(matx_sources.store_url(LATEST)) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        if exc.code == 404:    # NOT an error: the repo is public and simply has no tagged release yet
+        if exc.code == 404:    # NOT an error: the store holds no release yet
             return Update(NO_RELEASE, sentence=(
                 "No release has been published yet, so there is nothing "
                 "to update to. You are running %s." % current))
@@ -98,43 +97,23 @@ def check(current: str = "") -> Update:
     except Exception as exc:                                  # noqa: BLE001
         return Update(UNREACHABLE, sentence=_unreachable_sentence(exc))
 
-    tag = str(payload.get("tag_name") or "").strip()
-    if not tag:
+    version = str(payload.get("version") or "").strip()
+    if not version:
         return Update(NO_RELEASE, sentence=(
             "The newest release did not say which version it is, so it "
             "cannot be compared with the %s you are running." % current))
-    url, digest, size = "", "", 0    # an uploaded zip if any, else the zipball ▸r/release-digest
-    for asset in payload.get("assets") or []:
-        if str(asset.get("name") or "").endswith(".zip"):
-            url = str(asset.get("browser_download_url") or "")
-            digest = str(asset.get("digest") or "")
-            size = int(asset.get("size") or 0)
-            break
-    url = url or str(payload.get("zipball_url") or "")
-    if not is_newer(tag, current):
-        return Update(UP_TO_DATE, version=tag, sentence=(
+    if not is_newer(version, current):
+        return Update(UP_TO_DATE, version=version, sentence=(
             "You are running %s, which is the newest release." % current))
-    library_version, library_since, formats = release_library(tag)
-    return Update(NEWER, version=tag, url=url, digest=digest, size=size,
-                  library_version=library_version, library_since=library_since, formats=formats,
-                  sentence=(
-        "Amaze %s is available. You are running %s." % (tag, current)))
-
-
-def release_library(tag: str) -> tuple:
-    """Release `tag`'s library version, the first Amaze reading it, and its two formats; 0 if unread."""
-    try:
-        with _open(LIBRARY_POLICY_URL % tag) as response:
-            text = response.read().decode("utf-8", "replace")
-    except Exception as exc:                                  # noqa: BLE001
-        debug.event("updater", "release library version unread", tag=tag, error=str(exc))
-        return 0, "", (0, 0)
-    version = re.search(r"^LIBRARY_VERSION\s*=\s*(\d+)", text, re.MULTILINE)
-    since = re.search(r"^LIBRARY_VERSION_SINCE\s*=\s*[\"']([^\"']+)[\"']", text, re.MULTILINE)
-    formats = tuple(int(found.group(1)) if found else 0 for found in (
-        re.search(r"^%s\s*=\s*(\d+)" % name, text, re.MULTILINE)
-        for name in ("DATABASE_FORMAT", "RECORD_FORMAT")))
-    return (int(version.group(1)) if version else 1), (since.group(1) if since else ""), formats
+    archive = str(payload.get("zip") or "")
+    library = payload.get("library") or {}    # without it, the release's format is unread: 0
+    return Update(NEWER, version=version, url=matx_sources.store_url(archive) if archive else "",
+                  digest=str(payload.get("digest") or ""), size=int(payload.get("size") or 0),
+                  library_version=int(library.get("version") or 0),
+                  library_since=str(library.get("since") or ""),
+                  formats=(int(library.get("database_format") or 0),
+                           int(library.get("record_format") or 0)),
+                  sentence="Amaze %s is available. You are running %s." % (version, current))
 
 
 def release_formats(found) -> tuple:
@@ -187,7 +166,7 @@ MAX_UNPACKED_BYTES = 512 * 1024 * 1024
 
 
 def _verify_digest(path: str, digest: str) -> None:
-    """OSError unless `path` hashes to `digest`, `sha256:<hex>`; called only for one ▸r/release-digest"""
+    """OSError unless `path` hashes to `digest`, `sha256:<hex>`; an empty one too ▸r/release-digest"""
     algorithm, _, expected = str(digest or "").partition(":")
     if not expected:
         raise OSError(
@@ -243,8 +222,7 @@ def download(url: str, into: str, digest: str = "", size: int = 0, on_bytes=None
                 "the download is %d bytes but the release said %d, so it "
                 "is not the file that was released. Nothing has been "
                 "changed." % (read, size))
-        if digest:
-            _verify_digest(scratch, digest)
+        _verify_digest(scratch, digest)    # an empty digest is refused: every release names one
     return target
 
 

@@ -316,16 +316,15 @@ def store_versions(betas: bool = False) -> dict:
     """{add-on name: (version, url)}: each add-on's newest release in the store, or newest beta."""
     from amaze.core import matx_sources
     newest = {}
-    for node in matx_sources.get_json(matx_sources.AmazeSource.TREE_URL).get("tree", ()):
-        path = str(node.get("path") or "")
+    for path in matx_sources.store_files(ROOT):
         parts = path.split("/")
         found = _STORE_NAME.match(parts[-1])
-        if node.get("type") != "blob" or len(parts) != 2 or parts[0] != ROOT or not found:
+        if len(parts) != 2 or not found:
             continue
         name, version = found["name"], found["version"]
         if is_beta(version) == betas and (
                 name not in newest or number(version) > number(newest[name][0])):
-            newest[name] = (version, matx_sources.AmazeSource.RAW_BASE + path)
+            newest[name] = (version, matx_sources.store_url(path))
     return newest
 
 

@@ -142,6 +142,21 @@ def get_json(url: str):
         return json.loads(resp.read().decode("utf-8"))
 
 
+STORE_URL = "https://amazelib.com/store/"    # Amaze's own server: packages, add-ons, previews, releases
+
+
+def store_url(path: str) -> str:
+    """The address of `path`, a path relative to the store's base."""
+    return STORE_URL + urllib.parse.quote(path)
+
+
+def store_files(folder: str) -> list:
+    """The path of each file under `folder` in the store, read from its index.json."""
+    paths = (str(entry.get("path") or "") for entry in
+             get_json(store_url("index.json")).get("files") or ())
+    return [path for path in paths if path.startswith(folder + "/")]
+
+
 def repair_mtlx_references(mtlx_path: str, dest_dir: str) -> list:
     """Repoint a downloaded .mtlx at the files fetched; a list of every change. ▸r/matx-source-quirks"""
     repairs = []
@@ -403,7 +418,7 @@ class MatxSource:
     name = ""
     licence = ""
     kind = "package"
-    PREVIEWS = ""    # Amaze's own renders of this source, a hosted zip ▸r/simready-release
+    PREVIEWS = ""    # Amaze's own renders of this source, a zip in the store ▸r/simready-release
     preview_error = ""    # why the last listing has no hosted previews; "" when it has them
 
     def page_url(self, record) -> str:
@@ -487,8 +502,7 @@ class GPUOpenSource(MatxSource):
 
     name = "GPUOpen"
     licence = "MIT Public Domain"
-    PREVIEWS = ("https://github.com/Timour/AmazePackages/releases/download/"
-                "gpuopen-previews/gpuopen-previews.zip")
+    PREVIEWS = store_url("previews/gpuopen-previews.zip")
     API = "https://api.matlib.gpuopen.com/api"    # "matlib" is THEIR hostname, never ours to rename - ▸r/matx-source-quirks
 
     def page_url(self, record) -> str:
@@ -646,8 +660,7 @@ class PolyHavenSource(MatxSource):
     name = "PolyHaven"
     licence = "CC0"
     API = "https://api.polyhaven.com"
-    PREVIEWS = ("https://github.com/Timour/AmazePackages/releases/download/"
-                "polyhaven-previews/polyhaven-previews.zip")
+    PREVIEWS = store_url("previews/polyhaven-previews.zip")
 
     def page_url(self, record) -> str:
         return "https://polyhaven.com/a/%s" % record.uid
@@ -746,8 +759,7 @@ class PhysicallyBasedSource(MatxSource):
     licence = "CC0 1.0 - physicallybased.info (Anton Palmqvist)"    # as the project states it
     kind = "values"
     API = "https://api.physicallybased.info"
-    PREVIEWS = ("https://github.com/Timour/AmazePackages/releases/download/"
-                "physicallybased-previews/physicallybased-previews.zip")
+    PREVIEWS = store_url("previews/physicallybased-previews.zip")
 
     def page_url(self, record) -> str:
         return "https://physicallybased.info/"
@@ -867,8 +879,7 @@ class RGLSource(MatxSource):
     kind = "values"
     SITE = "https://rgl.epfl.ch/materials"
     CDN = "https://d38rqfq1h7iukm.cloudfront.net/media/materials"
-    PREVIEWS = ("https://github.com/Timour/AmazePackages/releases/download/"
-                "rgl-previews/rgl-previews.zip")
+    PREVIEWS = store_url("previews/rgl-previews.zip")
 
     METAL_WORDS = (    # whole words that mark a material as metal
         "metal", "metallic", "aluminium", "aluminum", "copper", "steel",
@@ -1310,36 +1321,20 @@ class AmazeSource(MatxSource):
     name = "Amaze"
     licence = ""
     kind = "amazepkg"
-    TREE_URL = ("https://api.github.com/repos/Timour/AmazePackages/"
-                "git/trees/main?recursive=1")
-    RAW_BASE = "https://raw.githubusercontent.com/Timour/AmazePackages/main/"
+    PACKAGES_ROOT = "packages"    # the store's folder whose subfolders are the categories
 
     def __init__(self):
         self._lock = threading.Lock()    # the reader caches are shared with worker threads
         self.refresh()    # declares every cache; add new ones there
 
-    PACKAGES_ROOT = "packages"    # category folders are UNDER this folder, so the repo root stays free for infrastructure
-
-    @classmethod
-    def _tree_rows(cls, nodes) -> list:
-        """(category, filename, url, size) for each `packages/<category>/<file>.amazepkg` blob."""
+    def _package_files(self) -> list:
+        """(category, filename, url) of each `packages/<category>/<file>.amazepkg` in the store."""
         rows = []
-        for node in nodes:
-            path = str(node.get("path") or "")
-            if node.get("type") != "blob" \
-                    or not path.endswith(".amazepkg"):
-                continue
+        for path in store_files(self.PACKAGES_ROOT):
             parts = path.split("/")
-            if len(parts) != 3 or parts[0] != cls.PACKAGES_ROOT:
-                continue
-            rows.append((parts[1], parts[2], cls.RAW_BASE + path,
-                         int(node.get("size") or 0)))
+            if len(parts) == 3 and parts[2].endswith(".amazepkg"):
+                rows.append((parts[1], parts[2], store_url(path)))
         return rows
-
-    def _tree(self) -> list:
-        rows = self._tree_rows(get_json(self.TREE_URL).get("tree", ()))
-        self._sizes = {url: size for _f, _n, url, size in rows}
-        return [(folder, name, url) for folder, name, url, _s in rows]    # an override may skip _sizes
 
     def _open_package(self, url: str):
         """A zipfile over ranged reads of the hosted package, cached until Refresh - one per url."""
@@ -1348,28 +1343,10 @@ class AmazeSource(MatxSource):
             bundle = bundles.get(url)
         if bundle is None:    # the network runs outside the lock; the first to finish is kept
             checked = _checked_url(url)
-            known = getattr(self, "_sizes", {}).get(url)
-            if known and known <= RANGED_BLOCK:    # known small: one plain fetch
-                with _request(checked) as response:
-                    tail = response.read()
-                size = len(tail)
-            else:
-                try:
-                    with _request(checked,
-                                  headers={"Range": "bytes=-%d"
-                                           % RANGED_BLOCK}) as response:
-                        tail = response.read()
-                        spread = str(response.headers.get("Content-Range")
-                                     or "")
-                    size = int(spread.rsplit("/", 1)[-1]) if "/" in spread \
-                        else len(tail)
-                except urllib.error.HTTPError as exc:
-                    if exc.code != 416:
-                        raise
-                    with _request(checked) as response:    # 416: the package is smaller than the range, so fetch it whole ▸r/github-ranged-store
-                        tail = response.read()
-                    size = len(tail)
-
+            with _request(checked, headers={"Range": "bytes=-%d" % RANGED_BLOCK}) as response:
+                tail = response.read()    # a package smaller than the range comes whole
+                spread = str(response.headers.get("Content-Range") or "")
+            size = int(spread.rsplit("/", 1)[-1]) if "/" in spread else len(tail)
             remote = RangedFile(size, ranged_reader(checked))
             remote.seed_tail(tail)
             bundle = zipfile.ZipFile(remote)
@@ -1402,11 +1379,10 @@ class AmazeSource(MatxSource):
             self._manifests = {}
             self._bundles = {}
             self._remotes = {}    # url -> the RangedFile under each bundle, which import_reader copies
-        self._sizes = {}    # url -> byte size from the tree listing
 
     def list_materials(self, search="", offset=0, limit=60) -> list:
         if self._paths is None:
-            self._paths = self._tree()
+            self._paths = self._package_files()
         rows = []
         for folder, filename, url in self._paths:
             try:
@@ -1459,8 +1435,7 @@ class SimReadySource(MatxSource):
     RELEASE = ("https://api.github.com/repos/NVIDIA-Omniverse/"
                "PhysicalAI-SimReady-Materials/releases/latest")
     HOME = "https://github.com/NVIDIA-Omniverse/PhysicalAI-SimReady-Materials"
-    PREVIEWS = ("https://github.com/Timour/AmazePackages/releases/download/"
-                "simready-previews/simready-previews.zip")    # Amaze's renders ▸r/simready-release
+    PREVIEWS = store_url("previews/simready-previews.zip")    # Amaze's renders ▸r/simready-release
     BASE_CLASS = "open_pbr_uber_base_class.usda"
     MATERIAL = re.compile(r"Materials/([^/]+)/([^/]+)\.usda")
     PART = re.compile(r"(.+)\.(zip|z\d\d)")
@@ -1600,8 +1575,8 @@ class SimReadySource(MatxSource):
         return {"mtlx": mtlx}
 
 
-SOURCES = (AmazeSource, GPUOpenSource, PolyHavenSource,    # menu order, Amaze first
-           SimReadySource, PhysicallyBasedSource, RGLSource)
+SOURCES = (GPUOpenSource, PolyHavenSource, SimReadySource,    # the Online tabs' order
+           PhysicallyBasedSource, RGLSource, AmazeSource)
 
 
 def all_sources():

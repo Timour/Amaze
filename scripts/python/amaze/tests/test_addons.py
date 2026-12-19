@@ -10,7 +10,7 @@ import zipfile
 from unittest import mock
 
 from amaze import messages
-from amaze.core import addons, matx_sources, packages
+from amaze.core import addons, packages
 from amaze.tests import faults, test_support
 
 HOUDINI = (22, 0, 466)
@@ -169,11 +169,15 @@ class AddOnTest(_AddOns):
         self.assertEqual(before, self.state())
 
     def test_ao20_check_offers_the_newer_ones_of_one_kind(self):
-        tree = [{"type": "blob", "path": "addons/Example-%s.amazepkg" % version}
-                for version in ("1.2.4", "1.10.0", "1.11.0-beta", "1.2.9-beta")]
-        with mock.patch.object(matx_sources, "get_json", lambda url: {"tree": tree}):
-            releases, betas = addons.store_versions(), addons.store_versions(betas=True)
-        self.assertEqual("1.10.0", releases["Example"][0])
+        index = {"files": [{"path": "%s/Example-%s.amazepkg" % (folder, version), "size": 1}
+                           for folder, version in (("addons", "1.2.4"), ("addons", "1.10.0"),
+                                                   ("addons", "1.11.0-beta"), ("addons", "1.2.9-beta"),
+                                                   ("packages", "9.0.0"))]}
+        asked = test_support.serve(self, lambda url, headers: index)
+        releases, betas = addons.store_versions(), addons.store_versions(betas=True)
+        self.assertEqual(["https://amazelib.com/store/index.json"], sorted(set(asked)))
+        self.assertEqual(("1.10.0", "https://amazelib.com/store/addons/Example-1.10.0.amazepkg"),
+                         releases["Example"])
         self.assertEqual("1.11.0-beta", betas["Example"][0])
         self.assertTrue(addons.wanted("1.9.0", "1.10.0"))
         self.assertFalse(addons.wanted("1.10.0", "1.10.0"))

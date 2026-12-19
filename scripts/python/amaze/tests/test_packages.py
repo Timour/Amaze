@@ -256,10 +256,17 @@ class PackageTest(_Library):
     def test_pk11_an_import_never_freezes_houdini(self):
         entry, members = brick()
         members[entry["files"]["mat"]] = os.urandom(300 * 1024)    # more than the first block read
-        path = self.package((entry, members))
-        url = "https://example.invalid/packages/store/p.amazepkg"
-        test_support.serve(self, test_support.ranges_of(read(path)))
+        blob = read(self.package((entry, members)))
+        index = {"files": [{"path": path, "size": len(blob)} for path in (
+            "packages/Walls/p.amazepkg", "packages/notes.txt", "addons/Example-1.0.0.amazepkg")]}
+        bytes_of = test_support.ranges_of(blob)
+        test_support.serve(self, lambda url, headers: index if url.endswith("/index.json")
+                           else bytes_of(url, headers))
         source = matx_sources.AmazeSource()
+        tile, = source.list_materials()    # one tile: other files in the store are not packages
+        url = tile.payload["package"]
+        self.assertEqual(("Walls", "https://amazelib.com/store/packages/Walls/p.amazepkg"),
+                         (tile.category, url))
         shared = source._open_package(url)
         steps, reads, real_read = [], [], zipfile.ZipFile.read
         bundle = source.import_reader(url, notify=lambda done, total: steps.append(done / total))

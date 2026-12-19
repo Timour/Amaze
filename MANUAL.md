@@ -299,12 +299,12 @@ listed and again while their pictures load.
 
 | Source | Content | License |
 |---|---|---|
-| **Amaze** | The official [packages](#packages), for import or restore | per package |
 | **GPUOpen** | AMD's MaterialX library with textures | MIT Public Domain |
 | **PolyHaven** | Photoscanned PBR materials with textures | CC0 |
 | **SimReady** | NVIDIA's OpenPBR materials with textures | MIT-0 |
 | **PhysicallyBased** | 86 measured reference materials, such as copper, water and skin | CC0 1.0 |
 | **RGL** | 62 laboratory-measured materials from the Realistic Graphics Lab (EPFL) | CC0 1.0 |
+| **Amaze** | The official [packages](#packages), for import or restore | per package |
 
 The right-click menu acts on one material or a selection:
 

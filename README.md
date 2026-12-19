@@ -30,7 +30,7 @@ Everything saved to the library appears as a tile in the grid — a picture and 
 - **Drag and drop everywhere** — drop a material onto an object in the viewport: in OBJ it is assigned; in Solaris you pick the prim and it imports into that stage's `materiallibrary`. Drag a tile onto a sidebar category to refile it, and files onto parameter fields.
 - **Versions** — re-saving a node that matches a library entry offers Save Version / Save New; previous states are kept as versions.
 - **Converters** — **Convert** rebuilds a material for MaterialX, Redshift or Octane on the same textures, through one conversion engine with MaterialX in the middle, with a report of everything that could not be translated.
-- **Updates from Preferences** — checks the GitHub release feed, verifies the download, and backs up the install it replaces.
+- **Updates from Preferences** — checks amazelib.com for a newer release, verifies the download, and backs up the install it replaces.
 - **Fast** — thumbnails load in the background and cache to disk.
 - **Portable storage** — assets live on disk as plain Houdini node archives and JSON databases; they load with vanilla Houdini even without Amaze.
 

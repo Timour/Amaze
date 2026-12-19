@@ -32,7 +32,7 @@ ENTRIES = updater.INSTALL_ENTRIES
 
 
 def release(version="9.9", drop=(), extra=None) -> bytes:
-    """A release archive as GitHub serves it: the repo under one folder."""
+    """A release archive as the store serves it: the repo under one folder."""
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as bundle:
         for entry in ENTRIES:
@@ -41,6 +41,13 @@ def release(version="9.9", drop=(), extra=None) -> bytes:
         for name, data in (extra or {}).items():
             bundle.writestr(name, data)
     return archive.getvalue()
+
+
+def latest(archive: bytes, version="9.9", library=None) -> dict:
+    """The store's `amaze/latest.json` naming `archive` as release `version`."""
+    return {"version": version, "zip": "amaze/%s/amaze-%s.zip" % (version, version),
+            "size": len(archive), "digest": "sha256:" + hashlib.sha256(archive).hexdigest(),
+            "library": library}
 
 
 def full_disk(under: str):
@@ -94,7 +101,8 @@ class _Install(unittest.TestCase):
         test_support.serve(self, lambda url, headers: payload if body is None else body)
         return updater.Update(updater.NEWER, version="9.9", url=URL, sentence="newer",
                               size=len(payload) if size is None else size,
-                              digest=digest or "sha256:" + hashlib.sha256(payload).hexdigest())
+                              digest=("sha256:" + hashlib.sha256(payload).hexdigest())
+                              if digest is None else digest)
 
     def state(self) -> dict:
         return test_support.library_state(self.dir)
@@ -145,10 +153,18 @@ class UpdateTest(_Install):
 
     def test_up02_only_a_complete_download_matching_the_release_installs(self):
         payload = release()
+        published = latest(payload)
+        test_support.serve(self, lambda url, headers: published if url.endswith(".json") else payload)
+        found = updater.check("1.0")
+        self.assertEqual(("https://amazelib.com/store/amaze/9.9/amaze-9.9.zip", len(payload),
+                          published["digest"]), (found.url, found.size, found.digest))
+        updater.install(found, self.install)
+        self.assertEqual("9.9", self.version_in(self.install))
         short = test_support.Reply(payload[:-50], {"Content-Length": str(len(payload))})
         cases = {"short": (None, None, short),
                  "another size": (len(payload) + 1, None, None),
                  "another checksum": (None, "sha256:" + "0" * 64, None),
+                 "no checksum": (None, "", None),
                  "a checksum Amaze cannot compute": (None, "md9:00", None)}
         for name, (size, digest, body) in cases.items():
             with self.subTest(name):
@@ -224,13 +240,15 @@ class UpdateTest(_Install):
 
     def test_up07_an_older_amaze_reads_the_release_format_where_it_looks(self):
         here = os.path.join(os.path.dirname(os.path.dirname(__file__)), "core", "library_policy.py")
-        self.assertTrue(updater.LIBRARY_POLICY_URL.endswith(
-            "/scripts/python/amaze/core/library_policy.py"))
-        with open(here, "rb") as handle:
-            test_support.serve(self, lambda url, headers, text=handle.read(): text)
-        self.assertEqual((library_policy.LIBRARY_VERSION, library_policy.LIBRARY_VERSION_SINCE,
-                          (library_policy.DATABASE_FORMAT, library_policy.RECORD_FORMAT)),
-                         updater.release_library("9.9"))
+        with open(here, encoding="utf-8") as handle:
+            text = handle.read()
+        number, quoted = r"(\d+)", r"[\"']([^\"']+)[\"']"    # the patterns Amaze 2.17.3 and older read
+        read = [re.search(r"^%s\s*=\s*%s" % pair, text, re.MULTILINE) for pair in (
+            ("LIBRARY_VERSION", number), ("LIBRARY_VERSION_SINCE", quoted),
+            ("DATABASE_FORMAT", number), ("RECORD_FORMAT", number))]
+        self.assertEqual([str(library_policy.LIBRARY_VERSION), library_policy.LIBRARY_VERSION_SINCE,
+                          str(library_policy.DATABASE_FORMAT), str(library_policy.RECORD_FORMAT)],
+                         [found.group(1) if found else None for found in read])
 
     def test_up08_a_library_older_than_2_0_is_never_marked_3_0(self):
         old = os.path.join(self.dir, "old")
@@ -269,9 +287,9 @@ class UpdateTest(_Install):
 
     def test_up20_a_check_asks_the_release_list_once_and_installs_nothing(self):
         before = self.state()
-        asked = test_support.serve(self, lambda url, headers: {"tag_name": "0.1.0"})
+        asked = test_support.serve(self, lambda url, headers: {"version": "0.1.0"})
         self.assertEqual(updater.UP_TO_DATE, updater.check("1.0.0").verdict)
-        self.assertEqual([updater.RELEASES_URL], asked)
+        self.assertEqual(["https://amazelib.com/store/amaze/latest.json"], asked)
         self.assertEqual(before, self.state())
 
     def test_up21_only_a_newer_release_is_offered_compared_as_numbers(self):
@@ -286,14 +304,15 @@ class UpdateTest(_Install):
     def test_up22_the_offer_names_the_format_the_library_will_have(self):
         library = os.path.join(self.dir, "library")
         prefs_mod.create_library(library)
-        newer = updater.Update(updater.NEWER, version="9.9", sentence="newer",
-                               library_version=library_policy.LIBRARY_VERSION,
-                               formats=(library_policy.DATABASE_FORMAT + 1,
-                                        library_policy.RECORD_FORMAT))
-        self.assertEqual(messages.UPDATE_LIBRARY_AVAILABLE % ("9.9", "3.8"),
-                         updater.offer_line(newer, library))
-        unread = updater.Update(updater.NEWER, version="9.9", sentence="newer")
-        self.assertEqual("newer", updater.offer_line(unread, library))
+        formats = {"version": library_policy.LIBRARY_VERSION, "since": "9.9",
+                   "database_format": library_policy.DATABASE_FORMAT + 1,
+                   "record_format": library_policy.RECORD_FORMAT}
+        offers = []
+        for block in (formats, None):    # latest.json with its library values, and without them
+            test_support.serve(self, lambda url, headers, block=block: latest(b"", library=block))
+            offers.append(updater.offer_line(updater.check("1.0"), library))
+        self.assertEqual([messages.UPDATE_LIBRARY_AVAILABLE % ("9.9", "3.8"),
+                          "Amaze 9.9 is available. You are running 1.0."], offers)
         self.assertTrue(re.match(r"\d+\.\d+$", library_settings.version_label(
             library_settings.library_formats(library))))
 
