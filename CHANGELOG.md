@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.18.0
+
+- Amaze downloads its packages, add-ons, preview pictures and updates from amazelib.com. Before, they came from GitHub.
+- The tabs of the Online section start with GPUOpen, and Amaze is the last one. The section opens on GPUOpen.
+
 ## 2.17.3
 
 - When an import makes a new container for a selection of nodes, the container gets the values of the network the nodes were saved from, its transform among them. A selection saved with 2.17.0 to 2.17.2 has no such values and comes in plain.
