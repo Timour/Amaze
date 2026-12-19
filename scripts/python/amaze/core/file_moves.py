@@ -121,15 +121,34 @@ def write_copy(source: str, dest: str, tick=None, stopped=lambda: False, replace
             shutil.copystat(source, part)
         except OSError as exc:    # the content is complete; missing dates and flags do not stop the move
             debug.event("move", "dates not copied", file=source, error=str(exc))
-        if replace:
-            _patiently(os.replace, part, dest)
-        elif not place(part, dest):
+        if not _put(part, dest, replace):
             return False
         made = False
     finally:
         if made:    # a part that stays is never reused: the next copy to that name uses a new one
             hostos.discard_scratch(part)
     return True
+
+
+def _put(part: str, dest: str, replace: bool) -> bool:
+    """A whole part file renamed to `dest`; False, the part kept, if `dest` exists unreplaced."""
+    if replace:
+        _patiently(os.replace, part, dest)
+        return True
+    return place(part, dest)
+
+
+def write_made(source: str, dest: str, write, stopped=lambda: False, replace=False) -> bool:
+    """`write(source, part, stopped)` makes a part file named `dest` after; False if `dest` exists."""
+    if os.path.lexists(dest) and not replace:
+        return False
+    part = hostos.render_scratch(    # hidden, its ending last: the writer picks the format by it
+        os.path.join(os.path.dirname(dest), "." + os.path.basename(dest)), PART.lstrip("."))
+    try:
+        write(source, part, stopped)
+        return _put(part, dest, replace)
+    finally:
+        hostos.discard_scratch(part)    # gone once renamed; a failed or stopped write leaves none
 
 
 def copy_across(source: str, dest: str, tick=None, stopped=lambda: False) -> bool:
@@ -175,6 +194,19 @@ def copy(pairs, tick=None, stopped=lambda: False, replace=False, sized=None) -> 
         return write_copy(source, dest, tick, stopped, replace)
     done = _each(files, one, tick, stopped)
     return Result(done.moved, skipped + done.skipped, failed + done.failed)
+
+
+def make(pairs, write, tick=None, stopped=lambda: False, replace=False, sized=None) -> Result:
+    """Each pair's destination made from its source by `write_made`; one tick a pair."""
+    if sized is not None:
+        sized(len(pairs))
+
+    def one(source, dest, tick, stopped):
+        made = write_made(source, dest, write, stopped, replace)
+        if tick is not None:
+            tick(1)
+        return made
+    return _each(pairs, one, tick, stopped)
 
 
 def unfold(pairs, stopped=lambda: False) -> tuple:
@@ -273,10 +305,10 @@ class _MoveWorker(QtCore.QThread):
     ticked = QtCore.Signal(object, object)    # (bytes copied, bytes to copy)
     move_finished = QtCore.Signal(object)    # the Result
 
-    def __init__(self, pairs, copying=False, replace=False) -> None:
+    def __init__(self, pairs, copying=False, replace=False, write=None) -> None:
         super().__init__()
         self.pairs = list(pairs)
-        self.copying, self.replace = copying, replace
+        self.copying, self.replace, self.write = copying, replace, write
         self._canceled = False
         self.result = None    # the Result once run ends
         self.moved = []    # each pair as it moves: a quit re-keys from it, also when run never ends
@@ -298,7 +330,9 @@ class _MoveWorker(QtCore.QThread):
             self.ticked.emit(done[0], total[0])
 
         try:
-            if self.copying:
+            if self.write is not None:
+                result = make(self.pairs, self.write, tick, self._stopped, self.replace, sized)
+            elif self.copying:
                 result = copy(self.pairs, tick, self._stopped, self.replace, sized)
             else:
                 sized(sum(_size(source) for source, dest in self.pairs
@@ -317,20 +351,22 @@ class _MoveEngine(QtCore.QObject):
     def __init__(self) -> None:
         super().__init__()
         self._worker = None    # a running QThread must keep a reference until it ends ▸r/model-contracts
-        self._job = None    # (preferences, ticked, on_finished, copying) of the running move or copy
+        self._job = None    # (preferences, ticked, on_finished, new_files) of the running job
 
     def busy(self) -> bool:
         return self._worker is not None
 
-    def start(self, pairs, preferences, ticked, on_finished, copying=False, replace=False) -> bool:
-        """Move or copy `pairs` on a worker: `ticked(done, total)`, `on_finished(result)`; False if busy."""
+    def start(self, pairs, preferences, ticked, on_finished, copying=False, replace=False,
+              write=None) -> bool:
+        """Move, copy or, given `write`, make `pairs` on a worker (see `make`); False if busy."""
         if self._worker is not None:
             return False
-        worker = _MoveWorker(pairs, copying, replace)
+        worker = _MoveWorker(pairs, copying, replace, write)
         worker.ticked.connect(self._ticked)    # BOUND slots, so each call runs on this object's thread
         worker.move_finished.connect(self._on_move_finished)
         worker.finished.connect(self._finished)
-        self._worker, self._job = worker, (preferences, ticked, on_finished, copying)
+        self._worker, self._job = worker, (preferences, ticked, on_finished,
+                                           copying or write is not None)
         worker.start()
         return True
 
@@ -347,8 +383,8 @@ class _MoveEngine(QtCore.QObject):
         if worker is None or job is None or (report and worker.result is None):
             return    # still running, or already settled; a quit settles a running worker too
         self._job = None    # settled: a move_finished still in the queue finds nothing to do
-        preferences, _ticked, on_finished, copying = job
-        if not copying:    # a copy is a new file: what Amaze stores stays with the original
+        preferences, _ticked, on_finished, new_files = job
+        if not new_files:    # a copied or made file is new: what Amaze stores stays with its source
             rekey_moved_files(preferences, list(worker.moved))    # on the GUI thread, where the stores are written
         if not report:
             return

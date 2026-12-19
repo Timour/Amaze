@@ -31,6 +31,10 @@ class Asks:
         """A name: `then(text)`, "" for a cleared field."""
         raise NotImplementedError
 
+    def ask_format(self, title: str, choices, current: str, then) -> None:
+        """One of `choices`, (key, row text), picked in the Format menu: `then(its key)`."""
+        raise NotImplementedError
+
     def ask_colour(self, start: str, then) -> None:
         """A colour picked from `start`: `then("#rrggbb")`."""
         raise NotImplementedError

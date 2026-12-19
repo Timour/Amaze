@@ -550,12 +550,23 @@ Browses folders on disk.
   holds no files.
 
 The right-click menu: **New Folder**, **Copy**, **Paste**, **Open
-Scene**, **Save Scene Here**, **Import**, **Copy Path**, **Show
-Location**, **Render Image**, **Capture Image**, **Settings** and
-**Favorite**. Open Scene is offered on scenes, and Import and Render
-Image on images and geometry. The menu of a scene:
+Scene**, **Save Scene Here**, **Import**, **Copy Path**, **Convert
+Image**, **Show Location**, **Render Image**, **Capture Image**,
+**Settings** and **Favorite**. Open Scene is offered on scenes, Import
+and Render Image on images and geometry, and Convert Image on images.
+The menu of a scene:
 
 <img src="docs/images/menu_file_tile.png" width="202">
+
+**Convert Image** writes the selected images in the format picked in
+its **Format** menu: OpenEXR, OpenEXR mipmapped, TX mipmapped, TIFF,
+PNG, JPEG, Targa, Radiance HDR or BMP. Each new file is written beside
+its image, with the same name and the format's ending. A mipmapped file
+is tiled and holds every MIP level. A float image written as PNG, JPEG,
+Targa or BMP is converted to sRGB; the other formats keep the values.
+When a name is already in the folder, Convert Image asks as Paste does.
+Houdini's `hoiiotool` does the conversion, and an image it cannot read
+is named in the status line.
 
 ### Image view
 

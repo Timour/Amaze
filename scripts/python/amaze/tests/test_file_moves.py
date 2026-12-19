@@ -16,7 +16,8 @@ from PySide6 import QtWidgets
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from amaze import messages  # noqa: E402
-from amaze.core import captures, file_moves, guard, library_db, locations, users  # noqa: E402
+from amaze.core import (captures, file_moves, guard, image_convert, library_db,  # noqa: E402
+                        locations, users)
 from amaze.helpers import hostos  # noqa: E402
 from amaze.tests import faults, test_support  # noqa: E402
 
@@ -317,6 +318,49 @@ class WhatAMoveDoesTest(_Folders):
         self.assertEqual("theirs", _read(os.path.join(into, "plate.exr")))
         file_moves.copy([(self.a, into)], replace=True)
         self.assertEqual("plate", _read(os.path.join(into, "plate.exr")))
+
+
+def _picture(path, value, pixel):
+    """A 4 px grey picture of `value` in `pixel` type (`half`, `uint8`), written by OpenImageIO."""
+    import OpenImageIO as oiio
+    picture = oiio.ImageBuf(oiio.ImageSpec(4, 4, 3, oiio.TypeDesc(pixel)))
+    oiio.ImageBufAlgo.fill(picture, (value,) * 3)
+    picture.write(path)
+    return path
+
+
+def _grey(path):
+    """The picture's first pixel as 0 to 255."""
+    import OpenImageIO as oiio
+    return round(oiio.ImageBuf(path).getpixel(0, 0)[0] * 255)
+
+
+def _convert(source, key):
+    """`source` converted by Convert Image's engine to the format `key`; the new file's path."""
+    fmt = image_convert.by_key(key)
+    dest = image_convert.destination(source, fmt)
+    file_moves.make([(source, dest)], image_convert.writer(fmt))
+    return dest
+
+
+class ConvertImageTest(_Folders):
+
+    def test_fm27_a_converted_picture_is_written_beside_the_original_which_is_kept(self):
+        source = _picture(os.path.join(self.a, "wood.exr"), 0.2, "half")
+        with open(source, "rb") as handle:
+            before = handle.read()
+        self.assertEqual(os.path.join(self.a, "wood.png"), _convert(source, "png"))
+        self.assertEqual(os.path.join(self.a, "wood.tx"), _convert(source, "tx"))
+        with open(source, "rb") as handle:
+            self.assertEqual(before, handle.read())
+        self.assertEqual(["plate.exr", "wood.exr", "wood.png", "wood.tx"], sorted(os.listdir(self.a)))
+
+    def test_fm28_a_float_picture_becomes_srgb_in_png_and_others_keep_their_values(self):
+        linear = _picture(os.path.join(self.a, "linear.exr"), 0.2, "half")
+        whole = _picture(os.path.join(self.a, "whole.tga"), 0.2, "uint8")    # no colour tag
+        self.assertEqual(124, _grey(_convert(linear, "png")))    # 0.2 linear is 124 in sRGB
+        self.assertEqual(51, _grey(_convert(whole, "png")))
+        self.assertEqual(51, _grey(_convert(linear, "tif")))
 
 
 if __name__ == "__main__":

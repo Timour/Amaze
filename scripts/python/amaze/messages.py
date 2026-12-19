@@ -151,6 +151,22 @@ PASTE_MERGE = ('A pasted folder is merged into the one already there. '
 
 BUTTONS_OVERWRITE_OR_SKIP = ('Overwrite', 'Skip', 'Cancel')
 
+TITLE_CONVERT_IMAGE = 'Convert Image'
+
+CONVERT_DONE = 'Converted %s to %s.'
+
+CONVERT_PROGRESS = 'Converting %s to %s: %d%%'
+
+CONVERT_TAKEN = '%s is already in %s, so it was not converted.'
+
+CONVERT_TAKEN_MANY = '%s are already in %s, so they were not converted.'
+
+CONVERT_FAILED = '%s could not be converted: %s.'
+
+CONVERT_NO_READER = 'OpenImageIO cannot read %s, so it was not converted.'
+
+CONVERT_NO_TOOL = "Houdini's hoiiotool was not found"
+
 STOCK_LOP_HELPERS_UNAVAILABLE = "Could not load Houdini's material-assignment helpers — material not imported."
 NETWORK_REFUSED_MATERIAL_LIBRARY = "%s can't take a Material Library, so the material was not imported.\n\n%s"
 MATERIAL_ASSIGN_FAILED = "Imported, but assigning failed: %s"

@@ -25,3 +25,5 @@ The levels and the rules for tests are in the [README](README.md).
 - FM-24 Wrong output: A file already in the destination folder is left where it is.
 - FM-25 Wrong output: A moved or copied file keeps its dates.
 - FM-26 Wrong output: A pasted folder arrives whole, with every file and subfolder in it. When its name is taken, it is merged, and the names in use are asked about as they are for files.
+- FM-27 Wrong output: Convert Image writes each picture it can read beside the original, with the original's name and the new format's ending. The original is kept.
+- FM-28 Wrong output: A float picture converted to PNG, JPEG, TGA or BMP is turned into sRGB. Every other conversion keeps the picture's values.

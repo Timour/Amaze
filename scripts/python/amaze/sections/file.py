@@ -9,8 +9,8 @@ from PySide6 import QtCore
 
 from amaze import messages
 from amaze.actions import files as files_actions
-from amaze.core import (debug, file_library, file_moves, grid_columns, image_preview, locations,
-                        notes, scene_captures, section_list, sidebar_model)
+from amaze.core import (debug, file_library, file_moves, grid_columns, image_convert, image_preview,
+                        locations, notes, scene_captures, section_list, sidebar_model)
 from amaze.helpers import wording
 from amaze.pane import file_imports, files as pane_files
 from amaze.sections import base
@@ -22,6 +22,9 @@ UNDO_MOVE = (    # first in both File menus while the last move can be undone
                    glyph="arrow_counter_clockwise"),
     base.SEPARATOR,
 )
+
+
+_JOB_SAID = {"move": "moved", "paste": "pasted", "convert": "converted"}    # for a name in use
 
 
 def _file_count(count: int) -> str:
@@ -179,6 +182,21 @@ class FolderSection(base.Section):
     def selection_has_scene(self, indexes, current) -> bool:
         return locations.KIND_HIP in self.selected_kinds(indexes)
 
+    def selection_has_image(self, indexes, current) -> bool:
+        return locations.KIND_IMAGE in self.selected_kinds(indexes)
+
+    def _image_paths(self, indexes) -> list:
+        """The selected image files' paths, in the selection's order."""
+        files = self._p(self.files_attr)
+        if files is None:
+            return []
+        return [self._path_of(index) for index in indexes
+                if index.data(files.KindRole) == locations.KIND_IMAGE]
+
+    def menu_convert_enabled(self, indexes, current) -> bool:
+        """Any selected picture OpenImageIO reads: hoiiotool converts only what it reads."""
+        return any(image_preview.can_read(path) for path in self._image_paths(indexes))
+
     def menu_offers_preview(self, indexes, current) -> bool:
         files, rows = self._model_and_rows(indexes)    # a scene and any other file cannot re-render
         return bool(self.offers_preview_update and files is not None
@@ -216,6 +234,32 @@ class FolderSection(base.Section):
 
     def menu_copy_path(self, indexes, current, payload=None) -> None:
         self.pane.files.copy_paths(indexes)
+
+    _convert_key = image_convert.FORMATS[0].key    # the Format window opens on the last one picked
+
+    def menu_convert_image(self, indexes, current, payload=None) -> None:
+        """The Format window, then each readable picture written beside itself in that format."""
+        paths = self._image_paths(indexes)
+        readable = [path for path in paths if image_preview.can_read(path)]
+        if not readable:
+            return
+        unread = [messages.CONVERT_NO_READER % os.path.basename(path)
+                  for path in paths if path not in readable]
+        self.pane.ui.ask_format(messages.TITLE_CONVERT_IMAGE, image_convert.CHOICES,
+                                self._convert_key, lambda key: self._convert(readable, key, unread))
+
+    def _convert(self, paths, key, notices) -> None:
+        """Convert `paths` to the format `key` on the move worker; names in use are asked once."""
+        fmt = image_convert.by_key(key)
+        if fmt is None or file_moves.mover.busy():
+            return
+        self._convert_key = key
+        pairs = [(path, image_convert.destination(path, fmt)) for path in paths]
+        asked = self._asked(pairs, [pair for pair in pairs if os.path.lexists(pair[1])])
+        if asked is not None:    # the picture's own name, an EXR made mipmapped, is asked about too
+            pairs, answer = asked
+            self._start_job(pairs, "convert", fmt.label, notices,
+                            replace=answer == "overwrite", write=image_convert.writer(fmt))
 
     def menu_reveal(self, indexes, current, payload=None) -> None:
         path = self._path_of(current)
@@ -380,19 +424,21 @@ class FolderSection(base.Section):
         if not folder or not paths or file_moves.mover.busy():
             return
         pairs = [(path, os.path.join(folder, os.path.basename(path))) for path in paths]
-        taken = [pair for pair in pairs
-                 if os.path.lexists(pair[1]) and not file_moves.same_file(*pair)]
+        asked = self._asked(pairs, [pair for pair in pairs if os.path.lexists(pair[1])
+                                    and not file_moves.same_file(*pair)])
+        if asked is not None:
+            pairs, answer = asked
+            self._start_job(pairs, "paste", self._folder_name(folder),
+                            copying=True, replace=answer == "overwrite")
+
+    def _asked(self, pairs, taken):
+        """(pairs to do, answer) once `taken` is asked about; None for Cancel or nothing left."""
         answer = self._ask_overwrite(taken) if taken else "skip"
         if answer == "cancel":
-            return
+            return None
         if answer == "skip":    # a folder of a taken name is still merged, keeping its files
             pairs = [pair for pair in pairs if pair not in taken or os.path.isdir(pair[0])]
-        if not pairs:
-            return
-        self._move_job = {"count": len(pairs), "name": self._folder_name(folder),
-                          "notices": [], "undo": False, "percent": -1, "paste": True}
-        file_moves.mover.start(pairs, self.pane.prefs, self._move_progress, self._move_finished,
-                               copying=True, replace=answer == "overwrite")
+        return (pairs, answer) if pairs else None
 
     def _ask_overwrite(self, taken) -> str:
         """`overwrite`, `skip` or `cancel` for the names already in the folder; `skip` without a UI."""
@@ -409,9 +455,14 @@ class FolderSection(base.Section):
         return ("overwrite", "skip", "cancel")[choice]
 
     def _start_move(self, pairs, folder: str, notices, undo: bool) -> None:
-        self._move_job = {"count": len(pairs), "name": self._folder_name(folder),
-                          "notices": list(notices), "undo": undo, "percent": -1, "paste": False}
-        file_moves.mover.start(pairs, self.pane.prefs, self._move_progress, self._move_finished)
+        self._start_job(pairs, "move", self._folder_name(folder), notices, undo)
+
+    def _start_job(self, pairs, kind: str, name: str, notices=(), undo=False, **start) -> None:
+        """A move, paste or convert on the move worker; `name` is what its lines end with."""
+        self._move_job = {"count": len(pairs), "name": name, "notices": list(notices),
+                          "undo": undo, "percent": -1, "kind": kind}
+        file_moves.mover.start(pairs, self.pane.prefs, self._move_progress, self._move_finished,
+                               **start)
 
     def _move_progress(self, done, total) -> None:
         """A copy's progress on the status line, once per whole percent."""
@@ -419,37 +470,40 @@ class FolderSection(base.Section):
         percent = int(done * 100 / total) if total else 100
         if percent != job["percent"]:
             job["percent"] = percent
-            name = job["name"]    # a paste's file count is known only once its folders are read
-            debug.status(messages.PASTE_PROGRESS % (name, percent) if job["paste"]
-                         else messages.MOVE_PROGRESS % (_file_count(job["count"]), name, percent))
+            name, kind = job["name"], job["kind"]
+            count = _file_count(job["count"])    # a paste's is known only once its folders are read
+            debug.status(
+                messages.PASTE_PROGRESS % (name, percent) if kind == "paste"
+                else messages.CONVERT_PROGRESS % (count, name, percent) if kind == "convert"
+                else messages.MOVE_PROGRESS % (count, name, percent))
 
     def _move_finished(self, result) -> None:
         """Refresh the models, offer Undo after a move, and show the result on one line."""
         job = self._move_job
         self.refresh_shown()
-        paste = job["paste"]
-        if not paste:    # a paste leaves the last move undoable
+        kind, name = job["kind"], job["name"]
+        if kind == "move":    # a paste or a convert leaves the last move undoable
             self._last_move = () if job["undo"] else tuple(result.moved)
         lines = list(job["notices"])
         if result.moved:
             count = _file_count(len(result.moved))
-            if job["undo"]:
-                lines.insert(0, messages.MOVE_BACK % count)
-            elif paste:
-                lines.insert(0, messages.PASTE_DONE % (count, job["name"]))
-            else:
-                lines.insert(0, messages.MOVE_DONE % (count, job["name"]))
-        lines += self._name_in_use_lines(result.skipped, "pasted" if paste else "moved")
-        lines += [messages.PASTE_FAILED % (os.path.basename(source), why) if paste
-                  else messages.MOVE_FAILED % (os.path.basename(source), why)
-                  for source, why in result.failed]
+            lines.insert(0, messages.MOVE_BACK % count if job["undo"]
+                         else messages.PASTE_DONE % (count, name) if kind == "paste"
+                         else messages.CONVERT_DONE % (count, name) if kind == "convert"
+                         else messages.MOVE_DONE % (count, name))
+        lines += self._name_in_use_lines(result.skipped, _JOB_SAID[kind])
+        for source, why in result.failed:
+            file = os.path.basename(source)
+            lines.append(messages.PASTE_FAILED % (file, why) if kind == "paste"
+                         else messages.CONVERT_FAILED % (file, why) if kind == "convert"
+                         else messages.MOVE_FAILED % (file, why))
         if job["notices"] or result.skipped or result.failed:
             debug.refuse(" ".join(lines))
         elif lines:
             debug.status(" ".join(lines))
 
     def _name_in_use_lines(self, skipped, said="moved") -> list:
-        """One sentence per folder with names in use, worded as `moved`, `pasted` or `asked`."""
+        """One sentence per folder with names in use: `moved`, `pasted`, `converted` or `asked`."""
         by_folder = {}
         for _source, dest in skipped:
             by_folder.setdefault(os.path.dirname(dest), []).append(os.path.basename(dest))
@@ -462,6 +516,8 @@ class FolderSection(base.Section):
                           messages.MOVE_TAKEN_MANY % (listed, name)),
                 "pasted": (messages.PASTE_TAKEN % (listed, name),
                            messages.PASTE_TAKEN_MANY % (listed, name)),
+                "converted": (messages.CONVERT_TAKEN % (listed, name),
+                              messages.CONVERT_TAKEN_MANY % (listed, name)),
                 "asked": (messages.PASTE_ASK % (listed, name),
                           messages.PASTE_ASK_MANY % (listed, name)),
             }[said]
@@ -553,6 +609,8 @@ class FileSection(FolderSection):
         base.MenuEntry("Import", handler="menu_import", needs="menu_import_enabled",
                        shown="selection_has_importable", glyph="upload_simple"),
         base.MenuEntry("Copy Path", handler="menu_copy_path", glyph="cursor_text"),
+        base.MenuEntry("Convert Image", handler="menu_convert_image", needs="menu_convert_enabled",
+                       shown="selection_has_image", opens="ask_format", glyph="replit_logo"),
         base.SEPARATOR,
         base.MenuEntry("Show Location", handler="menu_reveal", needs="one", glyph="folders"),
         base.SEPARATOR,

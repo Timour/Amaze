@@ -6,7 +6,8 @@ import shiboken6
 import amaze
 from amaze import amazetheme, tooltips
 from amaze.core import debug, grid_columns, grid_engine, locations
-from amaze.dialogs import code_window, customize_window, name_window, save_window, versions_window
+from amaze.dialogs import (code_window, customize_window, format_window, name_window, save_window,
+                           versions_window)
 from amaze.helpers import hostos, theme, ui_helpers
 from amaze.pane import (asks, comment_document, drag_session, image_view,menus, node_drop, pane as pane_mod,
                         sidebar as pane_sidebar)
@@ -771,6 +772,10 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     def ask_name(self, title: str, default: str, then) -> None:
         """The Name window, not modal: `then` gets the name, "" for a cleared field, None for Cancel."""
         name_window.ask(self, title, default, then)
+
+    def ask_format(self, title: str, choices, current: str, then) -> None:
+        """The Format window, not modal: `then` gets the key picked, None for Cancel."""
+        format_window.ask(self, title, choices, current, then)
 
     def open_versions(self, name: str, listed: list, active: int, then) -> None:
         """The Versions window, not modal: `then` gets the version picked on Select or Delete."""
