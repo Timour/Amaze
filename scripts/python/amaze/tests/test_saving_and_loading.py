@@ -415,6 +415,7 @@ class SavingTest(unittest.TestCase):
             ball.setDisplayFlag(True)
             alone = hou.node("/stage").createNode("lopnet", "sl32_alone")
             alone.createNode("sphere", "ball").parm("primpath").set("/ball")
+            settings = above.createOutputNode("rendergeometrysettings", "settings")    # errors alone
         for made in (setup, alone):
             self.addCleanup(test_support.drop_node, made)
         beside = os.path.join(hou.text.expandString("$HIP"), "usd", "crate.usd")    # a SOP Create's own layer
@@ -437,6 +438,10 @@ class SavingTest(unittest.TestCase):
                          (roots, layers, mesh, len(files), os.path.exists(beside)),
                          "(root prims, layers used, the box's mesh, USD files in the folder, a layer in $HIP/usd)")
         self.assertEqual((["ball"], "ball"), written(alone)[:2], "one root prim is not the default prim")
+        self.assertEqual("LOP", node_actions.add_asset(model, settings, "", "", items=[settings]))
+        self.assertFalse(os.path.exists(material.payload_path(
+            self.prefs, settings.userData("assetlib_id"), library_files.USD_SUFFIX, nodes.NODES)),
+            "nodes with no stage by themselves are saved without the file")
 
     def test_sl33_a_lop_setup_set_to_reference_comes_into_a_lop_network_as_its_usd_file(self):
         from amaze.sections import node as node_section

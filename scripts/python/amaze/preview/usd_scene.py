@@ -267,9 +267,12 @@ def write_material(source, path: str, prim_name: str, asset_id, preferences) -> 
 
 
 def write_stage(node, path: str) -> None:
-    """Write the LOP `node`'s stage to the one USD file `path`; hou.Error, also for no prim."""
+    """Write the LOP `node`'s stage to the one USD file `path`; hou.Error, also for no stage or prim."""
     from amaze.render import nodes    # late, as above
-    roots = [prim.GetName() for prim in node.stage().GetPseudoRoot().GetChildren()
+    stage = node.stage()
+    if stage is None:    # a LOP with an error has no stage
+        raise hou.OperationFailed("; ".join(node.errors()) or "the node has no stage")
+    roots = [prim.GetName() for prim in stage.GetPseudoRoot().GetChildren()
              if prim.GetTypeName() != "HoudiniLayerInfo"]
     if not roots:
         raise hou.OperationFailed("the nodes produce no prim")
