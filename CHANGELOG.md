@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.19.0
+
+- **Convert Image** in the File section's menu writes each selected picture beside itself in another format. OpenEXR and TX can be written tiled and mipmapped.
+- A drop-down list in a window one row high, such as **Convert Image**, shows its rows as far as the screen allows. Before, it showed one or two of them.
+- The **Node** section saves a LOP setup that has an error on its own, such as a Render Geometry Settings LOP without its input. It is saved without its USD file. Before, the save stopped with an error.
+
 ## 2.18.0
 
 - Amaze downloads its packages, add-ons, preview pictures and updates from amazelib.com. Before, they came from GitHub.
