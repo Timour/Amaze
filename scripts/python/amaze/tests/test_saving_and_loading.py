@@ -1026,6 +1026,44 @@ class WhatTheSceneHoldsTest(unittest.TestCase):
         self.assertEqual(([section.ALL_ID, "Scene"], (["glass", "gold"], 2), ([], 0), every),
                          ([entry.id for entry in section.filter_entries()][:2], with_gold, without, shown()))
 
+    def test_sl37_the_sidebar_counts_follow_every_change_to_a_sections_assets(self):
+        from amaze.core import category
+        pane = test_support.fixture_qml_pane(self).pane
+        pane.choose_tab("cop")
+        model, sidebar = pane.cop_model, pane.cop_category_sorted_model
+        objects, other = (pane.cop_category_model.check_add_category(name) for name in ("Objects", "Other"))
+        pane.prefs.hide_empty_categories = False
+        pane.settings_applied()
+
+        def counts() -> tuple:
+            """(All, Objects, Other) as the sidebar shows them, None for a hidden row"""
+            rows = [sidebar.index_of(key) for key in ("", objects, other)]
+            return tuple(row.data(category.SIDEBAR_COUNT_ROLE) if row.isValid() else None for row in rows)
+        every = counts()[0]
+        with hou.undos.disabler():
+            dropped = hou.node("/obj").createNode("geo", "sl37")
+            dropped.createNode("box")
+        self.addCleanup(test_support.drop_node, dropped)
+        mime, setups = QtCore.QMimeData(), test_support.asset_ids(model)
+        mime.setText(dropped.path())    # what a node dragged onto the pane carries
+        with mock.patch.object(pane.ui, "open_save", lambda question, then: then(
+                asks.SaveAnswer("cop", "sl37", objects, "", ""))):
+            self.assertTrue(node_drop.save(pane, mime))
+            self.assertTrue(test_support.pump_until(lambda: test_support.arrived(model, setups)))
+        saved = counts()
+        asset_id = str(test_support.arrived(model, setups)[0].mat_id)
+        self.assertTrue(category.assign(model, pane.cop_category_model, {asset_id}, other))
+        moved = counts()
+        pane.prefs.hide_empty_categories = True
+        pane.settings_applied()
+        pane.sections["cop"].select_sidebar_key(other)
+        hidden = (counts(), pane.sidebar.selected_category_name())
+        self.assertEqual(1, model.remove_rows([model.find_asset_row_by_id(asset_id)]))
+        self.assertEqual(((every + 1, 1, 0), (every + 1, 0, 1), ((every + 1, None, 1), other),
+                          ((every, None, None), "")),
+                         (saved, moved, hidden, (counts(), pane.sidebar.selected_category_name())),
+                         "(after a save, a move, Hide Empty Categories, a delete): the delete's row hidden, All")
+
 
 if __name__ == "__main__":
     unittest.main()

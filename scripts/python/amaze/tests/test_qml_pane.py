@@ -106,7 +106,6 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         for row, key in enumerate(kept):    # two categories, both shown as Metal
             model.edit_tiles([model.tile_key(row)], category=key)
             pane.category_model.set_name(key, "Metal")
-        pane.sidebar.refresh()
         pane.sections["material"].select_sidebar_key(kept[1])
         for tab in ("code", "material"):
             pane.choose_tab(tab)

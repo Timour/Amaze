@@ -4,8 +4,8 @@ from typing import Any
 from PySide6 import QtCore
 
 from amaze.prefs import prefs
-from amaze.core import (category_list, documents, grid_engine, library_db, library_files,
-                        material, multifilterproxy_model, renderers, sidebar_model)
+from amaze.core import (category_list, documents, grid_engine, grid_proxy, library_db, library_files,
+                        material, multifilterproxy_model, sidebar_model)
 
 SIDEBAR_COUNT_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 40  # the ONLY declaration - every sidebar model imports it from here
 SIDEBAR_COLOR_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 41  # a category's colour, for the sidebar's left-edge bar
@@ -132,7 +132,20 @@ class Categories(sidebar_model.SidebarModel):
         self._renamed = []    # the collisions on a category's name that the pane has not asked about
         self._removed = set()    # keys this model took out, dropped from the database at its save
         self._counts = {}  # folded kind, None for every kind -> {category: count, `_All`: total}
+        self._rows = None    # the section's asset model, whose rows it counts; model_registry pairs them
         self.layoutChanged.connect(self.drop_count_cache)
+
+    def count_rows_of(self, assets) -> None:
+        """Count the rows of `assets`, the ones its grid shows, and follow every change to them."""
+        self._rows = assets
+        for name in ("rowsInserted", "rowsRemoved", "modelReset", "layoutChanged"):
+            getattr(assets, name).connect(self.counts_changed)
+        assets.dataChanged.connect(self._row_data_changed)
+
+    def _row_data_changed(self, _first, _last, roles=()) -> None:
+        """A row's data changed: the counts follow when its categories or renderer may have."""
+        if grid_proxy.touches(roles, (self._rows.CategoryRole, self._rows.RendererRole)):
+            self.counts_changed()
 
     def top_keys(self) -> list:
         """The keys below All, in their order; row n shows `_categories[n]`."""
@@ -160,7 +173,7 @@ class Categories(sidebar_model.SidebarModel):
         """Invalidate the count maps of every kind (also a layoutChanged slot, hence the ignored args)."""
         self._counts = {}
 
-    def counts_changed(self) -> None:
+    def counts_changed(self, *_args) -> None:
         """Drop the counts and tell every view each row's count may differ; a QML view reads only then."""
         self.drop_count_cache()
         if self._categories:
@@ -168,21 +181,18 @@ class Categories(sidebar_model.SidebarModel):
                                   [SIDEBAR_COUNT_ROLE])
 
     def count(self, key: str, kind=None, ids=None) -> int:
-        """Assets of the folded `kind` in category `key`, among `ids` when given; `_All`: all of them."""
+        """Its grid's rows of the folded `kind` in category `key`, among `ids` when given; `_All`: all."""
         counts = self._counts.get((kind, ids))
         if counts is None:
             counts = {}
             total = 0
-            for asset_id, asset in self._doc().table("assets").items():
-                if not isinstance(asset, dict):    # skips rows that are not tables, as the model does
+            for asset in self._rows.assets:
+                if ids is not None and str(asset.mat_id) not in ids:    # as the grid's filter, both
                     continue
-                if ids is not None and asset_id not in ids:    # as the grid's filter, both
-                    continue
-                if kind is not None and not multifilterproxy_model.kind_matches(
-                        kind, renderers.normalized(asset.get("renderer", ""))):
+                if kind is not None and not multifilterproxy_model.kind_matches(kind, asset.renderer):
                     continue
                 total += 1
-                for one in set(material.category_names(asset.get("categories"))):
+                for one in set(material.category_names(asset.categories)):
                     counts[one] = counts.get(one, 0) + 1
             counts["_All"] = total
             self._counts[(kind, ids)] = counts
@@ -476,12 +486,11 @@ class CategoriesSidebarProxy(sidebar_model.RowMoves, QtCore.QSortFilterProxyMode
             return QtCore.QModelIndex()
         return self.mapFromSource(model.index_of(key))
 
-    def refresh(self) -> None:
-        """Drop its list's counts, say so, and refilter, for changes that emit no layoutChanged."""
-        model = self.sourceModel()
-        if model is not None:
-            model.counts_changed()
-        self.invalidateFilter()
+    def set_hide_empty(self, on: bool) -> None:
+        """Hide Empty Categories as its setting says; the rows are filtered again when it changes."""
+        if bool(on) != self.hide_empty:
+            self.hide_empty = bool(on)
+            self.invalidateFilter()
 
     def flags(self, index):
         return self.move_flags(index, super().flags(index))

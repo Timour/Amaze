@@ -180,7 +180,6 @@ class Saving:
         refused, _silent, sequences = self.save_batch(    # a save that did not complete showed its own message
             messages.UPDATING_MATERIALS, existing, self._update_existing_asset,
             material_actions.UpdateRefused, name_of)
-        self.pane.sidebar.refresh()    # a re-detected renderer can shift counts and hiding
         lines = [messages.MATERIAL_NOT_UPDATED_LINE % (name, reason) for name, reason in refused]
         if len(refused) == 1:    # once the progress window is gone
             self.tell_batch(messages.MATERIAL_NOT_UPDATED % (refused[0][0], refused[0][1]), [], sequences)
@@ -359,7 +358,6 @@ class Saving:
         not_rendered = summary.pop("not_rendered", "")
         if not_rendered:
             rc_calls.warn(not_rendered)
-        pane.sidebar.refresh()
         imported, skipped, failed = (summary.get(key, 0) for key in ("imported", "skipped", "failed"))
         if interrupted:
             text = (messages.GALLERY_IMPORT_INTERRUPTED_RENDERING % (imported, skipped, failed) if renders

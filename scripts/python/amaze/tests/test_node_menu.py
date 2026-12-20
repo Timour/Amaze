@@ -360,7 +360,6 @@ class FromTheLibraryTest(_Menu):
             """The pane on Code after Material was narrowed four ways; what it shows of that."""
             pane.choose_tab("material")
             key = pane.category_model.check_add_category("nm27")
-            pane.sidebar.refresh()
             section.select_sidebar_key(key)
             pane.choose_filter(pane.filter_entries()[-1].id)
             state.showFavouritesOnly(True)

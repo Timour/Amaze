@@ -457,7 +457,8 @@ class Library(QtCore.QObject):
         """A sidebar proxy over `model`: never sorted, as the stored order is the sidebar's."""
         proxy = category.CategoriesSidebarProxy(self.pane)
         proxy.setSourceModel(model)
-        proxy.hide_empty = self.pane.prefs.hide_empty_categories
+        proxy.set_hide_empty(self.pane.prefs.hide_empty_categories)
+        proxy.rowsRemoved.connect(self.pane.sidebar.rows_hidden)    # owned by the pane, as the sidebar is
         return proxy
 
     def setup(self) -> None:

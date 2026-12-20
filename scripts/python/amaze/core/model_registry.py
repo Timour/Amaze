@@ -30,6 +30,11 @@ class SharedModels(QtCore.QObject):
     def __init__(self, preferences) -> None:
         super().__init__()    # parentless, as the models are ▸r/model-parent
         self.models = {attr: cls(preferences) for attr, cls in SOURCE_MODELS}
+        for categories in self.models.values():
+            if isinstance(categories, category.Categories):    # each counts the rows of its database's grid
+                categories.count_rows_of(next(
+                    model for model in self.models.values() if isinstance(model, library.AssetLibrary)
+                    and model.DB_FILENAME == categories.DB_FILENAME))
         self.scene_watch = None    # the one Houdini scene callback of this set, from its first pane
         self._unwatch = None
 

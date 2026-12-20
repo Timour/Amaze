@@ -139,15 +139,9 @@ class Sidebar:
         self._names_timer.start()    # the models were read before anything listened
 
     def _settle_names(self) -> None:
-        changed = []
         for st in filter(None, (section.stack() for section in self.pane.sections.values())):
-            changed += [
-                category.settle_renames(st.model, st.categories,
-                                        functools.partial(self._ask_rename, st.model)),
-                category.settle_names(st.model, st.categories,
-                                      functools.partial(self._ask_same_name, st.model))]
-        if any(changed):
-            self.refresh()    # counts and empty-category hiding, as after a rename from the menu
+            category.settle_renames(st.model, st.categories, functools.partial(self._ask_rename, st.model))
+            category.settle_names(st.model, st.categories, functools.partial(self._ask_same_name, st.model))
 
     def _ask_rename(self, model, mine: str, theirs: str, by: str) -> bool:
         """Whether the user takes the name another user gave a category over their own."""
@@ -177,16 +171,9 @@ class Sidebar:
             title=messages.TITLE_AMAZE)
         return (category.JOIN, category.KEEP_BOTH, "")[picked]
 
-    def show_kind(self, proxy, kind, ids=None) -> None:
-        """This pane's `proxy` counts `kind` among `ids`, as its grid shows; All when its row is hidden."""
-        proxy.set_kind(kind, ids)
+    def rows_hidden(self, *_args) -> None:
+        """A sidebar proxy hid rows: All when the shown grid's category was one of them."""
         self._ensure_selection(self.pane.current_section)
-
-    def refresh(self) -> None:
-        """Re-evaluate empty-category hiding and counts, for changes that emit no layoutChanged."""
-        for proxy in self.proxies():
-            proxy.refresh()
-        self._ensure_selection(self.pane.current_section)    # the refilter may hide the grid's row
 
     def _ensure_selection(self, section_key: str) -> None:
         """Select All when the filter hid the grid's category in section `section_key`."""
@@ -240,5 +227,4 @@ class Sidebar:
         model, proxy, selmodel, catmodel = stack
         keys = {model.tile_key(proxy.mapToSource(index).row())
                 for index in grid_columns.selected_rows(selmodel)}
-        if category.assign(model, catmodel, keys, (category_name or "").strip()):
-            self.refresh()
+        category.assign(model, catmodel, keys, (category_name or "").strip())

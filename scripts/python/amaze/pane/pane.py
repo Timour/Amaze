@@ -368,8 +368,7 @@ class Pane(QtCore.QObject):
     def settings_applied(self) -> None:
         """Preferences applied: the sidebars and the tabs follow the settings; File follows in Prefs."""
         for proxy in self.sidebar.proxies():
-            proxy.hide_empty = self.prefs.hide_empty_categories
-        self.sidebar.refresh()    # selects All if hiding empty categories hid the selected row
+            proxy.set_hide_empty(self.prefs.hide_empty_categories)
         self.enabled_sections_changed()    # visible section tabs may have changed in Preferences
 
     def show_progress(self, visible: bool) -> None:

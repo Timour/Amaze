@@ -141,7 +141,6 @@ class CodeSection(base.AssetSection):
         def apply(answer):
             got = pane.code_model.save_from_editor(    # NO layout pair: it emits its own model signals
                 saved["id"], answer.code, answer.name, answer.language, answer.category, answer.tags)
-            pane.sidebar.refresh()
             if got:
                 saved["id"] = got
 
@@ -182,7 +181,6 @@ class CodeSection(base.AssetSection):
             answer.categories,
             answer.tags,
         )
-        self.pane.sidebar.refresh()
 
     @classmethod
     def save_rank(cls, nodes) -> int:

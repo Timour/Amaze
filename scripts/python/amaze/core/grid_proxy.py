@@ -5,6 +5,11 @@ import contextlib
 from PySide6 import QtCore
 
 
+def touches(roles, watched) -> bool:
+    """Whether a dataChanged of `roles` may change one of `watched`; no roles means every role."""
+    return not roles or any(role in watched for role in roles)
+
+
 class GridProxyModel(QtCore.QSortFilterProxyModel):
     """Base for every Grid proxy: it FILTERS, in the order its model keeps. ▸p/grid-engine"""
 
@@ -54,12 +59,10 @@ class GridProxyModel(QtCore.QSortFilterProxyModel):
 
     def _matters(self, roles) -> bool:
         """An empty role list means everything changed - the one case that must always re-test."""
-        if not roles:
-            return True
         watched = self.watched_roles()
         if watched is not None:
-            return any(role in watched for role in roles)
-        return any(role not in self.PASSIVE_ROLES for role in roles)
+            return touches(roles, watched)
+        return not roles or any(role not in self.PASSIVE_ROLES for role in roles)
 
     @contextlib.contextmanager
     def one_pass(self):

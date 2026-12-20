@@ -216,7 +216,6 @@ class MaterialSection(base.AssetSection):
             self.pane.saving.enable_renderer_on_add(renderer)
         self.pane.prefs.save()
         self.pane.refresh_filter()
-        self.pane.sidebar.refresh()
 
     def update_preview(self, indexes) -> None:
         """Update Render on Material tiles: the whole selection in one render batch."""

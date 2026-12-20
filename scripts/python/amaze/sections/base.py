@@ -549,7 +549,6 @@ class AssetSection(Section):
         if not kept:
             return
         self.select_sidebar_key(kept if shown in keys else shown)    # a joined row: the one kept
-        self.pane.sidebar.refresh()    # updates counts and empty-category hiding after the rename
 
     exports_selection = True
 
@@ -644,7 +643,6 @@ class AssetSection(Section):
         if st is None:
             return
         st.model.remove_rows([index.row() for index in indexes])    # ONE save for the selection
-        self.pane.sidebar.refresh()
 
     def repaint_grid_colours(self) -> None:
         model = self._p(self.model_attr)
@@ -702,7 +700,7 @@ class AssetSection(Section):
         else:
             st.proxy.setFilter(st.model.RendererRole, value)    # every asset section keeps its kind in this role; a filter on any other role is ignored
         st.proxy.setFilter(st.model.IdRole, "" if ids is None else ids)
-        self.pane.sidebar.show_kind(self._p(self.sidebar_attr), value, ids)    # the proxy's value, never the menu's label
+        self._p(self.sidebar_attr).set_kind(value, ids)    # the proxy's value, never the menu's label
 
     def select_category(self, index) -> None:
         """Filter the grid to the clicked row's category, always by its key."""

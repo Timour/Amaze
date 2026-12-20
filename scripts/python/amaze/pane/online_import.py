@@ -86,7 +86,6 @@ class OnlineImport:
             )
         if not ok:
             return (False, reason or messages.ONLINE_IMPORT_FAILED)
-        self.pane.sidebar.refresh()
         return (True, reason)
 
     def source_for(self, record):
