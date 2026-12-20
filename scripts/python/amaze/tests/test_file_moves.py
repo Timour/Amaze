@@ -363,5 +363,25 @@ class ConvertImageTest(_Folders):
         self.assertEqual(51, _grey(_convert(linear, "tif")))
 
 
+class MoveToTrashTest(_Folders):
+
+    def test_fm29_a_file_moved_to_the_trash_comes_back_with_undo_move(self):
+        bin_ = os.path.join(self.root, "trash")    # the system's trash, here a scratch folder
+        os.makedirs(bin_)
+
+        def to_bin(path):
+            os.rename(path, os.path.join(bin_, os.path.basename(path)))
+            return os.path.join(bin_, os.path.basename(path))
+        done = []
+        prefs = types.SimpleNamespace(dir="", library_user="")
+        with mock.patch.object(file_moves, "to_trash", to_bin):
+            file_moves.mover.start([(self.plate, "")], prefs, lambda *_: None, done.append,
+                                   trashing=True)
+            _wait_for_the_mover()
+        self.assertEqual([(self.plate, os.path.join(bin_, "plate.exr"))], done[0].moved)
+        file_moves.move(file_moves.back(done[0].moved))
+        self.assertEqual("plate", _read(self.plate))
+
+
 if __name__ == "__main__":
     unittest.main()

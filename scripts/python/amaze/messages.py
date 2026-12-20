@@ -132,6 +132,10 @@ MOVE_OPEN_SCENE = '%s is the scene open in Houdini, so it was not moved.'
 
 MOVE_BUSY = 'Another move is still running.'
 
+TRASH = 'the Trash'
+
+TRASH_WINDOWS = 'the Recycle Bin'
+
 PASTE_DONE = 'Pasted %s into %s.'
 
 PASTE_PROGRESS = 'Pasting into %s: %d%%'

@@ -11,7 +11,7 @@ from amaze import messages
 from amaze.actions import files as files_actions
 from amaze.core import (debug, file_library, file_moves, grid_columns, image_convert, image_preview,
                         locations, notes, scene_captures, section_list, sidebar_model)
-from amaze.helpers import wording
+from amaze.helpers import hostos, wording
 from amaze.pane import file_imports, files as pane_files
 from amaze.sections import base
 from amaze.utils import rc_calls
@@ -371,12 +371,27 @@ class FolderSection(base.Section):
                  (grid_columns.selected_rows(selection) if selection is not None else ())
                  if not self.tile_folder(index)]
         pairs, kept = file_moves.targets(paths, folder, scene_captures.current_scene_path())
+        return self._start_moves(pairs, kept, self._folder_name(folder))
+
+    def menu_trash_enabled(self, indexes, current) -> bool:
+        return bool(indexes) and not file_moves.mover.busy()
+
+    def menu_trash(self, indexes, current, payload=None) -> None:
+        """The selected files to the system's trash, on the move worker; Undo Move brings them back."""
+        going, kept = file_moves.leave_scene([self._path_of(index) for index in indexes],
+                                             scene_captures.current_scene_path())
+        self._start_moves([(path, "") for path in going], kept,
+                          messages.TRASH_WINDOWS if hostos.is_windows() else messages.TRASH,
+                          trashing=True)
+
+    def _start_moves(self, pairs, kept, name: str, **start) -> bool:
+        """A move of `pairs` into `name` started; the open scene, `kept`, named on the status line."""
         notices = [messages.MOVE_OPEN_SCENE % os.path.basename(path) for path in kept]
         if not pairs:
             if notices:
                 debug.refuse(" ".join(notices))
             return False
-        self._start_move(pairs, folder, notices, undo=False)
+        self._start_job(pairs, "move", name, notices, **start)
         return True
 
     def can_undo_move(self, indexes, current) -> bool:
@@ -387,7 +402,7 @@ class FolderSection(base.Section):
         if not pairs or file_moves.mover.busy():
             return
         self._last_move = ()
-        self._start_move(pairs, os.path.dirname(pairs[0][1]), [], undo=True)
+        self._start_moves(pairs, [], self._folder_name(os.path.dirname(pairs[0][1])), undo=True)
 
     def menu_copy(self, indexes, current, payload=None) -> None:
         """The selected files go on the system clipboard, as files."""
@@ -453,9 +468,6 @@ class FolderSection(base.Section):
             default_choice=1, close_choice=2,
             title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
         return ("overwrite", "skip", "cancel")[choice]
-
-    def _start_move(self, pairs, folder: str, notices, undo: bool) -> None:
-        self._start_job(pairs, "move", self._folder_name(folder), notices, undo)
 
     def _start_job(self, pairs, kind: str, name: str, notices=(), undo=False, **start) -> None:
         """A move, paste or convert on the move worker; `name` is what its lines end with."""
@@ -593,13 +605,15 @@ class FileSection(FolderSection):
         base.FilterEntry("Hip", "Hip", locations.KIND_HIP, base.Glyph("file")),
     )
 
-    GRID_MENU = UNDO_MOVE + (  # the selection's KINDS decide the actions; no Delete: these are the user's own files
+    GRID_MENU = UNDO_MOVE + (  # the selection's KINDS decide the actions
         base.MenuEntry("New Folder", handler="menu_new_folder", needs="menu_new_enabled",
                        opens="ask_name", glyph="folder"),
         base.SEPARATOR,
         base.MenuEntry("Copy", handler="menu_copy", glyph="copy"),
         base.MenuEntry("Paste", handler="menu_paste", needs="menu_paste_enabled",
                        glyph="arrow_bend_right_down"),
+        base.MenuEntry("Move To Trash", handler="menu_trash", needs="menu_trash_enabled",
+                       glyph="trash"),
         base.SEPARATOR,
         base.MenuEntry("Open Scene", handler="menu_load_scene", needs="one",
                        shown="selection_has_scene", glyph="files"),
@@ -608,9 +622,9 @@ class FileSection(FolderSection):
         base.SEPARATOR,
         base.MenuEntry("Import", handler="menu_import", needs="menu_import_enabled",
                        shown="selection_has_importable", glyph="upload_simple"),
-        base.MenuEntry("Copy Path", handler="menu_copy_path", glyph="cursor_text"),
+        base.MenuEntry("Copy Path", handler="menu_copy_path", glyph="path"),
         base.MenuEntry("Convert Image", handler="menu_convert_image", needs="menu_convert_enabled",
-                       shown="selection_has_image", opens="ask_format", glyph="replit_logo"),
+                       shown="selection_has_image", opens="ask_format", glyph="device_rotate"),
         base.SEPARATOR,
         base.MenuEntry("Show Location", handler="menu_reveal", needs="one", glyph="folders"),
         base.SEPARATOR,

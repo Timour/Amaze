@@ -549,8 +549,8 @@ Browses folders on disk.
   favorite, comment and tile icon. Paste is greyed while the clipboard
   holds no files.
 
-The right-click menu: **New Folder**, **Copy**, **Paste**, **Open
-Scene**, **Save Scene Here**, **Import**, **Copy Path**, **Convert
+The right-click menu: **New Folder**, **Copy**, **Paste**, **Move To
+Trash**, **Open Scene**, **Save Scene Here**, **Import**, **Copy Path**, **Convert
 Image**, **Show Location**, **Render Image**, **Capture Image**,
 **Settings** and **Favorite**. Open Scene is offered on scenes, Import
 and Render Image on images and geometry, and Convert Image on images.
@@ -627,6 +627,12 @@ its copy is complete. A moved file keeps its favorite, comment, tile icon,
 capture and thumbnail. Its path changes, so a scene that reads it from the old path
 finds nothing there. After a move, **Undo Move** at the top of the
 right-click menu puts the files back.
+
+**Move To Trash** on the right-click menu moves the selected files to the
+system's trash: the Trash on macOS and Linux, the Recycle Bin on Windows.
+The scene open in Houdini stays where it is. **Undo Move** puts the files
+back. A file put back, by Undo Move or from the trash itself, still has its
+favorite, comment, tile icon and capture.
 
 A removed folder is removed for everyone who uses the library. An Amaze
 that is running on another computer shows the removal after a restart.

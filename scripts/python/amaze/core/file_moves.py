@@ -21,16 +21,30 @@ class Stopped(Exception):
     """Raised when the move is stopped: the file being copied stays at its source."""
 
 
+def leave_scene(paths, scene: str = "") -> tuple:
+    """(going, kept): the files of `paths` that may move, and the open `scene`, which may not."""
+    kept = [path for path in paths if path and scene and same_file(path, scene)]
+    return [path for path in paths if path and path not in kept], kept
+
+
 def targets(paths, folder: str, scene: str = "") -> tuple:
     """(pairs, kept): (source, destination) per file not in `folder`; `kept`, the open `scene`."""
-    kept = [path for path in paths if path and scene and same_file(path, scene)]
-    return [(path, os.path.join(folder, os.path.basename(path))) for path in paths
-            if path and path not in kept and not same_file(os.path.dirname(path), folder)], kept
+    going, kept = leave_scene(paths, scene)
+    return [(path, os.path.join(folder, os.path.basename(path))) for path in going
+            if not same_file(os.path.dirname(path), folder)], kept
 
 
 def back(pairs) -> list:
-    """What an undo moves: each file from where it went to where it was."""
-    return [(dest, source) for source, dest in pairs]
+    """What an undo moves: each file from where it went to where it was, when that is known."""
+    return [(dest, source) for source, dest in pairs if dest]
+
+
+def to_trash(path: str) -> str:
+    """`path` sent to the system's trash by Qt; where it is there, "" when the system does not say."""
+    held = QtCore.QFile(path)
+    if not held.moveToTrash():    # also where Linux cannot make a .Trash folder on the file's drive
+        raise OSError(errno.EIO, held.errorString())
+    return held.fileName()    # ▸r/qfile-move-to-trash
 
 
 def same_drive(path: str, folder: str) -> bool:
@@ -198,15 +212,27 @@ def copy(pairs, tick=None, stopped=lambda: False, replace=False, sized=None) -> 
 
 def make(pairs, write, tick=None, stopped=lambda: False, replace=False, sized=None) -> Result:
     """Each pair's destination made from its source by `write_made`; one tick a pair."""
+    return _each_counted(pairs, lambda source, dest: write_made(source, dest, write, stopped, replace),
+                         tick, stopped, sized)
+
+
+def trash(pairs, tick=None, stopped=lambda: False, sized=None, moved=None) -> Result:
+    """Each pair's file, `(file, "")`, to the system's trash; moved, it gets its place there."""
+    return _each_counted(pairs, lambda source, _dest: to_trash(source) or True,    # True: not told where
+                         tick, stopped, sized, moved)
+
+
+def _each_counted(pairs, do, tick, stopped, sized, moved=None) -> Result:
+    """`_each` counted in pairs, not bytes: `do(source, dest)` per pair, then one tick."""
     if sized is not None:
         sized(len(pairs))
 
     def one(source, dest, tick, stopped):
-        made = write_made(source, dest, write, stopped, replace)
+        done = do(source, dest)
         if tick is not None:
             tick(1)
-        return made
-    return _each(pairs, one, tick, stopped)
+        return done
+    return _each(pairs, one, tick, stopped, moved)
 
 
 def unfold(pairs, stopped=lambda: False) -> tuple:
@@ -254,19 +280,22 @@ def same_file(one: str, other: str) -> bool:
 
 
 def _each(pairs, one, tick, stopped, moved=None) -> Result:
-    """`one(source, dest, tick, stopped)` per pair: done, skipped for a name in use, or failed."""
+    """`one(source, dest, tick, stopped)` per pair: done (or the path it reached), skipped, failed."""
     moved, skipped, failed = [] if moved is None else moved, [], []
     for source, dest in pairs:
         if stopped():
             break
         try:
-            was_moved = one(source, dest, tick, stopped)
+            reached = one(source, dest, tick, stopped)
         except Stopped:
             break
         except OSError as exc:
             failed.append((source, exc.strerror or str(exc)))
             continue
-        (moved if was_moved else skipped).append((source, dest))
+        if reached:
+            moved.append((source, reached if isinstance(reached, str) else dest))
+        else:
+            skipped.append((source, dest))
     return Result(moved, skipped, failed)
 
 
@@ -305,10 +334,10 @@ class _MoveWorker(QtCore.QThread):
     ticked = QtCore.Signal(object, object)    # (bytes copied, bytes to copy)
     move_finished = QtCore.Signal(object)    # the Result
 
-    def __init__(self, pairs, copying=False, replace=False, write=None) -> None:
+    def __init__(self, pairs, copying=False, replace=False, write=None, trashing=False) -> None:
         super().__init__()
         self.pairs = list(pairs)
-        self.copying, self.replace, self.write = copying, replace, write
+        self.copying, self.replace, self.write, self.trashing = copying, replace, write, trashing
         self._canceled = False
         self.result = None    # the Result once run ends
         self.moved = []    # each pair as it moves: a quit re-keys from it, also when run never ends
@@ -334,6 +363,8 @@ class _MoveWorker(QtCore.QThread):
                 result = make(self.pairs, self.write, tick, self._stopped, self.replace, sized)
             elif self.copying:
                 result = copy(self.pairs, tick, self._stopped, self.replace, sized)
+            elif self.trashing:
+                result = trash(self.pairs, tick, self._stopped, sized, self.moved)
             else:
                 sized(sum(_size(source) for source, dest in self.pairs
                           if not same_drive(source, os.path.dirname(dest))))
@@ -351,22 +382,22 @@ class _MoveEngine(QtCore.QObject):
     def __init__(self) -> None:
         super().__init__()
         self._worker = None    # a running QThread must keep a reference until it ends ▸r/model-contracts
-        self._job = None    # (preferences, ticked, on_finished, new_files) of the running job
+        self._job = None    # (preferences, ticked, on_finished, keys_stay) of the running job
 
     def busy(self) -> bool:
         return self._worker is not None
 
     def start(self, pairs, preferences, ticked, on_finished, copying=False, replace=False,
-              write=None) -> bool:
-        """Move, copy or, given `write`, make `pairs` on a worker (see `make`); False if busy."""
+              write=None, trashing=False) -> bool:
+        """Move, copy, trash or, given `write`, make `pairs` on a worker (see `make`); False if busy."""
         if self._worker is not None:
             return False
-        worker = _MoveWorker(pairs, copying, replace, write)
+        worker = _MoveWorker(pairs, copying, replace, write, trashing)
         worker.ticked.connect(self._ticked)    # BOUND slots, so each call runs on this object's thread
         worker.move_finished.connect(self._on_move_finished)
         worker.finished.connect(self._finished)
         self._worker, self._job = worker, (preferences, ticked, on_finished,
-                                           copying or write is not None)
+                                           copying or write is not None or trashing)
         worker.start()
         return True
 
@@ -383,8 +414,8 @@ class _MoveEngine(QtCore.QObject):
         if worker is None or job is None or (report and worker.result is None):
             return    # still running, or already settled; a quit settles a running worker too
         self._job = None    # settled: a move_finished still in the queue finds nothing to do
-        preferences, _ticked, on_finished, new_files = job
-        if not new_files:    # a copied or made file is new: what Amaze stores stays with its source
+        preferences, _ticked, on_finished, keys_stay = job
+        if not keys_stay:    # copied, made or trashed: what Amaze stores stays at the source's path
             rekey_moved_files(preferences, list(worker.moved))    # on the GUI thread, where the stores are written
         if not report:
             return
