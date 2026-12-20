@@ -290,6 +290,51 @@ def give_folder_icon(folder: str, artwork: str) -> bool:
         return False
 
 
+FINDER_NOT_ALLOWED = -1743    # AppleScript's error when macOS does not let Houdini control the Finder
+_FINDER_TRASH = (    # the Finder's own Move to Trash, file by file: "+" and its place, or "-" and why
+    "on run argv",
+    "set out to {}",
+    "repeat with each in argv",
+    "try",
+    'tell application "Finder" to set gone to delete (POSIX file (contents of each) as alias)',
+    'set end of out to "+" & POSIX path of (gone as alias)',
+    "on error why number code",
+    'set end of out to "-" & code & " " & why',
+    "end try",
+    "end repeat",
+    "set AppleScript's text item delimiters to linefeed",
+    "return out as text",
+    "end run")
+
+
+def finder_trash(paths: list) -> dict:
+    """macOS: each of `paths` moved to the trash by the Finder, in one call; its place or an OSError."""
+    if not paths:
+        return {}
+    argv = ["/usr/bin/osascript"]
+    for line in _FINDER_TRASH:
+        argv += ["-e", line]
+    try:
+        done = subprocess.run(argv + list(paths), capture_output=True, text=True, encoding="utf-8")
+    except OSError as exc:
+        return {path: exc for path in paths}
+    lines = done.stdout.splitlines() if done.returncode == 0 else []
+    if len(lines) != len(paths):
+        failed = OSError(errno.EIO, done.stderr.strip() or "the Finder gave no answer")
+        return {path: failed for path in paths}
+    return {path: os.path.normpath(line[1:]) if line.startswith("+") else _finder_error(line[1:])
+            for path, line in zip(paths, lines)}
+
+
+def _finder_error(text: str) -> OSError:
+    """The OSError for one file the Finder did not trash: `<AppleScript error number> <message>`."""
+    code, _, why = text.partition(" ")
+    try:
+        return OSError(int(code), why.rstrip("."))    # the message it goes into has its own
+    except ValueError:
+        return OSError(errno.EIO, text)
+
+
 def _call(argv: list) -> int:
     """`subprocess.call` that cannot raise: the exit code, or 1 when the program is missing."""
     try:

@@ -136,6 +136,8 @@ TRASH = 'the Trash'
 
 TRASH_WINDOWS = 'the Recycle Bin'
 
+TRASH_NOT_ALLOWED = 'Houdini is not allowed to control the Finder (System Settings ▸ Privacy & Security ▸ Automation)'
+
 PASTE_DONE = 'Pasted %s into %s.'
 
 PASTE_PROGRESS = 'Pasting into %s: %d%%'

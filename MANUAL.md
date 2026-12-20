@@ -630,6 +630,9 @@ right-click menu puts the files back.
 
 **Move To Trash** on the right-click menu moves the selected files to the
 system's trash: the Trash on macOS and Linux, the Recycle Bin on Windows.
+On macOS the Finder moves them, so the first time, macOS asks whether
+Houdini may control the Finder. The answer is kept in System Settings ▸
+Privacy & Security ▸ Automation.
 The scene open in Houdini stays where it is. **Undo Move** puts the files
 back. A file put back, by Undo Move or from the trash itself, still has its
 favorite, comment, tile icon and capture.

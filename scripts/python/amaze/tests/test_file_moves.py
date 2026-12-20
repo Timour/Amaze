@@ -1,5 +1,6 @@
 """The file-move requirements, docs/requirements/file-moves.md, one test each."""
 
+import contextlib
 import errno
 import os
 import shutil
@@ -366,21 +367,33 @@ class ConvertImageTest(_Folders):
 class MoveToTrashTest(_Folders):
 
     def test_fm29_a_file_moved_to_the_trash_comes_back_with_undo_move(self):
-        bin_ = os.path.join(self.root, "trash")    # the system's trash, here a scratch folder
-        os.makedirs(bin_)
-
-        def to_bin(path):
-            os.rename(path, os.path.join(bin_, os.path.basename(path)))
-            return os.path.join(bin_, os.path.basename(path))
-        done = []
+        files, done = [self.plate], []
         prefs = types.SimpleNamespace(dir="", library_user="")
-        with mock.patch.object(file_moves, "to_trash", to_bin):
-            file_moves.mover.start([(self.plate, "")], prefs, lambda *_: None, done.append,
-                                   trashing=True)
+        with contextlib.ExitStack() as stack:
+            if hostos.is_macos():    # the suite never drives the real Finder: one stands in for it
+                files.append(os.path.join(self.a, "kept.exr"))
+                test_support.write_text(files[1], "kept")
+                stack.enter_context(mock.patch.object(hostos.subprocess, "run", self._finder))
+            file_moves.mover.start([(path, "") for path in files], prefs, lambda *_: None,
+                                   done.append, trashing=True)    # elsewhere Qt's own trash
             _wait_for_the_mover()
-        self.assertEqual([(self.plate, os.path.join(bin_, "plate.exr"))], done[0].moved)
+        (source, _place), = done[0].moved
+        self.assertEqual(self.plate, source)
+        self.assertFalse(os.path.exists(self.plate), "the file is still in its folder")
+        if hostos.is_macos():
+            self.assertEqual([(files[1], messages.TRASH_NOT_ALLOWED)], done[0].failed)
         file_moves.move(file_moves.back(done[0].moved))
         self.assertEqual("plate", _read(self.plate))
+
+    def _finder(self, argv, **_options):
+        """The Finder's answer to `hostos.finder_trash`: the first file trashed, the next refused."""
+        bin_ = os.path.join(self.root, "trash")
+        os.makedirs(bin_)
+        first = argv[-2]
+        os.rename(first, os.path.join(bin_, os.path.basename(first)))
+        answer = "+%s\n-%d Not authorized to send Apple events to Finder.\n" % (
+            os.path.join(bin_, os.path.basename(first)), hostos.FINDER_NOT_ALLOWED)
+        return mock.Mock(returncode=0, stdout=answer, stderr="")
 
 
 if __name__ == "__main__":

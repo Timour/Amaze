@@ -39,12 +39,26 @@ def back(pairs) -> list:
     return [(dest, source) for source, dest in pairs if dest]
 
 
-def to_trash(path: str) -> str:
-    """`path` sent to the system's trash by Qt; where it is there, "" when the system does not say."""
+def to_trash(paths: list) -> dict:
+    """Each of `paths` sent to the system's trash: its place there ("" when not told) or an OSError."""
+    if hostos.is_macos():    # macOS refuses Qt's call for a file iCloud Drive holds ▸r/qfile-move-to-trash
+        return {path: _finder_worded(place) for path, place in hostos.finder_trash(paths).items()}
+    return {path: _qt_trash(path) for path in paths}
+
+
+def _qt_trash(path: str):
+    """`path` sent to the system's trash by Qt: its place there, or the OSError that kept it."""
     held = QtCore.QFile(path)
     if not held.moveToTrash():    # also where Linux cannot make a .Trash folder on the file's drive
-        raise OSError(errno.EIO, held.errorString())
-    return held.fileName()    # ▸r/qfile-move-to-trash
+        return OSError(errno.EIO, held.errorString())
+    return held.fileName()
+
+
+def _finder_worded(place):
+    """The Finder's answer, with the refusal to let Houdini control it worded for the artist."""
+    if isinstance(place, OSError) and place.errno == hostos.FINDER_NOT_ALLOWED:
+        return OSError(errno.EPERM, messages.TRASH_NOT_ALLOWED)
+    return place
 
 
 def same_drive(path: str, folder: str) -> bool:
@@ -216,10 +230,18 @@ def make(pairs, write, tick=None, stopped=lambda: False, replace=False, sized=No
                          tick, stopped, sized)
 
 
-def trash(pairs, tick=None, stopped=lambda: False, sized=None, moved=None) -> Result:
-    """Each pair's file, `(file, "")`, to the system's trash; moved, it gets its place there."""
-    return _each_counted(pairs, lambda source, _dest: to_trash(source) or True,    # True: not told where
-                         tick, stopped, sized, moved)
+def trash(pairs, tick=None, sized=None, moved=None) -> Result:
+    """Each pair's file, `(file, "")`, to the system's trash in one call; moved, it gets its place."""
+    places = to_trash([source for source, _dest in pairs])
+    return _each_counted(pairs, lambda source, _dest: _reached(places[source]),
+                         tick, lambda: False, sized, moved)    # all sent already: a stop would lose them
+
+
+def _reached(place):
+    """A trashed file's place, True when the system did not say it; raises the OSError that kept it."""
+    if isinstance(place, OSError):
+        raise place
+    return place or True
 
 
 def _each_counted(pairs, do, tick, stopped, sized, moved=None) -> Result:
@@ -364,7 +386,7 @@ class _MoveWorker(QtCore.QThread):
             elif self.copying:
                 result = copy(self.pairs, tick, self._stopped, self.replace, sized)
             elif self.trashing:
-                result = trash(self.pairs, tick, self._stopped, sized, self.moved)
+                result = trash(self.pairs, tick, sized, self.moved)
             else:
                 sized(sum(_size(source) for source, dest in self.pairs
                           if not same_drive(source, os.path.dirname(dest))))
