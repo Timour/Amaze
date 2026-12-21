@@ -551,6 +551,9 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             return found
 
         panel.state.tipDelay = 1000    # Preferences' Tooltip Delay
+        self.assertEqual([], [item for item in drawn_below(root)
+                              if item.metaObject().className().startswith("AmazeToolTip")],
+                         "a tip is an item in the pane: a layout spaces it, a list of children counts it")
         button = next(item for item in drawn_below(root) if item.property("node") == "btn_prefs")
         at = area(button).center().toPoint()
         QtTest.QTest.mouseMove(panel.window().windowHandle(), panel.view.mapTo(panel.window(), at))
@@ -565,7 +568,7 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
 
         component = QtQml.QQmlComponent(panel.view.engine())
         component.setData(b'import QtQuick\nimport "%s"\nItem { width: 40; height: 20\n'
-                          b'    AmazeToolTip { text: "A tip near an edge of the pane" } }'
+                          b'    AmazeToolTip { objectName: "edgeTip"; text: "A tip near an edge of the pane" } }'
                           % QtCore.QUrl.fromLocalFile(amaze.package_file("ui", "shared")).toString().encode(),
                           QtCore.QUrl())
         sides = []
@@ -575,7 +578,7 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             item.setParent(root)    # deleted with the pane, on the main thread
             item.setParentItem(scene)
             item.setPosition(QtCore.QPointF(x, scene.height() - 24))
-            item.childItems()[0].setProperty("hovered", True)    # the pointer arrives on an item in the pane
+            item.findChild(QtCore.QObject, "edgeTip").setProperty("hovered", True)    # the pointer arrives
             began = time.monotonic()
             self.assertTrue(test_support.pump_until(lambda: shown_tip() is not None, 5.0), "a tip near an edge never showed")
             self.assertLess(time.monotonic() - began, 0.9, "a tip right after another waited the first delay")
