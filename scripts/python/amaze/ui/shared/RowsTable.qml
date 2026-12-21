@@ -240,9 +240,11 @@ Item {
                     elide: cell.whole ? Text.ElideMiddle : Text.ElideRight    // a long path keeps both its ends
                     color: cell.highlighted || !cell.model.foreground ? cell.fg : root.ink(cell.model.foreground)
                     text: cell.model.display ?? ""
-                    ToolTip.text: text    // a cut value whole, as Houdini's theme list tips a cut name
-                    ToolTip.visible: SharedState.tipsShown && truncated && over.hovered
-                    ToolTip.delay: Config.toolTipDelay
+
+                    AmazeToolTip {    // a cut value whole, as Houdini's theme list tips a cut name
+                        text: parent.text    // `parent` is the cell's text: the tip's own `text` is not it
+                        hovered: parent.truncated && over.hovered
+                    }
 
                     HoverHandler {
                         id: over

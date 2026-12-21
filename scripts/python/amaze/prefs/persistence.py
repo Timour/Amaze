@@ -139,6 +139,7 @@ USER_KEYS = {  # per-user view state under `users.<uid>`: stored key -> (propert
     "show_categories": ("show_categories", "_show_categories", True),
     "sidebar_counts": ("sidebar_counts", "_sidebar_counts", True),
     "show_tooltips": ("show_tooltips", "_show_tooltips", True),
+    "tooltip_delay": ("tooltip_delay", "_tooltip_delay", 2500),
     "system_file_icons": ("system_file_icons", "_system_file_icons", True),
     "double_click_maximizes": ("double_click_maximizes", "_double_click_maximizes", False),
     "hide_empty_categories":

@@ -429,12 +429,12 @@ def qml_lines():
                     yield os.path.relpath(path, ROOT).replace(os.sep, "/"), number, line
 
 
-def tips_follow_the_switch() -> list:
-    """Every QML tip opens only while Preferences' Show Tooltips is on: it reads it first."""
-    return ["%s:%d shows a tip Show Tooltips does not turn off" % (path, number)
+def tips_are_amaze_tooltips() -> list:
+    """Every QML tip is `AmazeToolTip`: it reads Show Tooltips and never covers its item."""
+    return ["%s:%d shows Qt's own tip, not ui/shared/AmazeToolTip.qml" % (path, number)
             for path, number, line in qml_lines()
-            if ("ToolTip.visible:" in line and "ToolTip.visible: SharedState.tipsShown &&" not in line)
-            or "ToolTip.show(" in line]
+            if re.search(r"\bToolTip\.(text|visible|delay|show|hide)\b", line)
+            and not path.endswith("/AmazeToolTip.qml")]
 
 
 def clicks_take_the_press() -> list:
@@ -608,7 +608,7 @@ def test_modules() -> list:
 
 RULES = (layers, engine_widgets, preview_api, host_checks, unbound_names, defined_twice,
          event_pumps, unowned_styles, colour_pickers, text_names, placeholders, text_literals)
-CHECKS = (comment_length, doc_pictures, tips_follow_the_switch, clicks_take_the_press, suite_lists,
+CHECKS = (comment_length, doc_pictures, tips_are_amaze_tooltips, clicks_take_the_press, suite_lists,
           test_runner, tool_scripts, test_modules)
 
 

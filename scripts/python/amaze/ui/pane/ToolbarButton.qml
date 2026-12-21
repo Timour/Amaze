@@ -31,10 +31,13 @@ ToolButton {
     implicitHeight: button.drawn.button
     opacity: enabled ? 1.0 : Theme.disabledAlpha
     layer.enabled: !enabled    // dimmed as one picture, or the chip would show through the art
-    ToolTip.text: button.tip
-    ToolTip.visible: SharedState.tipsShown && button.hovered && button.tip !== ""
-    ToolTip.delay: Config.toolTipDelay
     onPressed: if (button.opens !== "") button.menuAsked(button.opens)
+
+    AmazeToolTip {
+        text: button.tip
+        hovered: button.hovered
+    }
+
     background: Item {
         Rectangle {    // B01c's chip: a grey middle, the border and ring pluto's ButtonBackground gives checked
             objectName: "chip"

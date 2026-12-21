@@ -95,6 +95,7 @@ SETTINGS = {    # a row's `pref` -> (the Prefs value as Houdini's rows' text, th
     **{renderer.switch: SWITCH for renderer in renderers.ALL},
     "sidebar_counts": SWITCH,
     "show_tooltips": SWITCH,
+    "tooltip_delay": NUMBER,
     "hide_empty_categories": SWITCH,
     "step_size": SWITCH,
     "system_file_icons": NOT_SWITCH,    # the Show Generic File Icons switch
@@ -112,6 +113,7 @@ RANGES = {    # a slider row's `pref` -> the [from, to] it offers, the old dialo
     **{renderer.samples: list(renderer.samples_range) for renderer in renderers.RENDER_TAB},
     "texture_parallel_conversions": list(prefs_mod.CONVERSIONS_RANGE),
     "matx_parallel_downloads": list(prefs_mod.DOWNLOADS_RANGE),
+    "tooltip_delay": [*prefs_mod.TOOLTIP_DELAY_RANGE, prefs_mod.TOOLTIP_DELAY_STEP],    # and the step it snaps to
 }
 
 TIPS = {    # a row's or a button's `tipID` -> the text Houdini's tip window shows over it
@@ -141,6 +143,7 @@ TIPS = {    # a row's or a button's `tipID` -> the text Houdini's tip window sho
     **{pref: tooltips.PREFS_SECTION_SWITCH for pref in SECTION_PREFS},
     "sidebar_counts": tooltips.PREFS_SIDEBAR_COUNTS,
     "show_tooltips": tooltips.PREFS_SHOW_TOOLTIPS,
+    "tooltip_delay": tooltips.PREFS_TOOLTIP_DELAY,
     "hide_empty_categories": tooltips.PREFS_HIDE_EMPTY_CATEGORIES,
     "step_size": tooltips.PREFS_STEP_SIZE,
     "system_file_icons": tooltips.PREFS_GENERIC_FILE_ICONS,
