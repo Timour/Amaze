@@ -12,6 +12,14 @@ PrefsPage {
             label: "Show Tooltips"
             pref: "show_tooltips"
         }
+        SliderPref {    // the wait before a first tip, in ms, snapped to the step the setter keeps
+            label: "Tooltip Delay"
+            pref: "tooltip_delay"
+            from: SharedState.ranges.tooltip_delay[0]
+            to: SharedState.ranges.tooltip_delay[1]
+            isInt: true
+            stepSize: SharedState.ranges.tooltip_delay[2]
+        }
     }
     Group {
         text: "Categories"

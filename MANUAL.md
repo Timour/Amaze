@@ -988,7 +988,9 @@ becomes in Solaris: a **Reference** or a **Sublayer**.
 ### General
 
 - **Tooltips**: **Show Tooltips** turns the tooltips of the panel and
-  its windows on and off.
+  its windows on and off. **Tooltip Delay** is how long the pointer
+  rests on a control before its first tooltip shows, from half a
+  second to five seconds.
 - **Categories**: **Show Counts on Categories** and **Hide Empty
   Categories**. Hide Empty Categories hides the categories that have
   nothing to show under the [Filter](#the-panel-at-a-glance)'s choice.

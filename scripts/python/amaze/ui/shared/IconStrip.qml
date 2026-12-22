@@ -24,8 +24,9 @@ ButtonStrip {
         HoverHandler {
             id: hover
         }
-        ToolTip.text: strip.tips[index] ?? ""
-        ToolTip.visible: SharedState.tipsShown && hover.hovered && ToolTip.text !== ""
-        ToolTip.delay: Config.toolTipDelay
+        AmazeToolTip {
+            text: strip.tips[index] ?? ""
+            hovered: hover.hovered
+        }
     }
 }

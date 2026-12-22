@@ -36,10 +36,10 @@ DialogRoot {
         height: box[3]
         enabled: SharedState.custom
         opacity: enabled ? 1.0 : Theme.disabledAlpha
-        ToolTip.text: swatch.tip
-        ToolTip.visible: SharedState.tipsShown && over.hovered && swatch.tip !== ""
-        ToolTip.delay: Config.toolTipDelay
-
+        AmazeToolTip {
+            text: swatch.tip
+            hovered: over.hovered
+        }
         Click {
             onTapped: swatch.picked()
         }
@@ -107,11 +107,13 @@ DialogRoot {
                 valueRole: "value"
                 enabledRole: "enabled"    // Image is greyed for a tile that can have no picture
                 currentIndex: SharedState.faceRow
-                ToolTip.text: SharedState.tips.image
-                ToolTip.visible: SharedState.tipsShown && hovered
-                ToolTip.delay: Config.toolTipDelay
                 onActivated: SharedState.chooseFace(currentValue)
                 onEntered: root.accept()
+
+                AmazeToolTip {
+                    text: SharedState.tips.image
+                    hovered: parent.hovered
+                }
             }
             Switch {    // centred on the frame's switch, at Houdini's own size
                 x: root.drawn.light[0]
@@ -120,10 +122,12 @@ DialogRoot {
                 text: SharedState.words.light
                 enabled: SharedState.custom
                 checked: SharedState.light
-                ToolTip.text: SharedState.tips.light
-                ToolTip.visible: SharedState.tipsShown && hovered
-                ToolTip.delay: Config.toolTipDelay
                 onToggled: SharedState.setLight(checked)
+
+                AmazeToolTip {
+                    text: SharedState.tips.light
+                    hovered: parent.hovered
+                }
             }
             Swatch {    // the background as it is; a click opens Houdini's colour picker on it
                 id: chip
@@ -191,10 +195,12 @@ DialogRoot {
                     height: root.drawn.cell
                     flat: true
                     checked: cell.modelData === SharedState.icon
-                    ToolTip.text: cell.modelData
-                    ToolTip.visible: SharedState.tipsShown && hovered
-                    ToolTip.delay: Config.toolTipDelay
                     onClicked: SharedState.chooseIcon(cell.modelData)
+
+                    AmazeToolTip {
+                        text: cell.modelData
+                        hovered: cell.hovered
+                    }
                     contentItem: Item {
                         AmazeIcon {
                             anchors.centerIn: parent

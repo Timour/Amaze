@@ -60,6 +60,7 @@ PREFS_RENDERER_SWITCH = 'Offer this renderer in Amaze.'   # ▸ Preferences - UI
 PREFS_SECTION_SWITCH = 'Show this section as a tab in the pane.'   # ▸ UI ▸ Sections (P03b)
 
 PREFS_SHOW_TOOLTIPS = 'Show a tip when the pointer rests on an Amaze control.'   # ▸ Preferences - UI tab (P04)
+PREFS_TOOLTIP_DELAY = 'How long, in milliseconds, the pointer rests on a control before its first tip shows.'   # ▸ Preferences - UI tab (P04)
 
 PREFS_SIDEBAR_COUNTS = 'Show how many items each category has.'
 

@@ -18,7 +18,8 @@ ANNA, ERIK = "a" * 32, "e" * 32
 STARS, FOLDERS = "favorites", "locations"
 OTHER_VALUES = {"view_mode": "list", "path_style": "absolute", "usd_import": "sublayer", "icon_line_weight": "feather",
                 "geometry_shading_mode": "wire", "geometry_bg": "white",
-                "accent_color": "#123456", "matx_resolution": "4k", "side_pane": "info"}
+                "accent_color": "#123456", "matx_resolution": "4k", "side_pane": "info",
+                "tooltip_delay": 1000}    # a number kept to its steps: one more or less is the same step
 
 
 class _Settings(unittest.TestCase):
@@ -101,7 +102,7 @@ class SettingsFileTest(_Settings):
                 continue
             if isinstance(default, bool):
                 setattr(p, prop, not default)
-            elif isinstance(default, int):
+            elif isinstance(default, int) and stored not in OTHER_VALUES:
                 setattr(p, prop, default + 1)
                 if getattr(p, prop) == default:
                     setattr(p, prop, default - 1)

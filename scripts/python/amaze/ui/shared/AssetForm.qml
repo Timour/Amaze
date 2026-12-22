@@ -55,11 +55,13 @@ GridLayout {
         id: nameField
         Layout.fillWidth: true
         Layout.horizontalStretchFactor: 1
-        ToolTip.text: form.tips.name || ""
-        ToolTip.visible: SharedState.tipsShown && hovered && ToolTip.text !== ""
-        ToolTip.delay: Config.toolTipDelay
         onEntered: form.entered()
         onCanceled: form.canceled()    // Esc in Houdini's field
+
+        AmazeToolTip {
+            text: form.tips.name || ""
+            hovered: parent.hovered
+        }
     }
     RowLabel {
         text: form.words.category
@@ -71,10 +73,12 @@ GridLayout {
         Layout.horizontalStretchFactor: 1
         textRole: "text"
         valueRole: "value"
-        ToolTip.text: form.tips.category || ""
-        ToolTip.visible: SharedState.tipsShown && hovered && ToolTip.text !== ""
-        ToolTip.delay: Config.toolTipDelay
         onEntered: form.entered()
+
+        AmazeToolTip {
+            text: form.tips.category || ""
+            hovered: parent.hovered
+        }
     }
     RowLabel {
         text: form.words.language
@@ -94,11 +98,13 @@ GridLayout {
         id: tagsField
         Layout.fillWidth: true
         Layout.horizontalStretchFactor: 1
-        ToolTip.text: form.tips.tags || ""
-        ToolTip.visible: SharedState.tipsShown && hovered && ToolTip.text !== ""
-        ToolTip.delay: Config.toolTipDelay
         onEntered: form.entered()
         onCanceled: form.canceled()
+
+        AmazeToolTip {
+            text: form.tips.tags || ""
+            hovered: parent.hovered
+        }
     }
     RowLabel {
         text: form.words.importAs
@@ -111,9 +117,11 @@ GridLayout {
         visible: false
         textRole: "text"
         valueRole: "value"
-        ToolTip.text: form.tips.importAs || ""
-        ToolTip.visible: SharedState.tipsShown && hovered && ToolTip.text !== ""
-        ToolTip.delay: Config.toolTipDelay
         onEntered: form.entered()
+
+        AmazeToolTip {
+            text: form.tips.importAs || ""
+            hovered: parent.hovered
+        }
     }
 }

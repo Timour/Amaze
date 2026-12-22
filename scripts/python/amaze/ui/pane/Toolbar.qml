@@ -95,10 +95,12 @@ Item {
             value: SharedState.tileSize
             enabled: SharedState.viewMode !== "list"    // a list row is one text line
             layer.enabled: !enabled    // Houdini dims it by opacity; flat, the groove no longer shows through
-            ToolTip.text: enabled ? SharedState.tips.tileSize : SharedState.tips.tileSizeList
-            ToolTip.visible: SharedState.tipsShown && hovered
-            ToolTip.delay: Config.toolTipDelay
             onMoved: SharedState.setTileSize(Math.round(value))
+
+            AmazeToolTip {    // `parent` is the slider: the tip's own `enabled` and `hovered` are not its
+                text: parent.enabled ? SharedState.tips.tileSize : SharedState.tips.tileSizeList
+                hovered: parent.hovered
+            }
         }
         Label {
             Layout.leftMargin: root.drawn.search_gap
@@ -114,10 +116,12 @@ Item {
             Layout.fillWidth: true
             Layout.maximumWidth: root.drawn.field_w
             placeholderText: SharedState.searchHint
-            ToolTip.text: SharedState.tips.search
-            ToolTip.visible: SharedState.tipsShown && hovered
-            ToolTip.delay: Config.toolTipDelay
             onTextChanged: SharedState.typeSearch(text)
+
+            AmazeToolTip {
+                text: SharedState.tips.search
+                hovered: search.hovered
+            }
 
             Connections {
                 target: SharedState

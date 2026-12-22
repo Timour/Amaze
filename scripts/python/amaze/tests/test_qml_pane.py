@@ -196,20 +196,27 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             " drags and the border drags; each column's growth; who has the keys)")
 
     def test_qm17_show_tooltips_off_in_preferences_shows_no_tip_anywhere(self):
-        """Every QML tip reads `tipsShown` first (check-code's `tips_follow_the_switch`)."""
+        """Each QML tip is `AmazeToolTip`, which reads `tipsShown` (check-code `tips_are_amaze_tooltips`)."""
         from unittest import mock
         from amaze.dialogs import versions_window
         from amaze.prefs import persistence, prefs as prefs_mod
         panel = test_support.fixture_qml_pane(self)
         self.assertTrue(panel.state.tipsShown, "a pane with Show Tooltips on hides its tips")
+        self.assertEqual(2500, panel.state.tipDelay, "a pane's first tip does not wait the default delay")
         panel.state.show_prefs()
         prefs = panel.state._prefs_window.sharedState()
+        self.assertEqual([500, 5000, 500], prefs.ranges["tooltip_delay"], "(the slider's ends and its step)")
         prefs.setPref("show_tooltips", "0")
+        prefs.setPref("tooltip_delay", "1234")    # a typed value, between two steps
         with mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save):    # Apply re-reads it
             prefs.apply()
         self.assertFalse(panel.state.tipsShown, "Show Tooltips off and applied, the pane still tips")
+        self.assertEqual(1000, panel.state.tipDelay, "1234 ms applied is not the nearest step")
         window = versions_window.ask(panel.state, "Wood", [{"n": 1}], 1, lambda _number: None)
         self.assertFalse(window.sharedState().tipsShown, "a window opened after it shows tips")
+        self.assertEqual(1000, window.sharedState().tipDelay, "a window opened after waits another delay")
+        panel.pane.prefs.tooltip_delay = 9000
+        self.assertEqual(5000, panel.pane.prefs.tooltip_delay, "a delay past the slider's end is kept")
         with mock.patch("hutil.qt.tooltip.displayHtml") as houdini_tip:
             prefs.showHelpTip("", "", "sidebar_counts")
             self.assertFalse(houdini_tip.called, "a Preferences row showed its tip")
@@ -523,6 +530,69 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertEqual((hostos.is_windows(), [False], 1), (made, hidden, len(windows())),
                          "(a new filter drops false moves, the submenu's window hidden or shown, menu windows open) "
                          "with the switch off")
+
+    def test_qm24_a_tip_never_covers_what_it_is_about(self):
+        """A toolbar tip opens below its button; with no room below, a tip opens beside its item."""
+        from PySide6 import QtQml
+        import amaze
+        panel = test_support.fixture_qml_pane(self)
+        show_as_a_window(panel)
+        root, scene = panel.view.rootObject(), panel.view.quickWindow().contentItem()
+
+        def area(item) -> QtCore.QRectF:
+            return item.mapRectToScene(QtCore.QRectF(0, 0, item.width(), item.height()))
+
+        def shown_tip():    # a tip is a popup's item in the window's overlay, whoever draws it
+            found = next((item for item in drawn_below(scene) if item.isVisible() and item.opacity() > 0.99
+                          and "PopupItem" in item.metaObject().className()), None)
+            self.assertTrue(found is None or (found.width() > 20 and found.height() > 10),
+                            "a tip's box is not the size it is drawn at")
+            return found
+
+        panel.state.uiScale = 2.0    # a scaled pane: its parts in design px, the window its tips open in not
+        QtWidgets.QApplication.processEvents()
+        panel.state.tipDelay = 1000    # Preferences' Tooltip Delay
+        self.assertEqual([], [item for item in drawn_below(root)
+                              if item.metaObject().className().startswith("AmazeToolTip")],
+                         "a tip is an item in the pane: a layout spaces it, a list of children counts it")
+        button = next(item for item in drawn_below(root) if item.property("node") == "btn_prefs")
+        at = area(button).center().toPoint()
+        QtTest.QTest.mouseMove(panel.window().windowHandle(), panel.view.mapTo(panel.window(), at))
+        began = time.monotonic()
+        self.assertTrue(test_support.pump_until(lambda: shown_tip() is not None, 5.0), "hovering Preferences tipped nothing")
+        self.assertGreaterEqual(time.monotonic() - began, 0.95, "the first tip did not wait Tooltip Delay")
+        tip, under = area(shown_tip()), area(button)
+        self.assertFalse(tip.intersects(under), "the Preferences tip covers its button")
+        self.assertGreaterEqual(tip.top(), under.bottom(), "the Preferences tip is not below its button")
+        self.assertLessEqual(tip.top() - under.bottom(), 16, "the Preferences tip is far below its button")
+        self.assertTrue(tip.left() < under.right() and tip.right() > under.left(),
+                        "the Preferences tip is not under its button")
+        QtTest.QTest.mouseMove(panel.window().windowHandle(), QtCore.QPoint(at.x(), panel.height() // 2))
+        self.assertTrue(test_support.pump_until(lambda: shown_tip() is None, 5.0), "the tip stayed after the pointer left")
+
+        component = QtQml.QQmlComponent(panel.view.engine())
+        component.setData(b'import QtQuick\nimport "%s"\nItem { width: 40; height: 20\n'
+                          b'    AmazeToolTip { objectName: "edgeTip"; text: "A tip near an edge of the pane" } }'
+                          % QtCore.QUrl.fromLocalFile(amaze.package_file("ui", "shared")).toString().encode(),
+                          QtCore.QUrl())
+        sides = []
+        for x in (4, scene.width() - 44):    # the bottom-left and the bottom-right corner
+            item = component.create()
+            self.assertEqual([], [error.toString() for error in component.errors()], "AmazeToolTip did not build")
+            item.setParent(root)    # deleted with the pane, on the main thread
+            item.setParentItem(scene)
+            item.setPosition(QtCore.QPointF(x, scene.height() - 24))
+            item.findChild(QtCore.QObject, "edgeTip").setProperty("hovered", True)    # the pointer arrives
+            began = time.monotonic()
+            self.assertTrue(test_support.pump_until(lambda: shown_tip() is not None, 5.0), "a tip near an edge never showed")
+            self.assertLess(time.monotonic() - began, 0.9, "a tip right after another waited the first delay")
+            tip, under = area(shown_tip()), area(item)
+            self.assertFalse(tip.intersects(under), "a tip near the pane's bottom covers its item")
+            sides.append("right" if tip.left() >= under.right() else "left" if tip.right() <= under.left() else "over")
+            item.setProperty("visible", False)
+            item.deleteLater()
+            self.assertTrue(test_support.pump_until(lambda: shown_tip() is None, 5.0), "a tip stayed after its item went")
+        self.assertEqual(["right", "left"], sides, "(beside the bottom-left item, beside the bottom-right one)")
 
 
 class FavouriteIconsOverATile(unittest.TestCase):

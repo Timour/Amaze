@@ -20,6 +20,8 @@ from amaze.prefs.persistence import (
 RENDERSIZE_RANGE = (64, 1024)  # the setter clamps to it, and the Preferences row offers it
 CONVERSIONS_RANGE = (1, 8)
 DOWNLOADS_RANGE = (1, 16)
+TOOLTIP_DELAY_RANGE = (500, 5000)  # ms the pointer rests before a first tip; the setter clamps to it
+TOOLTIP_DELAY_STEP = 500  # the Preferences slider's step; the setter takes the nearest one
 LIBRARY_LIST_LIMIT = 20  # Add stops here; only Manage removes a library from the list
 
 
@@ -409,6 +411,16 @@ class Prefs(_Persistence):
     @show_tooltips.setter
     def show_tooltips(self, val: bool) -> None:
         self._show_tooltips = bool(val)
+
+    @property
+    def tooltip_delay(self) -> int:
+        """Milliseconds the pointer rests on an item before its first tip shows."""
+        return self._tooltip_delay
+
+    @tooltip_delay.setter
+    def tooltip_delay(self, val: int) -> None:
+        step = round(float(val) / TOOLTIP_DELAY_STEP) * TOOLTIP_DELAY_STEP
+        self._tooltip_delay = _clamped(step, TOOLTIP_DELAY_RANGE)
 
     @property
     def system_file_icons(self) -> bool:

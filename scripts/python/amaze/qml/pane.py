@@ -185,6 +185,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     sidebarSelection: QtCore.QObject = None    # this pane's one selection of them, which the engine moves
     sidebarCounts: bool = True
     tipsShown: bool = True    # Preferences' Show Tooltips: every tip in the pane and its windows reads it
+    tipDelay: int = 0    # Preferences' Tooltip Delay in ms, the wait before a first tip; set with `tipsShown`
     sidebarShown: bool = True
     prefsOpen: bool = False    # the Preferences button shows its on state while the window is open
     sidebarWidth: float = 0.0    # in the pane's design px
@@ -451,6 +452,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.sidebarShown = bool(prefs.show_categories)
         self.sidebarCounts = bool(prefs.sidebar_counts)
         self.tipsShown = bool(prefs.show_tooltips)
+        self.tipDelay = prefs.tooltip_delay
         drawn = self.sidebar["width"]    # the last dragged width, never wider than drawn
         self.sidebarWidth = min(prefs.sidebar_width / self.uiScale, drawn) if prefs.sidebar_width else drawn
         self.sidePaneWidth = (prefs.notes_panel_width / self.uiScale if prefs.notes_panel_width
