@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.21.0
+
+- **Move To Trash** in the File section's menu moves the selected files to the system's trash. **Undo Move** puts them back. On macOS the Finder moves the files, so the first time, macOS asks whether Houdini may control the Finder.
+- The counts in the sidebar change as soon as an asset is saved, deleted or moved to another category. Before, a category in the **Node** and **Color** sections kept its old count after a save.
+
 ## 2.20.0
 
 - A tooltip opens below the control it is about, or beside it where the panel has no room below, drawn as Houdini draws its own tooltips. Before, a tooltip at the top of the panel could cover its button.
