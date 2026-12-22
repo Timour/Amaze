@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.20.0
+
+- A tooltip opens below the control it is about, or beside it where the panel has no room below, drawn as Houdini draws its own tooltips. Before, a tooltip at the top of the panel could cover its button.
+- **Tooltip Delay** in Preferences, under **Show Tooltips**, is how long the pointer rests on a control before its first tooltip shows: half a second to five seconds, 2.5 seconds by default. A tooltip that follows another shows sooner.
+
 ## 2.19.0
 
 - **Convert Image** in the File section's menu writes each selected picture beside itself in another format. OpenEXR and TX can be written tiled and mipmapped.
