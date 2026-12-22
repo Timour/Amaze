@@ -468,6 +468,33 @@ class TargetedRunTest(unittest.TestCase):
                 self.assertIn("no such test module", result.stderr)
 
 
+@unittest.skipIf(sys.platform == "win32", "Windows does not source houdini_setup")
+class HoudiniSetupTest(unittest.TestCase):
+    """`start_test.sh` against a stand-in Houdini whose setup script has a failing command."""
+
+    def _run(self, setup):
+        root = tempfile.mkdtemp(prefix="amaze_setup_")
+        self.addCleanup(shutil.rmtree, root, True)
+        houdini = os.path.join(root, "hfs22.0.1")
+        test_support.write_text(os.path.join(houdini, "houdini_setup"), setup)
+        hython = os.path.join(houdini, "stub", "hython")
+        test_support.write_text(hython, "#!/bin/bash\necho HYTHON RAN\n")
+        os.chmod(hython, 0o755)
+        bare = os.pathsep.join(folder for folder in os.environ["PATH"].split(os.pathsep)
+                               if not os.path.exists(os.path.join(folder, "hython")))
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "start_test.sh")
+        return subprocess.run([test_support.bash(), script, "test_dead_cover"],
+                              capture_output=True, text=True, timeout=60,
+                              env=dict(os.environ, AMAZE_HOUDINI=houdini, PATH=bare))
+
+    def test_gt88_a_failing_command_in_houdinis_setup_does_not_end_the_run(self):
+        ran = self._run('found=$(false)\nPATH="$HFS/stub:$PATH"\n')    # as `which java` without Java
+        self.assertIn("HYTHON RAN", ran.stdout, ran.stderr)
+        none = self._run("found=$(false)\n")
+        self.assertEqual(1, none.returncode, none.stdout)
+        self.assertIn("gave no hython", none.stderr)
+
+
 class TheSuiteRunsOnTheProductionBuild(unittest.TestCase):
     """`amaze_houdini`: the LOWEST build of the newest major - production, with a daily above it."""
 
