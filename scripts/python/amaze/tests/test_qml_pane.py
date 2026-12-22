@@ -550,6 +550,8 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                             "a tip's box is not the size it is drawn at")
             return found
 
+        panel.state.uiScale = 2.0    # a scaled pane: its parts in design px, the window its tips open in not
+        QtWidgets.QApplication.processEvents()
         panel.state.tipDelay = 1000    # Preferences' Tooltip Delay
         self.assertEqual([], [item for item in drawn_below(root)
                               if item.metaObject().className().startswith("AmazeToolTip")],
@@ -563,6 +565,9 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         tip, under = area(shown_tip()), area(button)
         self.assertFalse(tip.intersects(under), "the Preferences tip covers its button")
         self.assertGreaterEqual(tip.top(), under.bottom(), "the Preferences tip is not below its button")
+        self.assertLessEqual(tip.top() - under.bottom(), 16, "the Preferences tip is far below its button")
+        self.assertTrue(tip.left() < under.right() and tip.right() > under.left(),
+                        "the Preferences tip is not under its button")
         QtTest.QTest.mouseMove(panel.window().windowHandle(), QtCore.QPoint(at.x(), panel.height() // 2))
         self.assertTrue(test_support.pump_until(lambda: shown_tip() is None, 5.0), "the tip stayed after the pointer left")
 

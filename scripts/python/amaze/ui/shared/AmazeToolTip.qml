@@ -59,8 +59,11 @@ T.ToolTip {
         const known = tip.sides.filter(name => spots[name] !== undefined)
         const chosen = known.find(name => fits(name, spots[name])) ?? known[0] ?? "below"
         const clamp = (value, low, high) => Math.max(low, Math.min(value, high))
-        tip.x = clamp(spots[chosen][0], edge, scene.width - edge - w) - at.x
-        tip.y = clamp(spots[chosen][1], edge, scene.height - edge - h) - at.y
+        // the spot is in window px; the tip's x and y are in its item's own, scaled with the pane's parts
+        const spot = item.mapFromItem(scene, clamp(spots[chosen][0], edge, scene.width - edge - w),
+                                      clamp(spots[chosen][1], edge, scene.height - edge - h))
+        tip.x = spot.x
+        tip.y = spot.y
         tip.side = chosen
     }
 
