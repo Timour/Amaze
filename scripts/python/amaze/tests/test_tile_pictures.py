@@ -493,11 +493,11 @@ class PicturesTest(_Library):
 
     @needs_houdini
     def test_tp34_render_image_on_a_lop_setup_renders_its_usd_file_through_husk(self):
-        from pxr import Usd, UsdGeom, UsdLux
+        from pxr import Usd, UsdGeom, UsdLux, UsdShade
         from amaze import preview
         from amaze.actions import nodes as node_actions
         from amaze.core import cop_library
-        from amaze.preview import usd_scene
+        from amaze.preview import thumbnail_scene, usd_scene
         from amaze.render import thumbs
         test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it
         prefs = test_support.fixture_prefs(self)
@@ -534,8 +534,38 @@ class PicturesTest(_Library):
             return (job.frames == [(asset_id, tile_icons.thumbnail_path(prefs, asset_id, library_files.NODES))],
                     job.renderer, bool(job.batch.get("ball")),
                     stage.GetPrimAtPath(usd_scene.FILE_CAMERA).IsA(UsdGeom.Camera), lights)
+
+        def framing(up) -> tuple:    # how the last job's camera sees its file, whose up axis is `up`
+            stage, when = Usd.Stage.Open(submitted[-1].batch["usd"]), Usd.TimeCode.EarliestTime()
+            camera = UsdGeom.Camera(stage.GetPrimAtPath(usd_scene.FILE_CAMERA))
+            lens, seen = camera.GetCamera(when), camera.ComputeLocalToWorldTransform(when).GetInverse()
+            box = UsdGeom.BBoxCache(when, [UsdGeom.Tokens.default_]).ComputeWorldBound(
+                stage.GetPseudoRoot()).ComputeAlignedRange()
+            corners = [seen.Transform(box.GetCorner(n)) for n in range(8)]
+            slope = lens.horizontalAperture * 0.5 / lens.focalLength    # the frame's edge
+            spans = [[c[axis] / -c[2] / slope for c in corners] for axis in (0, 1)]
+            return (round(max(max(span) for span in spans), 2),    # the widest corner, 1.0 the edge
+                    round(max(abs(max(span) + min(span)) for span in spans), 2),    # off the middle
+                    all(lens.clippingRange.min < -c[2] < lens.clippingRange.max for c in corners),
+                    [tuple(round(v, 3) for v in seen.TransformDir(axis)) for axis in (up, (1, 0, 0))])
+        turn = thumbnail_scene.view_rotation()    # the geometry picture's view
+        whole = (0.91, 0.0, True, [tuple(round(v, 3) for v in hou.Vector3(axis) * turn)
+                                   for axis in ((0, 1, 0), (1, 0, 0))])
         self.assertEqual((True, "Karma", False, True, [usd_scene.FILE_LIGHT]), asked(setup))
+        self.assertEqual(whole, framing((0, 1, 0)), "(widest corner, off centre, unclipped, up and right)")
         self.assertEqual(["/lights/lamp"], asked(lit)[4], "a file with a light of its own was given another")
+        tall = Usd.Stage.CreateNew(os.path.join(prefs.path, "tall.usda"))    # a Z-up file with a material
+        UsdGeom.SetStageUpAxis(tall, UsdGeom.Tokens.z)
+        post = UsdGeom.Cube.Define(tall, "/post")
+        post.AddScaleOp().Set((1.0, 1.0, 4.0))
+        UsdShade.MaterialBindingAPI.Apply(post.GetPrim()).Bind(UsdShade.Material.Define(tall, "/paint"))
+        tall.Save()
+        self.assertTrue(thumbs.ThumbNailRenderer.render_usd_file(
+            prefs, tall.GetRootLayer().realPath, "tall", os.path.join(prefs.path, "tall.png")))
+        self.assertEqual(whole, framing((0, 0, 1)), "a Z-up file does not stand upright in the frame")
+        written = Usd.Stage.Open(submitted[-1].batch["usd"])    # held in a name while its prim is read
+        bound = UsdShade.MaterialBindingAPI(written.GetPrimAtPath("/post")).GetDirectBinding()
+        self.assertEqual("/paint", str(bound.GetMaterialPath()), "the file's own material is not on it")
 
     @needs_houdini
     def test_tp22_each_picture_is_a_png_of_its_own_shape_and_size(self):
