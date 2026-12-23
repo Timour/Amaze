@@ -302,6 +302,7 @@ class Library(QtCore.QObject):
         pane.library_switched.emit()
         self._note_models_library()
         debug.event("session", "library switched", dir=self.models_dir)
+        pane.settings_applied()    # every switch read the settings again: a section they hide gives way
         section = pane.active_section()
         if section is not None:
             section.library_switched()

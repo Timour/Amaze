@@ -26,3 +26,4 @@ LS-30, Repair CL-26. The levels and the rules for tests are in the [README](READ
 - SW-27 Wrong output: The folder one panel's File grid lists is its own: another panel's File grid keeps listing its folder.
 - SW-28 Wrong output: A heart or an icon set on a file in one panel shows at once in every panel that lists the file.
 - SW-29 Wrong output: Houdini holds one scene callback for a library however many panels show it, and a save repaints every panel's File grid once.
+- SW-30 Wrong output: A panel that reads the settings again, at a switch or Reload Library, shows the section tabs and sidebar rows those settings ask for: a section turned off in another panel gives way to the first one shown.

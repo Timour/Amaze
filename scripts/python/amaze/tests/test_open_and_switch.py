@@ -333,6 +333,22 @@ class TwoPanelsTest(_Pane):
         ours[0](hou.hipFileEventType.AfterSave)
         self.assertEqual({id(self.pane), id(self.beside)}, marked, "a File grid missed the save")
 
+    def test_sw30_a_panel_that_reads_the_settings_again_shows_their_tabs_and_sidebar(self):
+        pane, beside, state_ = self.pane, self.beside, self.panel.state
+        pane.choose_tab("code")
+        beside.prefs.enabled_sections = [key for key in beside.prefs.enabled_sections if key != "code"]
+        beside.prefs.hide_empty_categories = True
+        persistence._Persistence.save(beside.prefs)    # the fixture's saves write nothing
+        beside.settings_applied()    # Apply in the other panel: only that panel follows it
+        self.assertIn("Code", [row["label"] for row in state_.tabs], "premise: the tab is still shown")
+        pane.library.reload()
+        labels = [label for _key, label in pane.tabs()]
+        self.assertNotIn("Code", labels, "premise: the settings read again hold no Code")
+        self.assertEqual((labels, pane.tabs()[0][0], 0, [True] * len(pane.sidebar.proxies())),
+                         ([row["label"] for row in state_.tabs], pane.current_section, state_.currentTab,
+                          [proxy.hide_empty for proxy in pane.sidebar.proxies()]),
+                         "(the tabs drawn, the section shown, the tab checked, each sidebar hiding empty rows)")
+
 
 class OpenTest(_Pane):
     """Requirements on which library opens, and with whom."""
