@@ -211,6 +211,9 @@ PaneRoot {
                         function onSidebarOpened(index) {
                             sidebar.open(index)
                         }
+                        function onSidebarRowShown(index) {
+                            sidebar.show(index)
+                        }
                     }
                 }
             }

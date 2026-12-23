@@ -71,6 +71,12 @@ TreeView {
         expandToIndex(index)
         expand(rowAtIndex(index))
     }
+    function show(index) {    // the row at `index` scrolled into view, no further than that takes
+        forceLayout()    // rows opened just now are the tree's rows only after a layout
+        const row = rowAtIndex(index)
+        if (row >= 0)    // -1 while a folder above it is closed: no row to show
+            positionViewAtRow(row, TableView.Contain)
+    }
 
     // Houdini's row with Amaze's colour bar first, the count after the name, a warning on a lost folder
     delegate: TreeViewDelegate {

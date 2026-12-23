@@ -1209,6 +1209,34 @@ class FolderTilesTest(_Folders):
                          "(the selection, the menu built) after a right-click on the list's headings")
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi59_the_sidebar_scrolls_to_the_row_of_a_folder_tile_opened(self):
+        from PySide6 import QtQuick
+        for number in range(40):    # more folders than the sidebar shows, all sorted above `sub`
+            os.makedirs(self.at("a", "d%02d" % number))
+        panel, state, _section = self.pane_on(self.a)
+        pane, sub = panel.pane, hostos.canonical_path_key(self.at("a", "sub"))
+        tree = next(item for item in panel.view.rootObject().findChildren(QtQuick.QQuickItem)
+                    if item.metaObject().className().startswith("SidebarTree"))
+
+        def in_view() -> list:
+            """For the drawn row of `sub`, the tree's last and its current one, whether all of it shows."""
+            top, last = tree.property("contentY"), tree.property("rows") - 1
+            return [top <= row.y() and row.y() + row.height() <= top + tree.height()
+                    for row in tree.property("contentItem").childItems()    # Qt parents its rows there
+                    if row.property("current") is True and row.property("row") == last and row.isVisible()]
+
+        state.doubleClickTile(self.tile(state, "sub").row())
+        selected = test_support.pump_until(lambda: [
+            index.data(folders.FolderTreeModel.BrowseRole) for index in pane.sidebar.rows()] == [sub])
+        test_support.pump_until(lambda: in_view() == [True], 3.0)
+        scrolled = tree.property("contentY")
+        self.assertEqual((True, [True], True), (selected, in_view(), scrolled > 0),
+                         "(the folder's sidebar row selected, that row whole inside the tree, the tree scrolled)")
+        pane.sidebar.highlight(pane.sidebar.rows()[0])    # a row in view already: nothing moves
+        QtWidgets.QApplication.processEvents()
+        self.assertEqual(scrolled, tree.property("contentY"), "the tree's scroll after its shown row is selected again")
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fi42_files_dropped_on_a_folder_tile_move_into_it_and_a_folder_tile_never_drags(self):
         from PySide6 import QtQuick
         from amaze.qml import pane as qml_pane

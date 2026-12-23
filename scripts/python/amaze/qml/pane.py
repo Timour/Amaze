@@ -227,6 +227,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     searchCleared = QtCore.Signal()    # the empty state's Clear Search: the QML empties its field
     keyStepped = QtCore.Signal(str, bool)    # a move by Houdini's hotkey: its name, and if Shift extends
     sidebarOpened = QtCore.Signal(QtCore.QModelIndex)    # the tree opens this folder and those above it
+    sidebarRowShown = QtCore.Signal(QtCore.QModelIndex)    # the tree scrolls this row into view
     menuOffered = QtCore.Signal(QtCore.QPoint)    # the engine has a menu at a screen point: `offeredMenu`
     commentCursorMoved = QtCore.Signal(int)    # the Comments add menu's pick moved the text cursor here
     library_switching = QtCore.Signal()    # the engine's: every window this pane opened closes
@@ -391,7 +392,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         setattr(self, view + "Selection", selection)
 
     def _highlight_sidebar_row(self, index) -> None:
-        """The app's move: the row is current and selected, and nothing is chosen."""
+        """The app's move: the row is current, selected and in view, and nothing is chosen."""
         if self._sidebar_selection is not None and index.model() is self._sidebar_selection.model():
             flag = QtCore.QItemSelectionModel.SelectionFlag
             self._app_moves_row = True
@@ -399,6 +400,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
                 self._sidebar_selection.setCurrentIndex(index, flag.ClearAndSelect | flag.Rows)
             finally:
                 self._app_moves_row = False
+            self.sidebarRowShown.emit(index)    # Qt's tree scrolls for its own key moves only
 
     def _reveal_folder(self, path: str) -> None:
         """Open the folders down to `path` as the walks give them rows, then highlight it; File only."""
@@ -409,11 +411,10 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         model, path = self.pane.sidebar.model, self._reveal
         if not path or model is None or not hasattr(model, "key_above"):
             return
-        index = model.index_of(path)
-        if index.isValid():
+        found = model.index_of(path)
+        if found.isValid():
             self._reveal = ""
-            self.pane.sidebar.highlight(index)    # the app's move: the folder is browsed already
-            index = index.parent()
+            index = found.parent()
         else:    # the deepest folder above it that has a row: opening it reads the next one
             key = model.key_above(path.rstrip("/"))
             while key and not model.index_of(key).isValid():
@@ -421,6 +422,8 @@ class PaneState(qmlviews.SharedState, asks.Asks):
             index = model.index_of(key) if key else QtCore.QModelIndex()
         if index.isValid():
             self.sidebarOpened.emit(index)
+        if found.isValid():    # after its folders open: only then is it a row the tree can scroll to
+            self.pane.sidebar.highlight(found)    # the app's move: the folder is browsed already
 
     def _show_context(self, context) -> None:
         """The shown context's tab and what its toolbar offers."""
