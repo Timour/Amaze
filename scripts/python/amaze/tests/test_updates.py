@@ -20,7 +20,7 @@ from PySide6 import QtWidgets  # noqa: E402
 
 from amaze import amazetheme, messages  # noqa: E402
 from amaze.actions import library as library_actions  # noqa: E402
-from amaze.core import (guard, library_db, library_policy, library_settings,  # noqa: E402
+from amaze.core import (debug, guard, library_db, library_policy, library_settings,  # noqa: E402
                         matx_sources, updater, users)
 from amaze.helpers import helpers, hostos  # noqa: E402
 from amaze.prefs import persistence  # noqa: E402
@@ -376,9 +376,10 @@ class OpeningTest(unittest.TestCase):
         label, this = library_settings.version_label, library_settings.THIS_AMAZE
         older, _sage = self.library(library_policy.FORMAT_3_0[0])
         newer, _sage = self.library(library_policy.LIBRARY_VERSION + 1)
+        before_2_0, _sage = self.library(library_policy.LAYOUT_2_0 - 1)    # the open refuses it
         shown = prefs_window.AmazePrefsState(self.pane.prefs, pane=self.pane)
-        lines = {}
-        for folder in (self.first, older, newer):
+        lines, told = {}, []
+        for folder in (self.first, older, newer, before_2_0):
             shown.pick_library(folder)
             lines[folder] = (shown.libraryFormat, shown.applyLine)
         formats = amazetheme.LABEL_LIBRARY_FORMAT
@@ -386,13 +387,21 @@ class OpeningTest(unittest.TestCase):
                           older: (formats % label(library_settings.library_formats(older)),
                                   amazetheme.LABEL_UPGRADES_LIBRARY % label(this)),
                           newer: (formats % label(library_settings.library_formats(newer)),
-                                  amazetheme.LABEL_LIBRARY_TOO_NEW)}, lines)
+                                  amazetheme.LABEL_LIBRARY_TOO_NEW),
+                          before_2_0: (formats % label(library_settings.library_formats(before_2_0)),
+                                       "")}, lines)
         with self.answering():
             self.assertFalse(test_support.apply_library(self, types.SimpleNamespace(
                 pane=self.pane), newer, user="Sage", state=shown))
             test_support.pump_until(lambda: self.asked, 0.2)    # an open tried offers Update
             self.assertEqual((self.first, []), (self.pane.library.models_dir, self.asked),
                              "Apply was not refused")
+            with mock.patch.object(debug, "refuse", lambda why, **_data: told.append(str(why))):
+                self.assertFalse(test_support.apply_library(self, types.SimpleNamespace(
+                    pane=self.pane), before_2_0, user="Sage", state=shown))
+            self.assertEqual((self.first, [messages.LIBRARY_NOT_OPENED_SWITCHING
+                                           % messages.LIBRARY_OLDER_THAN_2_0]),
+                             (self.pane.library.models_dir, told), "the open did not say why")
             self.assertTrue(test_support.apply_library(self, types.SimpleNamespace(
                 pane=self.pane), older, user="Sage", state=shown))
         self.assertEqual((formats % label(this), ""), (shown.libraryFormat, shown.applyLine))
