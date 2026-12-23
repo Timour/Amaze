@@ -630,23 +630,29 @@ class PicturesTest(_Library):
                     "other": hou.node("/obj").createNode("subnet", "tp_other")}
             made["SOP"].createNode("box")
             made["COP"].createNode("constant").setDisplayFlag(True)
+            made["other"].createNode("null")    # an Object network: saved, of no kind with a picture
         for node in made.values():
             self.addCleanup(test_support.drop_node, node)
 
         def save_each() -> dict:
-            """Each network saved anew: {kind: its id}; the empty one is refused."""
+            """Each network saved anew: {kind: its id}."""
             material_actions.add_asset(materials, made["material"], "", "")
-            for kind in ("SOP", "COP"):
+            for kind in ("SOP", "COP", "other"):
                 node_actions.add_asset(networks, made[kind], "", "")
-            with self.assertRaises(nodes.SaveRefused):
-                node_actions.add_asset(networks, made["other"], "", "")
             return {kind: node.userData("assetlib_id") for kind, node in made.items()}
+
+        def other_picture() -> str:
+            return tile_icons.thumbnail_path(prefs, saved["other"], library_files.NODES)
 
         for on in (1, 0):
             prefs.render_on_import, rendered[:] = on, []
-            saved = save_each()
+            with test_support.captured_log() as log:
+                saved = save_each()
             self.assertEqual([(kind, saved[kind]) for kind in ("material", "SOP", "COP")] if on
                              else [], rendered, "Render Thumbnails on Import is %d" % on)
+            self.assertLessEqual(0, networks.find_asset_row_by_id(saved["other"]), "premise: not saved")
+            self.assertEqual(([], False), (log.matching("thumbnail"), os.path.exists(other_picture())),
+                             "(what the save said of a picture, the other network's picture)")
         hosted = test_support.put(self.dir, "hosted.png", NEW)
         prefs.render_on_import, rendered[:] = 1, []
         before = test_support.asset_ids(materials)
@@ -657,11 +663,13 @@ class PicturesTest(_Library):
                                                              library_files.MATERIALS)).startswith(b"\x89PNG"))
         prefs.render_on_import = 0
         material_actions.render_thumbnails(materials, [materials.find_asset_row_by_id(online.mat_id)])
-        with test_support.captured_log():
-            node_actions.render_thumbnails(networks, [networks.find_asset_row_by_id(saved[kind])
-                                                      for kind in ("SOP", "COP", "other")])
+        with test_support.captured_log() as log:
+            said = node_actions.render_thumbnails(networks, [networks.find_asset_row_by_id(saved[kind])
+                                                             for kind in ("SOP", "COP", "other")])
         self.assertEqual([("material", str(online.mat_id)), ("SOP", saved["SOP"]),
                           ("COP", saved["COP"])], rendered, "Render Image did not render again")
+        self.assertEqual(("", [], False), (said, log.matching("could not"), os.path.exists(other_picture())),
+                         "(what Render Image showed, its error, the other network's picture)")
 
     @needs_houdini
     def test_tp24_a_files_capture_is_one_file_in_the_library_and_stays_through_a_save(self):
