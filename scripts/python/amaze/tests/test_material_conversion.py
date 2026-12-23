@@ -99,6 +99,36 @@ class _RedshiftNode:
         return mock.Mock(**{"eval.return_value": self.values[name]}) if name in self.values else None
 
 
+class _RedshiftBuilt:
+    """What the Redshift writer makes, for a Houdini without Redshift: the builder and each node."""
+
+    def __init__(self, kind: str = "builder"):
+        self.kind, self._name, self.removed = kind, kind, False
+        self.values, self.wired = {}, {}    # {parm: what was set}, {input: (node, output)}
+
+    def createNode(self, kind: str):
+        return _RedshiftBuilt(kind)
+
+    def setName(self, name: str, unique_name: bool = False) -> None:
+        self._name = name
+
+    def name(self) -> str:
+        return self._name
+
+    def parmTuple(self, name: str):
+        held = mock.MagicMock(**{"set.side_effect": lambda value: self.values.update({name: value})})
+        held.__len__.return_value = 3
+        return held
+
+    parm = parmTuple
+
+    def setNamedInput(self, name: str, node, output: int) -> None:
+        self.wired[name] = (node, output)
+
+    def destroy(self) -> None:
+        self.removed = True
+
+
 class _Reader(engine.RendererAPI):
     name = "Reader"
 
@@ -766,6 +796,54 @@ class RouteTest(_Convert):
             made = engine.convert(rs, "Redshift", "Karma", scratch, "open_pbr").shader
             self.assertEqual(("mtlxopen_pbr_surface", 0.7), (
                 made.type().name(), round(made.parm("thin_film_thickness").eval(), 3)))
+
+
+class RedshiftWriterTest(unittest.TestCase):
+    """Karma nodes written through the Redshift writer into stand-ins, so no plugin is needed."""
+
+    def setUp(self):
+        from amaze.render import redshift_converter
+        scratch = hou.node("/obj").createNode("matnet")
+        self.addCleanup(test_support.drop_node, scratch)
+        self.karma = nodes.make_karma_builder(scratch, "written")
+        self.report = ConversionReport("written")
+        self.writer = redshift_converter.RedshiftWriter(_RedshiftBuilt(), self.report)
+
+    def fed(self, kind: str, name: str, **inputs):
+        """A `kind` node named `name`, each of `inputs` wired from (node, output) or a new image."""
+        node = self.karma.createNode(kind, name)
+        for input_name, source in inputs.items():
+            source = source or (self.karma.createNode("mtlximage"), 0)
+            node.setNamedInput(input_name, source[0], source[1])
+        return node
+
+    def named(self, name: str) -> list:
+        return [line for line in self.report.skipped
+                if '"%s"' % name in line and "shader's own value" in line]
+
+    def test_mc29_a_redshift_node_missing_an_input_is_left_out_and_named(self):
+        flipped = self.karma.createNode("mtlxinvert", "flipped"), 0
+        tint = self.karma.createNode("mtlxconstant", "tint"), 0
+        split = self.fed("mtlxseparate2", "split", **{"in": (self.karma.createNode("mtlxtexcoord", "uvs"), 0)})
+        for name, node, output in (
+                ("a product of a node Redshift has none for",
+                 self.fed("mtlxmultiply", "lost", in1=None, in2=flipped), 0),
+                ("a channel of the geometry's own UVs", split, 0),
+                ("a mix by that channel", self.fed("mtlxmix", "blend", fg=None, bg=None, mix=(split, 1)), 0),
+                ("a sum of a product left out",
+                 self.fed("mtlxadd", "sum", in1=None, in2=(self.karma.node("lost"), 0)), 0)):
+            with self.subTest(name):
+                self.assertIsNone(self.writer.read(node, "color", output), self.report.summary_lines())
+        self.assertTrue(self.named("flipped"), self.report.summary_lines())
+        self.assertTrue(self.named("uvs"), self.report.summary_lines())
+        with self.subTest("a product by a constant or by its own value is kept"):
+            for name, second in (("tinted", {"in2": tint}), ("plain", {})):
+                kept = self.writer.read(self.fed("mtlxmultiply", name, in1=None, **second), "color")[0]
+                self.assertEqual((False, "redshift::TextureSampler", True), (
+                    kept.removed, kept.wired["input1"][0].kind, "input2" in kept.values))
+        with self.subTest("the geometry's normal into a normal is Redshift's own: not named"):
+            self.assertIsNone(self.writer.read(self.karma.createNode("mtlxnormal", "facing"), "normal"))
+            self.assertEqual([], self.named("facing"))
 
 
 if __name__ == "__main__":
