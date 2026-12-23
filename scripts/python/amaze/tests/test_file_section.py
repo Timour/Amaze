@@ -20,7 +20,7 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 import amaze  # noqa: E402
 from amaze import amazetheme, messages  # noqa: E402
 from amaze.core import category, file_library, file_moves, folders, grid_columns, grid_engine  # noqa: E402
-from amaze.core import image_preview, locations, notes, texture_library, tile_icons, users  # noqa: E402
+from amaze.core import image_preview,locations, notes, texture_library, tile_icons, users  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.prefs import persistence, prefs as prefs_mod  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
@@ -1256,6 +1256,17 @@ class FolderTilesTest(_Folders):
             test_support.put(self.root, "trash/info/%s.trashinfo" % name,
                              "[Trash Info]\nPath=%s\n" % urllib.parse.quote(path))
         return places
+
+    def test_fi56_a_folder_with_no_name_of_its_own_is_not_pasted(self):
+        panel, state, section = self.pane_on(self.a)
+        into, drive = self.tile(state, "sub"), os.path.abspath(os.sep)    # `/`, or the drive's root
+        with mock.patch.object(pane_files, "clipboard_files", return_value=[drive]), \
+                mock.patch.object(section, "_ask_overwrite", return_value="skip"), \
+                mock.patch.object(file_moves.mover, "start") as started:
+            offered = section.can_paste_folder([into], into)
+            section.menu_paste_folder([into], into)
+        self.assertEqual((False, 0), (offered, started.call_count),
+                         "(Paste Folder offered with a drive on the clipboard, the pastes started)")
 
 
 if __name__ == "__main__":

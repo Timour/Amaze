@@ -40,6 +40,7 @@ are in the [README](README.md).
 - FI-25 Wrong output: A path written into the scene, and Copy Path's text, are spelled as Write Paths As says, one path per line.
 - FI-26 Wrong output: The `$HIP` row is the first row and shows the folder Houdini's `$HIP` names, for a scene not yet saved too, and follows Save, Open and New.
 - FI-49 Wrong output: Undo Move after Move To Trash takes each file back out of the trash, and where the trash keeps a record of the file, that record goes too.
+- FI-56 Wrong output: A folder with no name of its own, a whole drive, is not pasted: Paste Folder is off while the clipboard holds nothing else.
 - FI-27 Wrong output: New Folder and Save Scene act on the folder shown and are off while no folder is shown; the scene's extension follows the licence.
 - FI-28 Wrong output: Removing a location leaves every other location, one whose path starts the same included.
 - FI-29 Wrong output: A USD file brought into Solaris by Import, double-click or a drop becomes a Reference LOP, or a Sublayer LOP when Import USD As says so, its path spelled as Write Paths As says; never a SOP Create. Reference is the default. By Import, by double-click and dropped on a scene viewer it is chained to the display node and displayed.

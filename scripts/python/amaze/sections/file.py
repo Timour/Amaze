@@ -432,9 +432,9 @@ class FolderSection(base.Section):
 
     @staticmethod
     def _clipboard(folders: bool) -> list:
-        """The clipboard's folders, or its files, as normalized paths."""
-        return [os.path.normpath(path) for path in pane_files.clipboard_files()
-                if os.path.isdir(path) == folders]
+        """The clipboard's folders, or its files, as normalized paths; never a drive, which has no name."""
+        paths = [os.path.normpath(path) for path in pane_files.clipboard_files()]
+        return [path for path in paths if os.path.basename(path) and os.path.isdir(path) == folders]
 
     def _paste(self, paths, folder: str) -> None:
         """Copy `paths` into `folder` on the move worker; names in use are asked about once."""
