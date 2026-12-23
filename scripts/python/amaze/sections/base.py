@@ -418,8 +418,9 @@ class Section:
                                         noun=self.empty_noun, import_tip=self.import_as_tip)
 
     def menu_capture_enabled(self, indexes, current) -> bool:
-        """One tile at a time: a capture is one image."""
-        return len(indexes) == 1
+        """One tile, a capture being one image, and one that shows a picture of its own."""
+        model, rows = self._model_and_rows(indexes)
+        return len(rows) == 1 and model.can_preview(rows[0])
 
     def menu_capture(self, indexes, current, payload=None) -> None:
         self.pane.tile_capture.onto_tile(self, current)
