@@ -21,6 +21,7 @@ try:    # without Houdini the tests of the Name window, the palette menu and a r
     from amaze.dialogs import customize_window, name_window
     from amaze.pane import assets as pane_assets
     from amaze.pane import menus
+    from amaze.pane import sidebar as pane_sidebar
     from amaze.qml import pane as qml_pane
     from amaze.render import material_usd
     from amaze.sections import color as color_section
@@ -159,6 +160,23 @@ class AssetEditingTest(_Edits):
         self.assertEqual((rows, [karma], ""), (
             len(saved["assets"]), list(saved["categories"]), self.sidebar.color_of(usds)))
         self.assertNotIn([usds], [row["categories"] for row in saved["assets"].values()])
+
+    def test_ed42_rename_delete_and_label_are_greyed_out_with_no_category_selected(self):
+        usds = self.cat("usds")
+        section = material_section.MaterialSection.__new__(material_section.MaterialSection)
+        section.pane = types.SimpleNamespace(sidebar=pane_sidebar.Sidebar)    # only its row keys are read
+        rows = [self.sidebar.index(row, 0) for row in range(self.sidebar.rowCount())]
+        on_all, on_usds = (next(index for index in rows if section.sidebar_key(index) == key)
+                           for key in ("", usds))
+
+        def live(indexes) -> list:
+            """The labels of the menu's enabled rows, opened on the first of `indexes`."""
+            opened = menus.Menu(section, section.SIDEBAR_MENU, indexes, indexes[0])
+            return [row["text"] for row in opened.rows if row.get("enabled")]
+        everywhere = ["Add Category", "Sort by name"]
+        self.assertEqual((everywhere, ["Add Category", "Rename", "Delete", "Sort by name", "Label"],
+                          ["Add Category", "Delete", "Sort by name", "Label"]),
+                         (live([on_all]), live([on_usds]), live([on_all, on_usds])))
 
     def drop(self, proxy, key: str, row: int) -> None:
         """The sidebar row keyed `key` dragged between rows, before shown row `row`."""
