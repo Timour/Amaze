@@ -70,6 +70,12 @@ def _document(preferences, database: str):
     return library_db.document(preferences, database)
 
 
+def takes_change(preferences, key: str, tell: bool = False) -> bool:
+    """Whether the page of `key` can be changed now, by its database's write gate; `tell` says why not."""
+    database, _ident = _split(key)
+    return bool(database) and library_db.accepts(preferences, database, tell)
+
+
 def _items(preferences, key: str) -> list:
     """The items of one page that are tables; a page of any other shape has none."""
     database, ident = _split(key)

@@ -17,6 +17,7 @@ to the trash (LS-39). The levels and the rules for tests are in the [README](REA
 ## Severe
 
 - CM-10 Severe: What is typed is saved to the asset or file, and the library, it was typed for: within a second, and at once when the selection or the library changes, the pane hides or closes, the panel is deleted or Houdini quits; a rename while typing loses none of it.
+- CM-11 Severe: A comment typed while its database takes no change is not kept on the page as if it were saved: the page shows what is stored and the user is told why.
 
 ## Wrong output
 

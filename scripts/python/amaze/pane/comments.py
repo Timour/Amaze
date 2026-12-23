@@ -110,9 +110,22 @@ class Comments(side_pane.SidePane):
         if self._quiet or self._key is None:
             return
         if not self._save_timer.isActive():    # a switch then names another library and its user
-            self._typed_in = types.SimpleNamespace(
-                dir=self._library, library_user=self.pane.prefs.library_user)
+            typing = self._typing()
+            if self._refused(typing):
+                return
+            self._typed_in = typing
         self._save_timer.start()
+
+    def _typing(self) -> types.SimpleNamespace:
+        """The library the page was read from and the user typing now: where typing is saved."""
+        return types.SimpleNamespace(dir=self._library, library_user=self.pane.prefs.library_user)
+
+    def _refused(self, typing) -> bool:
+        """Whether the page's database takes no change from `typing`: told, and the page is as stored."""
+        if notes.takes_change(typing, self._key, tell=True):
+            return False
+        self._show()
+        return True
 
     def flush(self) -> None:
         """Write any pending edit now; switches, hides, closes and the session's end call it."""
@@ -130,7 +143,7 @@ class Comments(side_pane.SidePane):
             self._read = [item for item in notes.note_for(self._typed_in, self._key).get("items", [])
                           if str(item.get("id")) in ids]
             self._mark_row()
-        else:
+        elif not self._refused(self._typed_in):    # a failed write: the save's own alert said so
             debug.event("notes", "comment not saved", key=str(self._key))
 
     def _mark_row(self) -> None:
@@ -152,7 +165,7 @@ class Comments(side_pane.SidePane):
 
     def add(self, key: str, position: int) -> int:
         """Run the add menu's row `key` at cursor `position`; the new cursor position, -1 for none."""
-        if self._key is None or self.document is None:
+        if self._key is None or self.document is None or self._refused(self._typing()):
             return -1
         if key == "todo":
             return self.document.insert_todo(position)

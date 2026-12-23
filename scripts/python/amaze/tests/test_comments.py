@@ -13,7 +13,8 @@ from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
-from amaze.core import (category, documents, file_library, guard, library,  # noqa: E402
+from amaze import messages  # noqa: E402
+from amaze.core import (category, debug, documents, file_library, guard, library,  # noqa: E402
                         library_db, library_files, locations, model_registry, notes, packages,
                         texstore, users)
 from amaze.helpers import hostos  # noqa: E402
@@ -480,6 +481,28 @@ class TypingTest(unittest.TestCase):
         self.panel.deleteLater()
         QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
         self.assertEqual("eight", self.saved(other, GOLD), "lost when the panel was deleted")
+
+    def test_cm11_typing_a_refused_database_is_told_and_the_page_shows_what_is_stored(self):
+        pane, comments = self.panel.pane, self.panel.pane.comments
+        self.select(GOLD)
+        self.type("kept")
+        comments.flush()
+        pane.prefs.library_user = ""    # as a user another session deleted: the database takes no change
+        with mock.patch.object(debug, "refuse") as told:
+            self.type("dropped")
+            comments.flush()
+        self.assertEqual([messages.NO_USER_PICKED], [call.args[0] for call in told.call_args_list],
+                         "typing into a database that takes no change was not told once")
+        self.assertEqual("kept", " ".join(comments.document.document.toPlainText().split()),
+                         "the page shows typing that was not stored")
+        self.assertEqual("kept", self.saved(pane.prefs.dir, GOLD))
+        with mock.patch.object(debug, "refuse") as told:
+            self.assertEqual(-1, comments.add("todo", 0), "a to-do was added to a page that takes none")
+        self.assertEqual([messages.NO_USER_PICKED], [call.args[0] for call in told.call_args_list])
+        pane.prefs.library_user = test_support.FIXTURE_USER
+        self.type("again")
+        comments.flush()
+        self.assertEqual("kept again", self.saved(pane.prefs.dir, GOLD), "typing is refused after the user is back")
 
 if __name__ == "__main__":
     unittest.main()
