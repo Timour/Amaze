@@ -564,6 +564,50 @@ class InThePaneTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+    def test_on13_esc_is_read_before_each_lookup_and_a_source_not_answering_is_asked_once(self):
+        steps = []
+
+        class Sized(matx_sources.MatxSource):    # its lookup finds no size, as when its host hangs
+            name = "Sized"
+
+            def resolutions(self, record):
+                steps.append("lookup " + record.uid)
+                return []
+
+        class Operation:    # Houdini reads Esc only when the operation is told its progress
+            def __init__(self, *args, **how) -> None:
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def updateLongProgress(self, fraction, text=""):
+                steps.append("esc read")
+        self.pane.matx_online_model._sources.append(Sized())
+        self.addCleanup(self.pane.matx_online_model._sources.pop)
+        records = [matx_sources.MatxRecord(source="Sized", uid=uid, title=uid) for uid in "ab"]
+        with mock.patch.object(hou, "InterruptableOperation", Operation):
+            self.pane.online_import.import_records(records)
+            self.pane.online_import.import_records_to_scene(records)
+        self.assertEqual(["esc read", "lookup a", "esc read", "lookup b"] * 2, steps)
+
+        def answer(url, headers):
+            if "/gone/" in url:
+                return urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            return urllib.error.URLError("timed out") if "/hangs" in url else {
+                "label": "2k 8b", "file_url": "https://example.invalid/p.zip"}
+        asked = test_support.serve(self, answer)
+        source = matx_sources.GPUOpenSource()
+        with test_support.captured_log():
+            found = [source.resolutions(matx_sources.MatxRecord(
+                source="GPUOpen", uid="steel", title="Steel", payload={"packages": packages}))
+                for packages in (["hangs1", "hangs2", "hangs3"], ["gone", "there"])]
+        self.assertEqual(([[], ["2k"]], ["hangs1", "gone", "there"]),
+                         (found, [url.rstrip("/").rsplit("/", 1)[-1] for url in asked]))
+
     def test_on23_the_new_material_has_its_renderer_fields_and_a_credit_comment(self):
         folder = test_support.scratch_dir("amaze_on23_")
         self.addCleanup(shutil.rmtree, folder, True)

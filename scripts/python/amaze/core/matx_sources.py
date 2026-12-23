@@ -583,6 +583,8 @@ class GPUOpenSource(MatxSource):
                 p = get_json("%s/packages/%s/" % (self.API, pid))
             except Exception as exc:                        # noqa: BLE001
                 failures.append(str(exc))
+                if isinstance(exc, OSError) and not isinstance(exc, urllib.error.HTTPError):
+                    break    # the host did not answer: its other packages are not asked for
                 continue
             label = p.get("label") or ""
             if _res_rank(label) > 0:

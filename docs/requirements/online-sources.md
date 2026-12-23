@@ -17,6 +17,7 @@ import's report is MC-26. The levels and the rules for tests are in the [README]
 - ON-10 Severe: Only https is fetched, redirects included; a certificate is verified against certifi's list and the system's own certificates together, and one that cannot be verified refuses the fetch, never retried unverified.
 - ON-11 Severe: An import into the library leaves the scene as it was: what it builds is off the undo list and removed when it ends.
 - ON-12 Severe: An import never freezes Houdini: it shows its progress, Esc stops it, and nothing over the cap is read into memory.
+- ON-13 Severe: Esc is read before each material's resolution lookup, and a source that does not answer is asked once for a material, not once for each of its packages.
 
 ## Wrong output
 
