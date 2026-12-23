@@ -148,16 +148,16 @@ def write_copy(source: str, dest: str, tick=None, stopped=lambda: False, replace
                     tick(len(block))
             writer.flush()
             os.fsync(writer.fileno())
-        try:
-            shutil.copystat(source, part)
-        except OSError as exc:    # the content is complete; missing dates and flags do not stop the move
-            debug.event("move", "dates not copied", file=source, error=str(exc))
         if not _put(part, dest, replace):
             return False
         made = False
     finally:
         if made:    # a part that stays is never reused: the next copy to that name uses a new one
             hostos.discard_scratch(part)
+    try:
+        shutil.copystat(source, dest)    # last: a flag that locks the file would stop its own rename
+    except OSError as exc:    # the content is complete; missing dates and flags do not stop the move
+        debug.event("move", "dates not copied", file=source, error=str(exc))
     return True
 
 

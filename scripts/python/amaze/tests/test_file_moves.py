@@ -447,6 +447,17 @@ class WhatAMoveDoesTest(_Folders):
         self.assertEqual(([], both), file_moves.copy(both, replace=True)[:2])
         self.assertEqual("other", _read(self.moved_to), "a file of the paste was replaced")
 
+    def test_fm32_a_copy_gets_its_dates_and_flags_once_it_has_its_own_name(self):
+        stamped = []    # (the file given the dates and flags, the part files beside it)
+        dated = shutil.copystat
+
+        def copystat(source, target):
+            stamped.append((target, self.leftovers()))
+            dated(source, target)
+        with mock.patch.object(file_moves.shutil, "copystat", copystat):
+            self.assertTrue(file_moves.write_copy(self.plate, self.moved_to))
+        self.assertEqual([(self.moved_to, [])], stamped)
+
     def test_fm26_a_pasted_folder_arrives_whole_and_a_name_in_use_is_merged(self):
         os.makedirs(os.path.join(self.a, "empty"))
         test_support.write_text(os.path.join(self.a, "deep", "x.txt"), "x")
