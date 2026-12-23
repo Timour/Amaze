@@ -147,10 +147,6 @@ class SetTest(_Snippets):
         with mock.patch.object(hou, "ui", create=True) as asked:
             self.assertTrue(section.drop_code_at_release(index, self.wrangle))
         self.assertEqual((saved, []), (self.wrangle.parm("snippet").eval(), asked.mock_calls))
-        before = set(self.geo.children())
-        self.assertTrue(section.create_code_node_in(index, self.geo))
-        made, = set(self.geo.children()) - before
-        self.assertEqual(("attribwrangle", saved), (made.type().name(), made.parm("snippet").eval()))
         objects = set(hou.node("/obj").children())
         self.assertFalse(section.create_code_node_in(index, hou.node("/obj")))
         self.assertEqual(objects, set(hou.node("/obj").children()))
@@ -166,31 +162,31 @@ class SetTest(_Snippets):
                 del said[:]
                 self.assertEqual(made_there, click._apply_click_rule(section, rule, index))
             self.assertEqual(not made_there, bool(said), "a refusal shown though the node was made")
-        with self.subTest("a code parameter known by its node type"):
-            from amaze.helpers import helpers
-            tops, cops = hou.node("/obj").createNode("topnet"), hou.node("/obj").createNode("copnet")
-            for network in (tops, cops):
-                self.addCleanup(test_support.drop_node, network)
-            made = (tops.createNode("pythonscript"), cops.createNode("wrangle"))
-            parms = [helpers.find_code_parm(node) for node in made]
-            self.assertEqual([("script", "Python"), ("vexsnippet", "VEX")], [
-                (parm.name() if parm else None, helpers.code_parm_language(parm)) for parm in parms])
-        python, index = self.section("print('kept')\n", "Python")
-        lopnet = hou.node("/stage").createNode("lopnet", "cd_lopnet")
-        self.addCleanup(test_support.drop_node, lopnet)
-        with self.subTest("a Python snippet in Solaris"):
-            self.assertTrue(python.create_code_node_in(index, lopnet))
-            made, = lopnet.children()
-            self.assertEqual(("pythonscript", "Python Code", "print('kept')\n"), (
-                made.type().name(), made.parm("python").parmTemplate().label(),
-                made.parm("python").eval()))
-        with self.subTest("a Python snippet in a TOP network"):
-            topnet = hou.node("/obj").createNode("topnet", "cd_topnet")
-            self.addCleanup(test_support.drop_node, topnet)
-            before = set(topnet.children())
-            self.assertTrue(python.create_code_node_in(index, topnet))
-            made, = set(topnet.children()) - before
-            self.assertEqual(("pythonscript", "print('kept')\n"), (made.type().name(), made.parm("script").eval()))
+        from amaze.helpers import helpers
+        networks = {"Lop": hou.node("/stage").createNode("lopnet", "cd_lopnet"),
+                    "Cop": hou.node("/obj").createNode("copnet"), "Top": hou.node("/obj").createNode("topnet")}
+        for network in networks.values():
+            self.addCleanup(test_support.drop_node, network)
+        networks["Sop"] = self.geo
+        holders = (    # language, network kind, the node made there, the parameter that holds the code
+            ("VEX", "Sop", "attribwrangle", "snippet"), ("VEX", "Lop", "attribwrangle", "snippet"),
+            ("VEX", "Cop", "wrangle", "vexsnippet"),
+            ("OpenCL", "Sop", "opencl", "kernelcode"), ("OpenCL", "Cop", "opencl", "kernelcode"),
+            ("Python", "Sop", "python", "python"), ("Python", "Lop", "pythonscript", "python"),
+            ("Python", "Top", "pythonscript", "script"))
+        for language, kind, type_name, parm_name in holders:
+            with self.subTest(language=language, kind=kind):
+                section, index = self.section(saved, language)
+                before = set(networks[kind].children())
+                self.assertTrue(section.create_code_node_in(index, networks[kind]))
+                made, = set(networks[kind].children()) - before
+                parm = helpers.find_code_parm(made)
+                self.assertEqual((type_name, parm_name, language, saved), (
+                    made.type().name(), parm.name(), helpers.code_parm_language(parm), parm.eval()))
+        self.assertEqual(    # every pair the section lists was made above
+            {(language.lower(), kind): made for language, kind, made, _parm in holders},
+            {(language, kind): made for language, kinds in section.CODE_HOLDER_NODE_TYPES.items()
+             for kind, made in kinds.items()})
 
 
 if __name__ == "__main__":
