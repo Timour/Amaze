@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -47,14 +47,24 @@ class _Snippets(unittest.TestCase):
 
     def section(self, code: str, language: str = "VEX"):
         """The Code section over one snippet, and the index a drop or a double-click gives it."""
-        snippet = types.SimpleNamespace(code=code, name="cd snippet", renderer=language)
+        snippet = types.SimpleNamespace(code=code, name="cd snippet", renderer=language, mat_id="cd-id")
+        self.marks, self.drawn = [], []    # each running mark as set; what waits for the tile to be drawn
+        model = types.SimpleNamespace(assets=[snippet], running=lambda: (self.marks or [""])[-1],
+                                      set_running=self.marks.append)
         pane = types.SimpleNamespace(
-            code_model=types.SimpleNamespace(assets=[snippet]), code_category_model=object(),
-            prefs=types.SimpleNamespace(),
+            code_model=model, code_category_model=object(), prefs=types.SimpleNamespace(),
+            ui=types.SimpleNamespace(after_drawn=self.drawn.append),
             code_sorted_model=types.SimpleNamespace(mapToSource=lambda index: index))
         pane.drop_placement = drop_placement.DropPlacement(pane)
         index = types.SimpleNamespace(isValid=lambda: True, row=lambda: 0)
         return code_section.CodeSection(pane), index
+
+    def click_run(self, code: str, held=KEYS.NoModifier) -> None:
+        """Run clicked on a Python snippet with `held` keys down, let go before the run starts."""
+        section, index = self.section(code, "Python")
+        with mock.patch.object(QtGui.QGuiApplication, "keyboardModifiers", return_value=held):
+            section.menu_run([index], index)
+        self.drawn.pop()()
 
     @staticmethod
     def values(node) -> dict:
@@ -81,10 +91,11 @@ class RunTest(_Snippets):
         sys.modules[probe.__name__] = probe
         hou.undos.clear()
         code = "import sys\nsys.modules['_amaze_cd20'].seen = dict(kwargs)\nhou.node('/obj/cd_geo').setComment('ran')"
-        self.assertEqual("", code_actions.run("cd20", code, "Python", KEYS.ShiftModifier))
+        self.click_run(code, KEYS.ShiftModifier)
+        self.assertEqual((["cd-id", ""], []), (self.marks, self.refused))    # marked running, then not
         self.assertEqual(SHELF_KEYS, set(probe.seen))
-        self.assertEqual(("cd20", True), (probe.seen["toolname"], probe.seen["shiftclick"]))
-        self.assertEqual(("Run cd20",), hou.undos.undoLabels())
+        self.assertEqual(("cd snippet", True), (probe.seen["toolname"], probe.seen["shiftclick"]))
+        self.assertEqual(("Run cd snippet",), hou.undos.undoLabels())
         for held, mac, swapped, flags in ((KEYS.ControlModifier, False, True, {"ctrlclick"}),
                                           (KEYS.ControlModifier, True, True, {"cmdclick"}),
                                           (KEYS.MetaModifier, True, True, {"ctrlclick"}),
