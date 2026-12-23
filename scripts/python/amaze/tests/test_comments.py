@@ -178,6 +178,11 @@ class CommentsTest(unittest.TestCase):
         self.assertTrue(self.page(self.key, text("  "), {"t": "todo", "label": ""}))
         self.assertFalse(notes.has_note(self.prefs, self.key))
         self.assertNotIn(GOLD, self.on_disk()[notes.SECTION])
+        sketch = {"t": "sketch", "id": "s" * 32, "author": "", "strokes": [1, 2]}
+        held = library_db.document(self.prefs, MATERIALS)
+        held.put(notes.SECTION, GOLD, {"items": [dict(text("gold"), id="g" * 32, author=""), sketch]})
+        self.assertTrue(self.page(self.key))    # the text cleared by an Amaze that knows no sketch
+        self.assertEqual([sketch], notes.note_for(self.prefs, self.key).get("items"))
 
     def test_cm23_a_pasted_picture_is_copied_under_a_name_of_its_own(self):
         stamp = os.stat(self.shot).st_mtime_ns
