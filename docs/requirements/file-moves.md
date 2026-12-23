@@ -28,3 +28,4 @@ The levels and the rules for tests are in the [README](README.md).
 - FM-27 Wrong output: Convert Image writes each picture it can read beside the original, with the original's name and the new format's ending. The original is kept.
 - FM-28 Wrong output: A float picture converted to PNG, JPEG, TGA or BMP is turned into sRGB. Every other conversion keeps the picture's values.
 - FM-29 Wrong output: Move To Trash sends each selected file to the system's trash. Undo Move brings the files back to where they were, and the trash no longer lists them.
+- FM-30 Wrong output: A file moved while the user switches to another library keeps its comments, tile picture, capture and hearts in the library the move was started in.

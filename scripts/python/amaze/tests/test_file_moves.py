@@ -295,6 +295,37 @@ class WhatAMoveDoesTest(_Folders):
             _wait_for_the_mover()
         self.assertFalse(file_moves.mover.busy())
 
+    def test_fm30_a_file_moved_during_a_library_switch_keeps_its_data_where_the_move_began(self):
+        test_support.reset_database_singletons()
+        self.addCleanup(test_support.reset_database_singletons)
+        began, other = (os.path.join(self.root, name) + os.sep for name in ("library", "other"))
+        for folder in (began, other):
+            os.makedirs(folder)
+            test_support.with_fixture_user(folder)
+        there = types.SimpleNamespace(dir=began, library_user=test_support.FIXTURE_USER)
+        self.assertTrue(locations.register(there, self.root))
+        held = library_db.document(there, locations.FILES)
+        held.put(locations.COMMENTS, captures.file_key(there, self.plate),
+                 {"items": [{"t": "text", "text": "kept"}]})
+        library_db.save(there, locations.FILES)
+        test_support.write_text(captures.file_path(there, captures.file_key(there, self.plate)), "picture")
+        prefs = types.SimpleNamespace(dir=began, library_user=test_support.FIXTURE_USER)    # the pane's
+        release, real = threading.Event(), file_moves._move_one
+
+        def held_move(source, dest, tick, stopped):
+            release.wait(5)
+            return real(source, dest, tick, stopped)
+        with mock.patch.object(file_moves, "_move_one", held_move):
+            file_moves.mover.start([(self.plate, self.moved_to)], prefs, lambda *_: None, lambda _r: None)
+            prefs.dir = other    # the switch: the pane's settings name the other library now
+            release.set()
+            _wait_for_the_mover()
+        self.assertEqual("plate", _read(self.moved_to))
+        key = captures.file_key(there, self.moved_to)
+        self.assertTrue(held.get(locations.COMMENTS, key), "the comment stayed under the file's old place")
+        self.assertTrue(captures.exists(captures.file_path(there, key)),
+                        "the capture stayed under the file's old place")
+
     def test_fm24_a_file_already_in_the_destination_folder_stays_where_it_is(self):
         self.assertEqual(([], []), file_moves.targets([self.plate], self.a))
 
