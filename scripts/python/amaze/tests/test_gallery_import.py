@@ -166,6 +166,18 @@ class GalleryImportTest(unittest.TestCase):
                 summary = gallery_import.import_entries(save, entries)
             self.assertEqual((["library_metal", "library_wood", "library_stone"], 2, 1),
                              (tried, summary["imported"], summary["failed"]))
+        with self.subTest("a save that fails on a file is that material's line, and the rest go on"):
+            answers = iter(["ok", OSError("texture.png cannot be read"), "ok"])
+
+            def save(*args, **how):
+                answer = next(answers)
+                if isinstance(answer, OSError):
+                    raise answer
+                return answer
+            summary = gallery_import.import_entries(save, _entries(3))
+            self.assertEqual((2, 1, [messages.MATERIAL_NOT_UPDATED_LINE % (
+                "entry1", "texture.png cannot be read")]),
+                (summary["imported"], summary["failed"], summary["failures"]))
         with self.subTest("a category none of whose materials was saved is removed again"):
             test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it
             pane = test_support.fixture_pane(self)

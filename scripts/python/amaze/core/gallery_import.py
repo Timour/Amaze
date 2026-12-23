@@ -117,7 +117,7 @@ def _import_entry(save, entry, type_name, category, parents, summary, saved_ids,
                 each.setGenericFlag(hou.nodeFlag.Material, True)
                 saved = save(each, category, "gallery", **asked)
                 why = "" if saved else messages.SAVE_DID_NOT_COMPLETE_LINE % name
-            except (nodes_mod.SaveRefused, hou.Error) as exc:    # this material fails, the rest go on
+            except (nodes_mod.SaveRefused, hou.Error, OSError) as exc:    # this one fails, the rest go on
                 why = messages.MATERIAL_NOT_UPDATED_LINE % (name, exc)
             if why:
                 summary["failed"] += 1    # a refused save counts as failed ▸r/gallery-entries
