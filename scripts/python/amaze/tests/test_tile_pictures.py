@@ -537,6 +537,29 @@ class PicturesTest(_Library):
         self.assertEqual((True, "Karma", False, True, [usd_scene.FILE_LIGHT]), asked(setup))
         self.assertEqual(["/lights/lamp"], asked(lit)[4], "a file with a light of its own was given another")
 
+        def camera_of(name: str, sampled: tuple) -> list:    # where the file's picture is taken from
+            path = os.path.join(prefs.path, name + ".usda")
+            stage = Usd.Stage.CreateNew(path)
+            moved = UsdGeom.Xform.Define(stage, "/moved")
+            points = UsdGeom.Mesh.Define(stage, "/moved/tri").CreatePointsAttr()
+            for attr, value in ((moved.AddTranslateOp(), (50.0, 0.0, 0.0)),
+                                (points, [(0, 0, 0), (1, 0, 0), (0, 2, 0)])):
+                if attr.GetName() in sampled:    # as a cache written over a frame range
+                    attr.Set(value, 1001)
+                else:
+                    attr.Set(value)
+            stage.GetRootLayer().Save()
+            del submitted[:]
+            thumbs.ThumbNailRenderer.render_usd_file(prefs, path, name, path + ".png")
+            self.assertEqual(1, len(submitted), "Render Image started no husk on %s" % name)
+            camera = Usd.Stage.Open(submitted[0].batch["usd"]).GetPrimAtPath(usd_scene.FILE_CAMERA)
+            return [round(v, 3) for row in UsdGeom.XformCache(husk_job.FIRST_FRAME).GetLocalToWorldTransform(
+                camera) for v in row]
+        still = camera_of("tp34_still", ())
+        self.assertEqual([still, still], [camera_of("tp34_moving", ("xformOp:translate",)),
+                                          camera_of("tp34_deforming", ("xformOp:translate", "points"))],
+                         "an animated file is not framed where husk renders it")
+
     @needs_houdini
     def test_tp22_each_picture_is_a_png_of_its_own_shape_and_size(self):
         from amaze import preview

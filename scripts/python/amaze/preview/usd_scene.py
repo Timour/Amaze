@@ -325,10 +325,11 @@ def write_batch(scaffold, items, out_dir: str) -> dict:
 
 def _placed_camera(camera, stage, up_axis: str) -> bool:
     """Place the Camera LOP `camera` to show all of `stage` in the 3/4 view; False: nothing to show."""
-    from pxr import Usd, UsdGeom
+    from pxr import UsdGeom
 
+    from amaze.render import husk_job    # late, as above
     purposes = [UsdGeom.Tokens.default_, UsdGeom.Tokens.render]
-    box = UsdGeom.BBoxCache(Usd.TimeCode.Default(), purposes).ComputeWorldBound(
+    box = UsdGeom.BBoxCache(husk_job.FIRST_FRAME, purposes).ComputeWorldBound(    # at the frame rendered
         stage.GetPseudoRoot()).ComputeAlignedRange()
     if box.IsEmpty():
         return False
