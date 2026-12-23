@@ -891,13 +891,20 @@ class AssetLibrary(grid_engine.GridEngine,
 
     def remove_category(self, key: str) -> None:
         """Take the category keyed `key` off every asset in the library. Does not save."""
-        for asset in self._assets:
-            asset.remove_category(key)
+        self._change_assets_in(key, lambda asset: asset.remove_category(key))
 
     def rename_category(self, old: str, new: str) -> None:
         """Move every asset in the category keyed `old` into the one keyed `new`. Does not save."""
-        for asset in self._assets:
-            asset.rename_category(old, new)
+        self._change_assets_in(old, lambda asset: asset.rename_category(old, new))
+
+    def _change_assets_in(self, key: str, change) -> None:
+        """`change(asset)` on each asset in the category keyed `key`, then one repaint over their rows."""
+        rows = [row for row, asset in enumerate(self._assets) if key in asset.categories]
+        for row in rows:
+            change(self._assets[row])
+        if rows:    # after the last one: a view reads the rows, and may filter again, as it is told
+            self._repaint_rows(rows[0], rows[-1], [self.CategoryRole, self.CategoryLabelRole,
+                                                   self.CategoryColorRole])
 
     def find_asset_row_by_id(self, mat_id: str) -> int:
         """Row of the asset with the given id, or -1."""

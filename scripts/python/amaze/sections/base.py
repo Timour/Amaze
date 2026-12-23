@@ -536,7 +536,7 @@ class AssetSection(Section):
         def add(name):
             if st is None or not name:
                 return
-            st.categories.check_add_category(name)    # no relayout wrapper: begin/endInsertRows notify the view
+            st.categories.check_add_category(name)
 
         self.pane.ui.ask_name("Add Category", "", add)
 

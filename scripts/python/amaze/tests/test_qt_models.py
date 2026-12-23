@@ -70,18 +70,21 @@ class ModelContractTest(_Models):
 
         pane = test_support.fixture_qml_pane(self).pane    # a shown pane: its own proxies follow the lists
         assets, lists, grid = pane.material_model, pane.category_model, pane.material_sorted_model
-        usds, karma = lists.key_of("usds"), lists.key_of("Karma_Mats")
-        for what, key, action in (
-                ("a join", usds, lambda: category.rename(assets, lists, [usds], "karma_mats")),
-                ("a removal", karma, lambda: category.remove(assets, lists, [karma]))):
+        join, removal = (lambda key: category.rename(assets, lists, [key], "karma_mats"),
+                         lambda key: category.remove(assets, lists, [key]))
+        for what, action, hidden in (("a join", join, False), ("a removal", removal, False),
+                                     ("a join", join, True), ("a removal", removal, True)):
+            pane.category_sorted_model.set_hide_empty(hidden)    # on, the emptied category's row goes too
+            key = lists.check_add_category("Shown")
             category.assign(assets, lists, {str(assets.assets[0].mat_id)}, key)
             pane.sections["material"].select_sidebar_key(key)
             self.assertEqual(key, grid.filter_value(assets.CategoryRole),
                              "%s: premise, the grid shows the category" % what)
             with test_support.row_moves_inside_a_layout_change(
                     assets, lists, grid, pane.category_sorted_model) as caught:
-                action()
-            self.assertEqual([], caught, "%s of the category the pane's grid shows" % what)
+                action(key)
+            self.assertEqual([], caught, "%s of the category the pane's grid shows, Hide Empty "
+                             "Categories %s" % (what, "on" if hidden else "off"))
 
     def test_qm11_a_change_that_replaces_every_row_is_one_reset_closed_even_when_it_fails(self):
         self.sidebar.check_add_category("Aaa")
