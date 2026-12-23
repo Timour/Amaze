@@ -199,6 +199,17 @@ class UpdateTest(_Install):
             [here for here, _folders, _files in os.walk(self.install) if os.path.basename(here) == "tests"],
             os.path.isfile(os.path.join(self.install, "scripts", "a.txt"))))
 
+    def test_up28_the_next_update_removes_the_folder_a_cut_off_update_left(self):
+        test_support.put(self.dir, "Amaze.update.k3x9_a1b/staged.unpacked/Amaze/scripts/a.txt", "half")
+        test_support.put(self.dir, "Amaze.update.q7w2_c3d/staged/scripts/a.txt", "half")
+        test_support.put(self.dir, "Amaze2.update.z8y7_e5f/staged/scripts/a.txt", "another install's")
+        with hostos.file_lock(self.install) as held:    # an update of this install is running
+            self.assertTrue(held)
+            self.refused(self.found(release()))
+        updater.install(self.found(release()), self.install)
+        self.assertEqual(["Amaze", "Amaze2.update.z8y7_e5f", "the user's.txt"],
+                         sorted(os.listdir(self.dir)))
+
     def test_up05_an_update_keeps_every_add_on_or_installs_nothing(self):
         updater.install(self.found(release()), self.install)
         self.assertEqual("9.9", self.version_in(self.install), "the add-on was not kept")

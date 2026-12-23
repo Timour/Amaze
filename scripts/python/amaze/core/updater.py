@@ -316,6 +316,9 @@ def install_root() -> str:
     return hou.getenv("AMAZE") or ""    # from hou only, never the environment
 
 
+WORKSPACE = ".update."    # between an install's name and a random one: the folder one update works in
+
+
 def install(found, into: str = "") -> None:
     """Fetch, verify, stage and swap in `found`; OSError on failure, changing nothing ▸p/updater-shape"""
     from amaze import messages
@@ -326,13 +329,17 @@ def install(found, into: str = "") -> None:
     if not into or not os.path.isdir(into):
         raise OSError(messages.INSTALL_LOCATION_UNKNOWN)
     into = into.rstrip("/\\")
-    from amaze.core import addons
+    from amaze.core import addons, guard
     from amaze.helpers import helpers
     with addons.install_lock(into) as held:    # one update of an install at a time on this computer
         if not held:
             raise OSError(messages.UPDATE_ALREADY_RUNNING)
+        beside, prefix = os.path.dirname(into), os.path.basename(into) + WORKSPACE
+        for name in guard.Disk().names(beside):    # under the lock each is a cut-off update's
+            if name.startswith(prefix):
+                shutil.rmtree(os.path.join(beside, name), ignore_errors=True)
         workspace = tempfile.mkdtemp(    # beside the install, so the swap never crosses a drive
-            prefix=os.path.basename(into) + ".update.", dir=os.path.dirname(into))
+            prefix=prefix, dir=beside)
         try:
             with helpers.download_operation(messages.DOWNLOADING_UPDATE) as on_bytes:
                 staged = fetch_and_stage(found.url, workspace,
