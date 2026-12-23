@@ -56,7 +56,20 @@ def foreign_path(path: str) -> bool:
     return windows_spelled
 
 
-_DRIVE_ROOTS = ("/run/media", "/media", "/mnt")    # the folders Linux mounts drives under
+_MOUNTED, _CONFIGURED = "/proc/self/mounts", "/etc/fstab"    # Linux's mounts now, and those it is to make
+_AUTOMOUNTER = "autofs"    # the type of a mount point whose share is mounted when it is used
+_DRIVE_ROOTS = ("/run/media", "/media", "/mnt")    # where Linux mounts a drive that no list names
+
+
+def _mount_points(table: str) -> list:
+    """(mount point, file system type) of each line of `table`; none where the system has no such file."""
+    try:
+        with open(table, encoding="utf-8", errors="surrogateescape") as lines:
+            fields = [line.split() for line in lines if not line.lstrip().startswith("#")]
+    except OSError:
+        return []
+    return [(os.path.normpath(re.sub(r"\\([0-7]{3})", lambda code: chr(int(code[1], 8)), one[1])), one[2])
+            for one in fields if len(one) > 2]    # a space in a path is written `\040`
 
 
 def volume_unreachable(path: str) -> bool:
@@ -69,14 +82,15 @@ def volume_unreachable(path: str) -> bool:
         return bool(drive) and not os.path.exists(drive + os.sep)
     if path.startswith("/Volumes/"):
         return not os.path.exists("/".join(path.split("/")[:3]))      # /Volumes/<name>
-    root = next((root for root in _DRIVE_ROOTS if path.startswith(root + "/")), "")
-    if not root:
-        return False
-    while len(path) >= len(root):       # a mount point at any depth, the root included: connected
-        if os.path.ismount(path):
-            return False
+    table = _mount_points(_MOUNTED)
+    mounted = {point for point, kind in table if kind != _AUTOMOUNTER}
+    awaited = {point for point, _kind in table + _mount_points(_CONFIGURED)}.union(_DRIVE_ROOTS) - mounted
+    path = os.path.realpath(path)    # the lists name real folders, a location may be behind a link
+    while path not in mounted and path != os.path.dirname(path):    # the nearest mount point decides
+        if path in awaited:
+            return True    # its folder stays when its drive is not mounted
         path = os.path.dirname(path)
-    return True     # a mount point's folder stays when its drive is not mounted
+    return False
 
 
 def rehome(path: str) -> str:
