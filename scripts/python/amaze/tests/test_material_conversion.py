@@ -953,6 +953,30 @@ class RedshiftReaderTest(unittest.TestCase):
         self.assertEqual((1, 1, 1), (len(self.named("occlusion")), len(self.named("overall_color")),
                                      len(self.named("transl_weight"))), self.report.summary_lines())
 
+    def test_mc34_a_colour_map_on_a_colour_typed_data_input_keeps_three_channels(self):
+        maps = {name: (_RedshiftNode("redshift::TextureSampler", name, settings={"tex0": (name + ".png",)}), 0)
+                for name in ("radius", "rough", "albedo")}
+        raw, one, srgb = ("mtlxconvert", "mtlximage", "vector3"), ("mtlximage", "default"), ("mtlximage", "color3")
+        self.maxDiff = None
+        for kind, wired, expected in (
+                ("redshift::StandardMaterial", {
+                    "ms_radius": "radius", "opacity_color": "radius", "ss_scatter_color": "radius",
+                    "refl_roughness": "rough", "base_color": "albedo"},
+                 {"subsurface_radius": raw, "opacity": raw, "transmission_scatter": raw,
+                  "specular_roughness": one, "base_color": srgb}),
+                ("redshift::OpenPBRMaterial", {
+                    "subsurface_radius_scale": "radius", "transmission_scatter": "radius",
+                    "subsurface_radius": "rough", "geometry_opacity": "rough", "base_color": "albedo"},
+                 {"subsurface_radius_scale": raw, "transmission_scatter": raw,
+                  "subsurface_radius": one, "geometry_opacity": one, "base_color": srgb})):
+            with self.subTest(kind):
+                shader = _RedshiftNode(kind, kind.split("::")[1], wired={name: maps[fed] for name, fed in wired.items()})
+                read = {}
+                for name, (node, _output) in wires(self.reader.read(shader, "surface")[0]).items():
+                    chain = [node] + self.upstream(node, "in")
+                    read[name] = (*self.kinds(chain), chain[-1].parm("signature").evalAsString())
+                self.assertEqual(expected, read, self.report.summary_lines())
+
 
 if __name__ == "__main__":
     unittest.main()

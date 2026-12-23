@@ -157,9 +157,12 @@ _MATH_BY_TYPE = {rs_type: (category, pairs)    # the same table read from the Re
                  for category, (scalar, vector, pairs) in MATH.items() for rs_type in (scalar, vector)}
 
 
-def _role(mtlx_name: str) -> str:
-    """How a texture on the MaterialX input `mtlx_name` is read: colour or data."""
-    return "color" if mtlx_name in COLOUR_INPUTS else "data"
+def _role(made, mtlx_name: str) -> str:
+    """How a texture on `made`'s input `mtlx_name` is read: sRGB colour, raw colour or one float."""
+    if mtlx_name in COLOUR_INPUTS:
+        return "color"
+    index = made.inputIndex(mtlx_name)    # -1 for a name the surface does not have
+    return RAW_COLOUR if index >= 0 and made.inputDataTypes()[index] == "color" else "data"
 
 
 def _read_input(w, fed: dict, name: str, role: str):
@@ -822,7 +825,7 @@ def _surface(w, rs_node, kind, pairs, carried=()):
                 node=rs_node.path(), inputs=list(fed))
     for rs_name, mtlx_name in pairs:
         if rs_name in fed:
-            w.wire(made, mtlx_name, _read_input(w, fed, rs_name, _role(mtlx_name)))
+            w.wire(made, mtlx_name, _read_input(w, fed, rs_name, _role(made, mtlx_name)))
         else:
             walker.copy_constant_parm(rs_node, rs_name, made, mtlx_name, w.report)
     for rs_name, mtlx_name in NORMALS[kind]:
