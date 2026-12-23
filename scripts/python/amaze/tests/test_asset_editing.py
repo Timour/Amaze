@@ -364,6 +364,23 @@ class AssetEditingTest(_Edits):
         refused, self.prefs.library_user = shown(), test_support.FIXTURE_USER
         window.commit("Other", "probe")
         self.assertEqual((before, ("Other", ["probe"])), (refused, shown()))
+        from amaze.core import file_library
+        folder = test_support.scratch_dir("amaze_refused_icon_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        QtGui.QImage(8, 8, QtGui.QImage.Format.Format_RGB32).save(os.path.join(folder, "a.png"))
+        files = file_library.FileFiles(self.prefs)    # a tile with an icon and no other field
+        files.set_folder(folder)
+        test_support.listed(files)
+        pane_assets.Assets(pane).edit_tile_icon(files, None, [files.index(0, 0)])
+        window = customize.Customize(*opened[1], ask_colour=None)
+        window.set_face("custom")
+        self.prefs.library_user = ""
+        with mock.patch.object(pane_assets.rc_calls, "warn") as warned:
+            window.commit()
+        self.prefs.library_user = test_support.FIXTURE_USER
+        window.commit()
+        self.assertEqual((1, window.icon), (warned.call_count, files.tile_icon(0).get("name")),
+                         "an icon the library refused was not written by the next commit")
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_ed37_esc_or_closing_customize_writes_nothing(self):
