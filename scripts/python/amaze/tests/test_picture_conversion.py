@@ -164,7 +164,8 @@ class ConversionTest(unittest.TestCase):
         with mock.patch.object(houdini_tools, "_spawn", lambda *a: spawned.set() or Undying()), \
                 mock.patch.object(conversion, "ICONVERT_TIMEOUT_MS", 300):
             engine = thumbnails.ThumbnailEngine()
-            loader = thumbnails._ConvertLoader([("key", source, 64, "", True, 0)], self.hfs)
+            engine._convert_queue.append(("key", source, 64, "", True, 0))
+            loader = thumbnails._ConvertLoader(engine._convert_queue, engine._queue_lock, self.hfs)
             engine._threads.append(loader)
             loader.start()
             self.assertTrue(spawned.wait(10), "premise: the worker never started iconvert")
@@ -202,7 +203,8 @@ class ConversionTest(unittest.TestCase):
                                      ("did not start", absent, False), ("refused", REFUSER, False)):
             with self.subTest(key), iconvert(command), mock.patch.object(
                     conversion, "ICONVERT_TIMEOUT_MS", 300):
-                loader = thumbnails._ConvertLoader([(key, source, 64, "", True, 0)], self.hfs)
+                engine._convert_queue.append((key, source, 64, "", True, 0))
+                loader = thumbnails._ConvertLoader(engine._convert_queue, engine._queue_lock, self.hfs)
                 loader.unfinished.connect(engine._on_unfinished)
                 engine._states[key] = "pending"
                 with mock.patch.object(loader, "_cancelled", lambda: cancel):
@@ -246,6 +248,41 @@ class ConversionTest(unittest.TestCase):
             self.assertTrue(test_support.pump_until(lambda: not grid.reading()))
             self.assertEqual("face_rat", grid.picture_for_view(test_support.file_row(grid, rat))["art"])
         self.assertEqual([png_key, rat_key], asked, "a conversion was asked for without Render Image")
+
+    def test_cv24_pictures_asked_for_while_others_convert_use_every_slot(self):
+        engine, lock, busy, most = thumbnails.ThumbnailEngine(), threading.Lock(), set(), [0]
+        gates = {name: threading.Event() for name in ("first0", "first", "later")}
+        self.addCleanup(engine.shutdown)
+        self.addCleanup(lambda: [gate.set() for gate in gates.values()])    # runs before the shutdown
+
+        def convert(path, size, cancelled=None, hfs=None, render=False):
+            with lock:
+                busy.add(path)
+                most.append(sum(1 for name in busy if name.startswith("later")))
+            gates.get(path, gates[path.rstrip("0123456789")]).wait(20)
+            with lock:
+                busy.discard(path)
+            return None, False
+
+        def later_pending() -> int:
+            return sum(1 for number in range(8) if engine.is_pending("later%d" % number))
+
+        engine.configure_convert("", 4)
+        with mock.patch.object(conversion, "convert_image", convert):
+            for number in range(4):    # one folder's pictures fill the four slots
+                engine.request_convert("first%d" % number, "first%d" % number, 64, "")
+            self.assertTrue(test_support.pump_until(lambda: len(busy) == 4), "premise: four convert at once")
+            for number in range(8):    # a second folder is asked for while they convert
+                engine.request_convert("later%d" % number, "later%d" % number, 64, "")
+            gates["first0"].set()
+            self.assertTrue(test_support.pump_until(lambda: most[-1] == 1), "premise: the freed slot is used")
+            gates["first"].set()
+            test_support.pump_until(lambda: max(most) == 4, 3.0)
+            at_once = max(most)
+            gates["later"].set()
+            test_support.pump_until(lambda: not later_pending())
+        self.assertEqual((4, 0), (at_once, later_pending()),
+                         "pictures asked for while others converted did not use every slot as it freed")
 
 
 if __name__ == "__main__":

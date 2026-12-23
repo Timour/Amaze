@@ -1,7 +1,9 @@
 """The thumbnail engine: converts pictures in the background and tells when a picture changed."""
 
+import collections
 import functools
 import os
+import threading
 
 from PySide6 import QtCore
 
@@ -36,38 +38,42 @@ class _ConvertLoader(QtCore.QThread):
     failed = QtCore.Signal(object, int)
     unfinished = QtCore.Signal(object, int)    # no image, and no converter gave a verdict on the file
 
-    def __init__(self, items, hfs) -> None:
+    def __init__(self, queue, lock, hfs) -> None:
         super().__init__()
-        self._items = items  # [(key, full_path, size, dest, render, token)]
+        self._queue = queue  # the engine's deque of (key, full_path, size, dest, render, token)
+        self._lock = lock    # the engine's lock on that queue
         self._hfs = hfs
         self._canceled = False    # the one stop flag, read by `_prune_threads` and the run loop
-        self._dropped = set()    # keys no requester wants any more: skipped, or stopped if running
-        self._key = None    # the key being converted now
+        self._item = None    # the item taken from the queue and not yet answered
+        self._dropped = None    # the taken item no requester wants any more: stopped, never answered
 
     def requests(self):
-        """(key, token) for every item - the requests this loader handles."""
-        return [(item[0], item[-1]) for item in self._items]
+        """(key, token) of the item this loader took and has not answered - none while it has none."""
+        item = self._item
+        return [(item[0], item[-1])] if item else []
 
     def cancel(self, keys=None) -> None:
-        """Stop the whole loader, or with `keys` only the conversions of those keys."""
+        """Stop the whole loader, or with `keys` only its item, when that is one of those keys."""
+        item = self._item
         if keys is None:
             self._canceled = True
-        else:
-            self._dropped.update(keys)
+        elif item and item[0] in keys:
+            self._dropped = item
 
     def _cancelled(self) -> bool:
-        """True once canceled, interrupted or its key dropped; polled by the read and by iconvert."""
-        return self._canceled or self._key in self._dropped or self.isInterruptionRequested()
+        """True once canceled, interrupted or its item dropped; polled by the read and by iconvert."""
+        dropped = self._dropped is not None and self._dropped is self._item
+        return self._canceled or dropped or self.isInterruptionRequested()
 
     def run(self) -> None:
-        """One Conversion Engine call per item, off the UI thread, until canceled."""
+        """One Conversion Engine call per item taken from the queue, off the UI thread, until canceled."""
         from amaze.core import conversion
-        for key, full_path, size, dest, render, token in self._items:
-            if self._canceled:
+        while not self._canceled:
+            with self._lock:    # taking and noting the item is one step for `cancel_pending_converts`
+                self._item = item = self._queue.popleft() if self._queue else None
+            if item is None:
                 return
-            self._key = key
-            if key in self._dropped:
-                continue
+            key, full_path, size, dest, render, token = item
             try:
                 image, unfinished = conversion.convert_image(
                     full_path, size, cancelled=self._cancelled, hfs=self._hfs, render=render)
@@ -78,7 +84,7 @@ class _ConvertLoader(QtCore.QThread):
                 image, unfinished = None, True    # an error in the engine is no verdict on the file
             if self._canceled:
                 return
-            if key in self._dropped:
+            if self._dropped is item:
                 continue
             if image is not None:
                 self.made.emit(key, token, _encoded(image, dest, full_path))
@@ -99,7 +105,8 @@ class ThumbnailEngine(QtCore.QObject):
         super().__init__()
         self._states = {}  # key -> `pending` while it converts, `missing` once its conversion failed
         self._generations = {}  # key -> times discarded; a result is used only under the current count
-        self._convert_queue = []  # [(key, full_path, size, dest, render, token)]
+        self._convert_queue = collections.deque()  # (key, full_path, size, dest, render, token), taken by loaders
+        self._queue_lock = threading.Lock()    # held to take an item, and to cancel queued and taken ones
         self._convert_scheduled = False
         self._convert_hfs = ""    # convert options, set by the texture model per batch
         self._convert_parallel = 4
@@ -169,31 +176,23 @@ class ThumbnailEngine(QtCore.QObject):
             self._states.pop(key, None)    # unrequested, never missing
             return True
 
-        self._convert_queue = [item for item in self._convert_queue if not dropped(item[0], item[-1])]
-        for thread in self._threads:
-            if isinstance(thread, _ConvertLoader) and not thread.isFinished():
-                thread.cancel([key for key, token in thread.requests() if dropped(key, token)])
+        with self._queue_lock:    # no loader takes an item between the queue's pass and the loaders'
+            kept = [item for item in self._convert_queue if not dropped(item[0], item[-1])]
+            self._convert_queue.clear()
+            self._convert_queue.extend(kept)
+            for thread in self._threads:
+                if isinstance(thread, _ConvertLoader) and not thread.isFinished():
+                    thread.cancel([key for key, token in thread.requests() if dropped(key, token)])
 
     def _dispatch_converts(self) -> None:
-        """Split the queue round-robin across the Parallel Conversions count of loaders."""
+        """Start a loader per waiting item, up to the Parallel Conversions count running at once."""
         self._convert_scheduled = False
-        items = self._convert_queue
-        self._convert_queue = []
-        if not items:
-            return
-        parallel = self._convert_parallel
-        live = sum(    # the cap counts loaders already running
+        live = sum(    # the cap counts loaders already running, which take from the queue too
             1 for t in self._threads
             if isinstance(t, _ConvertLoader) and not workers.finished(t)
         )
-        free = parallel - live
-        if free <= 0:
-            self._convert_queue = items + self._convert_queue    # a loader's end dispatches it
-            return
-        parallel = min(parallel, free)
-        chunks = [c for c in (items[i::parallel] for i in range(parallel)) if c]
-        for chunk in chunks:
-            loader = _ConvertLoader(chunk, self._convert_hfs)
+        for _slot in range(min(self._convert_parallel - live, len(self._convert_queue))):
+            loader = _ConvertLoader(self._convert_queue, self._queue_lock, self._convert_hfs)
             loader.made.connect(self._on_made)
             loader.unfinished.connect(self._on_unfinished)
             loader.failed.connect(self._on_failed)
@@ -245,11 +244,11 @@ class ThumbnailEngine(QtCore.QObject):
         self._generations = {}
         self._unfinished.clear()
         self._owners = {}
-        self._convert_queue = []
+        self._convert_queue.clear()
         self._convert_scheduled = False
 
     def _prune_threads(self, finisher) -> None:
-        """A loader ended: waiting work starts in its slot, and its keys it never answered are unrequested."""
+        """A loader ended: waiting work starts in its slot, and an item it never answered is unrequested."""
         self._threads = [t for t in self._threads    # another finished loader stays until its own signal
                          if t is not finisher and not workers.gone(t)]
         self._dispatch_converts()    # the only start of work that waited for a slot; nothing polls
