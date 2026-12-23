@@ -341,7 +341,7 @@ def convert_clamp(w, node: hou.Node, role: str):
 
 
 def convert_remap(w, node: hou.Node, role: str):
-    """mtlxremap -> RS Change Range, float only; a colour remap is reported."""
+    """mtlxremap -> RS Change Range, clamp off; float only, a colour remap is reported."""
     signature = walker.effective_signature(node)
     if signature not in ("default", "float"):
         w.report.skip('"%s" (mtlxremap %s) has no Redshift equivalent - the input keeps '
@@ -351,6 +351,7 @@ def convert_remap(w, node: hou.Node, role: str):
     for mtlx_name, rs_name in (("inlow", "old_min"), ("inhigh", "old_max"),
                                ("outlow", "new_min"), ("outhigh", "new_max")):
         walker.copy_constant_parm(node, mtlx_name, rng, rs_name, w.report)
+    rng.parm("clamp").set(0)    # on by default; a MaterialX remap runs past its range ▸r/redshift-nodes
     return _whole(rng, _inputs_across(w, node, rng, (("in", "input"),), "data"))
 
 

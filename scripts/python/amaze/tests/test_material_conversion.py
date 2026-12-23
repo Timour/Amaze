@@ -845,6 +845,15 @@ class RedshiftWriterTest(unittest.TestCase):
             self.assertIsNone(self.writer.read(self.karma.createNode("mtlxnormal", "facing"), "normal"))
             self.assertEqual([], self.named("facing"))
 
+    def test_mc30_a_remap_becomes_a_change_range_that_does_not_clamp(self):
+        height = self.karma.createNode("mtlximage", "height")
+        height.parm("signature").set("float")
+        ranges = [self.writer.read(self.fed(kind, kind + "_height", **{"in": (height, 0)}), "data")
+                  for kind in ("mtlxremap", "mtlxclamp")]
+        self.assertEqual([("redshift::RSMathRange", 0), ("redshift::RSMathRange", 1)],
+                         [made and (made[0].kind, made[0].values.get("clamp")) for made in ranges],
+                         self.report.summary_lines())
+
 
 if __name__ == "__main__":
     unittest.main()
