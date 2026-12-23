@@ -295,6 +295,7 @@ def checked_entries(bundle, path: str, entries=None) -> list:
 def import_entries(models, categories, prefs, bundle, entries,
                    restore: bool = False) -> dict:
     """Import entries of an open package; `categories` is each section's list. A failure is alone."""
+    from amaze.core import library_db
     if not getattr(prefs, "dir", ""):
         raise PackageError("no library set - nowhere to import into")
     needed = unpacked_bytes(bundle, [arc for entry in entries for arc in _arcs(entry)])
@@ -305,11 +306,17 @@ def import_entries(models, categories, prefs, bundle, entries,
                "problems": []}
     staged = []    # appended rows and their written files, committed once per model by `_commit_assets`
     made = []    # (category list, name) of each category the import made
+    closed = {section:library_db.why_refused(prefs, models[section].DB_FILENAME)    # asked once a model
+              for section in {str(entry.get("section") or "") for entry in entries
+                              if entry.get("type") == "asset"} & set(models)}
     for entry in entries:
         name = str((entry.get("record") or {}).get("name")
                    or entry.get("name") or "?")
         try:
             if entry.get("type") == "asset":
+                reason = closed.get(str(entry.get("section") or ""))
+                if reason:    # refused before a file is unpacked
+                    raise PackageError(reason)
                 appended = _import_asset(models, categories, prefs, bundle, entry, summary, made)
                 if appended is not None:
                     staged.append(appended)

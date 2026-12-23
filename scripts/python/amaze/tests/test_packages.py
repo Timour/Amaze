@@ -378,6 +378,11 @@ class PackageTest(_Library):
             summary = self.bring(self.package(brick()))
         self.assertEqual(1, summary["imported"])
         self.assertIn(messages.PACKAGE_COMMENTS_NOT_WRITTEN % "Brick 1", summary["problems"])
+        before, self.prefs.library_user = self.state(), ""    # the databases take no change now
+        summary = self.bring(self.package(brick(2), name="q.amazepkg"))
+        self.assertEqual((0, 1, ["Brick 2: " + messages.NO_USER_PICKED]),
+                         (summary["imported"], summary["refused"], summary["problems"]))
+        self.assertEqual(before, self.state(), "a refused asset was unpacked")
 
     def test_pk28_an_amaze_that_cannot_read_a_packages_textures_refuses_it_as_too_new(self):
         self.exported()
