@@ -618,6 +618,49 @@ class PicturesTest(_Library):
                          "an animated file is not framed where husk renders it")
 
     @needs_houdini
+    def test_tp37_one_esc_stops_render_image_on_the_node_tiles_not_yet_rendered(self):
+        from amaze.actions import nodes as node_actions
+        from amaze.render import thumbs
+        pressed, rendered = [], []
+
+        class Operation:
+            """`hou.InterruptableOperation` after an Esc: its next updateProgress raises."""
+
+            def __init__(self, *args, **how) -> None:
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc) -> bool:
+                return False
+
+            @staticmethod
+            def updateProgress(fraction=-1.0) -> None:
+                if pressed:
+                    raise hou.OperationInterrupted()
+
+        def render(renderer, context, asset_id, thumb_node=""):    # Esc during the second tile's render
+            rendered.append(asset_id)
+            if asset_id == "1":
+                pressed.append(asset_id)
+                if context == "COP":    # a COP render stopped by Esc raises, a SOP one has no picture
+                    raise hou.OperationInterrupted()
+            return not pressed
+        for kind in ("SOP", "COP"):
+            del pressed[:], rendered[:]
+            repainted = []
+            model = types.SimpleNamespace(
+                preferences=None, rowCount=lambda: 4, repaint_tile=repainted.append,
+                assets=[types.SimpleNamespace(mat_id=str(row), renderer=kind, cop_net={}) for row in range(4)])
+            with self.subTest(kind), test_support.captured_log(), \
+                    mock.patch.object(hou, "InterruptableOperation", Operation), \
+                    mock.patch.object(thumbs.ThumbNailRenderer, "render_network_thumbnail", render):
+                self.assertEqual("", node_actions.render_thumbnails(model, [0, 1, 2, 3]))
+                self.assertEqual((["0", "1"], [0, 1]), (rendered, repainted),
+                                 "the tiles after the Esc were rendered")
+
+    @needs_houdini
     def test_tp22_each_picture_is_a_png_of_its_own_shape_and_size(self):
         from amaze import preview
         from amaze.actions import nodes as node_actions
