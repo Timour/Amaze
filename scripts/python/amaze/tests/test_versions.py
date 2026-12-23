@@ -74,14 +74,17 @@ class StoreTest(unittest.TestCase):
 
     def test_vs01_a_switch_keeps_what_no_version_holds_or_does_not_switch(self):
         self.network(b"edited", "edited")
+        with open(self.files["thumbnail"], "wb") as handle:    # the edited material's own picture
+            handle.write(b"its picture")
         before = test_support.library_state(self.prefs.dir)
         with test_support.full_disk_for(self.ledger()):
             self.assertFalse(versions.switch_active(self.prefs, GOLD, 1))
         self.assertEqual(before, test_support.library_state(self.prefs.dir))
         self.assertTrue(versions.switch_active(self.prefs, GOLD, 1))
-        self.assertEqual((b"network 1", b"edited", "edited"), (
+        self.assertEqual((b"network 1", b"edited", "edited", b"its picture"), (
             read(self.files["mat"]), read(self.archive(3, ".mat")),
-            self.builder(self.archive(3, ".json"))))
+            self.builder(self.archive(3, ".json")), read(self.archive(3, ".png"))))
+        self.assertEqual(read(self.archive(1, ".png")), read(self.files["thumbnail"]))
 
     def cut(self, act, disk) -> dict:
         """A new library's state after `act` ran on `disk` and the library was opened again."""
