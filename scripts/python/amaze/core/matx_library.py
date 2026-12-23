@@ -153,6 +153,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
     DateRole = library.AssetLibrary.DateRole
     RendererLabelRole = library.AssetLibrary.RendererLabelRole
 
+    sources_changed = QtCore.Signal()    # other sources get a tab: `shown_sources()`
     progress_changed = QtCore.Signal(int, int)    # (done, total) preview downloads for the thin bar - previews load as tiles scroll into view
 
     def __init__(self, parent=None, preferences=None):
@@ -269,12 +270,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
             self._apply_filter()
             return
 
-        if not self._loaded:    # instant path - the last fetch from disk; the refresh below replaces it if the remote changed
-            cached = self._load_cache()
-            if cached:
-                self._all = cached
-                self._loaded = True
-                self._apply_filter()
+        self._restore()    # instant path - the last listing from disk; the refresh below replaces it
 
         if self._loading and not force:
             return    # the listing running now serves this call
@@ -298,6 +294,22 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         worker.finished.connect(lambda w=worker: self._retire(w))
         self._workers.append(worker)
         worker.start()
+
+    def shown_sources(self) -> list:
+        """The sources that get a tab: each with materials in the list held, or all while it is empty."""
+        self._restore()
+        listed = {record.source for record in self._all}
+        return [source for source in self._sources if source.name in listed] or list(self._sources)
+
+    def _restore(self) -> None:
+        """Show the saved listing until one has loaded; it is read again while there is none."""
+        if self._loaded:
+            return
+        cached = self._load_cache()
+        if cached:
+            self._all = cached
+            self._loaded = True
+            self._apply_filter()
 
     def _load_cache(self):
         try:
@@ -328,14 +340,9 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         if generation != self._generation:
             return    # a listing a Refresh replaced
         self._loading = False
-        partial = bool(errors)    # a partial listing is shown, never saved over the disk cache
-        if errors:    # each source named
-            debug.refuse(messages.ONLINE_SOURCES_NOT_REACHED % wording.and_list(
-                sorted({name for name, _why in errors})))
-            kept = {name for name, _why in errors} - {r.source for r in records}
-            records = [r for source in self._sources    # a source that listed nothing keeps its last rows
-                       for r in (self._all if source.name in kept else records)
-                       if r.source == source.name]
+        named = {name for name, _why in errors}
+        if named:    # each source named; one that listed nothing shows no materials
+            debug.refuse(messages.ONLINE_SOURCES_NOT_REACHED % wording.and_list(sorted(named)))
         errors = ["%s: %s" % error for error in errors]
         if not records:
             self._error = ", ".join(errors) if errors else ""
@@ -347,9 +354,10 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
                     for r in recs]
 
         changed = _sig(records) != _sig(self._all)
+        tabs = self.shown_sources()
         self._all = records
         self._loaded = True
-        if not partial:
+        if not named & {record.source for record in records}:    # a source listed but not whole is not saved
             self._save_cache(records)
             self._prune_previews(records)
         by_source = {}
@@ -360,6 +368,8 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         self._error = ", ".join(errors) if errors else ""
         if changed or not self._records:    # only rebuild if the data changed - a no-change background refresh must not reset the view
             self._apply_filter()
+        if tabs != self.shown_sources():
+            self.sources_changed.emit()
 
     def shutdown(self) -> None:
         """Stop every worker and wait for it; safe to call twice or when nothing runs."""

@@ -5,7 +5,7 @@ import contextlib
 from PySide6 import QtCore
 
 from amaze import amazetheme, messages
-from amaze.core import debug, matx_sources, section_list
+from amaze.core import debug, section_list
 from amaze.helpers import hostos
 from amaze.pane import (assets, comments, drop_placement, empty_state, files, image_view, info, library,
                         loading, online_import, package_import, saving, sidebar, tile_capture, toolbar_menus)
@@ -117,8 +117,8 @@ class Pane(QtCore.QObject):
         return tuple(found)
 
     def online_tabs(self) -> list:
-        """The online strip: one tab per source, in source order; enabled_sections does not apply."""
-        return [(source.name, source.name) for source in matx_sources.all_sources()]
+        """The online strip: one tab per source that lists materials; enabled_sections does not apply."""
+        return [(source.name, source.name) for source in self.matx_online_model.shown_sources()]
 
     def tabs(self) -> list:
         """The tab strip's (key, label): the enabled sections, or the online sources while online."""
@@ -197,6 +197,15 @@ class Pane(QtCore.QObject):
         self.tabs_changed.emit()
         self.open_online_source(first)
         self.online_changed.emit()
+
+    def online_sources_changed(self) -> None:
+        """Other sources have a tab: the strip again, and the first tab if the shown one is gone."""
+        if not self.is_online():
+            return
+        self.tabs_changed.emit()
+        shown = [key for key, _label in self.online_tabs()]
+        if self.online_source not in shown:
+            self.open_online_source(shown[0])
 
     def leave_online(self) -> None:
         """Return to the local sections: the one left, or the first shown if it was hidden."""
