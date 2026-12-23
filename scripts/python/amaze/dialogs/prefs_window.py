@@ -544,7 +544,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         ui = getattr(hou, "ui", None)
         if ui is None:
             return
-        if len(self._prefs.libraries) >= prefs_mod.LIBRARY_LIST_LIMIT:
+        if len(self._library_folders()) >= prefs_mod.LIBRARY_LIST_LIMIT:    # those added and not applied too
             rc_calls.warn(messages.LIBRARY_LIST_FULL % prefs_mod.LIBRARY_LIST_LIMIT)
             return
         path = ui.selectFile(file_type=hou.fileType.Directory,
