@@ -101,21 +101,29 @@ class LogTest(_Log):
 
     def test_lg20_an_uncaught_error_is_recorded_and_houdini_still_handles_it(self):
         handled = []
+        debug.configure(False)
+        self.log = os.path.join(self.dir, "off.jsonl")    # a log begun with Debug Mode off
+
+        @debug.guarded("a slot")
+        def slot():
+            raise KeyError("an error Qt swallows")
         with mock.patch.object(sys, "excepthook", lambda *info: handled.append(info)), \
+                mock.patch.object(debug, "_installed", False), \
                 mock.patch.object(debug, "_excepthook_installed", False), \
                 mock.patch.object(debug, "_previous_excepthook", None):
-            debug._install_excepthook()
+            debug.configure(False, self.log)    # what a pane's start runs: it installs the recorder
             importlib.reload(debug)    # a pane opened again reloads the module ▸r/module-reload
-            debug._install_excepthook()
             debug.configure(False, self.log)
             try:
                 raise ValueError("an uncaught error")
             except ValueError:
                 sys.excepthook(*sys.exc_info())
+            self.assertRaises(KeyError, slot)
+        debug.prefs_snapshot(types.SimpleNamespace(data={"view_mode": "grid"}))    # the pane opens
         debug.event("test", "Debug Mode is off")
         self.assertEqual(1, len(handled), "Houdini's own handling did not run once")
-        self.assertEqual(["unhandled: ValueError"], [one["msg"] for one in self.records()
-                                                     if one["cat"] != "session"])
+        self.assertEqual(["session start", "unhandled: ValueError", "slot crash in a slot: KeyError",
+                          "preferences"], [one["msg"] for one in self.records()])
 
     def test_lg21_a_repeated_failures_count_is_exact_from_any_thread(self):
         start = threading.Barrier(4)
