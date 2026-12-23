@@ -175,7 +175,7 @@ class FactsTest(_Info):
         self.assertLess(time.monotonic() - start, 3.0, "a hung tool held the read up")
         self.assertFalse([p for p in houdini_tools._ABANDONED if list(p.args) == hung], "not killed")
         rows = dict(file_info.read(file_info.request_for_file(self.usd_with_payload())))
-        self.assertEqual("1", rows["Prims"], "the USD file was opened with its payload")
+        self.assertEqual("2", rows["Prims"], "the USD file was opened with its payload")    # /a and /d
 
         gate = self.gated(file_info, [("Read", "rows")])
         got, reader = [], file_info.Reader()
@@ -354,7 +354,7 @@ class FactsTest(_Info):
                          (rows["Points"], rows["Vertices"], rows["Primitives"],
                           rows["Attributes"], rows["Dimensions"]))
         self.assertTrue(rows["Saved With"].startswith("Houdini "))
-        self.assertEqual([("Prims", "1"), ("Layers", "2"), ("Default Prim", "/a"), ("Up Axis", "Z"),
+        self.assertEqual([("Prims", "2"), ("Layers", "2"), ("Default Prim", "/a"), ("Up Axis", "Z"),
                           ("Meters Per Unit", "0.01"), ("Frames", "1 - 240, 24 fps")],
                          file_info.read(file_info.request_for_file(self.usd_with_payload())))
 
@@ -368,13 +368,13 @@ class FactsTest(_Info):
                               ("d", "./tex/none.<UDIM>.png"), ("e", "")))
         chair = put(self.dir, "chair.usda", '#usda 1.0\n(\n    defaultPrim = "chair"\n'
                     '    subLayers = [@./gone_layer.usda@]\n)\n'
-                    'def Xform "chair" (\n    kind = "component"\n    prepend variantSets = ["model", "look"]\n)\n{\n'
+                    'def Xform "chair" (\n    kind = "component"\n    prepend payload = @./gone_payload.usda@\n'
+                    '    prepend variantSets = ["model", "look"]\n)\n{\n'    # the usual asset: both on one prim
                     '    variantSet "model" = {\n        "tall" {\n        }\n        "low" {\n        }\n'
                     '        "wide" {\n        }\n    }\n'
                     '    variantSet "look" = {\n        "oak" {\n        }\n        "pine" {\n        }\n    }\n'
                     '    def "leg" (\n        prepend references = @./part.usda@\n    )\n    {\n    }\n'
                     '    def "seat" (\n        prepend references = @./gone_part.usda@\n    )\n    {\n    }\n'
-                    '    def "back" (\n        prepend payload = @./gone_payload.usda@\n    )\n    {\n    }\n'
                     '    def Scope "mtl"\n    {\n        def Material "wood"\n        {\n' + shaders
                     + '        }\n        def Material "cloth"\n        {\n        }\n    }\n}\n')
         rows = dict(file_info.read(file_info.request_for_file(chair)))

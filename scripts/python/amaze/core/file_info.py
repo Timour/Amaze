@@ -315,7 +315,8 @@ def _read_usd(path: str, cancelled) -> list:
         if stage is None or cancelled():
             return []
         count, materials, sets, missing = 0, 0, {}, []
-        for prim in stage.Traverse():
+        walked = Usd.PrimIsActive & Usd.PrimIsDefined & ~Usd.PrimIsAbstract    # a closed payload's prim too
+        for prim in Usd.PrimRange.Stage(stage, walked):
             count += 1
             if count % PRIM_CHECK_EVERY == 0 and cancelled():
                 return []
