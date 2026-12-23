@@ -618,6 +618,22 @@ class WhatTheReportSaysTest(_Library):
             self.assertTrue(os.path.exists(self.at(
                 "materials", "%s__%s" % (name, asset_id), asset_id + ".mat")), name + " was trashed")
 
+    def test_cl37_a_row_with_two_folders_has_its_files_when_either_holds_its_network(self):
+        document = guard.Guard(self.dir).read(MATERIALS).document
+        document["assets"]["D1"] = {"name": "Oak Dark", "categories": [WALLS[0]]}
+        put(self.dir, MATERIALS, document)
+        put(self.dir, "materials/Oak Dark__D1/D1.mat", b"nodes")    # renamed on one computer
+        put(self.dir, "materials/Oak Dark__D1/D1.json", record("Oak Dark", WALLS))
+        put(self.dir, "materials/Oak__D1/D1.png", b"a picture another computer wrote")
+        for folder in ("Gone__A2", "Was__A2"):    # a row with no network in either folder
+            put(self.dir, "materials/%s/A2.png" % folder, b"picture")
+        self.assertEqual([("A2", "Gone")], check_library.survey(self.dir)["missing_files"][MATERIALS])
+        self.fix_all(named=True)
+        self.assertIn("D1", self.rows())
+        self.assertNotIn("A2", self.rows())
+        self.assertEqual(["Oak Dark__D1", "Oak__D1"], sorted(
+            name for name in os.listdir(self.at("materials")) if name.endswith(("__D1", "__A2"))))
+
     def test_cl28_the_audit_tool_lists_what_does_not_belong_by_kind_and_changes_nothing(self):
         def whole():    # scratch files and backups too
             return {path: path.read_bytes() for path in pathlib.Path(self.dir).rglob("*")

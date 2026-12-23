@@ -42,3 +42,4 @@ own folder. The levels and the rules for tests are in the [README](README.md).
 - CL-34 Wrong output: A File location that is set aside keeps the name and colour the user gave it, which come back when the folder is added again.
 - CL-35 Wrong output: An asset's folder is read as its folder whatever its name holds: an asset named like a scratch file or a system file keeps its files in the report, and no fix trashes its folder as a leftover.
 - CL-36 Wrong output: On Linux a deleted File location on a drive mounted at any depth under `/run/media`, `/media` or `/mnt` is listed as gone and a fix sets it aside; it is not reported as on a drive that is not connected.
+- CL-37 Wrong output: An asset whose id two folders carry has its files when either folder holds its network: its row is not reported as missing files, and removing a row whose files are missing trashes every folder of its id and no other.

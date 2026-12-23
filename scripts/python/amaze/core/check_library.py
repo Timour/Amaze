@@ -40,18 +40,18 @@ def survey(library_dir: str, preferences=None, walked=None) -> dict:
     ids = set().union(*(set(found) for found in rows.values()))
     listing, out_of_place, unreadable = walked or _walk(library_dir)    # or a fix's own walk
     spent = _spent_folders(library_dir, listing, ids)
-    accounted = ids | {library_files.folder_id(library_files.split(one)[-1]) for one in spent}
     orphans, unlisted_versions = _versions_unlisted(library_dir, listing)
     findings = {"directory": library_dir, "databases": databases, "unreadable_folders": unreadable,
                 "missing_files": {}, "no_network": set(), "no_record": {}, "no_category": {},
-                "unlisted": [], "orphans": orphans,
+                "folders": {}, "unlisted": [], "orphans": orphans,
                 "unlisted_versions": unlisted_versions}
     for section in LISTS:
+        unlisted = _unlisted_folders(listing, section, ids, spent)
         if section in ASSET_SECTIONS:
             _assets(findings, section, rows.get(section, {}), listed.get(section, set()), listing,
-                    accounted)
+                    unlisted)
         else:
-            _inline_folders(findings, section, listing, accounted)
+            _inline_folders(findings, section, unlisted)
     findings.update(_out_of_place(library_dir, out_of_place, spent))
     findings.update(_files_section(preferences))
     findings["holding_back"] = _holding_back(findings)
@@ -109,7 +109,7 @@ def _spent_folders(library_dir: str, listing: dict, ids: set) -> dict:
     found = {}
     for section in LISTS:
         top = library_files.SECTION_FOLDERS[section]
-        for asset_id, name in _asset_folders(listing, section).items():
+        for asset_id, name in _asset_folders(listing, section):
             when = None if asset_id in ids else _scratch_only(os.path.join(library_dir, top, name))
             if when is not None:
                 found[top + "/" + name] = when
@@ -135,19 +135,28 @@ def _scratch_only(folder: str):
     return newest
 
 
-def _asset_folders(listing: dict, section: str) -> dict:
-    """{id: folder name} of every asset folder of a section."""
+def _asset_folders(listing: dict, section: str) -> list:
+    """(id, folder name) of every asset folder of a section, by id: two folders may carry one id."""
     top = library_files.SECTION_FOLDERS[section]
-    return {library_files.folder_id(name): name for name, (kind, _detail)
-            in (listing.get(top) or {}).items()
-            if kind == library_files.FOLDER and library_files.folder_id(name)}
+    return sorted((library_files.folder_id(name), name) for name, (kind, _detail)
+                  in (listing.get(top) or {}).items()
+                  if kind == library_files.FOLDER and library_files.folder_id(name))
+
+
+def _unlisted_folders(listing: dict, section: str, ids: set, spent: dict) -> list:
+    """(id, folder) of each asset folder of a section no database lists and that holds a file."""
+    top = library_files.SECTION_FOLDERS[section]
+    return [(asset_id, top + "/" + name) for asset_id, name in _asset_folders(listing, section)
+            if asset_id not in ids and top + "/" + name not in spent]
 
 
 def _assets(findings: dict, section: str, rows: dict, listed: set, listing: dict,
-            ids: set) -> None:
+            unlisted: list) -> None:
     """A section's rows without files or a listed category, and its folders no database lists."""
     top = library_files.SECTION_FOLDERS[section]
-    folders = _asset_folders(listing, section)
+    folders = findings["folders"][section] = {}    # row id -> its folders, one with its network first
+    for asset_id, name in _asset_folders(listing, section):
+        folders.setdefault(asset_id, []).append(top + "/" + name)
     missing, loose, no_record = [], [], []
     for asset_id, row in sorted(rows.items()):
         row = row if isinstance(row, dict) else {}
@@ -156,8 +165,10 @@ def _assets(findings: dict, section: str, rows: dict, listed: set, listing: dict
             loose.append(named)
         if not library_files.is_safe_id(asset_id):
             continue
-        here = listing.get(top + "/" + folders[asset_id], {}) if asset_id in folders else {}
-        network = asset_id + library_files.NETWORK_SUFFIX in here
+        file, own = asset_id + library_files.NETWORK_SUFFIX, folders.get(asset_id, [])
+        own.sort(key=lambda folder: file not in listing.get(folder, {}))
+        here = listing.get(own[0], {}) if own else {}
+        network = file in here
         record = asset_id + library_files.RECORD_SUFFIX in here
         if network and not record:    # the row holds the record: Fix writes it again
             no_record.append(named)
@@ -168,24 +179,30 @@ def _assets(findings: dict, section: str, rows: dict, listed: set, listing: dict
     findings["missing_files"][section] = missing
     findings["no_record"][section] = no_record
     findings["no_category"][section] = loose
-    for asset_id, name in sorted(folders.items()):
-        if asset_id not in ids:
-            record = asset_record.read(os.path.join(
-                findings["directory"], top, name, asset_id + library_files.RECORD_SUFFIX))
-            findings["unlisted"].append({"section": section, "id": asset_id,
-                                         "folder": top + "/" + name,
-                                         "record": record[asset_record.METADATA] or None,
-                                         "names": record[asset_record.NAMES]})
+    for asset_id, folder in unlisted:
+        record = asset_record.read(_record_path(findings["directory"], folder, asset_id))
+        findings["unlisted"].append({"section": section, "id": asset_id, "folder": folder,
+                                     "record": record[asset_record.METADATA] or None,
+                                     "names": record[asset_record.NAMES]})
 
 
-def _inline_folders(findings: dict, section: str, listing: dict, ids: set) -> None:
+def _record_path(library_dir: str, folder: str, asset_id: str) -> str:
+    """The path of an asset's record in `folder`, a folder as the survey lists it."""
+    return os.path.join(library_dir, *library_files.split(folder),
+                        asset_id + library_files.RECORD_SUFFIX)
+
+
+def _row_record(fresh: dict, section: str, asset_id: str) -> str:
+    """A row's record in the folder the survey found its files in; "" for a row with no folder."""
+    folders = fresh["folders"][section].get(asset_id)
+    return _record_path(fresh["directory"], folders[0], asset_id) if folders else ""
+
+
+def _inline_folders(findings: dict, section: str, unlisted: list) -> None:
     """Code's and Colors' folders no database lists; with no record, none can be recovered."""
-    top = library_files.SECTION_FOLDERS[section]
-    for asset_id, name in sorted(_asset_folders(listing, section).items()):
-        if asset_id not in ids:
-            findings["unlisted"].append({"section": section, "id": asset_id,
-                                         "folder": top + "/" + name, "record": None,
-                                         "names": {}})
+    for asset_id, folder in unlisted:
+        findings["unlisted"].append({"section": section, "id": asset_id, "folder": folder,
+                                     "record": None, "names": {}})
 
 
 def _versions_unlisted(library_dir: str, listing: dict) -> tuple:
@@ -599,9 +616,9 @@ def remove_rows(library_dir: str, keys: list, user: str = "", walked=None):
                 if key not in going}
         change = held.change(user)
         change.put(reading.ticket, dict(reading.document or {}, assets=rows))
-        folders = [material.folder_in(library_dir, section, asset_id) for asset_id in going]
-        trashed = [held.inside(folder) for folder in folders if os.path.isdir(folder)]
-        for relative in trashed:
+        trashed = [folder for asset_id in going
+                   for folder in fresh["folders"][section].get(asset_id, ())]
+        for relative in trashed:    # every folder of the id, as the survey listed them
             change.trash(relative)
         change.commit()
         removed += len(going)
@@ -647,8 +664,7 @@ def uncategorized(library_dir: str, user: str = "", walked=None):
         change = held.change(user)
         for asset_id in loose:
             keys = document["assets"][asset_id]["categories"]
-            record = os.path.join(material.folder_in(library_dir, section, asset_id),
-                                  asset_id + library_files.RECORD_SUFFIX)
+            record = _row_record(fresh, section, asset_id)
             if os.path.isfile(record) and not asset_record.unreadable(record):
                 metadata = dict(asset_record.read(record)[asset_record.METADATA] or {},
                                 categories=keys)
@@ -676,9 +692,8 @@ def rewrite_records(library_dir: str, user: str = "", walked=None):
             continue
         change = held.change(user)
         for asset_id in lacking:
-            path = os.path.join(material.folder_in(library_dir, section, asset_id),
-                                asset_id + library_files.RECORD_SUFFIX)
-            asset_record.put_sections(change, held, path, library_db.row_sections(
+            asset_record.put_sections(change, held, _row_record(fresh, section, asset_id),
+                                      library_db.row_sections(
                 document.get("categories") or {}, rows[asset_id]))
         change.commit()    # a record that appeared since is refused: put_sections read it absent
         done += len(lacking)
