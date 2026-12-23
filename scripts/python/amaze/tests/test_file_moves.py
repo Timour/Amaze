@@ -65,6 +65,15 @@ class _Folders(unittest.TestCase):
         self.pane = test_support.fixture_pane(self)
         return test_support.file_section_on(self.pane, folder)
 
+    def select(self, *names) -> list:
+        """The grid's rows named `names`, selected as clicks with Ctrl held select them."""
+        grid = self.pane.file_sorted_model
+        rows = {grid.index(row, 0).data(): grid.index(row, 0) for row in range(grid.rowCount())}
+        for name in names:
+            self.pane.file_selection_model.select(rows[name],
+                                                  QtCore.QItemSelectionModel.SelectionFlag.Select)
+        return [rows[name] for name in names]
+
 
 class AFileIsNeverLostTest(_Folders):
 
@@ -88,6 +97,7 @@ class AFileIsNeverLostTest(_Folders):
         copied = QtCore.QMimeData()    # two files and their folder, as a file manager's Copy leaves them
         copied.setUrls([QtCore.QUrl.fromLocalFile(path) for path in (self.plate, extra, self.a)])
         QtGui.QGuiApplication.clipboard().setMimeData(copied)
+        self.addCleanup(QtGui.QGuiApplication.clipboard().clear)
         asked = []
 
         def answer(choice):
@@ -321,6 +331,7 @@ class WhatAMoveDoesTest(_Folders):
         self.assertEqual([(self.moved_to, self.plate)], file_moves.move(file_moves.back(moved)).moved)
         self.assertEqual("plate", _read(self.plate))
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fm23_a_second_move_is_refused_while_one_runs(self):
         release = threading.Event()
 
@@ -328,14 +339,19 @@ class WhatAMoveDoesTest(_Folders):
             release.wait(5)
             return file_moves.Result([], [], [])
         prefs = types.SimpleNamespace(dir="", library_user="")
-        with mock.patch.object(file_moves, "copy", held_copy):
+        section = self.section_on(self.a)
+        self.select("plate.exr")
+        with mock.patch.object(file_moves, "copy", held_copy), test_support.captured_log() as log:
             self.assertTrue(file_moves.mover.start([(self.plate, self.moved_to)], prefs,
                                                    lambda *_: None, lambda _r: None, copying=True))
             self.assertFalse(file_moves.mover.start([(self.plate, self.moved_to)], prefs,
                                                     lambda *_: None, lambda _r: None))
+            self.assertFalse(section.move_files_to(self.b), "a drop started a move while one runs")
             release.set()
             _wait_for_the_mover()
         self.assertFalse(file_moves.mover.busy())
+        self.assertEqual(([messages.MOVE_BUSY], True), (log.messages("refuse"), os.path.exists(self.plate)),
+                         "(what the user was told, the dropped file still in its folder)")
 
     def test_fm24_a_file_already_in_the_destination_folder_stays_where_it_is(self):
         self.assertEqual(([], []), file_moves.targets([self.plate], self.a))
