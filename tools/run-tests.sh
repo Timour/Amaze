@@ -54,9 +54,8 @@ promote() {
         echo "run-tests: green — the live install holds a newer Amaze and was left as it is"
         return 0
     fi
-    echo "run-tests: suite GREEN but the live sync REFUSED (dirty" >&2
-    echo "  tree?). The live install is unchanged and this gate" >&2
-    echo "  cannot vouch for HEAD — commit, then run again." >&2
+    echo "run-tests: suite GREEN but the live sync FAILED, for the reason" >&2
+    echo "  it gives above, so this gate cannot vouch for the install." >&2
     return 1
 }
 
@@ -91,7 +90,7 @@ if [ "${1:-}" = "--all-versions" ]; then
     # Only this branch can check - one run cannot tell the two apart.
     reports_dir="$(mktemp -d "${TMPDIR:-/tmp}/amaze_skips.XXXXXX")"
     temp_dirs+=("$reports_dir")
-    reports=""
+    reports=()
     # A SUBSET MUST NOT ANSWER THIS: intersecting two partial runs says
     # "nothing dead" about modules that were never loaded.
     full_run=1
@@ -105,7 +104,7 @@ if [ "${1:-}" = "--all-versions" ]; then
         report="$reports_dir/run-$found.json"
         AMAZE_HOUDINI="$res" AMAZE_SKIP_REPORT="$report" \
             bash "$repo/scripts/python/amaze/tests/start_test.sh" "$@" || overall=$?
-        reports="$reports $report"
+        reports+=("$report")
     done < <(amaze_houdini_roots)
     if [ "$found" -eq 0 ]; then
         echo "no Houdini installs found" >&2
@@ -120,11 +119,8 @@ if [ "${1:-}" = "--all-versions" ]; then
         # Through amaze_python, never the shebang - Windows has no
         # executable bit to read.
         checker_python="$(amaze_python || echo python3)"
-        # Unquoted on purpose - a space-separated list of paths this
-        # script built itself, under a mktemp dir with no spaces.
-        # shellcheck disable=SC2086
         "$checker_python" \
-            "$repo/scripts/python/amaze/tests/check_dead_cover.py" $reports \
+            "$repo/scripts/python/amaze/tests/check_dead_cover.py" "${reports[@]}" \
             || overall=$?
     fi
     if [ "$overall" -eq 0 ] && [ "$full_run" -eq 1 ]; then

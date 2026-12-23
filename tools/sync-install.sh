@@ -76,6 +76,16 @@ if [ -n "${AMAZE_SCRATCH_INSTALL:-}" ]; then
     echo "sync-install: the real install is NOT touched by this run"
 fi
 
+# A tree is never synced onto itself: the steps below delete the install's tests folder.
+# Compared as folders on disk, so a link or another spelling of the path is found too.
+if [ "$install/scripts" -ef "$repo/scripts" ]; then
+    echo "sync-install: REFUSING - the install is this checkout, so there is" >&2
+    echo "  nothing to copy, and its own test suite would be deleted:" >&2
+    echo "    $install" >&2
+    echo "  Point \$AMAZE, or the Amaze.json package, at another folder." >&2
+    exit 1
+fi
+
 # The push gate is per-CLONE config, so a fresh clone silently has no
 # gate until someone runs one command. Anything that syncs or tests
 # passes through here, so wire it here rather than trusting a doc.
@@ -85,14 +95,10 @@ if git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 \
     echo "sync-install: wired the pre-push gate (core.hooksPath)"
 fi
 
-# The real install receives committed code only, checked by content with `diff HEAD`.
-# Untracked files count too; only a scratch destination is exempt.
+# The real install receives committed code only; only a scratch destination is exempt.
 if [ -z "$scratch" ] \
    && git -C "$repo" rev-parse --git-dir >/dev/null 2>&1; then
-    dirty="$(
-        git -C "$repo" diff --name-only HEAD 2>/dev/null
-        git -C "$repo" ls-files --others --exclude-standard 2>/dev/null
-    )"
+    dirty="$(amaze_uncommitted "$repo")"
     if [ -n "$dirty" ]; then
         echo "sync-install: REFUSING - the repo has uncommitted changes," >&2
         echo "  so the install would hold code that exists in no commit." >&2
