@@ -105,7 +105,7 @@ def update_asset_content(model, row: int, node: hou.Node) -> Saved:
     keeps_versions = library_settings.allow_overwrite(model.preferences)  # Preferences > Versions
     if keeps_versions:
         kept = versions.keep_base(model.preferences, mat.mat_id)  # the material as it was, unless a version holds it
-        model.versions_changed(mat)
+        model.versions_changed(mat.mat_id)
         if not kept:
             debug.event("versions", "overwrite refused - the material as it was "
                         "could not be kept as a version", mat_id=str(mat.mat_id), name=mat.name)
@@ -137,7 +137,7 @@ def update_asset_content(model, row: int, node: hou.Node) -> Saved:
     model.save()    # the gate passed above: the row's change waits for the timer with the rest
     if keeps_versions:    # after the row and its companion are settled: the version keeps both
         versions.create_version(model.preferences, mat.mat_id)  # the new state, active
-        model.versions_changed(mat)
+        model.versions_changed(mat.mat_id)
     nodes.stamp_asset_id(node, mat.mat_id)
     return _saved(renderer, mat.name, handler.sequence_paths)
 
