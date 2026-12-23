@@ -40,8 +40,9 @@ Item {
             view.positionViewAtRow(0, TableView.AlignTop)
     }
     function reveal() {    // the current row in view and the keys here, as after a move by key
-        if (keys.current >= 0)
-            view.positionViewAtRow(keys.current, TableView.Contain)
+        const row = keys.current()
+        if (row >= 0)
+            view.positionViewAtRow(row, TableView.Contain)
         view.forceActiveFocus()
     }
 

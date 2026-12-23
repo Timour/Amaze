@@ -653,6 +653,42 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertEqual(([first, [first]], [second, [second]]), (refused, click(second)),
                          "(a click the pane does not follow, a click it follows): each the pane's tab, the tabs checked")
 
+    def test_qm27_an_arrow_key_moves_from_the_selected_tile_where_it_is_now(self):
+        panel = test_support.fixture_qml_pane(self)
+        state, section = panel.state, panel.pane.active_section()
+        show_as_a_window(panel)
+        panel.view.grabFramebuffer()    # a frame lays the grid out
+
+        def current() -> int:
+            return state.gridSelection.currentIndex().row()
+
+        def key(name) -> int:    # an Amaze hotkey's move, then the row that is current
+            state.run_key(name, False)
+            QtWidgets.QApplication.processEvents()
+            return current()
+
+        last = state.gridModel.rowCount() - 1
+        name = state.gridModel.index(last, 0).data(QtCore.Qt.ItemDataRole.DisplayRole)
+        section.filter_text(name)    # a search: the last tile is now among the first
+        found = next(row for row in range(state.gridModel.rowCount())
+                     if state.gridModel.index(row, 0).data(QtCore.Qt.ItemDataRole.DisplayRole) == name)
+        state.clickTile(found, 0)
+        section.filter_text("")    # the search cleared: the tile is the last again, still selected
+        QtWidgets.QApplication.processEvents()
+        panel.view.grabFramebuffer()
+        cleared, grid = current(), key("left")
+
+        list_in_a_window(panel)
+        state.clickTile(0, 0)
+        state.sortList(state.sortColumn)    # the same heading again: the order turns round
+        QtWidgets.QApplication.processEvents()
+        panel.view.grabFramebuffer()
+        turned, listed = current(), key("up")
+        self.assertGreaterEqual(last, 2, "premise: the fixture has three tiles or more")
+        self.assertEqual(((last, last - 1), (last, last - 1)), ((cleared, grid), (turned, listed)),
+                         "(grid: the selected tile's row once the search is cleared, the row after Left;"
+                         " list: the selected row once the sort is turned round, the row after Up)")
+
 
 class FavouriteIconsOverATile(unittest.TestCase):
     """The favourite icons a right-click on a tile's heart opens, drawn as QML T28."""
