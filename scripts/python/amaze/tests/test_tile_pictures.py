@@ -693,6 +693,36 @@ class PicturesTest(_Library):
         self.assertGreater(up[2], abs(up[1]), "the Z-up file lies on its side in the picture")
 
     @needs_houdini
+    def test_tp39_render_image_is_shown_only_where_a_selected_node_tile_renders(self):
+        from amaze.actions import nodes as node_actions
+        from amaze.core import cop_library
+        from amaze.render import thumbs
+        from amaze.sections import node as node_section
+        prefs = test_support.fixture_prefs(self)
+        prefs.render_on_import = 0
+        networks = cop_library.CopLibrary(preferences=prefs)
+        with hou.undos.disabler():
+            made = {"SOP": hou.node("/obj").createNode("geo", "tp39_geo"),
+                    "DOP": hou.node("/obj").createNode("dopnet", "tp39_solver"),
+                    "TOP": hou.node("/obj").createNode("topnet", "tp39_farm")}
+            made["SOP"].createNode("box")
+        for context, node in made.items():
+            self.addCleanup(test_support.drop_node, node)
+            self.assertEqual(context, node_actions.add_asset(networks, node, "", ""))
+            if context != "SOP":
+                self.assertIsNone(thumbs.ThumbNailRenderer(prefs).render_network_thumbnail(
+                    context, node.userData("assetlib_id")), "premise: this context has a picture to render")
+        row = {context: networks.find_asset_row_by_id(node.userData("assetlib_id"))    # a save moves rows
+               for context, node in made.items()}
+        section = types.SimpleNamespace(offers_preview_update=True,
+                                        _model_and_rows=lambda rows: (networks, rows))
+        self.assertEqual([True, False, False, True, False],
+                         [node_section.CopSection.menu_offers_preview(section, rows, None)
+                          for rows in ([row["SOP"]], [row["DOP"]], [row["DOP"], row["TOP"]],
+                                       [row["DOP"], row["SOP"]], [])],
+                         "(a SOP, a DOP, a DOP and a TOP, a DOP with a SOP, no tile)")
+
+    @needs_houdini
     def test_tp22_each_picture_is_a_png_of_its_own_shape_and_size(self):
         from amaze import preview
         from amaze.actions import nodes as node_actions

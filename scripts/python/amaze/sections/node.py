@@ -133,6 +133,12 @@ class CopSection(base.AssetSection):
         if not result:
             rc_calls.warn(messages.NODE_SAVE_FAILED % node.name())
 
+    def menu_offers_preview(self, indexes, current) -> bool:
+        """Render Image where a selected tile's context renders; a DOP or TOP network has no picture."""
+        model, rows = self._model_and_rows(indexes)
+        return bool(self.offers_preview_update and model is not None
+                    and any(model.can_preview(row) for row in rows))
+
     def update_preview(self, indexes) -> None:
         """Render Image on Node tiles: each network's picture made again by `node_actions`."""
         model, rows = self._model_and_rows(indexes)
