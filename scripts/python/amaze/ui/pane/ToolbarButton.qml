@@ -19,7 +19,8 @@ ToolButton {
     property var plate: null    // a button over a picture, QML V01B's: {rest, hover}, each [fill, border]
     property string opens: ""    // the menu a press opens below it, by the name its owner gives it
     property QtObject menu: null    // the pane's menu once it has opened one; open below this button while `under` is it
-    property bool on: checked || (menu !== null && menu.visible && menu.under === button)    // B01c's on state: a toggle on, a menu or window open
+    readonly property bool menuOpen: menu !== null && menu.visible && menu.under === button
+    property bool on: checked || menuOpen    // B01c's on state: a toggle on, a menu or window open
     // a menu's window takes its button's release: a menu button stays held ▸r/qml-menu-press
     readonly property bool held: down && opens === ""
 
@@ -36,6 +37,7 @@ ToolButton {
     AmazeToolTip {
         text: button.tip
         hovered: button.hovered
+        busy: button.menuOpen    // the menu opens below the button, where the tip does
     }
 
     background: Item {

@@ -261,6 +261,24 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertTrue(test_support.pump_until(tips, 5.0),
                         "premise: Show Tooltips on, the button under that same pointer tips")
 
+    def test_qm30_a_tooltip_setting_applied_in_preferences_reaches_an_open_window(self):
+        """An open window's state follows the asking pane's `tipsShown` and `tipDelay`."""
+        from unittest import mock
+        from amaze.dialogs import versions_window
+        from amaze.prefs import persistence, prefs as prefs_mod
+        panel = test_support.fixture_qml_pane(self)
+        window = versions_window.ask(panel.state, "Wood", [{"n": 1}], 1, lambda _number: None)
+        shown = window.sharedState()
+        self.assertEqual((True, 2500), (shown.tipsShown, shown.tipDelay), "(the window opens as the pane is)")
+        panel.state.show_prefs()
+        prefs = panel.state._prefs_window.sharedState()
+        prefs.setPref("show_tooltips", "0")
+        prefs.setPref("tooltip_delay", "1000")
+        with mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save):    # Apply re-reads it
+            prefs.apply()
+        self.assertEqual((False, 1000), (shown.tipsShown, shown.tipDelay),
+                         "(whether the open window tips, its delay) after Show Tooltips off and 1000 ms applied")
+
     def test_qm18_a_menu_rows_art_takes_its_text_colour_and_its_own_box(self):
         """The art at its file's box, centred in the row's 16 px icon slot, in the text's colour."""
         from PySide6 import QtQml
@@ -631,6 +649,30 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             self.assertTrue(test_support.pump_until(lambda: shown_tip() is None, 5.0), "a tip stayed after its item went")
         self.assertEqual(["right", "left"], sides, "(beside the bottom-left item, beside the bottom-right one)")
 
+    def test_qm28_a_menu_button_shows_no_tip_while_its_menu_is_open(self):
+        """The press that opens a toolbar menu closes its button's tip; the menu closed, the tip is back."""
+        panel = test_support.fixture_qml_pane(self)
+        show_as_a_window(panel)
+        panel.state.tipDelay = 500    # Preferences' shortest Tooltip Delay
+        button = next(item for item in drawn_below(panel.view.rootObject()) if item.property("opens") == "view")
+        tip = next(o for o in button.findChildren(QtCore.QObject)
+                   if o.metaObject().className().startswith("AmazeToolTip"))
+        at = button.mapToScene(QtCore.QPointF(button.width() / 2, button.height() / 2)).toPoint()
+        QtTest.QTest.mouseMove(panel.window().windowHandle(), panel.view.mapTo(panel.window(), at))
+        self.assertTrue(test_support.pump_until(lambda: tip.property("opened"), 5.0), "hovering View tipped nothing")
+
+        def press() -> tuple:    # the pointer stays on the button
+            QtTest.QTest.mouseClick(panel.view, QtCore.Qt.MouseButton.LeftButton,
+                                    QtCore.Qt.KeyboardModifier.NoModifier, at)
+            QtWidgets.QApplication.processEvents()
+            return button.property("on"), button.property("hovered"), tip.property("asked"), tip.property("visible")
+        self.assertEqual((True, True, False, False), press(),
+                         "(the menu open, the pointer on its button, the tip asked for, the tip shown) after a press")
+        self.assertEqual((False, True, True), press()[:3],
+                         "(the menu open, the pointer on its button, the tip asked for) after a second press")
+        self.assertTrue(test_support.pump_until(lambda: tip.property("opened"), 5.0),
+                        "the menu closed, the pointer still on View, no tip came back")
+
     def test_qm26_the_tab_shown_checked_is_the_section_the_pane_shows(self):
         from unittest import mock
         panel = test_support.fixture_qml_pane(self)
@@ -652,6 +694,82 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             refused = click(second)
         self.assertEqual(([first, [first]], [second, [second]]), (refused, click(second)),
                          "(a click the pane does not follow, a click it follows): each the pane's tab, the tabs checked")
+
+    def test_qm27_an_arrow_key_moves_from_the_selected_tile_where_it_is_now(self):
+        panel = test_support.fixture_qml_pane(self)
+        state, section = panel.state, panel.pane.active_section()
+        show_as_a_window(panel)
+        panel.view.grabFramebuffer()    # a frame lays the grid out
+
+        def current() -> int:
+            return state.gridSelection.currentIndex().row()
+
+        def key(name) -> int:    # an Amaze hotkey's move, then the row that is current
+            state.run_key(name, False)
+            QtWidgets.QApplication.processEvents()
+            return current()
+
+        last = state.gridModel.rowCount() - 1
+        name = state.gridModel.index(last, 0).data(QtCore.Qt.ItemDataRole.DisplayRole)
+        section.filter_text(name)    # a search: the last tile is now among the first
+        found = next(row for row in range(state.gridModel.rowCount())
+                     if state.gridModel.index(row, 0).data(QtCore.Qt.ItemDataRole.DisplayRole) == name)
+        state.clickTile(found, 0)
+        section.filter_text("")    # the search cleared: the tile is the last again, still selected
+        QtWidgets.QApplication.processEvents()
+        panel.view.grabFramebuffer()
+        cleared, grid = current(), key("left")
+
+        list_in_a_window(panel)
+        state.clickTile(0, 0)
+        state.sortList(state.sortColumn)    # the same heading again: the order turns round
+        QtWidgets.QApplication.processEvents()
+        panel.view.grabFramebuffer()
+        turned, listed = current(), key("up")
+        self.assertGreaterEqual(last, 2, "premise: the fixture has three tiles or more")
+        self.assertEqual(((last, last - 1), (last, last - 1)), ((cleared, grid), (turned, listed)),
+                         "(grid: the selected tile's row once the search is cleared, the row after Left;"
+                         " list: the selected row once the sort is turned round, the row after Up)")
+
+    def test_qm29_an_arrow_key_after_a_drag_on_the_size_slider_moves_through_the_tiles(self):
+        from unittest import mock
+        panel = test_support.fixture_qml_pane(self)
+        show_as_a_window(panel)
+        state = panel.state
+        state.tileStepped = True    # Step Size on: one key step on the slider is a whole size
+        state.clickTile(0, 0)
+        slider = next(item for item in drawn_below(panel.view.rootObject())
+                      if item.metaObject().className().startswith("Slider"))
+        drag_sideways(panel, slider, slider.width() / 4, 8)
+        QtWidgets.QApplication.processEvents()
+        dragged_to = state.tileSize
+        with mock.patch.object(qml_pane.hotkeys, "action", return_value=("right", False)):    # Houdini's Right
+            QtTest.QTest.keyClick(panel.view, QtCore.Qt.Key.Key_Right)
+        QtWidgets.QApplication.processEvents()
+        self.assertEqual((dragged_to, 1), (state.tileSize, state.gridSelection.currentIndex().row()),
+                         "(the tile size the drag left, the chosen tile after Right)")
+
+    def test_qm31_a_name_holding_a_tag_is_drawn_as_typed(self):
+        name = "<b>Wood</b>"
+        panel = test_support.fixture_qml_pane(self)
+        show_as_a_window(panel)
+        root, model = panel.view.rootObject(), panel.pane.material_model
+        model.edit_tiles([model.tile_key(0)], name=name)
+
+        def whole(below, owner) -> set:
+            """Whether each text showing the name inside an `owner` item is as wide as every character typed."""
+            def owned(item) -> bool:
+                while item is not None and not item.metaObject().className().startswith(owner):
+                    item = item.parentItem()
+                return item is not None
+            return {item.property("implicitWidth") >= QtGui.QFontMetricsF(item.property("font")).horizontalAdvance(name) - 1
+                    for item in drawn_below(below) if item.property("text") == name
+                    and item.metaObject().indexOfProperty("textFormat") >= 0 and owned(item)}
+        panel.view.grabFramebuffer()    # a frame builds the tiles
+        tile = whole(root, "Tile_")
+        cell = whole(list_in_a_window(panel)[1], "QQuickTableView")
+        self.assertEqual(({True}, {True}), (tile, cell),
+                         "(the tile's name, the list's cell): narrower than the name typed, its tag is gone")
 
 
 class FavouriteIconsOverATile(unittest.TestCase):

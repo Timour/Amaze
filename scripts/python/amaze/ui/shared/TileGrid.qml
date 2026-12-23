@@ -59,8 +59,9 @@ ScrollArea {
         view.positionViewAtBeginning()
     }
     function reveal() {    // the current tile in view and the keys here, as after a move by key
-        if (keys.current >= 0)
-            view.positionViewAtIndex(keys.current, GridView.Contain)
+        const row = keys.current()
+        if (row >= 0)
+            view.positionViewAtIndex(row, GridView.Contain)
         view.forceActiveFocus()
     }
     function placedMarks(key) {    // the marks of a row's `tileMarks`, placed by `SharedState.placedMarks`

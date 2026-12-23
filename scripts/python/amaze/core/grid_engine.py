@@ -13,7 +13,7 @@ from amaze.core import debug, grid_columns, locations, thumbnails, tile_icons
 
 DISPLAY = QtCore.Qt.ItemDataRole.DisplayRole
 DECORATION = QtCore.Qt.ItemDataRole.DecorationRole
-PAINTED = "amazetile"    #: image://amazetile/<model>/<row>/<stamp>: a picture painted when a view shows it
+PAINTED = "amazetile"    #: image://amazetile/<model>/<tile key, hex>/<stamp>: painted when a view shows it
 NAME = grid_columns.KEYS.index("name")
 ASCENDING = QtCore.Qt.SortOrder.AscendingOrder
 DESCENDING = QtCore.Qt.SortOrder.DescendingOrder
@@ -101,6 +101,7 @@ class GridEngine:
         self._sort_column = NAME
         self._sort_order = ASCENDING
         self._resort_due = False
+        self._tile_rows: dict = {}    # tile key -> row as last read; `row_of_key` checks it on every ask
         for signal in (self.rowsInserted, self.rowsMoved, self.modelReset):
             signal.connect(self._schedule_resort)
         self.dataChanged.connect(self._rows_changed)
@@ -131,10 +132,21 @@ class GridEngine:
         """The one decision of what `row`'s tile shows on `face`, by default its own; views only read it."""
         return Picture()
 
-    def paint_tile(self, row: int):
-        """The picture `tile_picture` paints for `row`, made now and kept nowhere; None for none."""
-        picture = self.tile_picture(row)
-        return picture.paint() if picture.paint is not None else None
+    def row_of_key(self, key: str) -> int:
+        """The row whose tile key is `key` now, -1 for none; the rows are read again once any moved."""
+        if not key:
+            return -1
+        row = self._tile_rows.get(key, -1)
+        if self.tile_key(row) != key:
+            self._tile_rows = {self.tile_key(at): at for at in range(self.rowCount())}
+            row = self._tile_rows.get(key, -1)
+        return row
+
+    def paint_tile(self, named: str):
+        """The picture `tile_picture` paints for the tile a painted url names; None for none or no row."""
+        row = self.row_of_key(bytes.fromhex(named).decode("utf-8"))
+        picture = self.tile_picture(row) if row >= 0 else None
+        return picture.paint() if picture is not None and picture.paint is not None else None
 
     def shown_picture(self, row: int, face: str = ""):
         """The image `tile_picture` shows on `face`, read or painted now and kept nowhere; None for none."""
@@ -154,7 +166,8 @@ class GridEngine:
             if path and os.path.isfile(path):
                 return {"url": picture_file(path, key), "art": "", "crop": bool(crop)}
         if picture.paint is not None:
-            url = "image://%s/%x/%d/%x" % (PAINTED, id(self), row, hash(picture.stamp) & 0xffffffff)
+            named = self.tile_key(row).encode("utf-8").hex()    # by its key: a row number moves
+            url = "image://%s/%x/%s/%x" % (PAINTED, id(self), named, hash(picture.stamp) & 0xffffffff)
             return {"url": url, "art": "", "crop": False}
         return {"url": "", "art": picture.art, "crop": False}
 

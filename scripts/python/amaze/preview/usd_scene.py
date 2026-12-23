@@ -353,7 +353,7 @@ def _placed_camera(camera, stage, up_axis: str) -> bool:
 
 def write_file_batch(path: str, out_dir: str, preferences):
     """The USD file `path` as a Karma stage for husk, camera framed on it; None: nothing to render."""
-    from pxr import Usd, UsdGeom, UsdLux
+    from pxr import UsdGeom, UsdLux
 
     from amaze.render import nodes    # late, as above
     ocio = thumbnail_scene.ocio_from_viewer()
@@ -364,10 +364,11 @@ def write_file_batch(path: str, out_dir: str, preferences):
         layer = net.createNode("sublayer")    # a Reference LOP would take one root prim ▸r/lop-setup-usd
         layer.parm("filepath1").set(path)
         stage = layer.stage()
+        if stage is None:    # a file USD cannot open: the LOP has an error and no stage
+            return None
         camera = layer.createOutputNode("camera")
         camera.parm("primpath").set(FILE_CAMERA)
-        opened = Usd.Stage.Open(path, Usd.Stage.LoadNone)    # held in a name ▸r/lop-setup-usd
-        if not _placed_camera(camera, stage, str(UsdGeom.GetStageUpAxis(opened))):
+        if not _placed_camera(camera, stage, str(UsdGeom.GetStageUpAxis(stage))):
             return None
         last = camera
         if not any(prim.HasAPI(UsdLux.LightAPI) for prim in stage.Traverse()):

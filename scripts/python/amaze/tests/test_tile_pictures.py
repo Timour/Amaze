@@ -618,6 +618,111 @@ class PicturesTest(_Library):
                          "an animated file is not framed where husk renders it")
 
     @needs_houdini
+    def test_tp37_one_esc_stops_render_image_on_the_node_tiles_not_yet_rendered(self):
+        from amaze.actions import nodes as node_actions
+        from amaze.render import thumbs
+        pressed, rendered = [], []
+
+        class Operation:
+            """`hou.InterruptableOperation` after an Esc: its next updateProgress raises."""
+
+            def __init__(self, *args, **how) -> None:
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc) -> bool:
+                return False
+
+            @staticmethod
+            def updateProgress(fraction=-1.0) -> None:
+                if pressed:
+                    raise hou.OperationInterrupted()
+
+        def render(renderer, context, asset_id, thumb_node=""):    # Esc during the second tile's render
+            rendered.append(asset_id)
+            if asset_id == "1":
+                pressed.append(asset_id)
+                if context == "COP":    # a COP render stopped by Esc raises, a SOP one has no picture
+                    raise hou.OperationInterrupted()
+            return not pressed
+        for kind in ("SOP", "COP"):
+            del pressed[:], rendered[:]
+            repainted = []
+            model = types.SimpleNamespace(
+                preferences=None, rowCount=lambda: 4, takes_edits=lambda: True, repaint_tile=repainted.append,
+                assets=[types.SimpleNamespace(mat_id=str(row), renderer=kind, cop_net={}) for row in range(4)])
+            with self.subTest(kind), test_support.captured_log(), \
+                    mock.patch.object(hou, "InterruptableOperation", Operation), \
+                    mock.patch.object(thumbs.ThumbNailRenderer, "render_network_thumbnail", render):
+                self.assertEqual("", node_actions.render_thumbnails(model, [0, 1, 2, 3]))
+                self.assertEqual((["0", "1"], [0, 1]), (rendered, repainted),
+                                 "the tiles after the Esc were rendered")
+
+    @needs_houdini
+    def test_tp38_a_usd_file_that_cannot_be_opened_does_not_stop_the_files_after_it(self):
+        from pxr import Usd, UsdGeom
+        from amaze import preview
+        from amaze.actions import files as files_actions
+        from amaze.preview import usd_scene
+        prefs = test_support.fixture_prefs(self)
+        prefs.rendersize = 16
+        ocio, submitted = {"display": "sRGB - Display", "view": "ACES 1.0 - SDR Video"}, []
+        for patcher in (
+                mock.patch.object(preview.thumbnail_scene, "ocio_from_viewer", lambda: ocio),
+                mock.patch.object(preview, "ocio_from_viewer", lambda: ocio),
+                mock.patch.object(husk_job.jobs, "submit", lambda job, **k: submitted.append(job))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(lambda: [job.discard() for job in submitted])
+        empty = test_support.put(prefs.path, "empty.usd", "")
+        cut_off = test_support.put(prefs.path, "cut_off.usda", '#usda 1.0\ndef Cube "box" {\n')
+        tall = test_support.put(prefs.path, "tall.usda", '#usda 1.0\n(\n    upAxis = "Z"\n)\n'
+                                'def Cube "box" {\n    float3 xformOp:scale = (1, 1, 4)\n'
+                                '    uniform token[] xformOpOrder = ["xformOp:scale"]\n}\n')
+        cache = types.SimpleNamespace(cache_dir=prefs.path, ensure_dir=lambda: None, seen=lambda full: None,
+                                      png_path=lambda full: full + ".png")
+        grid = types.SimpleNamespace(preferences=prefs, geo_cache=lambda: cache)
+        self.assertEqual("", files_actions.render_usd_files(grid, [empty, cut_off, tall]))
+        self.assertEqual([[(tall, tall + ".png")]], [job.frames for job in submitted],
+                         "the file after the unreadable ones started no husk, or an unreadable one did")
+        written = Usd.Stage.Open(submitted[0].batch["usd"])    # held in a name: its prims die with it
+        camera = written.GetPrimAtPath(usd_scene.FILE_CAMERA)
+        up = UsdGeom.Xformable(camera).ComputeLocalToWorldTransform(Usd.TimeCode.Default()).GetRow(1)
+        self.assertGreater(up[2], abs(up[1]), "the Z-up file lies on its side in the picture")
+
+    @needs_houdini
+    def test_tp39_render_image_is_shown_only_where_a_selected_node_tile_renders(self):
+        from amaze.actions import nodes as node_actions
+        from amaze.core import cop_library
+        from amaze.render import thumbs
+        from amaze.sections import node as node_section
+        prefs = test_support.fixture_prefs(self)
+        prefs.render_on_import = 0
+        networks = cop_library.CopLibrary(preferences=prefs)
+        with hou.undos.disabler():
+            made = {"SOP": hou.node("/obj").createNode("geo", "tp39_geo"),
+                    "DOP": hou.node("/obj").createNode("dopnet", "tp39_solver"),
+                    "TOP": hou.node("/obj").createNode("topnet", "tp39_farm")}
+            made["SOP"].createNode("box")
+        for context, node in made.items():
+            self.addCleanup(test_support.drop_node, node)
+            self.assertEqual(context, node_actions.add_asset(networks, node, "", ""))
+            if context != "SOP":
+                self.assertIsNone(thumbs.ThumbNailRenderer(prefs).render_network_thumbnail(
+                    context, node.userData("assetlib_id")), "premise: this context has a picture to render")
+        row = {context: networks.find_asset_row_by_id(node.userData("assetlib_id"))    # a save moves rows
+               for context, node in made.items()}
+        section = types.SimpleNamespace(offers_preview_update=True,
+                                        _model_and_rows=lambda rows: (networks, rows))
+        self.assertEqual([True, False, False, True, False],
+                         [node_section.CopSection.menu_offers_preview(section, rows, None)
+                          for rows in ([row["SOP"]], [row["DOP"]], [row["DOP"], row["TOP"]],
+                                       [row["DOP"], row["SOP"]], [])],
+                         "(a SOP, a DOP, a DOP and a TOP, a DOP with a SOP, no tile)")
+
+    @needs_houdini
     def test_tp22_each_picture_is_a_png_of_its_own_shape_and_size(self):
         from amaze import preview
         from amaze.actions import nodes as node_actions
@@ -750,6 +855,28 @@ class PicturesTest(_Library):
                           ("COP", saved["COP"])], rendered, "Render Image did not render again")
         self.assertEqual(("", [], False), (said, log.matching("could not"), os.path.exists(other_picture())),
                          "(what Render Image showed, its error, the other network's picture)")
+
+    @needs_houdini
+    def test_tp41_render_image_on_a_library_that_takes_no_change_renders_nothing_and_says_why(self):
+        from amaze.actions import materials as material_actions, nodes as node_actions
+        from amaze.core import cop_library, library, library_db
+        from amaze.render import thumbs
+        prefs = test_support.fixture_prefs(self)
+        materials, networks = library.MaterialLibrary(prefs), cop_library.CopLibrary(preferences=prefs)
+        networks._append_record(networks._asset_from_row({"id": "node01", "name": "Rig"}))
+        self.assertTrue(materials.rowCount() and networks.rowCount(), "no tile to render")
+        prefs.library_user = ""    # the 'No user is picked' prompt was closed
+        rendered = []
+        with mock.patch.object(thumbs.ThumbNailRenderer, "render_assets",
+                               lambda prefs, mats: rendered.append("materials") or ""), \
+                mock.patch.object(node_actions, "render_thumbnail",
+                                  lambda model, row: rendered.append("nodes") or ""), \
+                mock.patch.object(library_db.debug, "refuse") as told:
+            said = (material_actions.render_thumbnails(materials, [0]),
+                    node_actions.render_thumbnails(networks, [0]))
+        self.assertEqual(([], ("", ""), [mock.call(messages.NO_USER_PICKED)] * 2),
+                         (rendered, said, told.call_args_list),
+                         "(what rendered; the text returned; what the status line was told)")
 
     @needs_houdini
     def test_tp24_a_files_capture_is_one_file_in_the_library_and_stays_through_a_save(self):
@@ -889,6 +1016,32 @@ class PicturesTest(_Library):
             faces = [there.picture_for_view(row)["art"] for row in range(there.rowCount())]
         self.assertEqual(["face_file"] * 2, faces, "a tile whose conversion was stopped is empty")
 
+    @needs_houdini
+    def test_tp36_a_capture_taken_during_a_render_is_not_replaced_by_it(self):
+        from amaze import preview
+        from amaze.actions import materials as material_actions
+        from amaze.core import captures, model_registry
+        test_support.reset_database_singletons()
+        self.addCleanup(test_support.reset_database_singletons)
+        prefs = test_support.fixture_prefs(self)
+        self.addCleanup(model_registry.release, prefs)
+        model = model_registry.shared(prefs).models["material_model"]
+        material_actions.connect(model)    # its signals reach the render queue, as in a panel
+        self.addCleanup(husk_job.jobs.thumbnailWritten.disconnect, model.thumbnail_written)
+        target = model.capture_path(0)
+        job_dir = test_support.scratch_dir("amaze_job_")
+        self.addCleanup(shutil.rmtree, job_dir, True)
+        job = husk_job.HuskJob({"renderer": "Karma", "ocio": None, "user": test_support.FIXTURE_USER},
+                               job_dir, [(model.tile_key(0), target)])
+        test_support.put(job_dir, "f1.exr", b"exr")
+        with mock.patch.object(husk_job.jobs, "_running", job), mock.patch.object(
+                preview, "exr_to_png", lambda exr, out, *_rest: test_support.put(
+                    os.path.dirname(out), os.path.basename(out), FLAT)):
+            test_support.put(os.path.dirname(target), os.path.basename(target), NEW)    # the capture
+            captures.signal_capture_saved(model.tile_key(0))
+            husk_job.jobs._frame_done(job, 1)    # husk finished the frame after the capture
+        self.assertEqual(NEW, self.shown(target), "the render replaced the capture taken after it began")
+
     def test_tp27_two_libraries_never_share_a_picture(self):
         from amaze.core import library
         test_support.reset_database_singletons()
@@ -1004,6 +1157,31 @@ class PicturesTest(_Library):
         span = max(max(xs) - min(xs), max(ys) - min(ys)) + 1
         self.assertTrue(abs(middle[0] - 47.5) <= 2 and abs(middle[1] - 47.5) <= 2 and span >= 80,
                         "the cube sits at %s, %d pixels across, in a 96 pixel picture" % (middle, span))
+
+    def test_tp40_a_painted_tile_keeps_its_own_picture_after_a_row_above_is_removed(self):
+        from amaze.core import code_library, grid_engine, matx_library, matx_sources
+        from amaze.qml import pane as qml_pane
+        model = code_library.CodeLibrary(preferences=test_support.fixture_prefs(self))
+        code = {name: "print('%s')" % name for name in ("Alpha", "Brick", "Copper")}
+        for name, text in code.items():
+            model.add_asset(text, name, "Python", "", "")
+        rows = {asset.name: row for row, asset in enumerate(model.assets) if asset.name in code}
+        above = min(rows, key=rows.get)
+        urls = {name: model.picture_for_view(row)["url"] for name, row in rows.items() if name != above}
+        shown = qml_pane.TilePictures(types.SimpleNamespace(    # the pane's provider over this model
+            gridModel=types.SimpleNamespace(sourceModel=lambda: model)))
+        self.assertEqual(1, model.remove_rows([rows[above]]), "the snippet above was not deleted")
+        for name, url in urls.items():    # what a tile below asks for at its next tile size
+            asked = shown.picture(url.split(grid_engine.PAINTED + "/", 1)[1])
+            self.assertEqual(code_library.paint_code_preview(code[name]), asked,
+                             "%s's tile does not show its own code after %s was deleted" % (name, above))
+        online = matx_library.MatxOnlineLibrary()    # two sources that list a material under one id
+        self.addCleanup(online.shutdown)
+        online._all = [matx_sources.MatxRecord(source=source, uid="Gold", title="Gold", kind="values")
+                       for source in ("One", "Two")]
+        online._apply_filter()
+        self.assertEqual([0, 1], [online.row_of_key(online.tile_key(row)) for row in (0, 1)],
+                         "a tile shows the picture of another source's material")
 
     def test_tp32_a_husk_starts_only_its_own_renderer(self):
         for renderer in ("Karma", "Octane", "Redshift"):

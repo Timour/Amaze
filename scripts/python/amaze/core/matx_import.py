@@ -140,6 +140,23 @@ def _download_folder(record):
         shutil.rmtree(folder, ignore_errors=True)
 
 
+@contextlib.contextmanager
+def _scratch_beside(dest: str):
+    """A folder to fetch into beside `dest`; on exit what is left of it goes, with a parent it made."""
+    scratch, parent = dest + ".downloading", os.path.dirname(dest)
+    made_parent = not os.path.isdir(parent)
+    shutil.rmtree(scratch, ignore_errors=True)
+    try:
+        yield scratch
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+        if made_parent:
+            try:
+                os.rmdir(parent)    # only an empty folder goes: a download put in place keeps it
+            except OSError:
+                pass
+
+
 def _downloaded_sources(folder: str, builder) -> list:
     """Each file downloaded into `folder` that `builder` does not read; the save copies the rest."""
     read = {os.path.normcase(os.path.normpath(hou.text.expandString(raw)))
@@ -186,39 +203,34 @@ def _producer_for(record, source, resolution, dest, progress=None):
                               ".mtlx - remove %s and try again"
                     % (record.title, dest))
     else:
-        scratch = dest + ".downloading"   # fetched here, renamed to dest only once complete
-        shutil.rmtree(scratch, ignore_errors=True)
-        try:
-            fetched = source.fetch(record, resolution, scratch,
-                                   progress=progress)
-        except hou.OperationInterrupted:
-            shutil.rmtree(scratch, ignore_errors=True)
-            raise    # Esc is handled by the batch loop, not per record
-        except Exception as exc:                        # noqa: BLE001
-            debug.exception("download", exc, url=record.payload, dest=dest)
-            shutil.rmtree(scratch, ignore_errors=True)
-            return (None, "", "Download failed: %s" % exc)
-        scratch_mtlx = (fetched or {}).get("mtlx")   # checked before the move, so a failure leaves dest unchanged
-        if not scratch_mtlx or not os.path.exists(scratch_mtlx):
-            shutil.rmtree(scratch, ignore_errors=True)
-            debug.event("import", "download held no .mtlx - scratch "
-                                  "dropped, destination untouched",
-                        dest=dest)
-            return (None, "", "No .mtlx document in the downloaded package")
-        if os.path.isdir(scratch):
-            if os.path.isdir(dest):
-                shutil.rmtree(dest, ignore_errors=True)   # dest is empty here
+        with _scratch_beside(dest) as scratch:   # fetched here, renamed to dest only once complete
             try:
-                hostos.while_held(os.rename, scratch, dest)    # refused for a moment ▸r/hip-change-rename-refused
-            except OSError as exc:
-                shutil.rmtree(scratch, ignore_errors=True)
-                return (None, "", "The download could not be put in place: %s" % exc)
-        fetched = {   # the fetch returned scratch paths; the files are at dest now
-            key: (dest + value[len(scratch):]
-                  if isinstance(value, str) and value.startswith(scratch)
-                  else value)
-            for key, value in (fetched or {}).items()
-        }
+                fetched = source.fetch(record, resolution, scratch,
+                                       progress=progress)
+            except hou.OperationInterrupted:
+                raise    # Esc is handled by the batch loop, not per record
+            except Exception as exc:                        # noqa: BLE001
+                debug.exception("download", exc, url=record.payload, dest=dest)
+                return (None, "", "Download failed: %s" % exc)
+            scratch_mtlx = (fetched or {}).get("mtlx")   # checked before the move, so a failure leaves dest unchanged
+            if not scratch_mtlx or not os.path.exists(scratch_mtlx):
+                debug.event("import", "download held no .mtlx - scratch "
+                                      "dropped, destination untouched",
+                            dest=dest)
+                return (None, "", "No .mtlx document in the downloaded package")
+            if os.path.isdir(scratch):
+                if os.path.isdir(dest):
+                    shutil.rmtree(dest, ignore_errors=True)   # dest is empty here
+                try:
+                    hostos.while_held(os.rename, scratch, dest)    # refused for a moment ▸r/hip-change-rename-refused
+                except OSError as exc:
+                    return (None, "", "The download could not be put in place: %s" % exc)
+            fetched = {   # the fetch returned scratch paths; the files are at dest now
+                key: (dest + value[len(scratch):]
+                      if isinstance(value, str) and value.startswith(scratch)
+                      else value)
+                for key, value in (fetched or {}).items()
+            }
     mtlx_path = fetched.get("mtlx")
     if not mtlx_path or not os.path.exists(mtlx_path):
         return (None, "", "No .mtlx document in the downloaded package")

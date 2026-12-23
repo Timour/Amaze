@@ -16,10 +16,10 @@ from amaze.render.material_conversion import report as conversion_report
 
 
 def connect(model) -> None:
-    """`model`'s tile repainted at a render's end, its renders dropped at a version switch: once."""
+    """`model`'s tile repainted at a render's end, its renders dropped at a new picture: once."""
     if not model.renders_connected:
         husk_job.jobs.thumbnailWritten.connect(model.thumbnail_written)    # a bound method
-        model.versionSwitched.connect(husk_job.jobs.forget)    # they are of the version before
+        model.pictureReplaced.connect(husk_job.jobs.forget)    # they are older than its picture
         model.renders_connected = True
 
 
@@ -146,7 +146,7 @@ def render_thumbnails(model, rows) -> str:
     """Re-render `rows`, each renderer's in ONE husk: the text to show, empty for none. ▸r/husk-startup"""
     from amaze.render import thumbs
     rows = [row for row in rows if 0 <= row < model.rowCount()]
-    if not rows:
+    if not rows or not model.takes_edits():    # the write gate, before any import or husk
         return ""
     said = thumbs.ThumbNailRenderer.render_assets(
         model.preferences, [model.assets[row] for row in rows])

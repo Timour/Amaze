@@ -51,10 +51,10 @@ class TilePictures(pictures.StatePictures):
     """`image://amazetile/...`: a tile's painted picture, painted by the shown grid's model."""
 
     def picture(self, key: str):
-        token, row = key.split("/")[:2]
+        token, named = key.split("/")[:2]
         proxy = self._state.gridModel
         model = proxy.sourceModel() if proxy is not None else None
-        return model.paint_tile(int(row)) if model is not None and "%x" % id(model) == token else None
+        return model.paint_tile(named) if model is not None and "%x" % id(model) == token else None
 
 
 class InfoRows(rows_model.RowsModel):

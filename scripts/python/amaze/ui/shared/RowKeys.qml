@@ -5,13 +5,16 @@ QtObject {
     id: keys
 
     property var selectionModel: null    // the section's own, whose current row a move starts from
-    readonly property int current: selectionModel !== null && selectionModel.currentIndex.valid
-                                   ? selectionModel.currentIndex.row : -1
     signal chose(int row, int modifiers)    // the move landed on `row`; Shift when it extends
 
+    // The current row, -1 for none: read when asked, as Qt moves it with its row and sends no signal
+    function current() {
+        const index = selectionModel !== null ? selectionModel.currentIndex : null
+        return index !== null && index.valid ? index.row : -1
+    }
     // `page`: the rows a page moves; `arrow(name, from)`: the view's own move, -1 for one it does not take
     function step(name, extend, count, page, arrow) {
-        const from = keys.current
+        const from = keys.current()
         let row = -1
         switch (name) {
         case "home": row = 0; break

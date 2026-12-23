@@ -575,28 +575,24 @@ class GPUOpenSource(MatxSource):
         return out
 
     def _packages(self, record):
-        """Resolve the material's package list to (resolution, id) pairs."""
+        """The material's packages as (resolution, id, url): all, or [] when one is not reached."""
         found = []
-        failures = []
         for pid in record.payload.get("packages", []):
             try:
                 p = get_json("%s/packages/%s/" % (self.API, pid))
             except Exception as exc:                        # noqa: BLE001
-                failures.append(str(exc))
-                if isinstance(exc, OSError) and not isinstance(exc, urllib.error.HTTPError):
-                    break    # the host did not answer: its other packages are not asked for
-                continue
+                debug.event("online", "package lookup failed",
+                            source=self.name, title=record.title, error=str(exc))
+                if isinstance(exc, urllib.error.HTTPError) and exc.code in (404, 410):
+                    continue    # the site answered: it has this package no more
+                debug.note(    # the site's name in the message, the HTTP error in the log data
+                    "could not reach %s, so no download sizes are listed "
+                    "for %s. Try again in a moment."
+                    % (self.name, record.title), error=str(exc))
+                return []    # a part of the list would pass for the material's whole set
             label = p.get("label") or ""
             if _res_rank(label) > 0:
                 found.append((label.split()[0], pid, p.get("file_url")))
-        if not found and failures:
-            debug.event("online", "package lookup failed",
-                        source=self.name, title=record.title,
-                        errors=failures[:3])
-            debug.note(    # the site's name in the message, the HTTP errors in the log data
-                "could not reach %s, so no download sizes are listed "
-                "for %s. Try again in a moment."
-                % (self.name, record.title), errors=failures[:3])
         return found
 
     def _resolved_packages(self, record):
@@ -778,24 +774,26 @@ class PhysicallyBasedSource(MatxSource):
         self._all = None    # only the cache goes: the listing worker that called this fetches
         super().refresh()
 
-    def _usable(self, payload) -> bool:
-        """Does a live response look like the dataset, half the shipped size or more? ▸r/matx-source-quirks"""
-        if not isinstance(payload, list) or not payload:
-            return False
-        good = [
+    def _dataset(self, payload) -> list:
+        """A live response's named entries; [] unless it looks like the dataset. ▸r/matx-source-quirks"""
+        if not isinstance(payload, list):
+            return []
+        named = [    # an entry without a name has no id to list it under
             item for item in payload
-            if isinstance(item, dict) and item.get("name")
-            and isinstance(item.get("color"), (list, tuple))
-            and len(item["color"]) >= 3
+            if isinstance(item, dict) and item.get("name") and isinstance(item["name"], str)
+        ]
+        good = [
+            item for item in named
+            if isinstance(item.get("color"), (list, tuple)) and len(item["color"]) >= 3
         ]
         if len(good) < len(payload) // 2:
-            return False
+            return []
         try:
             with open(self._table_path(), encoding="utf-8") as handle:
                 shipped = len(json.load(handle).get("materials", {}))
         except (OSError, ValueError):
             shipped = 0
-        return len(good) >= max(1, shipped // 2)
+        return named if len(good) >= max(1, shipped // 2) else []    # half the shipped size or more
 
     def _table_path(self) -> str:
         return amaze.package_file("res", self.TABLE_FILE)
@@ -806,10 +804,11 @@ class PhysicallyBasedSource(MatxSource):
             return self._all
         try:
             live = get_json(self.API + "/materials")
-            if self._usable(live):
-                self._all = live
+            named = self._dataset(live)
+            if named:
+                self._all = named
                 debug.event("online", "PhysicallyBased from the API",
-                            materials=len(live))
+                            materials=len(named))
                 return self._all
             debug.event("online", "PhysicallyBased API returned something "
                         "unusable - keeping the shipped table",
@@ -829,8 +828,8 @@ class PhysicallyBasedSource(MatxSource):
         except (OSError, ValueError) as exc:
             debug.event("online", "PhysicallyBased table unreadable",
                         error=str(exc))
-            live = get_json(self.API + "/materials")    # one re-fetch, through _usable ▸r/matx-source-quirks
-            if not self._usable(live):
+            live = self._dataset(get_json(self.API + "/materials"))    # one re-fetch ▸r/matx-source-quirks
+            if not live:
                 raise ValueError(    # not cached: a later call tries again
                     "the PhysicallyBased response is not the dataset, "
                     "and the shipped table could not be read"

@@ -178,7 +178,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         self._error = ""
         self._requested = set()      # keys already requested
         self._failed = set()         # keys whose picture did not come: their face shows until a reload
-        self._hosted = {}            # key -> whether its hosted picture may still be requested this session
+        self._hosted = {}            # key -> True while its hosted picture is fetched, False until a reload
         self._preview_total = 0      # preview downloads queued in this batch
         self._preview_done = 0       # ...and attempted (ok or failed)
         self._pending = []           # records awaiting the next dispatch
@@ -264,6 +264,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         """Show the catalogue from memory or the disk cache, refreshing in the background."""
         self._requested -= self._failed    # a picture that failed is asked for again on this visit
         self._failed = set()
+        self._hosted = {key: True for key, fetching in self._hosted.items() if fetching}    # hosted ones too
         if self._loaded and not force:
             self._apply_filter()
             return
@@ -327,14 +328,16 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         if generation != self._generation:
             return    # a listing a Refresh replaced
         self._loading = False
-        partial = bool(errors)    # a partial fetch must not overwrite a fuller disk cache - keep whichever has more
-        if errors:    # each source named; what loaded is shown, never cached
+        partial = bool(errors)    # a partial listing is shown, never saved over the disk cache
+        if errors:    # each source named
             debug.refuse(messages.ONLINE_SOURCES_NOT_REACHED % wording.and_list(
                 sorted({name for name, _why in errors})))
+            kept = {name for name, _why in errors} - {r.source for r in records}
+            records = [r for source in self._sources    # a source that listed nothing keeps its last rows
+                       for r in (self._all if source.name in kept else records)
+                       if r.source == source.name]
         errors = ["%s: %s" % error for error in errors]
-        if not records or (
-            partial and self._all and len(records) < len(self._all)
-        ):
+        if not records:
             self._error = ", ".join(errors) if errors else ""
             if errors:
                 debug.event("online", "sources unavailable", errors=errors)
@@ -514,6 +517,11 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         if 0 <= row < len(self._records):
             return self._records[row]
         return None
+
+    def tile_key(self, row: int) -> str:
+        """The key a painted picture's url names this row by: its source and id, "" for no row."""
+        rec = self.record(row)
+        return "%s/%s" % (rec.source, rec.uid) if rec is not None else ""
 
     def tile_picture(self, row: int, face: str = "") -> grid_engine.Picture:
         """Its store or hosted picture, else what its record paints, its preview, else its generic icon."""

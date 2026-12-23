@@ -270,6 +270,7 @@ Item {
         font.bold: true
         color: root.selected ? Theme.highlightSurfaceFg : Theme.secondarySurfaceFg
         text: root.model.display || ""
+        textFormat: Text.PlainText    // a name from the library or the disk, not markup
     }
     Text {    // the subtitle, eliding a text inset before the left-most mark
         x: root.drawn.pad + root.drawn.text_inset
@@ -283,5 +284,6 @@ Item {
         font.bold: root.selected
         color: root.selected ? Theme.highlightSurfaceFg : Theme.dimFg
         text: root.subtitle
+        textFormat: Text.PlainText
     }
 }

@@ -23,3 +23,8 @@ The levels and the rules for tests are in the [README](README.md).
 - QM-24 Wrong output: A tip never covers the item it is about. It opens below the item, or beside it when the pane has no room below.
 - QM-25 Severe: The pane's progress bar is Amaze's own, drawn as the frame QML S03b draws it and filled by the share of the work done. No QML of Amaze uses a Houdini control that loads Qt's Basic style plugin, which Houdini 22.0.541 on Linux cannot load.
 - QM-26 Wrong output: The section tab shown checked is the section the pane shows: a click the pane does not follow, as with no library open, leaves the checked tab where it was.
+- QM-27 Wrong output: An arrow key moves from the selected tile or row where it is now, also after a search, a filter or a sort moved it to another row.
+- QM-28 Wrong output: A toolbar menu button shows no tip while its menu is open below it: a press that opens the menu closes the button's tip, and the tip shows again once the menu has closed and the pointer still rests on the button.
+- QM-29 Wrong output: After a drag on the toolbar's tile-size slider an arrow key still moves through the tiles: the slider keeps no keyboard focus, so the key does not change the tile size.
+- QM-30 Wrong output: A change to Show Tooltips or Tooltip Delay applied in Preferences reaches a window of the pane that is already open: its tips stop, or wait the new delay, without closing it.
+- QM-31 Wrong output: A name that holds a tag, such as `<b>Wood</b>`, is shown as typed on its tile and in its list row: no part of it is read as markup.

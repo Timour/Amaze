@@ -32,3 +32,8 @@ import's report is MC-26. The levels and the rules for tests are in the [README]
 - ON-28 Wrong output: A finished download whose folder Windows refuses to rename for a moment is put in place on a later try; a rename refused for good fails the import with the reason and leaves no folder behind.
 - ON-29 Wrong output: A store package that cannot be read while the Amaze tab lists names the source as not reached and leaves its tiles and the saved catalogue as they were; a package in a format newer than this build reads is left out.
 - ON-30 Wrong output: A source whose categories could not be read is named and its listing is shown but not saved over the catalogue; a later listing that differs only in categories shows them.
+- ON-31 Wrong output: A material's download sizes are known whole or not at all: when one of them could not be looked up, nothing is fetched in its place, the source is named as not reached, and the next import looks again. A package the site answers it no longer has is left out.
+- ON-32 Wrong output: An entry a source lists without a name is left out, and the rest of that source still lists.
+- ON-33 Wrong output: A tile whose hosted picture did not come while the store could not be reached asks for it again when Online is opened again or refreshed, as every other failed picture does.
+- ON-34 Wrong output: An Import to Scene whose download is stopped or fails leaves no `tex` folder it made beside the scene; a `tex` folder that was already there stays.
+- ON-35 Wrong output: While one source cannot be reached, its tiles stay as last listed and every other source shows what it lists now; the saved catalogue is left as it was.

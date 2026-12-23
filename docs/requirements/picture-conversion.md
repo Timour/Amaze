@@ -21,3 +21,4 @@ TP-14, in the [tile pictures](tile-pictures.md) list. The levels and the rules f
 - CV-20 Wrong output: A file gets a picture no larger than asked, in its own shape and upright.
 - CV-22 Wrong output: A conversion that was cancelled, or whose iconvert timed out or did not start, is not a verdict: the file is not marked unreadable.
 - CV-23 Wrong output: A file OpenImageIO has no reader for, by its own list and Houdini's .pic, shows its generic file icon. Only Render Image runs iconvert on it, and the picture it makes is kept until the file changes.
+- CV-24 Wrong output: Pictures asked for while others convert are made on every Parallel Conversions slot as it frees, never all on the first one.

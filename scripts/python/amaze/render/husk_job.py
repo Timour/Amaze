@@ -70,7 +70,7 @@ class HuskJob(QtCore.QObject):
         self.renderer = batch["renderer"]
         self.job_dir = job_dir
         self.frames = list(frames)
-        self.stale = set()    # the asset ids that no longer hold what this job renders: no picture
+        self.stale = set()    # the asset ids given a newer picture than this job's: none is written
         self.status = ""
         self._proc = None
         self._lines = queue.Queue()    # husk's output lines from the reader, then None at husk's exit
@@ -330,7 +330,7 @@ class Jobs(QtCore.QObject):
             self._running.cancel()
 
     def forget(self, asset_id: str) -> None:
-        """`asset_id` holds other content now: the jobs submitted so far write no picture for it."""
+        """`asset_id` has a newer picture: the jobs submitted so far write none for it."""
         for job in self._waiting + [self._running]:
             if job is not None:
                 job.stale.add(str(asset_id))

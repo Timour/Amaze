@@ -193,7 +193,7 @@ class OnlineSourceTest(unittest.TestCase):
                 except hou.OperationInterrupted:
                     produce, error = None, "stopped"
                 self.assertTrue(error and produce is None)
-                self.assertEqual([], os.listdir(os.path.dirname(dest)), "a folder stayed")
+                self.assertEqual([], os.listdir(self.dir), "a folder stayed")
         archive, picture = io.BytesIO(), b"\xff\xd8 a tile's picture"
         with zipfile.ZipFile(archive, "w") as bundle:
             bundle.writestr("brick.jpg", picture)
@@ -420,6 +420,28 @@ class OnlineSourceTest(unittest.TestCase):
         self.assertEqual((False, 0), (drawn.isNull(), drawn.pixelColor(0, 0).alpha()),
                          "the icon drawn from a record's values has a ground of its own")
 
+    def test_on33_a_hosted_picture_that_did_not_come_is_asked_for_again_after_a_reload(self):
+        class Hosting(_Listing):    # a source with hosted pictures; no read is made here
+            def read_thumb_to(self, record, path):
+                raise urllib.error.URLError("no route to host")
+        hosted = matx_sources.MatxRecord("Store", "h", "H", payload={"preview": {"crc": 7}})
+        with mock.patch.object(matx_sources, "all_sources", lambda: [Hosting("Store")]):
+            model = matx_library.MatxOnlineLibrary()
+        self.addCleanup(model.shutdown)
+        fetched = []
+        self.enterContext(mock.patch.object(model, "_start_fetches", fetched.extend))
+        model._all, model._loaded = [hosted], True
+        model._apply_filter()
+        model.tile_picture(0)
+        test_support.pump_until(lambda: fetched)
+        model._on_preview_failed(model._preview_key(hosted))    # the store was not reached
+        self.assertEqual((1, "face_material"), (len(fetched), model.picture_for_view(0)["art"]),
+                         "a hosted picture that failed gives way to the record's next picture")
+        model.reload()    # the Online view opened again, or refreshed
+        model.tile_picture(0)
+        test_support.pump_until(lambda: len(fetched) == 2, timeout=2.0)
+        self.assertEqual(2, len(fetched), "a hosted picture that failed once is never asked for again")
+
     def test_on22_a_scene_download_is_reused_only_at_the_same_resolution(self):
         hip = test_support.hip_in_scratch(self)
         record, fetcher = self.record(), _Fetch()
@@ -469,6 +491,46 @@ class OnlineSourceTest(unittest.TestCase):
             produce, _note, error = matx_import._producer_for(self.record(), _Fetch(), "1k", dest)
         self.assertEqual((None, True), (produce, error.startswith("The download could not be put in place")))
         self.assertEqual([], os.listdir(os.path.dirname(dest)), "the refused download left a folder")
+
+    def test_on31_download_sizes_are_known_whole_or_not_at_all(self):
+        down, labels = [True], {"a": "1k 8b", "b": "2k 8b", "c": "4k 8b"}
+
+        def answer(url, headers):
+            pid = url.rstrip("/").rsplit("/", 1)[-1]
+            if pid == "c" and down[0]:
+                return urllib.error.URLError("timed out")
+            return {"label": labels[pid], "file_url": "https://example.invalid/%s.zip" % pid}
+
+        test_support.serve(self, answer)
+        source, record = matx_sources.GPUOpenSource(), self.record(packages=["a", "b", "c"])
+        with mock.patch.object(debug, "note") as note:
+            self.assertEqual([], source.resolutions(record), "a part of the sizes passed for all")
+        self.assertIn(source.name, note.call_args.args[0])
+        down[0] = False    # the site answers again: the same record is looked up anew
+        self.assertEqual(["1k", "2k", "4k"], source.resolutions(record))
+
+    def test_on32_an_entry_without_a_name_is_left_out_and_the_rest_lists(self):
+        source = matx_sources.PhysicallyBasedSource()
+        named = [{"name": "Material %d" % n, "color": [0.5, 0.4, 0.3]} for n in range(400)]
+        nameless = [{"color": [0.1, 0.1, 0.1]}, {"name": None, "color": [0.2, 0.2, 0.2]}]
+        test_support.serve(self, lambda url, headers: named + nameless if url.endswith(
+            "/materials") else urllib.error.URLError("no previews"))
+        listed = source.list_materials(limit=1000)
+        self.assertEqual([m["name"] for m in named], [record.uid for record in listed])
+
+    def test_on34_a_scene_download_that_stops_leaves_no_tex_folder_it_made(self):
+        hip = test_support.hip_in_scratch(self)
+        dest = matx_import._scene_download(self.record(), "1k")
+        for was_there in ([], [matx_import.SCENE_DOWNLOADS]):    # then with a `tex` folder of the artist's
+            for fail in (OSError("cut off"), hou.OperationInterrupted()):
+                with self.subTest(type(fail).__name__, was_there=was_there):
+                    try:
+                        error = matx_import._producer_for(self.record(), _Fetch(fail), "1k", dest)[2]
+                    except hou.OperationInterrupted:
+                        error = "stopped"
+                    self.assertTrue(error)
+                    self.assertEqual(was_there, os.listdir(hip), "a tex folder it made stayed, or one went")
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
 
     def test_on26_import_to_scene_keeps_its_download_in_hip_tex_as_write_paths_as_says(self):
         test_support.pin_env(self, "OCIO", "/dev/null")
@@ -590,6 +652,17 @@ class OnlineSourceTest(unittest.TestCase):
             lost.clear()
             self.assertEqual(((["Uncategorized"], [], 1), (["Metal"], ["Metal"], 1)),
                              (without, state(model)), log.messages(None))
+
+    def test_on35_a_source_not_reached_keeps_its_tiles_and_the_others_show_what_they_list_now(self):
+        brick, gone = _Listing("Brick Works"), _Listing("Gone Site")
+        model = self.catalogue([brick, gone])
+        saved = self.listed(model)
+        gone.reached = False
+        self.enterContext(mock.patch.object(brick, "list_materials", lambda **_asked: [
+            matx_sources.MatxRecord(source=brick.name, uid="new", title="New Brick")]))
+        self.assertEqual((["From Brick Works", "From Gone Site"], ["From Gone Site", "New Brick"], saved), (
+            saved, self.listed(model), sorted(record.title for record in model._load_cache())),
+            "one source not reached kept the others' old tiles, or the partial listing was saved")
 
 
 class _Measured(matx_sources.MatxSource):

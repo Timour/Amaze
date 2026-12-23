@@ -88,6 +88,8 @@ def render_thumbnail(model, row: int) -> str:
                 "this tile keeps its node icon. Only "
                 "Copernicus, SOP and LOP networks can be "
                 "rerendered." % context)
+    except hou.OperationInterrupted:    # Esc: the pass over the tiles stops, it is no failure
+        raise
     except Exception as exc:
         debug.note(
             "the thumbnail could not be rerendered (%s). The tile "
@@ -99,6 +101,17 @@ def render_thumbnail(model, row: int) -> str:
 
 
 def render_thumbnails(model, rows) -> str:
-    """Render Image on Node tiles, each row in turn: the text to show, empty for none."""
-    said = [render_thumbnail(model, row) for row in rows if 0 <= row < model.rowCount()]
+    """Render Image on Node tiles, each row in turn until Esc: the text to show, empty for none."""
+    from amaze.render import thumbs
+    rows = [row for row in rows if 0 <= row < model.rowCount()]
+    if not rows or not model.takes_edits():    # the write gate, before any file or render
+        return ""
+    said = []
+    try:
+        with thumbs.render_operation() as operation:
+            for done, row in enumerate(rows):
+                operation.updateProgress(done / len(rows))    # raises after an Esc, in a render too
+                said.append(render_thumbnail(model, row))
+    except hou.OperationInterrupted:
+        debug.event("thumb", "render image interrupted", done=len(said), total=len(rows))
     return next((text for text in said if text), "")
