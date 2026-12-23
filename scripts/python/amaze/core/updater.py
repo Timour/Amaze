@@ -364,14 +364,14 @@ def try_install(found) -> tuple:
 
 
 def apply_update(staged: str, install: str, disk=None) -> None:
-    """Put `staged`, with every add-on, where `install` is; the old one goes once the new one is in."""
+    """Put `staged`, with all it lacks of `install`, where that is; the old one goes once it is in."""
     from amaze.core import guard
     if not os.path.isdir(staged):
         raise OSError("the staged update is not there: %s" % staged)
     install = install.rstrip("/\\")
     if os.path.isdir(install + guard.ASIDE) and os.path.isdir(install):
-        _copy_addons(install + guard.ASIDE, install)    # an older build left the only copy there
-    _copy_addons(install, staged)    # part of the swap: if the add-on copy fails, nothing is installed
+        _copy_missing(install + guard.ASIDE, install)    # an older build left the only copy there
+    _copy_missing(install, staged)    # before the swap: if this copy fails, nothing is installed
     _load_running_release()
     guard.swap_folder(staged, install, disk)
     debug.event("updater", "update applied", install=install)
@@ -397,13 +397,13 @@ def _load_running_release(package=None) -> None:
             _load_running_release(module)
 
 
-def _copy_addons(old: str, new: str) -> None:
-    """Copy the add-ons `new` lacks out of `old`; raises OSError with a complete sentence."""
+def _copy_missing(old: str, new: str) -> None:
+    """Copy the add-ons and other items `new` lacks out of `old`; OSError with a complete sentence."""
     from amaze.core import addons
     try:
-        addons.copy_addons(old, new)
+        addons.copy_missing(old, new)
     except OSError as exc:
-        debug.event("updater", "add-ons not copied", error=str(exc), kept=old)
+        debug.event("updater", "add-ons or other files not copied", error=str(exc), kept=old)
         raise OSError(
-            "the installed add-ons could not be copied into the update (%s), "
-            "so it was not installed. Nothing has been changed." % exc) from exc
+            "the add-ons and other files in the install folder could not be copied into the "
+            "update (%s), so it was not installed. Nothing has been changed." % exc) from exc

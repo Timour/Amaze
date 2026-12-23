@@ -261,27 +261,28 @@ def installed_all(amaze_root: str) -> list:
     return sorted(found, key=lambda pair: str(pair[1]["name"]).lower())
 
 
-def copy_addons(old_root: str, new_root: str) -> list:
-    """Copy the add-ons `new_root` lacks out of `old_root`, all or none; returns the names copied."""
-    source, dest = os.path.join(old_root, ROOT), os.path.join(new_root, ROOT)
-    if not os.path.isdir(source):
+def copy_missing(old_root: str, new_root: str) -> list:
+    """Copy each item, and each add-on, `new_root` lacks out of `old_root`, all or none; their paths."""
+    if not os.path.isdir(old_root):
         return []
-    hostos.check_sandbox(dest)
-    made = not os.path.lexists(dest)
-    names = [name for name in sorted(os.listdir(source))
-             if not os.path.lexists(os.path.join(dest, name))]
+    hostos.check_sandbox(new_root)
+    names = []
+    for folder in ("", ROOT):    # an `addons` both hold is compared one add-on at a time
+        source, dest = os.path.join(old_root, folder), os.path.join(new_root, folder)
+        if os.path.isdir(source) and os.path.isdir(dest):
+            names += [os.path.join(folder, name) for name in sorted(os.listdir(source))
+                      if not os.path.lexists(os.path.join(dest, name))]
     copied = []
     try:
-        os.makedirs(dest, exist_ok=True)
         for name in names:
             copied.append(name)
-            src, dst = os.path.join(source, name), os.path.join(dest, name)
+            src, dst = os.path.join(old_root, name), os.path.join(new_root, name)
             if os.path.isdir(src) and not os.path.islink(src):
                 shutil.copytree(src, dst, symlinks=True)
             else:
                 shutil.copy2(src, dst, follow_symlinks=False)
     except OSError as exc:
-        for path in [dest] if made else [os.path.join(dest, name) for name in copied]:
+        for path in [os.path.join(new_root, name) for name in copied]:
             if os.path.isdir(path) and not os.path.islink(path):
                 shutil.rmtree(path, ignore_errors=True)
             elif os.path.lexists(path):

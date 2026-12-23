@@ -1286,6 +1286,8 @@ core/addons.py            add-on packages (format 6, a Houdini package;
                           into $AMAZE/addons/<folder> with the package file
                           Amaze.json's package_path reads, the on/off
                           switch (off/ is not loaded), the updater's copy
+                          of what a release lacks: every add-on and
+                          whatever else is in the install folder
 actions/addons.py         the add-on check and install the Add-On tab
                           runs: which store versions are newer, then
                           fetching and installing them, each result

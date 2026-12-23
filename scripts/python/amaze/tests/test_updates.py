@@ -215,6 +215,21 @@ class UpdateTest(_Install):
         self.assertEqual("9.9", self.version_in(self.install), "the add-on was not kept")
         self.refused(self.found(release("9.10")), (shutil, "copytree", full_disk("addons")))
 
+    def test_up58_an_update_keeps_what_else_is_in_the_install_folder_or_installs_nothing(self):
+        users_own = {".git/objects/ab/cd": b"an object", "my shelves/mine.shelf": b"shelf",
+                     "notes.txt": b"notes"}
+        for name, data in users_own.items():
+            test_support.put(self.install, name, data)
+        updater.install(self.found(release()), self.install)
+        self.assertEqual("9.9", self.version_in(self.install))
+        after = test_support.library_state(self.install)
+        self.assertEqual(users_own, {name: after.get(name) for name in users_own})
+        said = self.refused(self.found(release("9.10")), (shutil, "copytree", full_disk(".git")))
+        self.assertIn("No space left on device", said)
+        test_support.put(self.install + guard.ASIDE, "only here/a.txt", "x")    # an older Amaze's cut-off swap
+        updater.install(self.found(release("9.11")), self.install)
+        self.assertTrue(os.path.isfile(os.path.join(self.install, "only here", "a.txt")))
+
     def test_up06_a_library_changing_update_installs_only_on_continue(self):
         import hou
         import xml.etree.ElementTree as ET
