@@ -471,6 +471,39 @@ class LocationsTest(_Folders):
                          (pictured(), sorted(set(made))),
                          "(the files with a picture per pane after Delete Cache, the pictures made again)")
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi54_a_pane_closed_or_a_quit_while_images_convert_keeps_the_pictures_made(self):
+        from amaze.core import thumbnails
+        held = threading.Event()    # `slow.png` converts until the test ends
+        self.pictures_made(lambda path: os.path.basename(path) == "slow.png" and held.wait(30))
+        for folder in (self.b, self.c):
+            for name in ("quick.png", "slow.png"):
+                test_support.put(folder, name, "a picture")
+        pane = test_support.fixture_pane(self)
+        self.addCleanup(held.set)    # first, so the workers a cleanup stops can end
+
+        def converting(grid, folder: str) -> tuple:
+            """`grid` on `folder` once `quick.png` has its picture: (its path, `slow.png`'s key)."""
+            grid.set_folder(folder)
+            quick, slow = (test_support.file_row(test_support.listed(grid), os.path.join(folder, name))
+                           for name in ("quick.png", "slow.png"))
+            self.assertTrue(test_support.pump_until(lambda: grid.picture_for_view(quick)["url"]),
+                            "premise: the first image got no picture")
+            self.assertTrue(grid.converting(), "premise: the batch has ended")
+            return grid._full_path(quick), grid._row_specs[slow][0]
+
+        def recorded(path: str) -> bool:    # as the next visit reads it: from the manifest on disk
+            return bool(texture_library.ThumbnailCache(self.prefs.rendersize).valid_path(path))
+        other = file_library.FileFiles(self.prefs)    # another pane's list, open when Houdini quits
+        (closed, waiting), (quit_on, _key) = converting(pane.file_files_model, self.c), converting(other, self.b)
+        self.assertEqual((False, False), (recorded(closed), recorded(quit_on)), "premise: saved mid-batch")
+        pane.deleteLater()
+        QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        self.assertEqual((True, False), (recorded(closed), thumbnails.engine.is_pending(waiting)),
+                         "(the closed pane's picture is recorded, its other conversion still waits)")
+        texture_library.save_live_caches()    # what Houdini's quit runs
+        self.assertTrue(recorded(quit_on), "a picture made before the quit was not recorded")
+
     def test_fi21_one_id_for_every_user_and_each_users_own_name_colour_and_place(self):
         second = prefs_mod.Prefs()
         second.dir, second.path = self.prefs.dir, test_support.scratch_dir("amaze_fi_second_")

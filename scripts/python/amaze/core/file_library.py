@@ -546,14 +546,18 @@ class FileFiles(grid_engine.GridEngine,
 
     def cancel_conversions(self, why: str = "cancelled") -> None:
         """Abandon this list's image batch: flush the manifest, cancel, then set the bar to complete."""
-        self._flush_image_cache(why)
-        thumbnails.engine.cancel_pending_converts(self)    # another pane's conversions go on
+        self.stop_conversions(why)
         for key in self._progress_keys:
             self._on_thumb_key_ready(key)    # a stopped tile shows its file face
         self._progress_keys = set()
         self._progress_done = self._progress_total
         self.progress_changed.emit(
             self._progress_done, self._progress_total)
+
+    def stop_conversions(self, why: str) -> None:
+        """The pictures made so far saved and this list's conversions withdrawn; nothing is repainted."""
+        self._flush_image_cache(why)
+        thumbnails.engine.cancel_pending_converts(self)    # another pane's conversions go on
 
     def _flush_image_cache(self, why: str) -> None:
         if self._image_cache is None:

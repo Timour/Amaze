@@ -37,6 +37,11 @@ def _flush_saves_on_close(schedule, *_destroyed) -> None:
     library_db.flush()
 
 
+def _stop_conversions_on_close(files, *_destroyed) -> None:
+    """On pane close: its File list records the pictures made and withdraws its conversions."""
+    files.stop_conversions("pane closed")    # no repaint: the pane's views are going
+
+
 def _stop_online_on_close(online, *_destroyed) -> None:
     """On pane close: stop its Online model's workers and wait, before Qt deletes the model with it."""
     online.shutdown()    # a QThread freed while it runs aborts Houdini ▸r/model-contracts
@@ -444,6 +449,7 @@ class Library(QtCore.QObject):
         app = QtCore.QCoreApplication.instance()
         if app is not None and not getattr(app, "_amaze_flush_at_quit", False):
             app.aboutToQuit.connect(library_db.flush)
+            app.aboutToQuit.connect(texture_library.save_live_caches)    # pictures of a batch still running
             app._amaze_flush_at_quit = True
 
     def _grid_proxy(self, proxy, model) -> tuple:
@@ -471,6 +477,7 @@ class Library(QtCore.QObject):
             setattr(pane, attr, model)    # shared with every pane on this library; the proxies below are this pane's
         pane.file_files_model = file_library.FileFiles(pane.prefs, pane)    # the folder it lists is this pane's
         files_actions.connect(pane.file_files_model, os_icon=pane.ui.os_file_icon)
+        pane.destroyed.connect(functools.partial(_stop_conversions_on_close, pane.file_files_model))
         if shared.scene_watch is None:    # one callback per set, however many panes show it
             shared.watch_scene(files_actions.watch_scene(pane.file_folders_model,
                                                          shared.scene_changed.emit),

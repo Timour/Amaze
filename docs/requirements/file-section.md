@@ -34,6 +34,7 @@ are in the [README](README.md).
 - FI-51 Wrong output: A file another program changes while its picture is made is pictured again on the next visit: neither the picture of its earlier content nor a mark that it cannot be read is kept for it.
 - FI-52 Wrong output: A folder whose pictures were made in one pane, or in another Houdini, shows them in every other pane without making them again.
 - FI-53 Wrong output: After Delete Cache, the folder each pane shows is listed again and its pictures are made again: no tile is left with neither a picture nor its generic file icon.
+- FI-54 Wrong output: A pane closed, or Houdini quit, while a folder's images convert keeps every picture made so far, so the next visit makes only the rest, and the closed pane's waiting conversions stop.
 - FI-47 Wrong output: A new image node is the network's own: a File node in Copernicus, an RS Texture in a Redshift material builder and Octane's image texture in an Octane one, classic or USD, and a MaterialX Image anywhere else, an Octane builder that holds MaterialX nodes included.
 - FI-25 Wrong output: A path written into the scene, and Copy Path's text, are spelled as Write Paths As says, one path per line.
 - FI-26 Wrong output: The `$HIP` row is the first row and shows the folder Houdini's `$HIP` names, for a scene not yet saved too, and follows Save, Open and New.

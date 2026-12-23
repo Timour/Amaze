@@ -61,6 +61,12 @@ def live_caches(cache_dir: str) -> list:
 THUMBNAIL_CACHES = ("texture_thumbnails_", "geo_thumbnails_")    # the File grid's cache folders
 
 
+def save_live_caches() -> None:
+    """Every live cache writes the pictures it recorded and has not saved, as at Houdini's quit."""
+    for cache in list(_LIVE):
+        cache.save()
+
+
 class _CacheSignals(QtCore.QObject):
     """Signals kept across reloads, as the thumbnail engine's: the File models connect here."""
 
