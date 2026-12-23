@@ -19,7 +19,7 @@ from amaze import messages  # noqa: E402
 from amaze.core import asset_record, check_library, guard, library_db, library_files  # noqa: E402
 from amaze.core import library_policy, locations, users, versions  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
-from amaze.tests import test_support  # noqa: E402
+from amaze.tests import faults, test_support  # noqa: E402
 
 try:
     import hou
@@ -142,6 +142,28 @@ class _Library(unittest.TestCase):
     def prefs(self) -> Prefs:
         return Prefs(dir=self.dir, library_user=USER)
 
+    def stopped_anywhere(self, fix, whole) -> None:
+        """`fix(folder)` on a copy of the library, stopped at each of its steps: `whole(folder)`."""
+        def run(disk) -> str:
+            folder = tempfile.mkdtemp(prefix="amaze_check_cut_")
+            self.addCleanup(shutil.rmtree, folder, True)
+            shutil.copytree(self.dir, folder, dirs_exist_ok=True)
+            with mock.patch.object(guard, "Disk", lambda: disk):    # the disk each fix writes through
+                try:
+                    fix(folder)
+                except (faults.Cut, OSError, guard.Refused):
+                    pass
+            return folder
+
+        counting = faults.FaultDisk()
+        self.assertTrue(whole(run(counting)) and counting.steps, "premise: the fix ran whole")
+        for disk in [faults.FaultDisk(cut_at=step, torn=torn) for torn in (False, True)
+                     for step in range(1, counting.steps + 1)] + [
+                faults.FaultDisk(full_from=write) for write in range(1, counting.writes + 1)]:
+            self.assertTrue(whole(run(disk)), "half a fix was left: cut at step %d of %d%s, disk full "
+                            "from write %d" % (disk.cut_at, counting.steps,
+                                               " mid-write" if disk.torn else "", disk.full_from))
+
 
 class NothingIsLostTest(_Library):
 
@@ -181,11 +203,26 @@ class NothingIsLostTest(_Library):
         shown = check_library.survey(self.dir)
         late = put(self.dir, "materials/late.txt", b"made after the check")
         keys = [key for key, _label in check_library.confirmable(check_library.survey(self.dir))]
+
+        def rows(folder: str) -> dict:
+            return guard.Guard(folder).read(MATERIALS).document["assets"]
+
+        def filed(folder: str) -> bool:    # Loose's category is in its row and its record, or neither
+            listed = rows(folder)["A3"].get("categories", [])    # read first: it finishes a cut change
+            kept = asset_record.read(os.path.join(folder, "materials", "Loose__A3", "A3.json"))
+            return listed == kept[asset_record.METADATA]["categories"]
+        self.stopped_anywhere(lambda folder: check_library.remove_rows(folder, keys, USER),
+                              lambda folder: ("H1" in rows(folder)) == os.path.isdir(
+                                  os.path.join(folder, "materials", "Half__H1")))
+        self.stopped_anywhere(lambda folder: check_library.uncategorized(folder, USER), filed)
+        put(self.dir, "materials/Gone__A2/A2.mat", b"nodes")    # Gone's network came back since
         done = check_library.fix_all(self.dir, None, shown, keys, USER)
         self.assertTrue(os.path.exists(late), "a file the check never showed was trashed")
-        self.dir = twin    # the same library without the row Half
+        self.assertEqual({"A1", "A2", "A3", "U1", "U2"}, set(self.rows()),
+                         "a named row whose files came back since the check was removed")
+        self.dir = twin    # the same library without the row Half, and Gone's files still missing
         alike = self.fix_all(named=True)["trashed"]
-        self.assertEqual((2, alike), (done["removed"], done["trashed"]),
+        self.assertEqual((1, alike), (done["removed"], done["trashed"]),
                          "a leftover trashed with its row's folder was trashed again")
 
     def test_cl04_nothing_is_trashed_while_the_check_is_incomplete(self):
