@@ -270,6 +270,20 @@ class UsersTest(_Settings):
         self.assertEqual({anna: "Anna Lund", erik: "Erik"}, users.all_users(p))
         stars = guard.Guard(p.dir).read(library_files.MATERIALS).document[STARS]
         self.assertEqual({anna: {"A1": True}}, stars, "a rename moved what the user owns")
+        other = test_support.scratch_dir("amaze_users_other_") + "/"    # a library that is not the open one
+        self.addCleanup(shutil.rmtree, other, True)
+        self.assertTrue(prefs_mod.create_library(other))
+        self.assertTrue(users.create(p, "Sage", library=other))    # this session has read its users
+        for number, (folder, name) in enumerate(((p.dir, "Mia"), (other, "Sam"))):
+            held = guard.Guard(folder)    # another computer adds a user after this session read the file
+            reading, uid = held.read(guard.MASTER), str(number) * 32
+            roster = dict(reading.document[users.SECTION], **{uid: {"name": name}})
+            change = held.change(uid)
+            change.put(reading.ticket, dict(reading.document, **{users.SECTION: roster}))
+            change.commit()
+        self.assertEqual("", users.create(p, "MIA"), "a name taken on another computer was given again")
+        self.assertFalse(users.rename(p, erik, "mia"), "a rename took a name taken on another computer")
+        self.assertEqual("", users.create(p, "sam", library=other), "a second Sam in a library not open")
 
     def test_pr25_a_deleted_users_view_state_leaves_every_computers_settings(self):
         p, (anna, erik) = self.library("Anna", "Erik")

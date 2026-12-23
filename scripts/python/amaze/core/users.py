@@ -42,9 +42,15 @@ def _named(record) -> bool:
 
 def roster(preferences) -> set:
     """Every uid the library's users section holds now; empty when it cannot be read."""
-    held = _master(preferences)
-    held.refresh()    # callers prune by this set, so reread to include other sessions' changes
+    held = _reread(preferences)    # callers prune by this set
     return set(all_users(preferences)) if held.writable else set()
+
+
+def _reread(preferences, library: str = ""):
+    """The `DataBase.json` of this library or of `library`, read again with what others saved."""
+    held = _master(preferences, library)
+    held.refresh()
+    return held
 
 
 def name_for(preferences, uid) -> str:
@@ -92,6 +98,7 @@ def _put(preferences, uid: str, record: dict, library: str = "") -> bool:
 def create(preferences, name: str, library: str = "") -> str:
     """A new user's UID in this library or `library`; "" for a blank or taken name or a refused write."""
     name = str(name or "").strip()
+    _reread(preferences, library)    # a name is checked against the users in the file now
     if not name or name_taken(preferences, name, library=library):
         return ""
     uid = uuid.uuid4().hex
@@ -126,10 +133,10 @@ def rename(preferences, uid, name: str) -> bool:
     """Change a UID's name; nothing they own is changed."""
     uid = str(uid)
     name = str(name or "").strip()
-    record = _master(preferences).get(SECTION, uid)
-    if not name or not record or name_taken(preferences, name, besides=uid):
+    held = _reread(preferences)    # a name is checked against the users in the file now
+    if not name or not held.get(SECTION, uid) or name_taken(preferences, name, besides=uid):
         return False
-    return _master(preferences).edit(SECTION, uid, name=name) and bool(
+    return held.edit(SECTION, uid, name=name) and bool(
         library_db.save(preferences, library_files.MASTER))
 
 
