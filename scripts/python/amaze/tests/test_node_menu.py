@@ -233,7 +233,7 @@ class ConvertTest(_Menu):
             node.setSelected(True, clear_all_selected=node is a)
         saving, taken = pane_saving.Saving(types.SimpleNamespace()), []
         with mock.patch.object(saving, "_save_targets", lambda nodes: ["material"]), \
-                mock.patch.object(saving, "save_asset", lambda nodes: taken.append(list(nodes))):
+                mock.patch.object(saving, "save_asset", lambda nodes, *_: taken.append(list(nodes))):
             saving.save_from_node(b)
             saving.save_from_node(c)
         self.assertEqual([[a, b], [c]], taken, "Save took a selection of a network not shown")

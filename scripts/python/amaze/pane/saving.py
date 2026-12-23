@@ -43,7 +43,7 @@ class Saving:
             return
         key = sections.save_guess(keys, nodes, prefer)
         if key == "material":
-            self.save_asset(nodes)    # the already-in-the-library prompt comes first
+            self.save_asset(nodes, node, items)    # the already-in-the-library prompt comes first
             return
         self._save_new(nodes, key, node, items)
 
@@ -102,12 +102,12 @@ class Saving:
             return
         section.commit_save(nodes, node, answer, items)
 
-    def save_asset(self, nodes=None) -> None:
-        """Save `nodes`, else the selection; ones in the library get one save-over or new prompt."""
+    def save_asset(self, nodes: list, node: hou.Node, items: list) -> None:
+        """Save `nodes` as materials; ones in the library get one save-over or new prompt."""
         from amaze.core import library_settings
         model = self.pane.material_model
         ui = getattr(hou, "ui", None)
-        sel = list(nodes) if nodes is not None else hou.selectedNodes()
+        sel = list(nodes)
         debug.event("save", "save_asset entry", selected=len(sel))
         if not sel:
             rc_calls.warn(messages.NO_MATERIAL_SELECTED)
@@ -156,10 +156,11 @@ class Saving:
                 return
             if choice == overwrite_at:
                 self._update_existing_assets(existing)
-                if new_nodes:
-                    self.save_new_materials(new_nodes)
+                if new_nodes:    # the window opens with what is left: no node that was saved over
+                    left = [item for item in items if not any(item == done for _, done in existing)]
+                    self.save_new_materials(new_nodes, node if node in new_nodes else new_nodes[0], left)
                 return
-        self.save_new_materials(sel)    # Save as New falls through to here with the FULL selection
+        self.save_new_materials(sel, node, items)    # Save as New falls through to here with the FULL selection
 
     def _find_existing_asset_row(self, node: hou.Node) -> int:
         """The source row of the material this node came from, by its stored id alone; or -1."""
@@ -234,12 +235,12 @@ class Saving:
         self.pane.refresh_filter()
         return renderer
 
-    def save_new_materials(self, sel: list[hou.Node]) -> None:
+    def save_new_materials(self, sel: list[hou.Node], node: hou.Node, items: list) -> None:
         """The new-material save: D09 opened on Material, any section still choosable."""
         pane = self.pane
         if not pane.material_model or not pane.category_model or not sel:
             return
-        self._save_new(sel, "material", sel[0], sel)
+        self._save_new(sel, "material", node, items)
 
     def enable_renderer_on_add(self, renderer: str) -> None:
         """Switch a renderer on when its first material is saved, so the save shows in its own tab."""

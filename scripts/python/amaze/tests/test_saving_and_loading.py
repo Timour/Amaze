@@ -1269,6 +1269,36 @@ class WhatTheSceneHoldsTest(unittest.TestCase):
                          (saved, moved, hidden, (counts(), pane.sidebar.selected_category_name())),
                          "(after a save, a move, Hide Empty Categories, a delete): the delete's row hidden, All")
 
+    def test_sl43_builders_saved_as_node_from_the_save_window_keep_their_notes_and_boxes(self):
+        pane = test_support.fixture_qml_pane(self).pane
+        with hou.undos.disabler():
+            net = hou.node("/obj").createNode("matnet", "sl43")
+            first, clicked = (nodes.build_material(
+                net, name, nodes.make_karma_builder,
+                lambda builder: builder.createNode("mtlxstandard_surface", "surface")).builder
+                for name in ("sl43_a", "sl43_b"))
+            note, box = net.createStickyNote(), net.createNetworkBox()
+            box.addItem(first)
+        self.addCleanup(test_support.drop_node, net)
+        for item in (first, clicked, note, box):
+            item.setSelected(True, clear_all_selected=item is first)
+        opened, taken = [], []
+
+        def choose_node(question, then) -> None:
+            """The Save window as it opened, then Node chosen in it and OK."""
+            opened.append(question.section)
+            then(asks.SaveAnswer("cop", "", "", "", ""))
+        with mock.patch.object(pane.ui, "open_save", choose_node), \
+                mock.patch.object(pane.sections["cop"], "commit_save",
+                                  lambda nodes, node, answer, items: taken.append((node, items))):
+            pane.saving.save_from_node(clicked)
+        self.assertEqual(["material"], opened, "the window did not open on Material")
+        (node, items), = taken
+        self.assertEqual((clicked.path(), [True] * 4),
+                         (node.path(), [any(item == held for held in items)
+                                        for item in (first, clicked, note, box)]),
+                         "(the node the setup is named after, [builder, builder, note, box] in the save)")
+
 
 if __name__ == "__main__":
     unittest.main()

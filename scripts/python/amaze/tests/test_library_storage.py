@@ -1060,7 +1060,7 @@ class ThroughThePreferencesTest(_Settings):
                 mock.patch.object(hou, "ui", ui, create=True):
             library_db.refresh(prefs)
             before = state(prefs.dir)
-            saving.Saving(types.SimpleNamespace(material_model=model)).save_asset([node])
+            saving.Saving(types.SimpleNamespace(material_model=model)).save_asset([node], node, [node])
             with self.assertRaises(material_actions.UpdateRefused) as refused:
                 material_actions.update_asset_content(model, row, node)
         self.assertEqual(messages.UPDATE_REFUSED_LIBRARY_UNREADABLE, str(refused.exception))
