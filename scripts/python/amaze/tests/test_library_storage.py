@@ -242,6 +242,14 @@ class ConversionTest(unittest.TestCase):
             self.assertLessEqual(set(self.files.values()), set(cut.values()),
                                  "a file was lost when the conversion was cut at step %d" % step)
             self.assertEqual(whole, self.converted(folder), "cut at step %d" % step)
+        unread = self.library()
+        put(unread, MATERIALS, b"{ not a database")
+        before = state(unread)
+        with self.assertRaises(OSError, msg="a library with a database that does not read converted"):
+            layout_conversion.convert(guard.Guard(unread, now=Clock()), "u1")
+        self.assertEqual(before, {path: data for path, data in state(unread).items()
+                                  if guard.UNREADABLE_MARK not in path},
+                         "a conversion that was refused moved or trashed files")
 
     def test_ls19_a_2_0_library_is_not_opened_until_it_is_converted(self):
         self.assertTrue(layout_conversion.needs_conversion(self.library()))

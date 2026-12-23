@@ -42,8 +42,16 @@ def convert(held: guard.Guard, user: str = "") -> int:
     return moved
 
 
+def _reading(held, section: str):
+    """A section's database as it reads now; refused unless it reads, so no row is taken as gone."""
+    reading = held.read(section)
+    if not reading.writable:
+        raise guard.Refused("%s does not read: %s" % (section, reading.why))
+    return reading
+
+
 def _rows(held, section: str) -> dict:
-    return dict((held.read(section).document or {}).get("assets") or {})
+    return dict(_reading(held, section).document.get("assets") or {})
 
 
 def _folder_of(held, section: str, asset_id: str, rows: dict) -> str:
@@ -74,9 +82,9 @@ def _assets_into_folders(held, change, section: str) -> int:
 
 def _comments_into_folders(held, change, copies: list, section: str) -> bool:
     """Each comment picture into its asset's folder; True while a comment still names the old one."""
-    reading = held.read(section)
-    document = reading.document if isinstance(reading.document, dict) else None
-    pages = (document or {}).get(notes.SECTION)
+    reading = _reading(held, section)
+    document = reading.document
+    pages = document.get(notes.SECTION)
     if not isinstance(pages, dict):
         return False
     rows, placed, changed, kept = _rows(held, section), set(), False, False
