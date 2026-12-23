@@ -179,7 +179,7 @@ def repository_files(root) -> list:
 
 
 def snapshot(root, paths) -> dict:
-    """{path: {"sha", and "shape" for code}} of the files as they stand now."""
+    """{path: {"sha", and "shape" and "spans" for code}} of the files as they stand now."""
     files = {}
     for rel in paths:
         try:
@@ -215,6 +215,7 @@ class Recorder:
         self.current = LOADING
         self.ran, self.opened, self.listed, self.seconds = {}, {}, {}, {}
         self.tests = []
+        self.files = {}    # the snapshot `save` writes: an edit made during the run is not in it
         self.anchors = {}    # (file, def) run, or ("", file) read, while loading -> {(file, line)}
         self.clock = time.perf_counter
         self._since = None
@@ -340,7 +341,7 @@ class Recorder:
         """Write the map to `<path>.writing`, then rename it, so no reader sees a partial map."""
         if self.running:
             self.stop()    # the map's own file reads are not recorded
-        found = self.build(snapshot(self.root, repository_files(self.root)), tests_run)
+        found = self.build(self.files, tests_run)
         with open(path + ".writing", "w", encoding="utf-8") as handle:
             json.dump(found, handle, sort_keys=True)
         os.replace(path + ".writing", path)
@@ -379,11 +380,12 @@ def follow_tests(recorder) -> None:
     unittest.TestResult.startTest = start_test
 
 
-def recorder(path):
+def recorder(path, root=ROOT):
     """A started Recorder when `path` is set and this Python can record one, else None."""
     if not path:
         return None
-    found = Recorder()
+    found = Recorder(root)
+    found.files = snapshot(found.root, repository_files(found.root))    # before any test loads
     if not found.start():
         return None
     follow_tests(found)
