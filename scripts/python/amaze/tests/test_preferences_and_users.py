@@ -82,15 +82,20 @@ class SettingsFileTest(_Settings):
                     cut.save()
                 self.assertIn(self.on_disk(), (before, after),
                               "cut at step %d of %d%s" % (step, counting.steps, " torn" * torn))
-        for ruin in ("{ ruined", json.dumps({"directory": 5, "libraries": ["/a/"]})):    # a newer layout
-            self.write(ruin)
+        ruins = ("{ ruined", json.dumps({"directory": 5, "libraries": ["/a/"]}))    # a newer layout
+        for ruin, loaded in ((ruin, loaded) for ruin in ruins for loaded in (False, True)):
+            when = "after it was loaded" if loaded else "before it was loaded"
+            self.write(before.decode("utf-8") if loaded else ruin)
             with test_support.captured_log():
                 ruined = self.prefs()
-                ruined.view_mode = "list"
-                ruined.save()
-            self.assertEqual(ruin.encode(), self.on_disk(), "an unreadable file was written over")
+                self.write(ruin)    # damaged before this pane read it, or by another program after
+                for view in ("list", "grid"):    # the save that finds it, and every one after
+                    ruined.view_mode = view
+                    ruined.save()
+                    self.assertEqual(ruin.encode(), self.on_disk(),
+                                     "an unreadable file was written over, damaged " + when)
             with open(self.settings + ".unreadable", "rb") as handle:
-                self.assertEqual(ruin.encode(), handle.read(), "no copy of it was kept")
+                self.assertEqual(ruin.encode(), handle.read(), "no copy of it was kept, damaged " + when)
             os.remove(self.settings + ".unreadable")
 
     def test_pr20_every_setting_saved_reads_back_the_same(self):
