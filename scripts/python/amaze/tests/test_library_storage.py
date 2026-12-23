@@ -725,6 +725,21 @@ class TwoSessionsTest(_TwoUsers):
         self.assertEqual("Erik's name", self.both_save()[ASSETS]["A1"]["name"])
         self.assertEqual([documents.Collision(MATERIALS, ASSETS, "A1", "name", ANNA, "Anna's name")],
                          self.erik.take_collisions())
+        roster = self.open(ANNA).document(library_files.MASTER)
+        for user, name in ((ANNA, "Anna B."), (ERIK, "Erik S.")):
+            roster.put("users", user, {"name": name})
+        self.assertTrue(roster.save())
+        prefs = types.SimpleNamespace(dir=self.dir, library_user=ERIK)    # Erik in the panel
+        self.addCleanup(library_db.release, prefs)
+        with mock.patch.object(library_db.debug, "alert") as alert:
+            with library_db.library_for(prefs).holding():    # saved below, not at once
+                library_db.document(prefs, MATERIALS).edit(ASSETS, "A2", name="Erik's oak")
+            self.anna.edit(ASSETS, "A2", name="Anna's oak")
+            self.assertTrue(self.anna.save())
+            self.assertTrue(library_db.save(prefs, MATERIALS))
+        self.assertEqual("Erik's oak", self.on_disk()[ASSETS]["A2"]["name"])
+        self.assertEqual([messages.EDIT_CONFLICT_KEPT_YOURS_BY % ("Anna B.", "Erik's oak")],
+                         [told.args[0] for told in alert.call_args_list])
 
     def test_ls30_with_no_user_selected_the_library_takes_no_change(self):
         nobody = self.open("").document(MATERIALS)
