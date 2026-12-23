@@ -897,6 +897,37 @@ class SavingTest(unittest.TestCase):
                          "a selection's new network lacks the values of the one it was saved from")
 
 
+    def test_sl39_a_saved_node_takes_the_place_of_the_one_houdini_makes_with_a_new_network(self):
+        model = cop_library.CopLibrary(preferences=self.prefs)
+
+        def loaded(node, items=None):
+            """The new network `node`'s saved setup loads into from /obj."""
+            node_actions.add_asset(model, node, "", "", items=items)
+            ok, reason, created = node_actions.import_asset_to_scene(model, model.index(
+                model.find_asset_row_by_id(node.userData("assetlib_id")), 0), context_node=hou.node("/obj"))
+            self.assertTrue(ok, reason)
+            self.addCleanup(test_support.drop_node, created[0])
+            return created[0]
+        with hou.undos.disabler():
+            farm = hou.node("/obj").createNode("topnet", "sl39_farm")
+            solver = hou.node("/obj").createNode("dopnet", "sl39_solver")
+            for made in (farm, solver):
+                self.addCleanup(test_support.drop_node, made)
+                made.children()[0].setComment("the saved one")
+            work = farm.createNode("genericgenerator", "work")
+            work.setDisplayFlag(True)
+        own = [(farm.children()[0].name(), ""), ("work", "")]
+        for made in (farm, solver):    # whole: Houdini's own node of a new network is in the file
+            again = loaded(made)
+            self.assertEqual(sorted((node.name(), node.comment()) for node in made.children()),
+                             sorted((node.name(), node.comment()) for node in again.children()))
+            if made is farm:
+                self.assertEqual("the saved one", again.parm("topscheduler").evalAsNode().comment(),
+                                 "the new network does not use the saved scheduler")
+        again = loaded(work, [work])    # a selection without one keeps the new network's own
+        self.assertEqual(own, sorted((node.name(), node.comment()) for node in again.children()))
+
+
 class ImportIsTheDoubleClickTest(unittest.TestCase):
     """The pane engine on the fixture library, a tile in every section, two networks shown."""
 
