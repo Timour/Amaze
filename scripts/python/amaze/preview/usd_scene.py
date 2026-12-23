@@ -190,21 +190,32 @@ def _copied_into(lib, node, asset_id) -> list:
     return curr_nodes
 
 
+def _joined(lib, surface, displacement):
+    """A new Collect in `lib` that joins `surface` and `displacement` into one material."""
+    join = lib.createNode("collect")
+    join.setInput(0, surface)
+    join.setInput(1, displacement)
+    return join
+
+
 def _stage_material(lib, curr_nodes, asset_id, prim_path: str) -> str:
     """Make the material in `curr_nodes`, inside `lib`, its only entry at `prim_path`; `""` for none."""
     if curr_nodes:    # empty for a builder subnet with no children: nothing to render
         curr_nodes[0].setSelected(True)
 
+    from amaze.render import nodes    # late, as above
     mat_node = None
     for n in curr_nodes:
-        if n.type().name() == "collect":
+        if n.type().name() in nodes.JOINS:
             n.setGenericFlag(hou.nodeFlag.Material, True)
             mat_node = n
 
     if mat_node is None:
-        from amaze.render import nodes    # late, as above
         for n in curr_nodes:
-            if nodes.is_loose_surface(n):    # OpenPBR too, saved loose; no collect is left here
+            if nodes.is_loose_surface(n):    # OpenPBR too, saved loose; no join is left here
+                height = next((each for each in curr_nodes if each.type().name() == "mtlxdisplacement"), None)
+                if height is not None:    # joined at a subnet's output, which is not among the nodes
+                    n = _joined(lib, n, height)
                 n.setGenericFlag(hou.nodeFlag.Material, True)
                 mat_node = n
                 break
