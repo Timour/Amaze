@@ -881,27 +881,36 @@ class SavingTest(unittest.TestCase):
             setup.createNode("box")
             setup.parmTuple("t").set((3.0, 0.5, -2.0))
             setup.parm("ry").setExpression("$F * 2")
+            group = setup.parmTemplateGroup()    # the parameter layout: one no geo has of its own
+            group.append(hou.FloatParmTemplate("sl_spare", "Spare", 1))
+            setup.setParmTemplateGroup(group)
+            setup.parm("sl_spare").set(0.4)
             loose = hou.node("/obj").createNode("geo", "sl_loose")
         for made in (setup, loose):
             self.addCleanup(test_support.drop_node, made)
+
+        def spare(node):
+            return None if node.parm("sl_spare") is None else round(node.parm("sl_spare").eval(), 3)
         node_actions.add_asset(model, setup, "", "")
         index = model.index(model.find_asset_row_by_id(setup.userData("assetlib_id")), 0)
         ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=hou.node("/obj"))
         self.assertTrue(ok, reason)
         self.addCleanup(test_support.drop_node, created[0])
-        self.assertEqual(((3.0, 0.5, -2.0), ["$F * 2"]), (
-            created[0].parmTuple("t").eval(), [key.expression() for key in created[0].parm("ry").keyframes()]))
+        self.assertEqual(((3.0, 0.5, -2.0), ["$F * 2"], 0.4), (
+            created[0].parmTuple("t").eval(), [key.expression() for key in created[0].parm("ry").keyframes()],
+            spare(created[0])))
         ok, reason, _created = node_actions.import_asset_to_scene(model, index, context_node=loose)
         self.assertTrue(ok, reason)
-        self.assertEqual((0.0, 0.0, 0.0), loose.parmTuple("t").eval(), "a network already there took the values")
+        self.assertEqual(((0.0, 0.0, 0.0), None), (loose.parmTuple("t").eval(), spare(loose)),
+                         "a network already there took the values or the parameter layout")
         box = setup.children()[0]
         node_actions.add_asset(model, box, "", "", items=[box])
         index = model.index(model.find_asset_row_by_id(box.userData("assetlib_id")), 0)
         ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=hou.node("/obj"))
         self.assertTrue(ok, reason)
         self.addCleanup(test_support.drop_node, created[0])
-        self.assertEqual((3.0, 0.5, -2.0), created[0].parmTuple("t").eval(),
-                         "a selection's new network lacks the values of the one it was saved from")
+        self.assertEqual(((3.0, 0.5, -2.0), 0.4), (created[0].parmTuple("t").eval(), spare(created[0])),
+                         "a selection's new network lacks the values or layout of the one it was saved from")
 
 
 class ImportIsTheDoubleClickTest(unittest.TestCase):
