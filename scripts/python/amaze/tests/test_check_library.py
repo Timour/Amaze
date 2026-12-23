@@ -616,8 +616,18 @@ class WhatTheReportSaysTest(_Library):
         shown = check_library.summary(check_library.survey(light, prefs))
         self.assertEqual((check_library.CLEAN, check_library.CHECK, []),
                          (shown["state"], shown["button"], shown["lines"]), "Fix left a finding")
-        shown = check_library.summary(check_library.survey(self.dir, self.prefs()))
-        self.assertEqual((check_library.FOUND, check_library.REPAIR), (shown["state"], shown["button"]))
+        shown = check_library.summary(check_library.survey(light))    # no preferences: no File section
+        self.assertEqual((check_library.UNCHECKED, check_library.CHECK, []),
+                         (shown["state"], shown["button"], shown["lines"]), "a part went unchecked")
+        put(light, "materials/Brick__A1/A1 2.mat", b"other nodes")    # a sync copy that differs: kept
+        shown = check_library.summary(check_library.survey(light, prefs))
+        self.assertEqual((check_library.UNCHECKED, check_library.CHECK,
+                          [messages.CHECK_CONFLICTS_KEPT % "1 copy"]),
+                         (shown["state"], shown["button"], shown["lines"]), "no fix puts it right")
+        found = check_library.survey(self.dir, self.prefs())
+        shown = check_library.summary(found)
+        self.assertEqual((check_library.FOUND, check_library.REPAIR, check_library.report_lines(found)),
+                         (shown["state"], shown["button"], shown["lines"]))
 
 
 @unittest.skipUnless(HOUDINI, "Houdini is not loaded")
