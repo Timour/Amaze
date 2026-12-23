@@ -353,10 +353,11 @@ class NothingIsLostTest(_Library):
 
     def test_cl10_a_restore_brings_back_what_was_saved_after_the_backup(self):
         put(self.dir, "%s/%s.2026-11-01_090000.bak" % (guard.BACKUP_DIR, MATERIALS),
-            {"assets": {"A1": {"name": "Brick", "categories": [WALLS[0]]}},
+            {"assets": {"A1": {"name": "Brick before its rename", "categories": [WALLS[0]]}},
              "categories": listed(WALLS)})
         check_library.restore(self.dir, MATERIALS, "%s.2026-11-01_090000.bak" % MATERIALS, USER)
         rows = self.rows()
+        self.assertEqual("Brick", rows["A1"]["name"], "an asset changed after the backup is old")
         self.assertEqual("Loose", rows["A3"]["name"], "an asset saved after the backup is lost")
         self.assertEqual("Found", rows["U1"]["name"])
 
