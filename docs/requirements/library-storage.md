@@ -51,3 +51,4 @@ in `core/material.py`, `core/texstore.py` and the comment pictures in `core/note
 - LS-40 Wrong output: A picture pasted into an asset's comment is kept in that asset's folder and still shows after the asset is renamed; the comment text stays in its section's database.
 - LS-41 Wrong output: A save whose written file is no longer where it was written, because another session renamed the asset's folder meanwhile, writes nothing and fails with a message; it is never reported as saved.
 - LS-42 Wrong output: A save that starts while another computer is applying a change of several files goes through; it does not fail because the other computer finished that change first.
+- LS-43 Wrong output: A file named like an asset's folder, such as the `._<name>__<id>` file macOS writes beside a folder on a drive that is not its own, is never taken as that folder: the asset's network, record and picture are still found in its real folder.

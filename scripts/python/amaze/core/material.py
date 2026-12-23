@@ -61,15 +61,7 @@ def _folders(base: str) -> dict:
     held = _folder_index.get(key)
     if held is not None and held.time == stamp:
         return held.names
-    found = {}
-    try:
-        names = os.listdir(base)
-    except OSError:
-        names = []
-    for name in names:
-        owner = library_files.folder_id(name)
-        if owner:
-            found[owner] = name
+    found = library_files.asset_folders(base)
     _folder_index[key] = _Listed(stamp, found, next(_changes))
     return found
 

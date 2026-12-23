@@ -269,12 +269,29 @@ def where_now(path: str) -> str:
     if not owner or os.path.isdir(folder):
         return str(path)
     base = os.path.dirname(folder)
-    try:
-        names = os.listdir(base)
-    except OSError:
-        return ""
-    found = next((name for name in names if folder_id(name) == owner), "")
+    found = asset_folders(base).get(owner, "")
     return os.path.join(base, found, os.path.basename(str(path))) if found else ""
+
+
+def asset_folders(base: str) -> dict:
+    """{asset id: folder name} of section folder `base`: folders only, never a file named like one."""
+    found = {}
+    try:
+        with os.scandir(base) as listing:
+            for entry in listing:
+                owner = folder_id(entry.name)
+                if owner and _is_folder(entry):
+                    found[owner] = entry.name
+    except OSError:
+        pass    # a folder that cannot be listed holds none
+    return found
+
+
+def _is_folder(entry) -> bool:
+    try:
+        return entry.is_dir()
+    except OSError:
+        return False
 
 
 def join(parts) -> str:
@@ -323,10 +340,7 @@ def walk(library_dir: str, packages: bool = False):
             continue
         for entry in entries:
             here = parts + [entry.name]
-            try:
-                is_dir = entry.is_dir()
-            except OSError:
-                is_dir = False
+            is_dir = _is_folder(entry)
             kind, detail = classify(join(here), is_dir)
             if is_dir and kind == FOLDER:
                 if here[0] == TRASH_FOLDER:

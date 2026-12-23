@@ -1151,6 +1151,23 @@ class ThroughThePreferencesTest(_Settings):
         self.assertEqual((os.path.join(self.dir, "materials", "Stone__A1"), b"pasted"),
                          (os.path.dirname(os.path.dirname(found)), open(found, "rb").read()))
 
+    def test_ls43_a_file_named_like_an_asset_folder_is_never_taken_as_the_folder(self):
+        own = material.claim_asset_dir(self.prefs, MATERIALS, "A1", "Brick")
+        put(own, "A1.mat", b"nodes of A1")
+        base = os.path.dirname(own)
+        for side in ("._Brick__A1", "._Oak__B2", "Pine__C3"):    # macOS's side files, and a stray file
+            put(base, side, b"\x00\x05\x16\x07")
+        material.forget_folders()
+        self.assertEqual({"A1": own}, material.asset_ids_with_folders(self.prefs, MATERIALS),
+                         "a file was listed as an asset's folder")
+        self.assertEqual((own, os.path.join(own, "A1.mat")),
+                         (material.listed_dir(self.dir, MATERIALS, "A1"),
+                          material.payload_path(self.prefs, "A1", ".mat", MATERIALS)))
+        gone = os.path.join(base, "Oak__B2", "B2.mat")    # its folder was removed, the side file left
+        renamed = os.path.join(base, "Stone__A1", "A1.mat")
+        self.assertEqual(("", os.path.join(own, "A1.mat")),
+                         (library_files.where_now(gone), library_files.where_now(renamed)))
+
     def test_ls37_a_saved_material_keeps_its_own_copy_of_each_texture(self):
         other = material.claim_asset_dir(self.prefs, MATERIALS, "B1", "Oak")
         shared = put(other, "textures/oak.png", b"oak grain")
