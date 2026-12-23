@@ -6,6 +6,7 @@ import collections
 import contextlib
 import copy
 import itertools
+import uuid
 
 from amaze.core import debug, guard
 from amaze.helpers import hostos
@@ -161,11 +162,52 @@ class Document:
         self._data, self._extra = self._split(reading.document or {})
         self._base = self._snapshot()
         self._dirty = False
+        self._own_save = ""    # the id of this document's last save, "" for none
+        self._bases = {}    # save id of this computer -> the data of the file while it was the last
+        self._contains(self.kind.saves_in(reading.document or {}))
         self._count(self.kind.sections)
+
+    def _save_ids(self, saves: dict) -> list:
+        """This computer's saves in a record, oldest first; "" is the file before its first."""
+        own = saves.get(hostos.machine_name()) or {}
+        return ([""] + [str(one) for one in own.get("saves", ())])[-guard.SAVES_KEPT:]
+
+    def _contains(self, saves: dict) -> None:
+        """`_base` is the file's data now, and `saves` its record of each computer's last saves."""
+        self._saves, ids = saves, self._save_ids(saves)
+        self._bases = {one: base for one, base in self._bases.items() if one in ids}
+        self._bases[ids[-1]] = self._base
+        if self._own_save not in ids:    # put back, or older than the saves recorded
+            self._own_save = ""
+
+    def _replaced_at(self, saves: dict):
+        """The data our lost changes were made from, when the file's record proves a lost save."""
+        ids, order = self._save_ids(saves), list(self._bases)
+        if not self._own_save or self._own_save in ids:
+            return None
+        known = {one for held in self._saves.values() for one in held["saves"]}
+        if not any(held["saves"] and held["saves"][-1] not in known for held in saves.values()):
+            return None    # no save we have not read: an older file was put in place
+        shared = next((one for one in reversed(ids) if one in self._bases), None)
+        if shared is None or order.index(shared) > order.index(self._own_save):
+            return None    # ours is older than the saves recorded
+        if self.guard.restored_over(self.name, self._own_save):
+            return None
+        return self._bases[shared]
+
+    def _record_with(self, save_id: str) -> dict:
+        """The record with this save of this computer added, cut to what is kept of it."""
+        ids = [one for one in self._save_ids(self._saves) if one][1 - guard.SAVES_KEPT:]
+        saves = dict(self._saves, **{hostos.machine_name(): {
+            "at": self.guard.stamp(), "saves": ids + [save_id]}})
+        newest = sorted(saves, key=lambda one: str(saves[one].get("at")))[-guard.COMPUTERS_KEPT:]
+        return {computer: saves[computer] for computer in newest}
 
     def _split(self, document: dict) -> tuple:
         """(the declared sections, every other key) of a file just parsed: taken as they are."""
         sections = {name: document.get(name) or {} for name in self.kind.sections}
+        sections[self.kind.saves] = {key: one for key, one in sections[self.kind.saves].items()
+                                     if key != guard.SAVES}
         extra = {key: value for key, value in document.items()
                  if key not in self.kind.sections and key != "format"}
         return sections, extra
@@ -177,8 +219,10 @@ class Document:
                           if how == guard.PER_USER else dict(self._data[section]))
                 for section, how in self.kind.sections.items()}
 
-    def _whole(self) -> dict:
-        return dict(self._extra, **self._data)
+    def _whole(self, saves: dict) -> dict:
+        """The file's content: the sections, the keys not known here, and the record of saves."""
+        whole = dict(self._extra, **self._data)
+        return self.kind.with_saves(whole, saves) if saves else whole
 
     @property
     def writable(self) -> bool:
@@ -325,9 +369,11 @@ class Document:
     def _merge(self, theirs_document: dict) -> None:
         """Merge the file on disk into memory; the disk copy becomes the base of the next merge."""
         theirs, extra = self._split(theirs_document)
+        saves = self.kind.saves_in(theirs_document)
+        lost = self._replaced_at(saves)    # our changes since are ours again, not removed by others
         merged = {}
         for section, how in self.kind.sections.items():
-            ours, base = self._data[section], self._base[section]
+            ours, base = self._data[section], (lost or self._base)[section]
 
             def collide(key, field, by, theirs, section=section):
                 self.collisions.append(Collision(self.name, section, key, field, by, theirs))
@@ -342,7 +388,11 @@ class Document:
                 table = merge_table(ours, theirs[section], base, collide)
             merged[section] = table
         self._data, self._base, self._extra = merged, theirs, extra    # never edited here: the disk's
+        self._contains(saves)
         self._count(self.kind.sections)
+        if lost is not None:
+            self._dirty = True
+            debug.event("documents", "a save another computer replaced is put back", file=self.name)
 
     def refresh(self) -> bool:
         """Read in what another session saved; True when the data in memory changed."""
@@ -357,14 +407,17 @@ class Document:
             else:    # the data in memory is kept while the file cannot be read
                 self.verdict, self.why, self._ticket = reading.verdict, reading.why, None
             return moved
-        if self._ticket is None and not self._dirty:
+        reopened = self._ticket is None and not self._dirty
+        if reopened and not self._own_save:
             self._use_reading(reading)
             return True
-        before = self._data    # `_merge` builds new tables: these stay as they were
+        before, waiting = self._data, self._dirty    # `_merge` builds new tables: these stay
         self._merge(reading.document)
         self._ticket = reading.ticket
         self.verdict, self.why, self.shrunk = reading.verdict, reading.why, reading.shrunk
-        return self._data != before
+        if self._dirty and not waiting and self._defer is not None:
+            self._defer(self.save)
+        return reopened or self._data != before
 
     def save(self, also=None) -> Saved:
         """Write what changed, merging in what another session saved; `also(change)` adds files."""
@@ -375,12 +428,15 @@ class Document:
         user = self.user()
         if not user:
             return Saved(False, NO_USER)
-        merged = False
+        merged, save_id, saves = False, uuid.uuid4().hex[:8], self._saves
 
         def attempt():
+            nonlocal saves
             change = self.guard.change(user)
+            changes = self._dirty and self._data != self._base    # an edit undone writes nothing
+            saves = self._record_with(save_id) if changes else self._saves
             if self._dirty:
-                change.put(self._ticket, self._whole())
+                change.put(self._ticket, self._whole(saves))
             if also is not None:
                 also(change)    # a file it refuses refuses the whole save; it reads its files anew
             return change, change.commit()
@@ -410,6 +466,9 @@ class Document:
             return Saved(False, DENIED, str(exc), merged)
         self._ticket = tickets.get(self.name, self._ticket)
         self._base = self._snapshot()
+        if saves is not self._saves:
+            self._own_save = save_id
+        self._contains(saves)
         self._dirty = False
         self.verdict = guard.FINE
         return Saved(True, UNFINISHED if change.waiting else SAVED, change.waiting, merged)

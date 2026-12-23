@@ -327,14 +327,16 @@ class UsersTest(_Settings):
             if path not in guard.DATABASES:
                 self.assertEqual(data, after[path], path)
                 continue
-            was = json.loads(data)
+            was, now = json.loads(data), json.loads(after[path])
+            for one in (was, now):    # which computer saved last is no user's data
+                one.get(guard.DATABASES[path].saves, {}).pop(guard.SAVES, None)
             if path == guard.MASTER:
                 was[users.SECTION].pop(erik)
             for section in (STARS, FOLDERS):
                 if section in was:
                     self.assertIn(erik, was[section], "premise: %s holds no %s" % (path, section))
                     was[section].pop(erik)
-            self.assertEqual(was, json.loads(after[path]), path)
+            self.assertEqual(was, now, path)
 
     def test_pr24_no_two_users_share_a_name_and_a_rename_changes_the_name_only(self):
         p, (anna,) = self.library("Anna")

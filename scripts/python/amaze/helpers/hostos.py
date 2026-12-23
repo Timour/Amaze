@@ -201,7 +201,7 @@ def os_tag() -> str:
 
 
 def machine_name() -> str:
-    """This computer's name, filename-safe and capped at 32 characters, for naming exported logs."""
+    """This computer's name, filename-safe, at most 32 characters: in log names and save records."""
     raw = ""
     for source in (lambda: platform.node(),
                    lambda: os.environ.get("COMPUTERNAME", ""),

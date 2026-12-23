@@ -10,7 +10,7 @@ in `core/material.py`, `core/texstore.py` and the comment pictures in `core/note
 
 - LS-01 Catastrophe: A write cut off at any moment leaves every file in the library whole, as it was before or as it was written: databases, records, pictures, textures and downloaded materials alike.
 - LS-02 Catastrophe: A change of several files is applied whole or not at all; a change cut off halfway is finished the next time the library is opened.
-- LS-03 Catastrophe: A save never overwrites what another session saved since it was read: the two are merged, and if the file keeps changing, nothing is written and the user is told.
+- LS-03 Catastrophe: A save never overwrites what another session saved since it was read: the two are merged, and if the file keeps changing, nothing is written and the user is told. When two computers save in the same moment and one save replaces the other, the computer whose save was replaced puts its changes back at its next read or save.
 - LS-04 Catastrophe: When two users change the same field at once, one value is kept and the other user is named in an alert; no change is lost without a word.
 - LS-05 Catastrophe: A database that cannot be read is never written over or removed: it shows as damaged, takes no change, and one copy of it is kept in `backup/`.
 - LS-06 Catastrophe: A database, or a change waiting in the library, from a newer Amaze is never written or applied by this one.
@@ -53,3 +53,6 @@ in `core/material.py`, `core/texstore.py` and the comment pictures in `core/note
 - LS-42 Wrong output: A save that starts while another computer is applying a change of several files goes through; it does not fail because the other computer finished that change first.
 - LS-43 Wrong output: A file named like an asset's folder, such as the `._<name>__<id>` file macOS writes beside a folder on a drive that is not its own, is never taken as that folder: the asset's network, record and picture are still found in its real folder.
 - LS-44 Wrong output: A conversion from 2.0 that fails, on a full disk included, leaves no half-made copies and no empty asset folders in the library, so it can be tried again.
+- LS-94 Wrong output: What another computer removed, or a restored backup no longer holds, is not put back by the computer that had saved it.
+- LS-95 Wrong output: An Amaze that does not know the record of each computer's last saves keeps it as it is on disk when it saves.
+- LS-96 Wrong output: The record of each computer's last saves stays small: 10 saves for a computer, 50 computers, the one that saved longest ago dropped first.
