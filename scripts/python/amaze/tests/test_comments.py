@@ -142,7 +142,7 @@ class CommentsTest(unittest.TestCase):
         from amaze.pane import comment_document
         first = test_support.FIXTURE_USER
         self.assertTrue(self.page(self.key, text("the first's"), {"t": "todo", "label": "to do"},
-                                  {"t": "todo", "label": "kept"}))
+                                  {"t": "todo", "label": "kept"}, self.picture(self.key)))
         before = notes.note_for(self.prefs, self.key)["items"]
         second = self.prefs.library_user = users.create(self.prefs, "Second")
         shown = comment_document.CommentDocument(QtGui.QTextDocument())
@@ -151,13 +151,20 @@ class CommentsTest(unittest.TestCase):
         shown.insert_text(line.position() + line.length() - 1, -1, ", edited")
         shown.toggle(1)
         shown.insert_text(shown.insert_todo(shown.document.characterCount() - 1), -1, "mine")
+        for number, words in ((3, "noted"), (1, "above")):    # Enter at an item's start, a line typed above it
+            start = shown.document.findBlockByNumber(number).position()
+            shown.insert_text(shown.key(QtCore.Qt.Key.Key_Return, start, start) - 1, -1, words)
         saved = []
         for _save in range(2):    # the editor sends each item back with its id, a new one too
             self.assertTrue(self.page(self.key, *shown.serialize()))
             saved.append([(item["id"], item["author"]) for item in notes.note_for(
                 self.prefs, self.key)["items"]])
-        self.assertEqual([(item["id"], first) for item in before], saved[0][:3])
-        self.assertEqual((second, saved[0]), (saved[0][3][1], saved[1]))
+        self.assertEqual([(item["id"], first) for item in before],
+                         [saved[0][at] for at in (0, 2, 3, 5)])
+        self.assertEqual(([second] * 3, saved[0]), ([saved[0][at][1] for at in (1, 4, 6)], saved[1]))
+        self.assertEqual([("above", False), ("to do", True)], [    # the ticked one stays ticked
+            (item["label"], item["done"])
+            for item in notes.note_for(self.prefs, self.key)["items"][1:3]])
 
     def test_cm22_a_comment_with_nothing_left_is_removed(self):
         self.assertTrue(self.page(self.key, text("gold")))

@@ -202,15 +202,20 @@ class CommentDocument(QtCore.QObject):
         elif key == QtCore.Qt.Key.Key_Delete:
             if is_todo_block(block) and cursor.atBlockEnd() and block.next().isValid():
                 merge = cursor.deleteChar
-        elif key in ENTER_KEYS and is_todo_block(block):
-            if not block_label(block):
+        elif key in ENTER_KEYS:
+            todo, above = is_todo_block(block), cursor.atBlockStart()
+            if todo and not block_label(block):
                 self._set_state(block, STATE_PLAIN)   # Enter on an EMPTY to-do turns it back into plain text
                 return cursor.position()
-            cursor.beginEditBlock()
-            cursor.insertBlock()
-            self._set_todo(cursor.block(), False)   # a new to-do is open, whatever the one above
-            cursor.endEditBlock()
-            return cursor.position()
+            if todo or (above and block.length() > 1):
+                cursor.beginEditBlock()
+                cursor.insertBlock()    # the split copies the format to both halves, the item's id too
+                new = cursor.block().previous() if above else cursor.block()    # the half Enter made
+                self._mark(new, "")    # it is no part of the item: what it was split off keeps the id
+                if todo:
+                    self._set_todo(new, False)   # a new to-do is open, whatever the one it came from
+                cursor.endEditBlock()
+                return cursor.position()
         if merge is None:
             return -1
         cursor.beginEditBlock()
