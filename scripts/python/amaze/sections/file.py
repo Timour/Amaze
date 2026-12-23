@@ -319,6 +319,7 @@ class FolderSection(base.Section):
     takes_file_drops = True    # ▸r/cross-volume-move
     _last_move = ()    # (source, destination) per file of the last move, until it is undone
     _last_trashed = False    # that move was Move To Trash: its undo restores from the trash
+    _last_library = ""    # the library that move was made in, which holds the moved files' data
 
     def accepts_file_drop(self, index) -> bool:
         """Every sidebar row and every folder tile: each shows a folder."""
@@ -396,12 +397,14 @@ class FolderSection(base.Section):
         return True
 
     def can_undo_move(self, indexes, current) -> bool:
-        return bool(self._last_move) and not file_moves.mover.busy()
+        """A last move, made in the library open now: its undo re-keys the files' data there."""
+        return bool(self._last_move and self._last_library == self.pane.prefs.dir
+                    and not file_moves.mover.busy())
 
     def menu_undo_move(self, indexes, current, payload=None) -> None:
-        pairs = file_moves.back(self._last_move)
-        if not pairs or file_moves.mover.busy():
+        if not self.can_undo_move(indexes, current):
             return
+        pairs = file_moves.back(self._last_move)
         self._last_move = ()
         self._start_moves(pairs, [], self._folder_name(os.path.dirname(pairs[0][1])), undo=True,
                           restoring=self._last_trashed)
@@ -475,7 +478,7 @@ class FolderSection(base.Section):
         """A move, paste or convert on the move worker; `name` is what its lines end with."""
         self._move_job = {"count": len(pairs), "name": name, "notices": list(notices),
                           "undo": undo, "percent": -1, "kind": kind,
-                          "trashed": bool(start.get("trashing"))}
+                          "trashed": bool(start.get("trashing")), "library": self.pane.prefs.dir}
         file_moves.mover.start(pairs, self.pane.prefs, self._move_progress, self._move_finished,
                                **start)
 
@@ -499,7 +502,7 @@ class FolderSection(base.Section):
         kind, name = job["kind"], job["name"]
         if kind == "move":    # a paste or a convert leaves the last move undoable
             self._last_move = () if job["undo"] else tuple(result.moved)
-            self._last_trashed = job["trashed"]
+            self._last_trashed, self._last_library = job["trashed"], job["library"]
         lines = list(job["notices"])
         if result.moved:
             count = _file_count(len(result.moved))

@@ -1268,6 +1268,21 @@ class FolderTilesTest(_Folders):
         self.assertEqual((False, 0), (offered, started.call_count),
                          "(Paste Folder offered with a drive on the clipboard, the pastes started)")
 
+    def test_fi57_undo_move_is_offered_only_in_the_library_the_move_was_made_in(self):
+        panel, state, section = self.pane_on(self.a)
+        here, there = self.at("a", "notes.txt"), self.at("b", "notes.txt")
+        self.assertTrue(section._start_moves([(here, there)], [], "b"))
+        test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual((True, True), (os.path.exists(there), section.can_undo_move([], None)),
+                         "premise: (the file moved, Undo Move offered)")
+        with mock.patch.object(prefs_mod.Prefs, "dir", self.at("other") + os.sep):    # another library is open
+            offered = section.can_undo_move([], None)
+            section.menu_undo_move([], None)
+            test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual((False, True, True), (offered, os.path.exists(there), section.can_undo_move([], None)),
+                         "(Undo Move offered in the other library, the file still where it was moved to, "
+                         "Undo Move offered back in the move's library)")
+
 
 if __name__ == "__main__":
     unittest.main()
