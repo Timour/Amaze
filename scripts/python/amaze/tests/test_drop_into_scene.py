@@ -240,8 +240,8 @@ class _Drops(unittest.TestCase):
         made.setGenericFlag(hou.nodeFlag.Material, True)
         return made
 
-    def release(self, node=None, network=None, spot=None, wire=None):
-        """The snippet released over `node`, or network space of `network` at `spot`, or a `wire`."""
+    def release(self, node=None, network=None, spot=None, wire=None, tile=("code", "s1")):
+        """`tile`, the snippet, released over `node`, or network space of `network` at `spot`, or a `wire`."""
         under = (wire, "", 0) if wire is not None else (None, "", -1)
         with mock.patch.object(self.placement, "node_under_cursor", return_value=node), \
                 mock.patch.object(self.placement, "network_under_release", return_value=network), \
@@ -249,7 +249,7 @@ class _Drops(unittest.TestCase):
                 mock.patch.object(dragengine, "wire_under_cursor", return_value=under), \
                 mock.patch.object(dragengine, "connector_under_cursor", return_value=(None, "", -1)), \
                 mock.patch.dict(sys.modules, {"nodegraphutils": _nodegraph(_host_insert)}):
-            return self.placement.release("code", "s1", object(), hou.paneTabType.NetworkEditor)
+            return self.placement.release(*tile, object(), hou.paneTabType.NetworkEditor)
 
     @contextlib.contextmanager
     def houdini_drop(self):
@@ -284,19 +284,54 @@ class ADropIsWholeOrNothingTest(_Drops):
     def test_dd01_one_undo_takes_back_a_whole_drop(self):
         upstream, downstream = self.geo.createNode("box"), self.geo.createNode("null")
         downstream.setInput(0, upstream)
-        hou.undos.clear()
-        self.assertTrue(self.release(network=self.geo, spot=hou.Vector2(0, -1),
-                                     wire=downstream.inputConnections()[0]))
-        self.assertEqual("attribwrangle", downstream.inputs()[0].type().name(), "premise: no splice")
-        hou.undos.performUndo()
-        self.assertEqual(([upstream], ["box1", "null1"]), (list(downstream.inputs()), self.names(self.geo)))
-        before = self.names(self.lopnet)
-        hou.undos.clear()
-        self.assertEqual(0, self.drag(_Viewer(self.lopnet, "/world/ball"), _MenuHost("Set as Material on ball")))
-        made = sorted(child.type().name() for child in self.lopnet.children() if child.name() not in before)
-        self.assertEqual(["assignmaterial", "materiallibrary"], made, "premise: not imported and assigned")
-        hou.undos.performUndo()
-        self.assertEqual(before, self.names(self.lopnet), "one undo left part of the import or the assign")
+        wrangle, mat, spot = self.geo.createNode("attribwrangle"), hou.node("/mat"), hou.Vector2(3, -1)
+        files = QtGui.QStandardItemModel()
+        files.appendRow(QtGui.QStandardItem("cube.bgeo"))
+        files.setData(files.index(0, 0), CUBE, file_section.file_library.FileFiles.PathRole)
+        files.setData(files.index(0, 0), "geometry", file_section.file_library.FileFiles.KindRole)
+        self.pane.file_files_model = file_section.file_library.FileFiles
+        self.pane.cop_model, self.pane.cop_sorted_model = self.pane.material_model, self.pane.material_sorted_model
+        self.pane.cop_category_model = object()
+        self.pane.sections.update(file=file_section.FileSection(self.pane), cop=node_section.CopSection(self.pane))
+        loads = loading.Loading(self.pane)
+        loads._import_material_builder = lambda aid, target: mat.createNode("subnet", aid)
+        loads.selected_material_ids = lambda index: list(self.ids)
+        self.addCleanup(lambda: [test_support.drop_node(mat.node(aid)) for aid in self.ids if mat.node(aid)])
+
+        def a_geometry_file():
+            with mock.patch.object(self.placement, "tile_index", return_value=files.index(0, 0)):
+                return self.release(network=self.geo, spot=spot, tile=("file", "cube"))
+
+        def a_node_asset():    # the import stands in: two nodes, as a saved setup makes
+            setup = lambda model, index, context_node: (True, "", [context_node.createNode("null") for _ in "ab"])
+            with mock.patch.object(self.placement, "context_under_cursor", return_value=self.geo), \
+                    mock.patch.object(node_section.node_actions, "import_asset_to_scene", setup):
+                return self.release(network=self.geo, spot=spot, tile=("cop", "dd_mat"))
+
+        def a_material_on_an_object():
+            with mock.patch.object(self.pane, "loading", loads):
+                return self.drag(_Viewer(hou.node("/obj"), self.geo)) == 0
+        on_wire = lambda: self.release(network=self.geo, spot=spot, wire=downstream.inputConnections()[0])
+        on_prim = lambda: self.drag(_Viewer(self.lopnet, "/world/ball"), _MenuHost("Set as Material on ball")) == 0
+        kinds = lambda network: sorted(child.type().name() for child in network.children())
+        drops = {    # per drop: (what it changes, the drop, whether it did all of its parts)
+            "a snippet on a wire": ((self.geo,), on_wire, lambda: downstream.inputs()[0] != upstream),
+            "a snippet on a node": ((self.geo,), lambda: self.release(node=wrangle, network=self.geo),
+                                    lambda: wrangle.parm("snippet").eval() == "@Cd = {1, 0, 0};"),
+            "a geometry file": ((self.geo,), a_geometry_file, lambda: "file" in kinds(self.geo)),
+            "a node asset": ((self.geo,), a_node_asset, lambda: kinds(self.geo).count("null") == 3),
+            "a material on a prim": ((self.lopnet,), on_prim, lambda: kinds(self.lopnet) == [
+                "assignmaterial", "materiallibrary", "sphere"]),
+            "a material on an object": ((mat, self.geo), a_material_on_an_object, lambda: (
+                self.geo.parm("shop_materialpath").eval(), mat.node("dd_other") is None) == ("/mat/dd_mat", False)),
+        }
+        for name, (roots, drop, whole) in drops.items():
+            with self.subTest(name):
+                before = _digest(*roots)
+                hou.undos.clear()
+                self.assertTrue(drop() and whole(), "premise: the drop did not do all of its parts")
+                hou.undos.performUndo()
+                self.assertEqual(before, _digest(*roots), "one undo left part of the drop")
 
     def test_dd02_a_drop_that_fails_at_any_step_leaves_no_node_and_says_why(self):
         folder = test_support.scratch_dir("amaze_dd02_")
