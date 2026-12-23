@@ -424,7 +424,7 @@ def captured_log():
 
 @contextlib.contextmanager
 def row_moves_inside_a_layout_change(*models):
-    """Every row insert, removal or reset emitted while that model's layout change was open."""
+    """Every row insert, removal, move or reset emitted while that model's layout change was open."""
     caught = []
     wired = []
 
@@ -445,7 +445,7 @@ def row_moves_inside_a_layout_change(*models):
 
         slots = [(model.layoutAboutToBeChanged, opened),
                  (model.layoutChanged, closed)]
-        for name in ("rowsInserted", "rowsRemoved", "modelReset"):
+        for name in ("rowsInserted", "rowsRemoved", "rowsMoved", "modelReset"):
             slots.append((getattr(model, name),
                           recorder(model, name, depth)))
         for signal, slot in slots:

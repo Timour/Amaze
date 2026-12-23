@@ -50,6 +50,8 @@ class ModelContractTest(_Models):
             ("a delete", lambda: self.model.remove_rows([self.row("glass")])),
             ("a drop on a category", lambda: category.assign(
                 self.model, self.sidebar, {self.key("Golden")}, self.sidebar.key_of("Karma_Mats"))),
+            ("a move, as a drag to reorder ends", lambda: self.assertTrue(
+                self.sidebar.move_category(1, 2) and self.sidebar.save(), "premise: it moved")),
             ("a rename", lambda: category.rename(
                 self.model, self.sidebar, [self.sidebar.key_of("usds")], "Shiny")),
             ("a join", lambda: category.rename(
@@ -65,6 +67,21 @@ class ModelContractTest(_Models):
             self.assertEqual([], caught, what)
             self.assertIn("P%d" % number, test_support.asset_ids(self.model),
                           "%s: premise, the other session's row came in" % what)
+
+        pane = test_support.fixture_qml_pane(self).pane    # a shown pane: its own proxies follow the lists
+        assets, lists, grid = pane.material_model, pane.category_model, pane.material_sorted_model
+        usds, karma = lists.key_of("usds"), lists.key_of("Karma_Mats")
+        for what, key, action in (
+                ("a join", usds, lambda: category.rename(assets, lists, [usds], "karma_mats")),
+                ("a removal", karma, lambda: category.remove(assets, lists, [karma]))):
+            category.assign(assets, lists, {str(assets.assets[0].mat_id)}, key)
+            pane.sections["material"].select_sidebar_key(key)
+            self.assertEqual(key, grid.filter_value(assets.CategoryRole),
+                             "%s: premise, the grid shows the category" % what)
+            with test_support.row_moves_inside_a_layout_change(
+                    assets, lists, grid, pane.category_sorted_model) as caught:
+                action()
+            self.assertEqual([], caught, "%s of the category the pane's grid shows" % what)
 
     def test_qm11_a_change_that_replaces_every_row_is_one_reset_closed_even_when_it_fails(self):
         self.sidebar.check_add_category("Aaa")
