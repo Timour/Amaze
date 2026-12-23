@@ -434,16 +434,13 @@ class OpenTest(_Pane):
         for name in ("Anna", "Fern"):    # a 2.0 library: with a user it holds, then a new one
             old, asked = self.old_library(), []
             before = state(old)
-            del before[guard.MASTER]    # the files beside the master: none moved, none added
             with mock.patch.object(hou, "ui", cancel, create=True), test_support.captured_log():
                 self.assertFalse(self.apply(old, name), "premise: a 2.0 library does not open")
                 with mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save):
                     test_support.pump_until(lambda: asked, 5)
                 library_db.flush()
             self.assertEqual([messages.LIBRARY_NEEDS_CONVERSION], asked)
-            after = state(old)
-            del after[guard.MASTER]
-            self.assertEqual(before, after, "Cancel changed the 2.0 library's files: " + name)
+            self.assertEqual(before, state(old), "Cancel changed the 2.0 library's files: " + name)
             self.assertTrue(layout_conversion.needs_conversion(old), "Cancel converted it: " + name)
             self.assertEqual((self.first, user), (self.pane.prefs.dir, self.pane.prefs.library_user))
             self.assertEqual(self.first, self.pane.library.models_dir)
