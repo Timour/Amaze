@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -21,6 +21,11 @@ from amaze.core import (captures, file_moves, guard, image_convert, library_db, 
                         locations, users)
 from amaze.helpers import hostos  # noqa: E402
 from amaze.tests import faults, test_support  # noqa: E402
+
+try:    # without Houdini the tests that need it skip
+    import hou
+except ImportError:
+    hou = None
 
 
 def _read(path):
@@ -55,9 +60,15 @@ class _Folders(unittest.TestCase):
     def leftovers(self):
         return sorted(name for name in os.listdir(self.b) if name != "plate.exr")
 
+    def section_on(self, folder: str):
+        """The File section of a pane with no window, showing `folder`; the pane is `self.pane`."""
+        self.pane = test_support.fixture_pane(self)
+        return test_support.file_section_on(self.pane, folder)
+
 
 class AFileIsNeverLostTest(_Folders):
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fm01_a_file_at_the_destination_is_only_replaced_when_the_user_chose_to(self):
         test_support.write_text(self.moved_to, "other")
         pairs = [(self.plate, self.moved_to)]
@@ -69,6 +80,37 @@ class AFileIsNeverLostTest(_Folders):
         self.assertEqual("plate", _read(self.moved_to))
         self.assertEqual([], file_moves.copy([(self.plate, self.plate)], replace=True).moved)
         self.assertEqual("plate", _read(self.plate))
+        extra, in_folder = os.path.join(self.a, "extra.exr"), os.path.join(self.b, "a")
+        test_support.write_text(extra, "extra")
+        for taken in (self.moved_to, os.path.join(in_folder, "plate.exr")):
+            test_support.write_text(taken, "other")
+        section = self.section_on(self.b)
+        copied = QtCore.QMimeData()    # two files and their folder, as a file manager's Copy leaves them
+        copied.setUrls([QtCore.QUrl.fromLocalFile(path) for path in (self.plate, extra, self.a)])
+        QtGui.QGuiApplication.clipboard().setMimeData(copied)
+        asked = []
+
+        def answer(choice):
+            """The question's window with button `choice` pressed; what it asked is kept."""
+            def window(text, **options):
+                asked.append((text, options["buttons"], options["default_choice"], options["close_choice"]))
+                return choice
+            return mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=window), create=True)
+        row = self.pane.file_folders_model.index_of(hostos.canonical_path_key(self.b))
+        for choice, held in ((2, ("other", False)), (1, ("other", True)), (0, ("plate", True))):
+            with answer(choice):
+                for paste in (section.menu_paste, section.menu_paste_folder):
+                    paste([], row)
+                    test_support.pump_until(lambda: not file_moves.mover.busy())
+            for folder in (self.b, in_folder):
+                self.assertEqual(held, (_read(os.path.join(folder, "plate.exr")),
+                                        os.path.exists(os.path.join(folder, "extra.exr"))),
+                                 "(the file of a name in use, the other file pasted) in %s after button %d"
+                                 % (folder, choice))
+        buttons = (("Overwrite", "Skip", "Cancel"), 1, 2)    # Return skips, closing the window cancels
+        self.assertEqual([(messages.PASTE_ASK % ("plate.exr", "b"),) + buttons,
+                          (messages.PASTE_ASK % ("a", "b") + " " + messages.PASTE_MERGE,) + buttons],
+                         asked[:2])
 
     def test_fm02_a_move_or_copy_cut_off_at_any_moment_leaves_every_file_whole(self):
         test_support.write_text(self.plate, "123456789abc")    # three blocks of 4
