@@ -16,8 +16,8 @@ from PySide6 import QtWidgets  # noqa: E402
 import hou  # noqa: E402
 
 from amaze import messages  # noqa: E402
-from amaze.core import (addons, asset_record, category, gradient_library, guard, library,  # noqa: E402
-                        library_db, matx_sources, notes, packages)
+from amaze.core import (addons, asset_record, category, debug, documents, gradient_library,  # noqa: E402
+                        guard, library, library_db, matx_sources, notes, packages)
 from amaze.helpers import hostos  # noqa: E402
 from amaze.tests import faults, test_support  # noqa: E402
 
@@ -379,6 +379,28 @@ class PackageTest(_Library):
         summary = self.bring(self.package(brick(), (broken, members)))
         self.assertEqual((1, 1), (summary["imported"], summary["refused"]))
         self.assertEqual(1, len(summary["problems"]))
+
+    def test_pk33_an_import_a_database_refuses_writes_nothing_and_says_why(self):
+        path, before = self.package(brick(), palette(2)), self.state()
+        self.prefs.library_user = ""
+        summary = self.bring(path)
+        self.assertEqual((0, 2, ["Brick 1: " + messages.NO_USER_PICKED,
+                                 "Palette 2: " + messages.NO_USER_PICKED]),
+                         (summary["imported"], summary["refused"], summary["problems"]))
+        self.assertEqual(before, self.state(), "a refused import wrote into the library")
+        self.prefs.library_user = test_support.FIXTURE_USER
+        moving = documents.Saved(False, documents.MOVED)
+        with mock.patch.object(library_db, "save", return_value=moving):
+            summary = self.bring(self.package(brick()))
+        self.assertEqual((0, 1, ["Brick 1: " + messages.SAVE_KEPT_MOVING % "Materials"]),
+                         (summary["imported"], summary["refused"], summary["problems"]))
+        self.assertEqual([], self.folders("Brick 1", files=False), "a failed save left files")
+        test_support.put(self.lib, "materials.json", b"{ ruined")
+        with mock.patch.object(debug, "alert"):
+            library_db.refresh(self.prefs)
+            summary = self.bring(self.package(brick()))
+        self.assertEqual((1, ["Brick 1: " + messages.CHANGE_REFUSED_READ_ONLY % "Materials"]),
+                         (summary["refused"], summary["problems"]))
 
     def test_pk28_an_amaze_that_cannot_read_a_packages_textures_refuses_it_as_too_new(self):
         self.exported()

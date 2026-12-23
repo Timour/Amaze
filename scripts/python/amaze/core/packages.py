@@ -352,11 +352,12 @@ def drop_unused_categories(models, made) -> None:
             listed.remove_category(key)
 
 
-def _save_model_rows(prefs, model, items, going=()) -> bool:
-    """One model's appended rows, their files and the `(row, record)` they replace, as ONE change."""
+def _save_model_rows(prefs, model, items, going=()) -> str:
+    """One model's appended rows, their files and the rows they replace, as ONE change; why not."""
     from amaze.core import library_db
-    if not library_db.accepts(prefs, model.DB_FILENAME):
-        return False
+    reason = library_db.why_refused(prefs, model.DB_FILENAME)
+    if reason:
+        return reason
     held = library_db.guard_of(prefs)
     trash, taken = None, {}
     if going:
@@ -371,15 +372,16 @@ def _save_model_rows(prefs, model, items, going=()) -> bool:
         for _model, asset, _entry, _row, written in items:
             asset_record.add_staged(change, held, written, {
                 asset_record.METADATA: json.loads(json.dumps(asset.get_as_dict()))})
-    saved = False
+    saved = None
     try:
-        saved = bool(library_db.save(prefs, model.DB_FILENAME, also=files))
+        saved = library_db.save(prefs, model.DB_FILENAME, also=files)
     finally:
         if going and not saved:
             model._restore_unsaved_removals(going, taken)    # nothing on disk changed
-    if saved:
-        model.relist_kept(taken)
-    return saved
+    if not saved:
+        return library_db.why_not_saved(saved, model.DB_FILENAME)
+    model.relist_kept(taken)
+    return ""
 
 
 def _replaced(model, items) -> list:
@@ -401,14 +403,15 @@ def _commit_assets(prefs, staged, summary, restore: bool = False) -> None:
         model = items[0][0]
         going = _replaced(model, items) if restore else []
         try:
-            stored = _save_model_rows(prefs, model, items, going)
+            reason = _save_model_rows(prefs, model, items, going)
+            stored = not reason
         except Exception as exc:                          # noqa: BLE001
             debug.event("packages", "entry not imported", error=str(exc),
                         name=model.DB_FILENAME)
-            summary["problems"].extend("%s: %s" % (item[1].name or "?", exc)
-                                       for item in items)
+            reason = str(exc)
             stored = None    # raised mid-save: a journal may name its files, so they stay the guard's
         if not stored:
+            summary["problems"].extend("%s: %s" % (item[1].name or "?", reason) for item in items)
             for _model, asset, _entry, _row, written in reversed(items):
                 if stored is not None:
                     asset_record.discard(written)
