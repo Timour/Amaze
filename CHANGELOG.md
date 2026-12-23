@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.21.2
+
+- An online source that gives no answer reads `GPUOpen cannot be reached at the moment.`, with its own name, in the status line and in the import's message. Before, an import showed the error of its request.
+
 ## 2.21.1
 
 - On Linux in Houdini 22.0.541 the Amaze panel was a white field. Amaze now draws its own progress bar, so the panel loads.
