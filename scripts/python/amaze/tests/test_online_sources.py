@@ -462,6 +462,25 @@ class OnlineSourceTest(unittest.TestCase):
             with mock.patch.object(hou, "ui", ui, create=True):
                 self.assertEqual(*where_made(self, lambda: pane.online_import.import_records_to_scene(
                     [measured("ok", "Red stone")])))
+                with hou.undos.disabler():
+                    network = hou.node("/obj").createNode("matnet", "on_two")
+                    chosen = hou.node("/obj").createNode("geo", "chosen")
+                    chosen.setCurrent(True, True)    # what was selected before the import
+                for made in (network, chosen):
+                    self.addCleanup(test_support.drop_node, made)
+                editor, undos = types.SimpleNamespace(pwd=lambda: network), hou.undos.undoLabels()
+                with mock.patch.object(nodes.NodeHandler, "get_active_network_editor",
+                                       lambda handler: editor):
+                    pane.online_import.import_records_to_scene(
+                        [measured("one", "Red stone"), measured("two", "Blue stone")])
+                steps = hou.undos.undoLabels()
+                last = [node for node in network.children() if "Blue stone" in node.comment()]
+                self.assertEqual((2, ("Amaze Import to Scene",), [True], tuple(last)), (
+                    len(network.children()), steps[:len(steps) - len(undos)],
+                    [node.isCurrent() for node in last], hou.selectedNodes()),
+                    "(materials built, undo steps, the last one current, the selection)")
+                hou.undos.performUndo()
+                self.assertEqual((), network.children(), "one undo did not take back both materials")
 
 
 class _Measured(matx_sources.MatxSource):
