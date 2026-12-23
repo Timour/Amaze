@@ -1,6 +1,7 @@
 """File section: one test per requirement in docs/requirements/file-section.md."""
 
 import contextlib
+import json
 import os
 import shutil
 import stat
@@ -31,7 +32,7 @@ try:    # without Houdini the tests that need it skip
     import OpenImageIO as oiio
     import soptoolutils
     from amaze.actions import files as files_actions
-    from amaze.core import debug, scene_captures
+    from amaze.core import captures, debug, scene_captures
     from amaze.helpers import helpers
     from amaze.pane import drag_session, drop_placement, files as pane_files, loading
     from amaze.render import nodes
@@ -368,19 +369,39 @@ class LocationsTest(_Folders):
         self.assertIn(c + "notes.txt", self.prefs.file_favorites)
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
-    def test_fi23_removing_a_location_asks_first(self):
+    def test_fi23_removing_a_location_asks_first_then_sweeps_its_tile_pictures_and_keeps_captures(self):
         sidebar = file_library.FileFolders(self.prefs)
-        sidebar.add_folder(self.key(self.a))
+        beside = test_support.put(self.root, "a2/top.png", "png")    # no location's: a name starting as `a`'s
+        for path in (self.a, self.at("a", "sub")):    # `a/sub` stays: it covers its own file
+            sidebar.add_folder(self.key(path))
+        files = (self.at("a", "top.png"), beside, self.at("a", "sub", "buried.txt"))
+        cache = texture_library.ThumbnailCache(64)
+        for path in files:
+            test_support.write_text(cache.png_path(path), "picture")
+            self.assertTrue(cache.record_png(path, cache.png_path(path)), "premise: no picture was cached")
+        cache.save()
+        capture = captures.file_path(self.prefs, captures.file_key(self.prefs, self.at("a", "shot.hip")))
+        test_support.write_text(capture, "capture")
+
+        def cached() -> list:
+            """Per file: its picture is in the cache folder, and the manifest on disk lists it."""
+            with open(cache.manifest_path, encoding="utf-8") as handle:
+                manifest = json.load(handle)
+            return [(os.path.exists(cache.png_path(path)), cache._key(path) in manifest) for path in files]
         row = sidebar.row_of(self.key(self.a))
         pane = types.SimpleNamespace(file_folders_model=sidebar, sidebar=types.SimpleNamespace(
             rows=lambda: [sidebar.index(row, 0)]))
         asked = []
-        for answer, removed in ((1, []), (0, [self.key(self.a)])):
+        for answer, removed, pictures in ((1, [], [(True, True)] * 3),
+                                          (0, [self.key(self.a)], [(False, False), (True, True), (True, True)])):
             ui = types.SimpleNamespace(displayMessage=lambda text, **k: asked.append(text) or answer)
             with mock.patch.object(hou, "ui", ui, create=True):
                 self.assertEqual(removed, pane_files.Files(pane).remove_locations())
+            self.assertEqual(pictures, cached(), "(picture, manifest entry) of a's, a2's and a/sub's file")
         self.assertEqual([messages.REMOVE_LOCATION_CONFIRM % '"a"'] * 2, asked)
         self.assertNotIn(self.key(self.a), self.prefs.file_folders)
+        self.assertEqual([None, cache.png_path(beside)], [cache.valid_path(path) for path in files[:2]])
+        self.assertTrue(captures.exists(capture), "the capture went with the location")
 
 
 @unittest.skipUnless(hou, "Houdini is not loaded")
