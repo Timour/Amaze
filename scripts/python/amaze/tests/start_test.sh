@@ -96,7 +96,13 @@ if [ -n "${AMAZE_HOUDINI:-}" ] || ! command -v hython >/dev/null 2>&1; then
         export -n HFS
     else
         cd "$HFS"
+        set +e    # its `which java` fails on a machine without Java ▸r/shell-errexit
         source houdini_setup
+        set -e
+        if ! command -v hython >/dev/null 2>&1; then
+            echo "houdini_setup in $HFS gave no hython" >&2
+            exit 1
+        fi
     fi
 fi
 
