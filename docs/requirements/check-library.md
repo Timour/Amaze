@@ -40,3 +40,4 @@ own folder. The levels and the rules for tests are in the [README](README.md).
 - CL-32 Wrong output: An asset whose category is missing from the list counts as having no category, and Fix puts it in Uncategorized.
 - CL-33 Wrong output: A favorite of a file on a drive that is not connected is kept: it is not reported as a favorite of a missing file, and no fix removes it.
 - CL-34 Wrong output: A File location that is set aside keeps the name and colour the user gave it, which come back when the folder is added again.
+- CL-35 Wrong output: An asset's folder is read as its folder whatever its name holds: an asset named like a scratch file or a system file keeps its files in the report, and no fix trashes its folder as a leftover.

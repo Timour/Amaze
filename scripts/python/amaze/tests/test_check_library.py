@@ -587,6 +587,26 @@ class WhatTheReportSaysTest(_Library):
         self.assertEqual({"registered": True, "name": "Shots", "color": "red"},
                          locations.record(prefs, folder))
 
+    def test_cl35_an_asset_folder_is_its_assets_whatever_its_name_holds(self):
+        document = guard.Guard(self.dir).read(MATERIALS).document
+        names = {"D1": "sky.capturing.test", "D2": "x.Rendering.y", "D3": "._mac",
+                 "D4": library_files.SCRATCH_PREFIX}
+        old = time.time() - 2 * check_library.SCRATCH_MIN_AGE
+        for asset_id, name in names.items():
+            document["assets"][asset_id] = {"name": name, "categories": [WALLS[0]]}
+            folder = "materials/%s__%s" % (name, asset_id)
+            put(self.dir, "%s/%s.mat" % (folder, asset_id), b"nodes")
+            put(self.dir, "%s/%s.json" % (folder, asset_id), record(name, WALLS))
+            os.utime(self.at(*folder.split("/")), (old, old))
+        put(self.dir, MATERIALS, document)
+        found = check_library.survey(self.dir)
+        self.assertEqual([("A2", "Gone")], found["missing_files"][MATERIALS])
+        self.assertFalse([path for path in found["leftovers"] if path.split("__")[-1] in names])
+        self.fix_all(named=False)
+        for asset_id, name in names.items():
+            self.assertTrue(os.path.exists(self.at(
+                "materials", "%s__%s" % (name, asset_id), asset_id + ".mat")), name + " was trashed")
+
     def test_cl28_the_audit_tool_lists_what_does_not_belong_by_kind_and_changes_nothing(self):
         def whole():    # scratch files and backups too
             return {path: path.read_bytes() for path in pathlib.Path(self.dir).rglob("*")

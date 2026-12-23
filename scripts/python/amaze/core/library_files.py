@@ -207,6 +207,11 @@ def _version_folder(name: str, suffixes: tuple, owner: str):
     return None
 
 
+def _owner(parts: list) -> str:
+    """The id of the asset whose folder `parts` is, or is inside; "" for any other place."""
+    return folder_id(parts[1]) if len(parts) > 1 and owns_assets(parts[0]) else ""
+
+
 def _folder(parts: list) -> bool:
     """Whether the folder at `parts` is one the convention names."""
     depth = len(parts)
@@ -218,7 +223,7 @@ def _folder(parts: list) -> bool:
         return True
     if depth == 2 and parts[1] == COMMENT_FOLDER and top == FILES_FOLDER:
         return True
-    return owns_assets(top) and bool(folder_id(parts[1]))    # an asset folder, and all in it
+    return bool(_owner(parts))    # an asset folder, and all in it
 
 
 def _plain(parts: list):
@@ -229,8 +234,8 @@ def _plain(parts: list):
     top = parts[0]
     if depth == 2 and top == BACKUP_FOLDER:
         return _backup(name)
-    if depth >= 3 and owns_assets(top) and folder_id(parts[1]):
-        return _in_asset_folder(parts[2:], folder_id(parts[1]))
+    if depth >= 3 and _owner(parts):
+        return _in_asset_folder(parts[2:], _owner(parts))
     if depth == 2 and owns_assets(top):
         return None    # an asset's files are in its own folder
     if depth == 2 and top == FILES_FOLDER:
@@ -282,6 +287,8 @@ def classify(relative: str, is_dir: bool = False) -> tuple:
     if not parts:
         return FOLDER, ""
     name = parts[-1]
+    if is_dir and len(parts) == 2 and _owner(parts):
+        return FOLDER, ""    # an asset's folder, by its id: the name before it is the user's
     if is_os_noise(name):
         return OS_NOISE_KIND, ""
     if parts[0] == IMPORT_FOLDER and len(parts) > 1:    # the user's own files, whatever their names
