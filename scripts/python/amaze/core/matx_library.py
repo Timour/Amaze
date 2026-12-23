@@ -178,7 +178,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         self._error = ""
         self._requested = set()      # keys already requested
         self._failed = set()         # keys whose picture did not come: their face shows until a reload
-        self._hosted = {}            # key -> whether its hosted picture may still be requested this session
+        self._hosted = {}            # key -> True while its hosted picture is fetched, False until a reload
         self._preview_total = 0      # preview downloads queued in this batch
         self._preview_done = 0       # ...and attempted (ok or failed)
         self._pending = []           # records awaiting the next dispatch
@@ -264,6 +264,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         """Show the catalogue from memory or the disk cache, refreshing in the background."""
         self._requested -= self._failed    # a picture that failed is asked for again on this visit
         self._failed = set()
+        self._hosted = {key: True for key, fetching in self._hosted.items() if fetching}    # hosted ones too
         if self._loaded and not force:
             self._apply_filter()
             return

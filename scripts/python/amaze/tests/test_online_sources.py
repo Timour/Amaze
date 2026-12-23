@@ -420,6 +420,28 @@ class OnlineSourceTest(unittest.TestCase):
         self.assertEqual((False, 0), (drawn.isNull(), drawn.pixelColor(0, 0).alpha()),
                          "the icon drawn from a record's values has a ground of its own")
 
+    def test_on33_a_hosted_picture_that_did_not_come_is_asked_for_again_after_a_reload(self):
+        class Hosting(_Listing):    # a source with hosted pictures; no read is made here
+            def read_thumb_to(self, record, path):
+                raise urllib.error.URLError("no route to host")
+        hosted = matx_sources.MatxRecord("Store", "h", "H", payload={"preview": {"crc": 7}})
+        with mock.patch.object(matx_sources, "all_sources", lambda: [Hosting("Store")]):
+            model = matx_library.MatxOnlineLibrary()
+        self.addCleanup(model.shutdown)
+        fetched = []
+        self.enterContext(mock.patch.object(model, "_start_fetches", fetched.extend))
+        model._all, model._loaded = [hosted], True
+        model._apply_filter()
+        model.tile_picture(0)
+        test_support.pump_until(lambda: fetched)
+        model._on_preview_failed(model._preview_key(hosted))    # the store was not reached
+        self.assertEqual((1, "face_material"), (len(fetched), model.picture_for_view(0)["art"]),
+                         "a hosted picture that failed gives way to the record's next picture")
+        model.reload()    # the Online view opened again, or refreshed
+        model.tile_picture(0)
+        test_support.pump_until(lambda: len(fetched) == 2, timeout=2.0)
+        self.assertEqual(2, len(fetched), "a hosted picture that failed once is never asked for again")
+
     def test_on22_a_scene_download_is_reused_only_at_the_same_resolution(self):
         hip = test_support.hip_in_scratch(self)
         record, fetcher = self.record(), _Fetch()
