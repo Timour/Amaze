@@ -64,10 +64,15 @@ def volume_unreachable(path: str) -> bool:
     if is_windows():
         drive = os.path.splitdrive(path)[0]
         return bool(drive) and not os.path.exists(drive + os.sep)
+    parts = path.split("/")
     if path.startswith("/Volumes/"):
-        parts = path.split("/")
-        root = "/".join(parts[:3])      # /Volumes/<name>
-        return not os.path.exists(root)
+        return not os.path.exists("/".join(parts[:3]))      # /Volumes/<name>
+    if path.startswith("/run/media/"):
+        return not os.path.ismount("/".join(parts[:5]))     # /run/media/<user>/<name>, as Linux desktops mount
+    if path.startswith("/mnt/"):
+        return not os.path.ismount("/".join(parts[:3]))     # its folder stays when the drive is not mounted
+    if path.startswith("/media/"):      # /media/<name>, or /media/<user>/<name> as older systems mount
+        return not any(os.path.ismount("/".join(parts[:depth])) for depth in (3, 4))
     return False
 
 

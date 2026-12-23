@@ -53,7 +53,11 @@ SCRATCH_PREFIX = ".amaze_scratch"
 
 OS_NOISE = (".DS_Store", "Thumbs.db", "desktop.ini", ".Spotlight-V100",    # the system's own, left alone and not reported
             ".fseventsd", ".TemporaryItems", "Icon\r",    # `Icon\r` stores a folder's icon on macOS,
-            "amaze_folder.ico")    # and this with `desktop.ini` on Windows: `hostos.WINDOWS_FOLDER_ICON`
+            "amaze_folder.ico",    # and this with `desktop.ini` on Windows: `hostos.WINDOWS_FOLDER_ICON`
+            "lost+found", ".directory")    # Linux: a drive's recovered files, KDE's folder settings
+OS_NOISE_STARTS = ("._",    # macOS's second file beside one on a drive that is not its own
+                   ".Trash-",    # Linux: a drive's own trash, per user
+                   ".nfs", ".fuse_hidden")    # Linux: a file deleted while a program still has it open
 
 LIST = "list"    # the kinds that belong in a library
 JOURNAL_FILE = "journal"
@@ -143,7 +147,7 @@ def is_scratch(name: str) -> bool:
 
 
 def is_os_noise(name: str) -> bool:
-    return name in OS_NOISE or name.startswith("._")
+    return name in OS_NOISE or name.startswith(OS_NOISE_STARTS)
 
 
 def _root(name: str):

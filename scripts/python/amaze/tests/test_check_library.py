@@ -347,12 +347,29 @@ class NothingIsLostTest(_Library):
         self.assertTrue(locations.register(prefs, folder))
         self.assertTrue(locations.is_favourite(prefs, os.path.join(folder, "a.png")))
 
+        if hostos.is_windows():    # where Linux mounts a drive; Windows has drive letters
+            return
+        mounted = {"/run/media/ann/STICK", "/media/NAS", "/mnt/render"}
+        paths = ["/run/media/ann/STICK/lib", "/run/media/ann/GONE/lib", "/media/NAS/lib", "/media/GONE/lib",
+                 "/mnt/render/lib", "/mnt/gone/lib", "/home/ann/deleted"]
+        with mock.patch.object(os.path, "ismount", lambda path: path in mounted), \
+                mock.patch.object(os.path, "isdir", lambda path: False):
+            self.assertEqual([False, True, False, True, False, True, False],
+                             [hostos.volume_unreachable(path) for path in paths],
+                             "(a missing folder on a mounted drive is deleted, on a drive not mounted it is not "
+                             "connected: /run/media, /media, /mnt; a folder anywhere else is deleted)")
+
     def test_cl15_the_users_and_amazes_own_kept_files_are_never_leftovers_or_unknown(self):
         usd = ["materials/Brick__A1/A1.usd", "materials/Brick__A1/A1.usd.textures/obj/c/p.1.exr"]
-        for path in usd:
+        linux = [".directory", "materials/.nfs00000001", "materials/.fuse_hidden0001",    # Linux's own
+                 ".Trash-1000/files/old.png", "lost+found/found"]
+        for path in usd + linux:
             put(self.dir, path, b"written by the USD ROP")
         found = check_library.survey(self.dir)
         flagged = set(found["leftovers"]) | set(found["unknown"]) | set(found["orphans"])
+        self.assertEqual([], sorted(path for path in flagged if path.startswith(
+            (".directory", "materials/.nfs", "materials/.fuse_hidden", ".Trash-1000", "lost+found"))),
+            "a file or folder Linux itself keeps in a library was reported")
         for kept in usd + ["import/yarn.lock", "materials/Brick__A1/comments/%s.png" % ("a" * 32),
                            "files/comments/%s.png" % ("b" * 32),
                      "materials/Brick__A1/versions/A1_1.mat",
