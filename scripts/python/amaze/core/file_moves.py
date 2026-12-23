@@ -233,22 +233,30 @@ def copy(pairs, tick=None, stopped=lambda: False, replace=False, sized=None) -> 
         if same_file(source, dest):    # onto itself, `replace` or not
             return False
         return write_copy(source, dest, tick, stopped, replace)
-    done = _each(files, one, tick, stopped)
+    done = _each(files, _sparing(files, one), tick, stopped)
     return Result(done.moved, skipped + done.skipped, failed + done.failed)
 
 
 def make(pairs, write, tick=None, stopped=lambda: False, replace=False, sized=None) -> Result:
     """Each pair's destination made from its source by `write_made`; one tick a pair."""
-    theirs = {hostos.comparable_path(source) for source, _dest in pairs}    # never replaced
-
     def one(source, dest):
+        return write_made(source, dest, write, stopped, replace)
+    return _each_counted(pairs, _sparing(pairs, one), tick, stopped, sized)
+
+
+def _sparing(pairs, one):
+    """`one(source, dest, ...)`, but False for a `dest` the job wrote or reads for another pair."""
+    kept = {hostos.comparable_path(source) for source, _dest in pairs}    # `replace` or not
+
+    def spared(source, dest, *rest):
         name = hostos.comparable_path(dest)
-        mine = name not in theirs or name == hostos.comparable_path(source)
-        done = write_made(source, dest, write, stopped, replace and mine)
+        if name in kept and name != hostos.comparable_path(source):
+            return False
+        done = one(source, dest, *rest)
         if done:
-            theirs.add(name)
+            kept.add(name)
         return done
-    return _each_counted(pairs, one, tick, stopped, sized)
+    return spared
 
 
 def trash(pairs, tick=None, sized=None, moved=None) -> Result:

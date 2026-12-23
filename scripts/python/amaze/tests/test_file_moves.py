@@ -430,6 +430,23 @@ class WhatAMoveDoesTest(_Folders):
             self.assertAlmostEqual(when, os.path.getmtime(self.moved_to), delta=1, msg=keep.__name__)
             os.remove(self.moved_to)
 
+    def test_fm31_two_files_of_one_job_with_the_same_name_do_not_replace_each_other(self):
+        other = os.path.join(self.root, "c", "plate.exr")    # a second plate.exr, from another folder
+        test_support.write_text(other, "other")
+        pairs = [(self.plate, self.moved_to), (other, self.moved_to)]
+        pasted = file_moves.copy(pairs, replace=True)    # Overwrite, answered for another name
+        self.assertEqual((pairs[:1], pairs[1:]), (pasted.moved, pasted.skipped))
+        self.assertEqual("plate", _read(self.moved_to))
+
+        def write(source, part, _stopped):
+            shutil.copyfile(source, part)
+        made = file_moves.make(pairs[::-1], write, replace=True)    # the name is taken before the job
+        self.assertEqual((pairs[1:], pairs[:1]), (made.moved, made.skipped))
+        self.assertEqual("other", _read(self.moved_to))
+        both = [(self.plate, self.moved_to), (self.moved_to, self.moved_to)]    # one is there already
+        self.assertEqual(([], both), file_moves.copy(both, replace=True)[:2])
+        self.assertEqual("other", _read(self.moved_to), "a file of the paste was replaced")
+
     def test_fm26_a_pasted_folder_arrives_whole_and_a_name_in_use_is_merged(self):
         os.makedirs(os.path.join(self.a, "empty"))
         test_support.write_text(os.path.join(self.a, "deep", "x.txt"), "x")
