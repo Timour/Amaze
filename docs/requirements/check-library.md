@@ -39,3 +39,4 @@ own folder. The levels and the rules for tests are in the [README](README.md).
 - CL-31 Wrong output: Restoring a backup or rebuilding from records keeps each asset in its category, made again from the category id and name in its record. An asset whose category was deleted, while another category now has its name, goes to Recovered.
 - CL-32 Wrong output: An asset whose category is missing from the list counts as having no category, and Fix puts it in Uncategorized.
 - CL-33 Wrong output: A favorite of a file on a drive that is not connected is kept: it is not reported as a favorite of a missing file, and no fix removes it.
+- CL-34 Wrong output: A File location that is set aside keeps the name and colour the user gave it, which come back when the folder is added again.

@@ -112,9 +112,6 @@ class Houdini:
 class Prefs(types.SimpleNamespace):
     """The preferences Check Library reads: the library, the user, the File section's locations."""
 
-    def remove_file_folder(self, path: str) -> None:
-        locations.unregister(self, path)
-
 
 class _Library(unittest.TestCase):
 
@@ -574,6 +571,21 @@ class WhatTheReportSaysTest(_Library):
             self.assertEqual([], check_library.survey(self.dir, prefs)["favorites_gone"])
             check_library.drop_favorites(prefs, {"favorites_gone": [star]})
         self.assertTrue(locations.is_favourite(prefs, star), "the favorite was removed")
+
+    def test_cl34_a_location_set_aside_keeps_its_name_and_colour(self):
+        prefs = self.prefs()
+        folder = hostos.canonical_path_key(self.at("import", "shots"))
+        os.makedirs(folder)
+        self.assertTrue(locations.register(prefs, folder))
+        for field, value in (("name", "Shots"), ("color", "red")):
+            self.assertTrue(locations.set_field(prefs, folder, field, value))
+        shutil.rmtree(folder)
+        check_library.fix_safe(self.dir, prefs, check_library.survey(self.dir, prefs), USER)
+        self.assertEqual([], locations.registered_paths(prefs))
+        os.makedirs(folder)
+        self.assertTrue(locations.register(prefs, folder))
+        self.assertEqual({"registered": True, "name": "Shots", "color": "red"},
+                         locations.record(prefs, folder))
 
     def test_cl28_the_audit_tool_lists_what_does_not_belong_by_kind_and_changes_nothing(self):
         def whole():    # scratch files and backups too

@@ -686,10 +686,10 @@ def rewrite_records(library_dir: str, user: str = "", walked=None):
 
 
 def set_aside(preferences, shown: dict) -> int:
-    """Each location still gone, out of this user's sidebar, its id and annotations kept."""
+    """Each location still gone, out of this user's sidebar; its id, name and colour are kept."""
     going = [path for path in shown["locations_gone"] if _gone(path, os.path.isdir)]
     for path in going:
-        preferences.remove_file_folder(path)
+        locations.set_field(preferences, path, "registered", False)    # its name and colour stay
     return len(going)
 
 

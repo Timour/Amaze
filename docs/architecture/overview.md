@@ -452,8 +452,9 @@ change of several files is being applied.
   removed from one user's sidebar moves or drops them for everyone
   (`Document.rekey_everyones`, `take_everyones`).
 - **Check Library never removes a location's file data**: a folder absent from
-  this machine is removed from this user's `locations` only
-  (`check_library.set_aside`), so its per-file keys stay in `files.json`.
+  this machine is no longer registered in this user's `locations`
+  (`check_library.set_aside`); its name, its colour and its per-file keys stay
+  in `files.json`.
 - **`core/library_settings.py`** holds the shared settings and the
   overwrite switch in `DataBase.json` ▸ `settings`;
   **`core/library_policy.py`** the library's version stamp.
