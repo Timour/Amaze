@@ -421,6 +421,25 @@ class SavingTest(unittest.TestCase):
         self.assertEqual({}, asset_record.read(own["json"])[asset_record.BUILDER],
                          "the record keeps a builder the saved surface does not have")
 
+    def test_sl42_a_collect_of_two_shaders_loads_with_the_materialx_one_wired(self):
+        with hou.undos.disabler():    # the preview shader made first, and first on the collect
+            preview = hou.node("/mat").createNode("usdpreviewsurface", "sl42_preview")
+            surface = hou.node("/mat").createNode("mtlxstandard_surface", "sl42_surface")
+            collect = hou.node("/mat").createNode("collect", "sl42_collect")
+            collect.setInput(0, preview)
+            collect.setInput(1, surface)
+        for made in (preview, surface, collect):
+            self.addCleanup(test_support.drop_node, made)
+        self.assertEqual((True, False, True), (
+            "surface" in preview.outputDataTypes(), "mtlx" in preview.renderMask().split(),
+            "mtlx" in surface.renderMask().split()), "premise: both are surfaces, one is Karma's")
+        self.node = collect
+        self.add()
+        loaded = self.imported(target="mat")
+        fed = nodes.terminal_feed(loaded, "surface")
+        self.assertEqual("sl42_surface", fed[0].name() if fed else None,
+                         "the builder's surface output is not fed by the MaterialX shader")
+
     def test_sl32_a_lop_setup_saves_what_its_nodes_produce_as_one_usd_file(self):
         from pxr import Usd
         model = cop_library.CopLibrary(preferences=self.prefs)

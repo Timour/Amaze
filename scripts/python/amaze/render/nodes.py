@@ -1317,9 +1317,10 @@ class NodeHandler:
         helpers.auto_place(self._builder_node)
 
     def load_items_file_mtlx(self, mat: material.Material) -> None:
-        """Karma's load: the wrap is kept and the terminal picked by output data type ▸r/node-items"""
+        """Karma's load: the wrap is kept; a saved collect picks the terminal, else the data type."""
         loaded = self._load_into_holder(mat)
         from amaze.helpers import helpers
+        from amaze.render.material_conversion import materialx
         if len(loaded) == 1 and loaded[0].type().name() == "subnet":
             self._place_whole_builder(mat, loaded[0])
             return
@@ -1328,7 +1329,7 @@ class NodeHandler:
         shader_node = None
         displacement_node = None
         collect_nodes = []
-        for child in loaded:
+        for child in loaded:    # the first of each kind, for a file whose collect names none
             tname = child.type().name()
             if tname == "collect":
                 collect_nodes.append(child)
@@ -1341,7 +1342,14 @@ class NodeHandler:
                 or tname == "subnet"
             ):
                 shader_node = child
-                child.setGenericFlag(hou.nodeFlag.Material, True)
+
+        def collected(role: str):    # what a saved collect gives Karma: by render mask, as it was wired
+            return next((fed[0] for fed in (terminal_feed(collect, role, materialx.RENDERS)
+                                            for collect in collect_nodes) if fed is not None), None)
+        shader_node = collected("surface") or shader_node
+        displacement_node = collected("displacement") or displacement_node
+        if shader_node is not None:
+            shader_node.setGenericFlag(hou.nodeFlag.Material, True)
         wire_builder_output(self._builder_node, shader_node, displacement_node)
         if shader_node is not None and not surface_terminal_wired(
             self._builder_node
