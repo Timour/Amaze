@@ -142,9 +142,7 @@ class PackageImport:
                 self.models(), self.categories(), self.pane.prefs, bundle, entries,
                 restore=restore)
             self.last_summary = summary
-            self.show_import_folder(summary)
-            if on_progress is not None:
-                on_progress(1.0)
+            self.show_import_folder(summary)    # no progress call from here: Esc is read before a write
             if summary.get("refused"):
                 return (False, "; ".join(summary.get("problems") or ())
                                or messages.STORE_TILE_NOT_IMPORTED)

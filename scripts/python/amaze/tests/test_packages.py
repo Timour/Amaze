@@ -456,6 +456,58 @@ class PackageTest(_Library):
             self.assertEqual(code, ended.exception.code)
             self.assertEqual(wrote, bool(os.path.isdir(out) and os.listdir(out)))
 
+    def test_pk32_esc_in_a_batch_of_store_tiles_counts_every_tile_that_was_saved(self):
+        from amaze.pane import online_import, package_import
+        made =[palette(n, "wada/a") for n in (1, 2, 3)]
+        path = self.package(*made)
+        test_support.serve(self, test_support.ranges_of(read(path)))
+        records = [types.SimpleNamespace(title=entry["record"]["name"], payload={
+            "package": "https://example.invalid/store/p.amazepkg", "entry": entry})
+            for entry, _members in made]
+        pane = types.SimpleNamespace(prefs=self.prefs)
+        pane.online_import = online_import.OnlineImport(pane)
+        importer = package_import.PackageImport(pane)
+        pressed, said, shown = [], [], []
+        write = packages.import_entries
+
+        def esc_while_writing(*args, **kwargs):    # Esc is pressed while the first tile is written
+            pressed.append(True)
+            return write(*args, **kwargs)
+
+        class Operation:
+            """An interruptable operation that reads Esc, as Houdini's does, at each progress call."""
+
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+
+            @staticmethod
+            def updateLongProgress(*_args):
+                if pressed:
+                    raise hou.OperationInterrupted()
+
+        ui = types.SimpleNamespace(displayMessage=lambda text, **how: shown.append(text))
+        before = test_support.asset_ids(self.models["gradient"])
+        with mock.patch.object(importer, "models", lambda: self.models), \
+                mock.patch.object(importer, "categories", lambda: self.categories), \
+                mock.patch.object(pane.online_import, "source_for",
+                                  lambda record: (matx_sources.AmazeSource(), None, "")), \
+                mock.patch.object(packages, "import_entries", esc_while_writing), \
+                mock.patch.object(hou, "InterruptableOperation", Operation), \
+                mock.patch.object(hou, "ui", ui, create=True), \
+                mock.patch.object(debug, "status", said.append):
+            totals = importer.restore(records)
+        saved = len(test_support.arrived(self.models["gradient"], before))
+        self.assertEqual(1, saved, "Esc did not stop the batch before the next tile")
+        self.assertEqual((saved, [messages.ONLINE_IMPORT_STOPPED % (saved, 3)],
+                          [messages.STORE_RESTORE_SUMMARY % (saved, 0)]),
+                         (totals["imported"], said, shown))
+
 
 class InThePaneTest(unittest.TestCase):
     """Export and import as a pane on a fixture library runs them."""
