@@ -365,7 +365,8 @@ class FactsTest(_Info):
         shaders = "".join('            def Shader "%s"\n            {\n                asset inputs:file = @%s@\n'
                           '            }\n' % pair for pair in (
                               ("a", "./tex/here.png"), ("b", "./tex/gone.png"), ("c", "./tex/tiles.<UDIM>.png"),
-                              ("d", "./tex/none.<UDIM>.png"), ("e", "")))
+                              ("d", "./tex/none.<UDIM>.png"), ("e", ""),
+                              ("f", "./other/gone.png"), ("g", "./tex/gone.png")))    # another file, b's again
         chair = put(self.dir, "chair.usda", '#usda 1.0\n(\n    defaultPrim = "chair"\n'
                     '    subLayers = [@./gone_layer.usda@]\n)\n'
                     'def Xform "chair" (\n    kind = "component"\n    prepend payload = @./gone_payload.usda@\n'
@@ -379,7 +380,8 @@ class FactsTest(_Info):
                     + '        }\n        def Material "cloth"\n        {\n        }\n    }\n}\n')
         rows = dict(file_info.read(file_info.request_for_file(chair)))
         self.assertEqual(("component", "model (3), look (2)", "2",
-                          "5: gone_layer.usda, gone_part.usda, gone_payload.usda, gone.png, none.<UDIM>.png"),
+                          "6: gone_layer.usda, gone_part.usda, gone_payload.usda, gone.png, none.<UDIM>.png, "
+                          "gone.png"),
                          tuple(rows.get(label) for label in ("Kind", "Variant Sets", "Materials", "Missing Files")))
         plain = [label for label, _value in file_info.read(file_info.request_for_file(self.usd_with_payload()))]
         self.assertEqual([], [label for label in ("Kind", "Variant Sets", "Materials", "Missing Files")

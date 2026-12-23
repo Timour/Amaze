@@ -279,17 +279,17 @@ def parse_geometry(text: str) -> list:
 
 
 def _missing_layers(stage) -> list:
-    """The sublayers, references and payloads the stage's layers name that are not there."""
+    """The paths of the sublayers, references and payloads the stage's layers name that are not there."""
     from pxr import Ar
 
     resolver = Ar.GetResolver()
-    return [os.path.basename(named) for layer in stage.GetUsedLayers()
-            for named in layer.GetCompositionAssetDependencies()    # a payload not loaded is listed too
-            if not resolver.Resolve(layer.ComputeAbsolutePath(named))]
+    paths = (layer.ComputeAbsolutePath(named) for layer in stage.GetUsedLayers()
+             for named in layer.GetCompositionAssetDependencies())    # a payload not loaded is listed too
+    return [path for path in paths if not resolver.Resolve(path)]
 
 
 def _missing_textures(shader) -> list:
-    """The files a Shader prim's inputs name that are not there; a UDIM path needs one tile."""
+    """The paths a Shader prim's inputs name that are not there; a UDIM path needs one tile."""
     from pxr import Sdf, Usd, UsdShade
 
     missing = []
@@ -300,9 +300,11 @@ def _missing_textures(shader) -> list:
         if value is None or not value.path or value.resolvedPath:
             continue
         stack = attribute.GetPropertyStack(Usd.TimeCode.Default())
-        if not (stack and UsdShade.UdimUtils.IsUdimIdentifier(value.path)    # ▸r/usd-file-facts
-                and UsdShade.UdimUtils.ResolveUdimPath(value.path, stack[0].layer)):
-            missing.append(os.path.basename(value.path))
+        if not stack:
+            missing.append(value.path)
+        elif not (UsdShade.UdimUtils.IsUdimIdentifier(value.path)    # ▸r/usd-file-facts
+                  and UsdShade.UdimUtils.ResolveUdimPath(value.path, stack[0].layer)):
+            missing.append(stack[0].layer.ComputeAbsolutePath(value.path))    # beside the layer naming it
     return missing
 
 
@@ -337,7 +339,8 @@ def _read_usd(path: str, cancelled) -> list:
             rows.append(("Frames", "%g - %g, %g fps" % (
                 stage.GetStartTimeCode(), stage.GetEndTimeCode(), stage.GetTimeCodesPerSecond())))
         kind = str(Usd.ModelAPI(default).GetKind()) if default else ""
-        missing = list(dict.fromkeys(_missing_layers(stage) + missing))    # each name once
+        missing = [os.path.basename(each)    # each file once, by its path; shown by its name
+                   for each in dict.fromkeys(_missing_layers(stage) + missing)]
         return rows + [row for row in (
             ("Kind", kind),
             ("Variant Sets", ", ".join("%s (%d)" % each for each in sets.items())),
