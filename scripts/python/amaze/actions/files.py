@@ -79,14 +79,14 @@ def unwatch_scene(callback, *_destroyed) -> None:
         pass
 
 
-def _pictured(model, cache, full: str, tmp_path: str, ok: bool, failed: list) -> bool:
-    """The picture at `tmp_path` put in `cache` as `full`'s and shown on its rows; whether it was."""
+def _pictured(model, cache, full: str, seen, tmp_path: str, ok: bool, failed: list) -> bool:
+    """The picture at `tmp_path` put in `cache` for the file `seen` was, and shown; whether it was."""
     pictured, png = False, ""
     try:
         if ok and not QtGui.QImage(tmp_path).isNull():    # a PNG Qt cannot read gets the failed face
             png = cache.png_path(full)
             hostos.replace_with_scratch(tmp_path, png)
-            pictured = cache.record_png(full, png)
+            pictured = cache.record_png(full, png, seen)
     except (OSError, hostos.WriteOutsideSandbox) as exc:    # the cache folder cannot take it
         failed.append(full)
         debug.event("file", "geo thumbnail not written", file=full, error=str(exc))
@@ -106,15 +106,16 @@ def render_usd_files(model, paths: list) -> str:
     cache = model.geo_cache()
     cache.ensure_dir()
 
-    def put(full, _target, write) -> bool:    # husk's picture in: over the one the cache holds
+    def put(full, seen, _target, write) -> bool:    # husk's picture in: over the one the cache holds
         tmp_path = hostos.render_scratch(os.path.join(cache.cache_dir, "geo_render.png"))
         ok = write(tmp_path) is not False
-        pictured = _pictured(model, cache, full, tmp_path, ok, [])
+        pictured = _pictured(model, cache, full, seen, tmp_path, ok, [])
         cache.save()
         return pictured
     for full in paths:    # one that shows nothing starts no husk and keeps its picture
         thumbs.ThumbNailRenderer.render_usd_file(
-            model.preferences, full, full, cache.png_path(full), functools.partial(put, full))
+            model.preferences, full, full, cache.png_path(full),
+            functools.partial(put, full, cache.seen(full)))
     return ""
 
 
@@ -148,6 +149,7 @@ def render_geo_misses(model, misses: list) -> None:
                     debug.event("file", "geo thumbnail",
                                 i=done + 1, total=total, file=full)
                 ok = False
+                seen = cache.seen(full)    # before the render reads the file
                 tmp_path = hostos.render_scratch(scratch_seed)
                 try:
                     ok = thumber.create_thumb_geo_file(
@@ -160,9 +162,9 @@ def render_geo_misses(model, misses: list) -> None:
                                          GEO_PASS_LOG_BUDGET):
                         debug.event("file", "geo thumbnail failed",
                                     file=full, error=str(exc))
-                if not _pictured(model, cache, full, tmp_path, ok, failed):
+                if not _pictured(model, cache, full, seen, tmp_path, ok, failed):
                     operation.updateProgress(done / total)    # a render stopped by Esc has no image either; this raises
-                    if cache.remember_failure(full):    # a file that has a picture keeps it
+                    if cache.remember_failure(full, seen):    # a file that has a picture keeps it
                         model.mark_missing(("geo", full, cache.cache_dir), full)
                 done += 1
                 model.progress_changed.emit(done, total)

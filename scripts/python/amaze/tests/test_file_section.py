@@ -344,7 +344,8 @@ class LocationsTest(_Folders):
                         "premise: the image has no picture")
         images, renders = grid._get_image_cache(), grid.geo_cache()
         image, geometry = grid._full_path(plate), grid._full_path(cube)
-        self.assertTrue(painted(renders.png_path(geometry)) and renders.record_png(geometry, renders.png_path(geometry)))
+        self.assertTrue(painted(renders.png_path(geometry)) and renders.record_png(
+            geometry, renders.png_path(geometry), renders.seen(geometry)))
 
         def kept() -> tuple:    # (the image's picture, the geometry's): in the cache and on the tile
             return tuple(bool(cache.valid_path(path) and not cache.known_failure(path)
@@ -368,6 +369,65 @@ class LocationsTest(_Folders):
         test_support.listed(grid)
         plate, cube = (test_support.file_row(grid, path) for path in (image, geometry))
         self.assertEqual((True, True), kept(), "the picture was gone on the next visit")
+
+    def pictures_made(self, during=lambda path: None):
+        """Converter and geometry render replaced: `during(path)` runs mid-work, a `part.*` file fails."""
+        from amaze.core import conversion
+        made = []
+
+        def picture(path):    # an image, or None for a file named `part.*`
+            made.append(os.path.basename(path))
+            during(path)
+            image = QtGui.QImage(8, 8, QtGui.QImage.Format.Format_RGB32)
+            image.fill(QtGui.QColor("orange"))
+            return None if os.path.basename(path).startswith("part") else image
+
+        def convert(path, *_args, **_named) -> tuple:
+            return picture(path), False
+
+        def render(path, png, _size) -> bool:
+            image = picture(path)
+            return image is not None and image.save(png, "PNG")
+        for patch in (mock.patch.object(conversion, "convert_image", convert),
+                      mock.patch.object(files_actions.thumbs, "ThumbNailRenderer")):
+            renderer = patch.start()
+            self.addCleanup(patch.stop)
+        renderer.return_value.create_thumb_geo_file.side_effect = render
+        return made
+
+    def shown(self, grid, folder: str) -> dict:
+        """`grid` showing `folder`, its pictures made: name -> (has a picture, marked unreadable)."""
+        grid.render_geo = lambda misses: files_actions.render_geo_misses(grid, misses)
+        grid.set_folder(folder)
+        test_support.listed(grid)
+        self.assertTrue(test_support.pump_until(lambda: not grid.converting()), "the conversion never ended")
+        caches = {locations.KIND_IMAGE: grid._get_image_cache(), locations.KIND_GEO: grid.geo_cache()}
+        return {os.path.basename(path): (bool(cache.valid_path(path)), cache.known_failure(path))
+                for path, cache in ((grid._full_path(row), caches.get(grid.kind(row)))
+                                    for row in range(grid.rowCount())) if cache}
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi51_a_file_changed_while_its_picture_is_made_is_pictured_again(self):
+        for name in ("whole.bgeo", "part.bgeo"):
+            shutil.copy(CUBE, self.at("c", name))
+        for name in ("whole.png", "part.png"):
+            test_support.put(self.c, name, "the first half")
+        changing = [True]
+
+        def written_on(path) -> None:    # the other program ends its write while Amaze reads the file
+            if changing[0]:
+                with open(path, "ab") as handle:
+                    handle.write(b" and the rest")
+        made = self.pictures_made(written_on)
+        grid = file_library.FileFiles(self.prefs)
+        self.assertEqual(dict.fromkeys(("part.bgeo", "part.png", "whole.bgeo", "whole.png"), (False, False)),
+                         self.shown(grid, self.c), "(has a picture, marked unreadable) of a file changed since")
+        changing[0] = False
+        del made[:]
+        self.assertEqual({"part.bgeo": (False, True), "part.png": (False, True),
+                          "whole.bgeo": (True, False), "whole.png": (True, False)}, self.shown(grid, self.c))
+        self.assertEqual(["part.bgeo", "part.png", "whole.bgeo", "whole.png"], sorted(made),
+                         "the files made again on the next visit")
 
     def test_fi21_one_id_for_every_user_and_each_users_own_name_colour_and_place(self):
         second = prefs_mod.Prefs()

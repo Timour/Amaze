@@ -169,16 +169,20 @@ class ThumbnailCache:
         """Where `full_path`'s thumbnail PNG is in this cache - what a convert worker writes."""
         return self._cache_path(self._key(full_path))
 
-    def record_png(self, full_path: str, png: str) -> bool:
-        """Record a worker PNG for `full_path`; False if `png` is not its file here or no source exists."""
-        full_path = self._key(full_path)
-        if hostos.comparable_path(png) != hostos.comparable_path(self._cache_path(full_path)):
-            return False
+    @staticmethod
+    def seen(full_path: str):
+        """The source's stat, taken before its picture is made, for the record; None: no file."""
         try:
-            st = os.stat(full_path)
+            return os.stat(full_path)
         except OSError:
+            return None
+
+    def record_png(self, full_path: str, png: str, seen) -> bool:
+        """Record a worker PNG for the file `seen` was; False if `png` is not its file here."""
+        full_path = self._key(full_path)
+        if seen is None or hostos.comparable_path(png) != hostos.comparable_path(self._cache_path(full_path)):
             return False
-        self._manifest[full_path] = {"mtime": st.st_mtime, "size": st.st_size}
+        self._manifest[full_path] = {"mtime": seen.st_mtime, "size": seen.st_size}
         self._dirty = True
         return True
 
@@ -214,20 +218,16 @@ class ThumbnailCache:
                 "untouched." % exc, path=self.cache_dir)
             return False
 
-    def remember_failure(self, full_path: str, lasting: bool = True) -> bool:
-        """Record that this file gave no thumbnail; False, and nothing recorded, over a valid picture."""
+    def remember_failure(self, full_path: str, seen, lasting: bool = True) -> bool:
+        """Record that the file `seen` was gave no thumbnail; False, nothing recorded, over its picture."""
         full_path = self._key(full_path)
-        if self.valid_path(full_path) is not None:
-            return False
-        try:
-            st = os.stat(full_path)
-        except OSError:
+        if seen is None or self.valid_path(full_path, stat=lambda _path: seen) is not None:
             return False
         if not lasting:
-            self._session_failures[full_path] = (st.st_mtime, st.st_size)
+            self._session_failures[full_path] = (seen.st_mtime, seen.st_size)
             return True
-        self._manifest[full_path] = {"mtime": st.st_mtime,
-                                     "size": st.st_size,
+        self._manifest[full_path] = {"mtime": seen.st_mtime,
+                                     "size": seen.st_size,
                                      "failed": True}
         if self._failure_tag:
             self._manifest[full_path]["tag"] = self._failure_tag

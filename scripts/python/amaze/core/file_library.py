@@ -400,12 +400,12 @@ class FileFiles(grid_engine.GridEngine,
         self.cancel_conversions("folder switch")
         files, kinds, specs, converts, geo_misses = self._rows_of(found)    # the model is untouched if it raises
         self._file_key_cache = {}
-        self._pending_writes = {key: full for key, full, _size, _png in converts}
+        self._pending_writes = {key: (full, seen) for key, full, _size, _png, seen in converts}
         self._progress_keys = set(self._pending_writes)
         self._colour_cache = {}
         if converts:
             self._configure_engine_convert()  # options pushed once per batch
-        for key, full, size, png in converts:    # pending before a view reads a tile
+        for key, full, size, png, _seen in converts:    # pending before a view reads a tile
             thumbnails.engine.discard(key)
             thumbnails.engine.request_convert(key, full, size, png, self)
         self.relist("_files", {"_files": files, "_kinds": kinds, "_row_specs": specs})    # sets _key_rows
@@ -462,7 +462,7 @@ class FileFiles(grid_engine.GridEngine,
                     specs.append((key, "missing", full))  # already failed every converter; Rerender Thumbnail retries
                 else:
                     specs.append((key, "convert", full))
-                    converts.append((key, full, image_cache.size, image_cache.png_path(full)))
+                    converts.append((key, full, image_cache.size, image_cache.png_path(full), stat_of(full)))
             elif kind == locations.KIND_GEO:
                 key = ("geo", full, geo_cache.cache_dir)  # same discard-first contract as the tex key above
                 cached_png = geo_cache.valid_path(full, stat=stat_of)
@@ -519,10 +519,10 @@ class FileFiles(grid_engine.GridEngine,
 
     def _on_converted(self, key, png) -> None:
         """A conversion's PNG was written: add it to this model's manifest, on the GUI thread, if ours."""
-        full_path = self._pending_writes.pop(key, None)
+        full_path, seen = self._pending_writes.pop(key, (None, None))
         if full_path is None or self._image_cache is None:
             return
-        if not self._image_cache.record_png(full_path, png):    # another cache's PNG, or the file was removed
+        if not self._image_cache.record_png(full_path, png, seen):    # another cache's PNG, or no file was seen
             debug.event("file", "converted image not cached", png=png, path=full_path)
             return
         self.picture_made(key, png)    # the engine's `ready`, which comes next, repaints its rows
@@ -532,11 +532,11 @@ class FileFiles(grid_engine.GridEngine,
         if key not in self._progress_keys:
             return
         self._progress_keys.discard(key)
-        failed_path = self._pending_writes.pop(key, None)  # no image is a failure, remembered so the next visit skips it
+        failed_path, seen = self._pending_writes.pop(key, (None, None))    # no image: remembered for the next visit
         if (failed_path is not None and self._image_cache is not None
                 and thumbnails.engine.is_missing(key)):
             self._image_cache.remember_failure(    # a converter that did not finish: this session only
-                failed_path, lasting=not thumbnails.engine.unfinished(key))
+                failed_path, seen, lasting=not thumbnails.engine.unfinished(key))
         self._progress_done += 1
         self.progress_changed.emit(
             self._progress_done, self._progress_total)
@@ -641,7 +641,7 @@ class FileFiles(grid_engine.GridEngine,
                 self._row_specs[row] = (key, "convert", full)
                 thumbnails.engine.request_convert(    # the user's ask: iconvert may make it
                     key, full, image_cache.size, image_cache.png_path(full), self, render=True)
-                self._pending_writes[key] = full
+                self._pending_writes[key] = (full, image_cache.seen(full))
                 self._progress_keys.add(key)
                 queued.add(key)
             elif kind == locations.KIND_GEO and self.render_usd is not None and geo_library.is_usd(full):
