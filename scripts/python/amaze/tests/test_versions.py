@@ -513,12 +513,17 @@ class WindowTest(unittest.TestCase):
 
     def test_vs27_a_row_that_is_gone_opens_no_versions_window(self):
         pane = test_support.fixture_pane(self)
-        model, opened = pane.material_model, []
-        self.assertTrue(model.assets, "premise: the fixture library holds materials")
-        with mock.patch.object(pane.ui, "open_versions", lambda name, *_args: opened.append(name)), \
+        model, grid, opened = pane.material_model, pane.material_sorted_model, []
+        last = model.assets[-1].name
+        self.assertNotEqual(last, model.assets[0].name, "premise: the fixture library holds materials")
+        grid.setFilter(0, last)    # a search: the grid's first row is the model's last
+        picked = grid.index(0, 0)
+        with mock.patch.object(pane.ui, "open_versions", lambda *shown: opened.append(shown[:3])), \
                 mock.patch.object(model, "version_list", lambda row: (["v1", "v2"], "v1")):
-            pane.assets.open_versions(QtCore.QModelIndex(), pane.material_sorted_model, model)
-        self.assertEqual([], opened, "a row that is gone opened another material's versions")
+            pane.assets.open_versions(QtCore.QModelIndex(), grid, model)
+            self.assertEqual([], opened, "a row that is gone opened another material's versions")
+            pane.assets.open_versions(picked, grid, model)
+        self.assertEqual([(last, ["v1", "v2"], "v1")], opened)
 
 
 if __name__ == "__main__":
