@@ -65,7 +65,8 @@ class AssetLibrary(grid_engine.GridEngine,
     GRID_ROWS = ("_assets", "_mat_paths")
     TILE_FIELDS = ("name", "tags", "category")
     KEEPS_VERSIONS = False    # only Materials keep versions ▸r/version-store
-    pictureReplaced = QtCore.Signal(str)    # the id a version switch or a capture gave a picture
+    pictureReplaced = QtCore.Signal(str, int)    # the id a capture gave a picture, the version it holds
+    versionReplaced = QtCore.Signal(str, int)    # the id a switch gave another version, the one before
     TILE_MARKS = (grid_engine.MarkRule("comment", "NotesRole"),)
     TILE_FACE = ""      # the section's generic face, `ui/<TILE_FACE>.svg` from its T frame ▸r/tile-faces
     NOTES_SECTION = "" # this model's notes-store key prefix; every subclass names its own
@@ -164,7 +165,8 @@ class AssetLibrary(grid_engine.GridEngine,
         wanted = set(keys)
         for row in range(self.rowCount()):
             if self.tile_key(row) in wanted:
-                self.pictureReplaced.emit(self.tile_key(row))    # a render still running is older
+                self.pictureReplaced.emit(    # a render still running is older
+                    self.tile_key(row), self.version_list(row)[1])
                 self.repaint_tile(row)
 
     def switch_model_data(self):
@@ -922,10 +924,13 @@ class AssetLibrary(grid_engine.GridEngine,
         if versions.base_holds(self.preferences, mat.mat_id, number):
             return True    # the material holds this version already: nothing to put on it
         usd = usd_for(self.preferences, mat, number)
+        library_db.flush(self.preferences)    # the material's files as the switch will find them
+        versions.keep_base(self.preferences, mat.mat_id)    # so they have a number; the switch checks it
+        before = versions.active_version(self.preferences, mat.mat_id)
         if not versions.switch_active(self.preferences, mat.mat_id, number, staged=usd):
             asset_record.discard(usd)
             return False
-        self.pictureReplaced.emit(str(mat.mat_id))    # a render still running is of the files before
+        self.versionReplaced.emit(str(mat.mat_id), before)    # a render still running is of that one
         self.apply_refresh()    # the row's fields a version keeps, saved with its files
         self.rebase_content(mat.mat_id)
         self.content_updated(row, base_changed=False)    # the archive's own picture, no fresh render

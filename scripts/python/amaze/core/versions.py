@@ -253,6 +253,15 @@ def base_holds(preferences, mat_id: str, number: int) -> bool:
             and _base_is_archived(preferences, mat_id, ledger))
 
 
+def picture_path(preferences, mat_id: str, number: int) -> str:
+    """Version `number`'s picture: the material's own while it holds it; "" for one not listed."""
+    if base_holds(preferences, mat_id, number):
+        return _base_paths(preferences, mat_id)[".png"]    # `record_render` copies it to the archive
+    if _row_for(read_ledger(preferences, mat_id), number) is None:
+        return ""
+    return _archive_paths(preferences, mat_id, number)[".png"]
+
+
 def _row_in_use(preferences, mat_id: str, ledger: dict) -> dict | None:
     """The ledger row of the version the base holds; None when the base matches no active one."""
     if not ledger.get("versions") or not _base_is_archived(preferences, mat_id, ledger):

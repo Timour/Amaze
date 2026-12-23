@@ -330,19 +330,10 @@ class StoreTest(unittest.TestCase):
 
     def test_vs22_a_render_goes_into_the_active_version_while_it_holds_the_material(self):
         model, jobs = library.MaterialLibrary(preferences=self.prefs), husk_job.Jobs()
-        job = husk_job.HuskJob({"renderer": "Karma", "ocio": None}, test_support.scratch_dir(
-            "amaze_job_"), [(GOLD, self.files["thumbnail"])])    # version 2's render, still waiting
-        self.addCleanup(shutil.rmtree, job.job_dir, True)
-        jobs._waiting.append(job)
         with mock.patch.object(husk_job, "jobs", jobs):
             material_actions.connect(model)    # a finished render reaches the model, as in a panel
         self.assertTrue(model.switch_version(model.find_asset_row_by_id(GOLD), 1, USD))
-        test_support.put(job.job_dir, "f1.exr", b"exr")
         other = read(self.archive(2, ".png"))
-        with mock.patch.object(preview, "exr_to_png") as made:
-            jobs._frame_done(job, 1)
-        made.assert_not_called()
-        self.assertEqual((other, other), (read(self.files["thumbnail"]), read(self.archive(1, ".png"))))
         with open(self.files["thumbnail"], "wb") as handle:
             handle.write(b"a fresh render")
         jobs.thumbnailWritten.emit(GOLD)    # what the render queue tells of a picture it wrote
@@ -435,22 +426,44 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(([1, 2], 2), ([entry["n"] for entry in shown[0]["listed"]],
                                        shown[0]["active"]))
 
-    def test_vs34_a_render_running_at_a_switch_is_not_put_on_the_version_selected(self):
-        model = library.MaterialLibrary(preferences=self.prefs)
-        material_actions.connect(model)    # a finished render reaches the model, as in a panel
-        self.addCleanup(husk_job.jobs.thumbnailWritten.disconnect, model.thumbnail_written)
-        job_dir = test_support.scratch_dir("amaze_job_")
-        self.addCleanup(shutil.rmtree, job_dir, True)
-        job = husk_job.HuskJob({"renderer": "Karma", "ocio": None, "user": test_support.FIXTURE_USER},
-                               job_dir, [(GOLD, self.files["thumbnail"])])
-        test_support.put(job_dir, "f1.exr", b"exr")
+    def test_vs34_a_render_running_at_a_switch_goes_to_the_version_it_was_made_for(self):
+        look = b"the look of version 2"
+
+        def capture(model, row):
+            test_support.put(os.path.dirname(model.capture_path(row)), GOLD + ".png", b"a capture")
+            captures.signal_capture_saved(model.tile_key(row))
+
+        def switch(number):
+            return lambda model, row: self.assertTrue(model.switch_version(row, number, USD))
+
+        def delete(model, row):
+            self.assertTrue(model.delete_version(row, 2, USD))
         own = read(self.archive(1, ".png"))
-        with mock.patch.object(husk_job.jobs, "_running", job), mock.patch.object(
-                preview, "exr_to_png", lambda exr, out, *_rest: test_support.put(
-                    os.path.dirname(out), os.path.basename(out), b"the look of version 2")):
-            self.assertTrue(model.switch_version(model.find_asset_row_by_id(GOLD), 1, USD))
-            husk_job.jobs._frame_done(job, 1)   # husk finished the frame after the switch
-        self.assertEqual((own, own), (read(self.files["thumbnail"]), read(self.archive(1, ".png"))))
+        for steps, tile, first, second in (    # what is done while version 2's render runs, then each picture
+                ((switch(1),), own, own, look),
+                ((switch(1), capture), b"a capture", b"a capture", look),
+                ((switch(1), switch(2)), look, own, look),
+                ((switch(1), switch(2), capture), b"a capture", own, b"a capture"),
+                ((delete,), own, own, None)):
+            self.prefs = self.library()
+            model, jobs = library.MaterialLibrary(preferences=self.prefs), husk_job.Jobs()
+            with mock.patch.object(husk_job, "jobs", jobs):
+                material_actions.connect(model)    # its signals reach the render queue, as in a panel
+            job_dir = test_support.scratch_dir("amaze_job_")
+            self.addCleanup(shutil.rmtree, job_dir, True)
+            jobs._running = job = husk_job.HuskJob(
+                {"renderer": "Karma", "ocio": None, "user": test_support.FIXTURE_USER}, job_dir,
+                [(GOLD, self.files["thumbnail"])])
+            test_support.put(job_dir, "f1.exr", b"exr")
+            for step in steps:
+                step(model, model.find_asset_row_by_id(GOLD))
+            with mock.patch.object(preview, "exr_to_png", lambda exr, out, *_rest: test_support.put(
+                    os.path.dirname(out), os.path.basename(out), look)):
+                jobs._frame_done(job, 1)    # husk finished the frame after all that
+            kept = self.archive(2, ".png")
+            self.assertEqual((tile, first, second), (
+                read(self.files["thumbnail"]), read(self.archive(1, ".png")),
+                read(kept) if os.path.exists(kept) else None), "after %d steps" % len(steps))
 
 
 class TileMarkTest(unittest.TestCase):
