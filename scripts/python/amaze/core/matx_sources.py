@@ -1383,13 +1383,16 @@ class AmazeSource(MatxSource):
     def list_materials(self, search="", offset=0, limit=60) -> list:
         if self._paths is None:
             self._paths = self._package_files()
-        rows = []
+        from amaze.core import packages
+        rows, failed = [], []
         for folder, filename, url in self._paths:
             try:
                 entries = self._manifest(url).get("entries", ())
             except Exception as exc:                      # noqa: BLE001
                 debug.event("online", "package manifest unreadable",
                             url=url, error=str(exc))
+                if not isinstance(exc, packages.PackageTooNew):    # that one no listing here can read
+                    failed.append(filename)
                 continue
             for n, entry in enumerate(entries):
                 record = entry.get("record") or {}
@@ -1416,6 +1419,9 @@ class AmazeSource(MatxSource):
                     category=self._cat(folder),
                     kind="amazepkg",
                     payload=payload))
+        if failed:    # a short list must not replace a whole one in the catalogue cache
+            raise RuntimeError("could not read the store package%s %s"
+                               % ("" if len(failed) == 1 else "s", ", ".join(failed)))
         return rows[offset:offset + limit]
 
     def read_thumb_to(self, record, path: str) -> None:

@@ -1,6 +1,7 @@
 """Online sources: one test per requirement in docs/requirements/online-sources.md."""
 
 import io
+import json
 import os
 import re
 import shutil
@@ -449,6 +450,49 @@ class OnlineSourceTest(unittest.TestCase):
             with mock.patch.object(hou, "ui", ui, create=True):
                 self.assertEqual(*where_made(self, lambda: pane.online_import.import_records_to_scene(
                     [measured("ok", "Red stone")])))
+
+    def catalogue(self, sources):
+        """A model over `sources` whose catalogue and pictures are kept in this test's folder."""
+        for name in ("catalogue_cache", "preview_cache"):
+            self.enterContext(mock.patch.object(
+                matx_library, name, lambda name=name: os.path.join(self.dir, name)))
+        self.enterContext(mock.patch.object(matx_sources, "all_sources", lambda: sources))
+        model = matx_library.MatxOnlineLibrary()
+        self.addCleanup(model.shutdown)
+        return model
+
+    def listed(self, model) -> list:
+        """The titles `model` shows after listing every source again, as Refresh does."""
+        model.reload(force=True)
+        test_support.pump_until(lambda: not model._loading)
+        return sorted(model.index(row, 0).data() for row in range(model.rowCount()))
+
+    def test_on29_a_store_package_not_read_names_the_source_and_keeps_the_catalogue(self):
+        def package(title, version=packages.FORMAT):
+            blob = io.BytesIO()
+            with zipfile.ZipFile(blob, "w") as bundle:
+                bundle.writestr(packages.MANIFEST, json.dumps(
+                    {"format": version, "entries": [{"id": title, "name": title}]}))
+            return test_support.ranges_of(blob.getvalue())
+        hosted = {"Stone/a.amazepkg": package("Granite"), "Wood/b.amazepkg": package("Oak"),
+                  "Later/c.amazepkg": package("Newer", packages.FORMAT + 1)}
+        cut = []
+
+        def answer(url, headers):
+            if url.endswith("/index.json"):
+                return {"files": [{"path": "packages/" + path} for path in hosted]}
+            path = url.split("/packages/")[1]
+            return urllib.error.URLError("timed out") if path in cut else hosted[path](url, headers)
+        test_support.serve(self, answer)
+        with test_support.captured_log() as log:
+            model = self.catalogue([matx_sources.AmazeSource()])
+            self.assertEqual((["Granite", "Oak"], []), (self.listed(model), log.messages("refuse")),
+                             "a package in a newer format is not left out without a word")
+            cut.append("Wood/b.amazepkg")
+            shown = self.listed(model)
+        self.assertEqual((["Granite", "Oak"], ["Granite", "Oak"], 1), (
+            shown, sorted(record.title for record in model._load_cache()),
+            sum("Amaze" in line for line in log.messages("refuse"))), log.messages(None))
 
 
 class _Measured(matx_sources.MatxSource):
