@@ -111,7 +111,8 @@ def _read(path: str, wide: int, high: int, cancelled, largest_mb: float, upright
         return _failed(path, picture.geterror())
     if cancelled():
         return None
-    counts = _counted(picture) if counted else None    # the file's own values, before anything changes them
+    picture.roi_full = picture.roi    # the picture is the pixels the file holds: a resize maps this window
+    counts = _counted(picture) if counted else None   # the file's own values, before anything changes them
     linear = spec.format.basetype in (oiio.HALF, oiio.FLOAT, oiio.DOUBLE)    # scene values
     if picture.nchannels == 2:    # grey with alpha: its grey as red, green and blue, drawn as RGBA
         picture = oiio.ImageBufAlgo.channels(picture, (0, 0, 0, 1), ("R", "G", "B", "A"))
