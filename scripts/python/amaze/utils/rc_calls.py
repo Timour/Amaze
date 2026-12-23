@@ -127,8 +127,9 @@ def show_in_library(node=None) -> None:
     """Right-click `Show in Library`: the tile of the asset `node` came from, selected and in view."""
     start()
     pane = getattr(_find_panel(), "pane", None)
-    if pane is not None and not pane.show_asset(library_id(node)):
-        warn(messages.NOT_IN_OPEN_LIBRARY % node.name())
+    why = pane.show_asset(library_id(node), node.name()) if pane is not None else ""
+    if why:
+        warn(why)
 
 
 def change_to_library(node=None) -> None:

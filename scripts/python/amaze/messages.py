@@ -33,7 +33,8 @@ VERSION_NOT_DELETED = 'The version "%s" could not be deleted.'
 USER_NAME_TAKEN = "A user named \"%s\" already exists in this library. Choose another name."
 NO_USER_PICKED = "No user is picked for this library. Open Preferences, pick or create your user, and press Apply."
 MATERIAL_VERSIONS_TURN_ON_CONFIRM = "Turn on Material Versions for this library?"
-LIBRARY_SETTING_NOT_WRITTEN = "The setting could not be written to the library folder, so it was not changed."
+SETTINGS_NOT_READ = "Amaze could not read its settings file (%s), so nothing was changed. Repair or remove the file and try again."
+LIBRARY_SETTING_NOT_WRITTEN ="The setting could not be written to the library folder, so it was not changed."
 PICTURE_NOT_COPIED_TO_LIBRARY = "That picture could not be copied into the library, so it was not added."
 PICTURE_COPIED_BUT_UNREADABLE = "That file was copied but couldn't be read as a picture, so it was not added."
 LIBRARY_INDEX_UNREADABLE = "The %s database in this library cannot be read."
@@ -79,6 +80,7 @@ GALLERY_NOT_PUT_BACK = "Amaze read the gallery %s, but could not put it back in 
 
 NO_LIBRARY_OPEN = "Open a library first."
 AMAZE_COULD_NOT = "%d of %d items could not be imported."
+MORE_LINES = "... and %d more."
 SCENE_BUILD_PARTIAL_FAILURE = "%d of %d could not be built."
 TILE_ICON_SAVE_FAILED = "%s could not be saved - check that the library folder is writable."
 IMPORT_AS_KEPT_COPY = "Import As stays Copy for %s: its USD file could not be written."
@@ -198,7 +200,8 @@ GENERATED_MATERIAL_NOT_REGISTERED = "\"%s\" was created in %s but is not on the 
 MATERIAL_GENERATION_ERROR = "Material generation failed (%s)."
 NO_MATERIAL_SELECTED = "No material selected."
 MATERIAL_NOT_UPDATED = "\"%s\" was not updated: %s"
-MATERIALS_NOT_UPDATED = "Some materials were not updated."
+NEW_VERSION_NOT_WRITTEN = '"%s" was saved, but its new version could not be written: %s.'
+MATERIALS_NOT_UPDATED ="Some materials were not updated."
 MATERIAL_NOT_UPDATED_LINE = "\"%s\": %s"
 UPDATE_REFUSED_GONE = "it is no longer in the library."
 UPDATE_REFUSED_LIBRARY_UNREADABLE = "the Library database cannot be read."
@@ -523,7 +526,8 @@ NO_SCENE_VIEWER_FOR_THUMBNAIL = "Thumbnails render with a Scene Viewer's color s
 THUMBNAIL_RENDERER_NOT_LOADED = '"%s" was not rendered because %s isn\'t loaded in this Houdini session.'
 
 NEW_NAME_HAS_A_SLASH = '"%s" cannot be a name here: a slash divides folders.'
-NEW_FOLDER_TAKEN = 'A folder named %s is already in %s.'
+NEW_NAME_NOT_FOR_WINDOWS = 'A name on Windows cannot hold any of these: \\ / : * ? " < > |'
+NEW_FOLDER_TAKEN ='A folder named %s is already in %s.'
 NEW_FOLDER_FAILED = 'The folder %s could not be made: %s'
 SAVE_SCENE_TAKEN = 'A file named %s is already in %s, so the scene was not saved.'
 SAVE_SCENE_FAILED = 'Houdini could not save the scene as %s: %s'
@@ -551,6 +555,8 @@ CONVERT_ASK = 'Convert "%s" to %s?'
 CONVERT_ASK_MANY = 'Convert %d materials to %s?'
 
 NOT_IN_OPEN_LIBRARY = '"%s" is not in the open library.'
+
+RENDERER_SWITCHED_OFF = '"%s" is a %s material, and %s is switched off in Preferences. Switch it on to see its tile.'
 
 CHANGE_TO_LIBRARY_ASK = 'Replace "%s" with the library version?'
 

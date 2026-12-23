@@ -70,8 +70,14 @@ def _put_ledger(change, held, path: str, ledger: dict, raw) -> None:
     change.put_file(held.relative(path), _ledger_bytes(ledger), was=raw)
 
 
-def _commit(preferences, fill, why: str) -> bool:
-    """`fill(change, guard)` reads and puts one change, committed whole; again if a file moves."""
+class NewVersion(int):
+    """A new version's number, 0 when it was not made; `why`: the reason it was not."""
+
+    why = ""
+
+
+def _commit(preferences, fill, why: str) -> str:
+    """`fill(change, guard)` committed whole, again if a file moves: "", or why nothing changed."""
     from amaze.core import library_db
     held = library_db.guard_of(preferences)
 
@@ -83,8 +89,9 @@ def _commit(preferences, fill, why: str) -> bool:
         guard.retried(attempt)
     except (OSError, guard.Refused) as exc:    # Moved too, once the files kept moving
         debug.event("versions", "not written - nothing changed", why=why, error=str(exc))
-        return False
-    return True
+        return (hostos.why_failed(exc, exc.filename or "")[1] if getattr(exc, "errno", None)
+                else str(exc))
+    return ""
 
 
 def version_count(preferences, mat_id: str) -> int:
@@ -189,8 +196,8 @@ def _author(preferences) -> str:
         return ""
 
 
-def create_version(preferences, mat_id: str, name: str = "", source_paths: dict = None) -> int:
-    """Archive the base, saved BEFORE the call, as a new active version; its number, 0 if not."""
+def create_version(preferences, mat_id: str, name: str = "", source_paths: dict = None) -> NewVersion:
+    """Archive the base, saved BEFORE the call, as a new active version."""
     from amaze.core import library_db
     library_db.flush(preferences)    # the base's record gets its row's pending changes first
     sources, made = source_paths or _base_paths(preferences, mat_id), []
@@ -214,10 +221,13 @@ def create_version(preferences, mat_id: str, name: str = "", source_paths: dict 
                         asset_record.encode(_archive_document(sources)), was=None)
         _put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
         made[:] = [number]
-    if not _commit(preferences, fill, "version files"):
-        return 0
+    why = _commit(preferences, fill, "version files")
+    if why:
+        refused = NewVersion(0)
+        refused.why = why
+        return refused
     debug.event("versions", "version created", mat_id=str(mat_id), n=made[0])
-    return made[0]
+    return NewVersion(made[0])
 
 
 def _base_is_archived(preferences, mat_id: str, ledger: dict, base: dict = None) -> bool:
@@ -373,7 +383,7 @@ def record_render(preferences, mat_id: str) -> bool:
             return True
         with open(source, "rb") as handle:
             data = handle.read()
-        if not _commit(preferences, lambda change, held: change.put_file(
+        if _commit(preferences, lambda change, held: change.put_file(
                 held.relative(target), data), "active slot"):
             return False
     except (OSError, hostos.PathOutsideBase) as exc:    # best-effort: it follows a save, never raises
@@ -398,7 +408,7 @@ def rename_version(preferences, mat_id: str, number: int, name: str) -> bool:
             raise guard.Refused("version %s is not in the version list" % number)
         row["name"] = name
         _put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
-    return _commit(preferences, fill, "rename version")
+    return not _commit(preferences, fill, "rename version")
 
 
 def delete_version(preferences, mat_id: str, number: int) -> bool:
@@ -414,7 +424,7 @@ def delete_version(preferences, mat_id: str, number: int) -> bool:
             if os.path.exists(path):
                 change.trash(held.relative(path))
         _put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
-    if not _commit(preferences, fill, "delete version"):
+    if _commit(preferences, fill, "delete version"):
         return False
     debug.event("versions", "version deleted", mat_id=str(mat_id), n=number)
     return True

@@ -2,6 +2,10 @@
 
 import re
 
+from amaze import messages
+
+SUMMARY_LINES = 10    # the detail lines a summary shows before it says how many more there are
+
 
 def and_list(words) -> str:
     """`a`, `a and b`, `a, b and c` - the list punctuation every message uses, defined only here."""
@@ -9,6 +13,13 @@ def and_list(words) -> str:
     if len(words) <= 1:
         return "".join(words)
     return "%s and %s" % (", ".join(words[:-1]), words[-1])
+
+
+def first_lines(lines) -> list:
+    """The first ten of a summary's detail lines, then one saying how many more there are."""
+    lines = list(lines)
+    more = len(lines) - SUMMARY_LINES
+    return lines[:SUMMARY_LINES] + ([messages.MORE_LINES % more] if more > 0 else [])
 
 
 def count(number: int, noun: str, plural: str = "") -> str:

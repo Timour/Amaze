@@ -300,6 +300,48 @@ class PreferencesWindowTest(_Settings):
         self.assertEqual(own, shown.cachePath, "Default pressed, the row still shows the custom folder")
         self.assertEqual(custom, hostos.cache_root(), "the cache moved before Apply")
 
+    def test_pr48_an_unreadable_settings_file_is_told_and_saved_to_once_repaired(self):
+        import hou
+        from amaze.core import debug
+        from amaze.dialogs import prefs_window
+        whole = {"library_user": ANNA, "users": {ANNA: {"view_mode": "list", "sidebar_width": 300}}}
+        told = ("Amaze could not read its settings file (Expecting property name enclosed in double "
+                "quotes: line 1 column 3 (char 2)), so nothing was changed. Repair or remove the file "
+                "and try again.")
+        cache = hostos.canonical_path_key(self.home)
+        said, bar = [], []
+        ui = types.SimpleNamespace(displayMessage=lambda text, **how: said.append(text))
+        self.addCleanup(debug.set_ui, debug._ui)
+        debug.set_ui(types.SimpleNamespace(dialog=said.append, status=bar.append))
+        for loaded in (True, False):    # damaged while Amaze runs, or before it started
+            with self.subTest(loaded=loaded), mock.patch.object(hou, "ui", ui, create=True):
+                said.clear(), bar.clear()
+                self.write(whole if loaded else "{ ruined")
+                p = self.prefs()
+                self.write("{ ruined")
+                shown = prefs_window.AmazePrefsState(p)
+                closed = []
+                shown.windowCloseRequested.connect(lambda: closed.append(True))
+                shown.setPref(prefs_window.CACHE, cache)
+                shown.accept()
+                self.assertEqual(([told], "", cache, []),
+                                 (said, p.cache_dir, shown.getPref(prefs_window.CACHE), closed),
+                                 "(said; the setting; its row, still pending; the window closed)")
+                p.save()
+                self.assertEqual(([told], b"{ ruined"), (bar, self.on_disk()))
+                said.clear(), bar.clear()
+                self.write(whole)    # repaired
+                shown.accept()
+                stored = self.stored()
+                self.assertEqual(([], [], [True], hostos.storage_path_key(cache), ANNA, "list", 300), (
+                    said, bar, closed, stored["cache_dir"], stored["library_user"],
+                    stored["users"][ANNA]["view_mode"], stored["users"][ANNA]["sidebar_width"]))
+                self.write("{ ruined")
+                p.save()
+                os.remove(self.settings)
+                p.save()    # with the file gone, a save writes a new one
+                self.assertEqual(([told], hostos.storage_path_key(cache)), (bar, self.stored()["cache_dir"]))
+
 
 class UsersTest(_Settings):
     """Requirements on a library's users."""

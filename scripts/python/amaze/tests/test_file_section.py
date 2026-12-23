@@ -165,13 +165,28 @@ class TheUsersFilesAreSafeTest(_Folders):
         self.assertEqual(taken, file_library.make_folder(self.a, "sub"))
         self.assertEqual(messages.SAVE_SCENE_TAKEN % (scene, self.a), files_actions.save_scene_as(self.a, scene))
         self.assertEqual(messages.SAVE_SCENE_TAKEN % (scene, self.a), files_actions.save_scene_as(self.a, "shot"))
-        for name in ("x/y", "x" + os.sep + "y"):
-            self.assertEqual(messages.NEW_NAME_HAS_A_SLASH % name, file_library.make_folder(self.a, name))
-            self.assertEqual(messages.NEW_NAME_HAS_A_SLASH % name, files_actions.save_scene_as(self.a, name))
+        with mock.patch.object(hostos, "is_windows", return_value=False):    # FI-81 has Windows' answer
+            for name in ("x/y", "x" + os.sep + "y"):
+                self.assertEqual(messages.NEW_NAME_HAS_A_SLASH % name, file_library.make_folder(self.a, name))
+                self.assertEqual(messages.NEW_NAME_HAS_A_SLASH % name, files_actions.save_scene_as(self.a, name))
         with mock.patch.object(os.path, "lexists", return_value=False):    # taken a moment ago
             self.assertEqual(taken, file_library.make_folder(self.a, "sub"))
             self.assertIn(scene, files_actions.save_scene_as(self.a, "shot"))
         self.assertEqual((before, path), (_tree(self.root), hou.hipFile.path()))
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi81_on_windows_a_name_windows_does_not_take_is_refused_and_nothing_is_made(self):
+        before, path = _tree(self.root), hou.hipFile.path()
+        for mark in '\\/:*?"<>|':
+            name = "take%s1" % mark
+            with self.subTest(name), mock.patch.object(hostos, "is_windows", return_value=True):
+                refused = 'A name on Windows cannot hold any of these: \\ / : * ? " < > |'
+                self.assertEqual((refused, refused), (file_library.make_folder(self.a, name),
+                                                      files_actions.save_scene_as(self.a, name)))
+        self.assertEqual((before, path), (_tree(self.root), hou.hipFile.path()))
+        for windows, name in ((True, "take 1"), (False, 'take:*?"<>|1')):
+            with mock.patch.object(hostos, "is_windows", return_value=windows):
+                self.assertEqual("", file_library.new_name_refusal(name))
 
 
 @unittest.skipUnless(hou, "Houdini is not loaded")

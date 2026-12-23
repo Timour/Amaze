@@ -46,7 +46,9 @@ def name_and_format(name: str, kind: str = "") -> tuple:
 
 
 def new_name_refusal(name: str) -> str:
-    """Why `name` cannot name a new folder or scene in one folder, or "": a slash divides folders."""
+    """Why `name` cannot name a new folder or scene in one folder on this system, or ""."""
+    if hostos.is_windows() and any(mark in name for mark in hostos.WINDOWS_FORBIDS):
+        return messages.NEW_NAME_NOT_FOR_WINDOWS
     return messages.NEW_NAME_HAS_A_SLASH % name if "/" in name or os.sep in name else ""
 
 

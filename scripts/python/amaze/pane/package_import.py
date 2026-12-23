@@ -6,7 +6,7 @@ import hou
 
 from amaze import messages
 from amaze.core import debug
-from amaze.helpers import hostos
+from amaze.helpers import hostos, wording
 from amaze import sections
 from amaze.utils import rc_calls
 
@@ -53,7 +53,7 @@ class PackageImport:
             held_back = summary.get("refused") or summary.get("skipped")    # the reasons go in the details
             ui.displayMessage(
                 messages.PACKAGE_IMPORT_SUMMARY % (summary["imported"], summary["files"]),
-                details="\n".join((summary.get("problems") or [])[:10]), title=messages.TITLE_AMAZE,
+                details="\n".join(wording.first_lines(summary.get("problems") or [])), title=messages.TITLE_AMAZE,
                 severity=hou.severityType.Warning if held_back else hou.severityType.Message)
 
     def ask_destination(self) -> str:
@@ -188,6 +188,6 @@ class PackageImport:
         if ui is not None:
             ui.displayMessage(
                 messages.STORE_RESTORE_SUMMARY % (totals["imported"], totals["replaced"]),
-                details="\n".join(failures[:10]), title=messages.TITLE_AMAZE,
+                details="\n".join(wording.first_lines(failures)), title=messages.TITLE_AMAZE,
                 severity=hou.severityType.Warning if failures else hou.severityType.Message)
         return totals

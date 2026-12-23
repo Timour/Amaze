@@ -2,6 +2,7 @@
 
 import os
 
+from amaze import messages
 from amaze.core import debug, locations, renderers, section_list, users
 from amaze.helpers import hostos
 from amaze.prefs import settings_store
@@ -170,19 +171,26 @@ class _Persistence:
             store.reread()
         return store
 
-    def save(self) -> None:
-        """Sanitize and save the preferences as json; skipped if the store could not read it."""
+    def save_refusal(self) -> str:
+        """The message on a settings.json that cannot be read, so nothing is saved; "" when it can."""
         store = self._settings_store()
-        if not store.writable:
-            debug.event("prefs", "save refused - settings.json could not "
-                        "be read this session", path=self.path)
+        return "" if store.check() else messages.SETTINGS_NOT_READ % store.why
+
+    def save(self) -> None:
+        """Sanitize and save the preferences as json; says so when settings.json cannot be read."""
+        refusal = self.save_refusal()
+        if refusal:
+            debug.refuse(refusal)
             return  # checked before _write_shared_settings, so unloaded defaults are never written to the library
+        store = self._settings_store()
         self._write_shared_settings()  # the shared keys are written to the LIBRARY first; the document built below holds a copy
         self.refresh_data()
         composed = self.data    # the commit may merge another pane's values over it
         if store.replace(composed, before_write=self._drop_removed_users_from_merge):
             self._apply_saved_document(store, composed)
             store.compare_with(self.refresh_data(follow_library=False))    # its changes are counted from here
+        elif store.why:    # it stopped reading after the check above
+            debug.refuse(messages.SETTINGS_NOT_READ % store.why)
 
     def _apply_saved_document(self, store, composed=None) -> None:
         """Copy the committed document back into the attributes the panel draws from."""
@@ -395,8 +403,7 @@ class _Persistence:
         """Load the preferences from disk; False when nothing is usable, and it never raises."""
         store = self._settings_store(reread=True)  # re-read, so the result matches the disk now
         taken = self._take_document(store)
-        if taken or store.state == settings_store.FRESH:    # before the library's values: those are changes
-            store.compare_with(self.refresh_data(follow_library=False))
+        store.compare_with(self.refresh_data(follow_library=False))    # before the library's values: those are changes
         if not taken:
             return False
         self._update_user_blocks()
@@ -413,7 +420,7 @@ class _Persistence:
         if not store.writable:
             debug.event("prefs", "settings unreadable - opening without a "
                         "library", path=self.path)
-            return False  # the store kept the `.unreadable` copy; writes are blocked for the session
+            return False  # the store kept the `.unreadable` copy; no save until the file reads again
         data = store.whole_document()    # in settings_store.LAYOUT, or the store calls it unreadable
         self.data = dict(data)  # a copy: refresh_data() mutates it, and the store's document must not change
         shared = data.get("shared_settings", {})

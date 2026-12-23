@@ -31,6 +31,7 @@ for tests are in the [README](README.md).
 - VS-24 Wrong output: After a switch, saving over that material is not refused as changed elsewhere.
 - VS-25 Wrong output: Select in the Versions window writes the material's `<id>.usd` again, from the version selected. A stored version has no USD file of its own.
 - VS-26 Wrong output: With Versions off, saving over a material replaces it and makes no version; the versions it already has stay as they are.
+- VS-55 Wrong output: When a save-over saves the material but cannot write its new version, the user is told every time, with the material's name and the reason, and the material keeps what was saved.
 - VS-27 Wrong output: The Versions window opens for the material whose Versions row was picked; a row that is gone opens none.
 - VS-28 Wrong output: Delete in the Versions window asks first and names the version; Cancel there deletes nothing.
 - VS-29 Wrong output: After a delete the window lists the versions left with the one in use picked, and a later version never gets a deleted version's number.

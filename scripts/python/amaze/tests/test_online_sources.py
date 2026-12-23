@@ -895,6 +895,27 @@ class InThePaneTest(unittest.TestCase):
                 self.pane.online_import.import_records([refused])
             self.assertEqual(names, [categories.name_of(key) for key in categories.top_keys()])
 
+    def test_on55_each_import_summary_lists_ten_failures_and_says_how_many_more(self):
+        online, package = self.pane.online_import, self.pane.package_import
+        hou.ui.selectFile = lambda **how: "any.amazepkg"
+
+        def import_package(records) -> None:
+            summary = {"imported": 0, "files": 0, "refused": len(records), "problems": [
+                "%s: refused" % record.title for record in records]}
+            with mock.patch.object(package, "import_file", return_value=summary):
+                package.import_package()
+        for act in (online.import_records, online.import_records_to_scene, package.restore, import_package):
+            for count, last in ((10, "stone 9:"), (12, "... and 2 more.")):
+                with self.subTest(act.__name__, count=count):
+                    self.said.clear()
+                    act([matx_sources.MatxRecord(source="Nowhere", uid=str(number), title="stone %d" % number)
+                         for number in range(count)])
+                    (_text, details), = self.said
+                    lines = details.split("\n")
+                    self.assertEqual(["stone %d" % number for number in range(10)],
+                                     [line.split(":")[0] for line in lines[:10]])
+                    self.assertEqual((min(count, 11), last), (len(lines), lines[-1][:len(last)]))
+
     def test_on27_generate_builds_one_material_in_one_undo_step_and_adds_nothing(self):
         library = test_support.library_state(self.pane.prefs.dir)
         builders = {node.path() for node in hou.node("/").allSubChildren() if node.comment()}
