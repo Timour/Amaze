@@ -125,16 +125,21 @@ class PackageTest(_Library):
     def test_pk02_an_import_writes_only_into_its_new_folders_and_import(self):
         escaping, members = brick(2, textures=["$AMAZEASSET/../../x.png"])
         escaping["textures"] = {"$AMAZEASSET/../../x.png": list(members)[1]}
+        pasted, held = brick(3)    # its comment picture's name leaves `comments/`
+        pasted["comment_pictures"] = {"$AMAZEASSET/comments/../x.png": list(held)[2]}
+        plain = {"type": "file", "kind": "text", "name": "../materials/x.mat", "arc": "files/0_x"}
         before = self.state()
-        summary = self.bring(self.package(brick(), (escaping, members)))
-        self.assertEqual((1, 1), (summary["imported"], summary["refused"]))
+        summary = self.bring(self.package(brick(), (escaping, members), (pasted, held),
+                                          (plain, {"files/0_x": b"from the package"})))
+        self.assertEqual((1, 2, 1), (summary["imported"], summary["refused"], summary["files"]))
         changed = [name for name, data in self.state().items() if before.get(name) != data
                    and not name.endswith(".json") and not name.startswith("backup/")]
         new = {name.split("/")[1] for name in changed if name.startswith("materials/Brick 1__")}
         self.assertEqual(1, len(new))
         own = "materials/%s/" % new.pop()
         self.assertEqual([], [name for name in changed if not name.startswith((own, "import/"))])
-        self.assertEqual([], self.folders("Brick 2"))
+        self.assertEqual(["import/x.mat"], [name for name in changed if name.startswith("import/")])
+        self.assertEqual([], self.folders("Brick 2") + self.folders("Brick 3"))
 
     def attempt(self, package, disk) -> tuple:
         """Import into a new library over `disk`, then open it again: its rows, files and folders."""
