@@ -655,16 +655,20 @@ class OnlineSourceTest(unittest.TestCase):
             self.assertEqual(((["Uncategorized"], [], 1), (["Metal"], ["Metal"], 1)),
                              (without, state(model)), log.messages(None))
 
-    def test_on35_a_source_not_reached_keeps_its_tiles_and_the_others_show_what_they_list_now(self):
+    def test_on35_a_source_not_reached_has_no_tab_or_tiles_and_the_others_show_what_they_list_now(self):
         brick, gone = _Listing("Brick Works"), _Listing("Gone Site")
         model = self.catalogue([brick, gone])
-        saved = self.listed(model)
+        saved, changes = self.listed(model), []
+        model.sources_changed.connect(lambda: changes.append([source.name for source in model.shown_sources()]))
         gone.reached = False
         self.enterContext(mock.patch.object(brick, "list_materials", lambda **_asked: [
             matx_sources.MatxRecord(source=brick.name, uid="new", title="New Brick")]))
-        self.assertEqual((["From Brick Works", "From Gone Site"], ["From Gone Site", "New Brick"], saved), (
-            saved, self.listed(model), sorted(record.title for record in model._load_cache())),
-            "one source not reached kept the others' old tiles, or the partial listing was saved")
+        self.assertEqual((["From Brick Works", "From Gone Site"], ["New Brick"], ["New Brick"], [["Brick Works"]]), (
+            saved, self.listed(model), sorted(record.title for record in model._load_cache()), changes),
+            "a source not reached kept a tab or tiles, or another kept its old ones")
+        gone.reached = True
+        self.listed(model)
+        self.assertEqual([["Brick Works"], ["Brick Works", "Gone Site"]], changes, "its tab did not come back")
 
 
 class _Measured(matx_sources.MatxSource):

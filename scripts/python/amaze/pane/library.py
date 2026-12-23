@@ -520,6 +520,7 @@ class Library(QtCore.QObject):
         pane.matx_online_model.progress_changed.connect(    # preview downloads update the same bar as texture/geo thumbs
             pane._on_online_preview_progress
         )
+        pane.matx_online_model.sources_changed.connect(pane.online_sources_changed)
         pane.online_mode = False
         pane.online_source = None
         pane.online_context = online_section.OnlineContext(pane)

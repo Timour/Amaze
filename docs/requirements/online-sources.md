@@ -37,7 +37,7 @@ import's report is MC-26. The levels and the rules for tests are in the [README]
 - ON-32 Wrong output: An entry a source lists without a name is left out, and the rest of that source still lists.
 - ON-33 Wrong output: A tile whose hosted picture did not come while the store could not be reached asks for it again when Online is opened again or refreshed, as every other failed picture does.
 - ON-34 Wrong output: An Import to Scene whose download is stopped or fails leaves no `tex` folder it made beside the scene; a `tex` folder that was already there stays.
-- ON-35 Wrong output: While one source cannot be reached, its tiles stay as last listed and every other source shows what it lists now; the saved catalogue is left as it was.
+- ON-35 Wrong output: A source that cannot be reached has no tab and shows no materials until it lists again. Every other source shows what it lists now, and the saved catalogue holds what was listed.
 - ON-36 Wrong output: An import downloads up to the Parallel Downloads setting of files at once: a material's own files together, and the next materials' files while the one before them is built. No file is fetched twice, and no more files are started ahead than keep every connection busy.
 - ON-37 Wrong output: A file that fails while fetched ahead fails only its own material, with the message a download of that file alone gives; the rest of the batch imports.
 - ON-38 Wrong output: After Esc, and when a batch ends, no further download starts and every file fetched and not used is removed.

@@ -3,6 +3,11 @@
 ## 2.22.0
 
 - An import from PolyHaven downloads several files at once: a material's files together, and the next materials' files while one is being saved. Before, each file waited for the one before it. **Parallel Downloads** in Preferences sets how many files; before, it set only how many previews.
+
+## 2.21.5
+
+- An online source that cannot be reached has no tab and shows no materials until it answers again. The other sources show what they list now. Before, its tiles stayed as last listed and could not be imported.
+
 ## 2.21.4
 
 - **Install Update** keeps your own files and folders in the install folder. It is refused while another Houdini on the computer has Amaze open.
