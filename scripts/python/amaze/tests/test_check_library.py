@@ -742,7 +742,7 @@ class InThePaneTest(unittest.TestCase):
         put(other, MATERIALS, b"{ not a database")    # the restore's undo copy is the newest file
         houdini = Houdini(0)    # Restore Backup
         with mock.patch.object(check_dialog, "hou", houdini):
-            check_dialog.repair_failed(other, self.pane.prefs.library_user)
+            check_dialog.repair_failed(other, lambda: self.pane.prefs.library_user)
         self.assertEqual((1, guard.FINE), (len(houdini.asked), guard.Guard(other).read(
             MATERIALS).verdict), "the backup offered does not read: %s" % houdini.asked[-1][0])
         put(other, NODES, b"{ not a database")

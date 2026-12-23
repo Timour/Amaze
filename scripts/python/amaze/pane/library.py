@@ -104,8 +104,8 @@ class Library(QtCore.QObject):
                 and hostos.comparable_path(str(self.models_dir or ""))
                 == hostos.comparable_path(str(folder or "")))
 
-    def _repaired(self, folder: str, user: str, name: str = library_files.MATERIALS) -> bool:
-        """Offer `user` a repair of `folder`'s unreadable database `name`; True once it reads."""
+    def _repaired(self, folder: str, user, name: str = library_files.MATERIALS) -> bool:
+        """Offer a repair of `folder`'s unreadable `name`, written as `user()`; True once it reads."""
         from amaze.dialogs import check_dialog
         switching = getattr(self.pane, "material_model", None) is not None    # a library is open
         debug.event("session", "library index unreadable", dir=folder, switching=switching,
@@ -145,8 +145,8 @@ class Library(QtCore.QObject):
 
         debug.event("session", "library reloaded")
 
-    def takes_library(self, folder: str, user: str = "") -> bool:
-        """Accept a picked folder only once its index reads: Repair first, as its user `user`."""
+    def takes_library(self, folder: str, user) -> bool:
+        """Accept a picked folder only once its index reads: Repair first, written as `user()`."""
         if library_actions.folder_not_empty_without_library(folder):
             debug.event("session", "library not opened - the folder is not empty and holds no library", dir=folder)
             rc_calls.warn(messages.LIBRARY_FOLDER_NOT_EMPTY)
@@ -184,10 +184,10 @@ class Library(QtCore.QObject):
         if self._library_to_convert(str(prefs.dir or ""), str(prefs.library_user or "")):
             return self._stay_closed()    # the conversion is offered once Qt is idle
         if (library_actions.index_unreadable(prefs.dir)
-                and not self._repaired(prefs.dir, prefs.library_user)):
+                and not self._repaired(prefs.dir, lambda: prefs.library_user)):
             return self._stay_closed()
         if library_actions.index_unreadable(prefs.dir, library_files.NODES):
-            self._repaired(prefs.dir, prefs.library_user, library_files.NODES)    # declined: read-only
+            self._repaired(prefs.dir, lambda: prefs.library_user, library_files.NODES)    # declined: read-only
         library_actions.prepare(prefs)
         if not library_actions.index_present(prefs.dir):    # prepare could not set one up
             return self._stay_closed()

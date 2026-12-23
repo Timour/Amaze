@@ -137,7 +137,7 @@ class SwitchTest(_Pane):
         holder = types.SimpleNamespace(dir=folder, library_user="")
         with test_support.captured_log():
             library_actions.prepare(holder)
-            self.assertFalse(self.pane.library.takes_library(folder))
+            self.assertFalse(self.pane.library.takes_library(folder, lambda: ""))
             self.assertFalse(self.apply(folder, "Fern"))
         self.assertEqual(before, state(folder), "a library was started in a folder in use")
         self.assertEqual(self.first, self.pane.library.models_dir)
@@ -367,21 +367,26 @@ class OpenTest(_Pane):
                           if isinstance(table, dict) for entry in table.values()
                           if isinstance(entry, dict) and documents.BY in entry}
                 self.assertLessEqual(stamps, {fern, ""}, "%s was written by a stranger" % name)
-        broken, its = self.library("Rowan")
-        test_support.put(broken, MATERIALS, b"{ not a database")
-        writers, commit = set(), guard.Change.commit
+        for name in ("Rowan", "Heath"):    # a user the library holds, then a new one
+            broken, _its = self.library("Rowan")
+            test_support.put(broken, MATERIALS, b"{ not a database")
+            unread, writers, commit = state(broken), set(), guard.Change.commit
 
-        def noted(change):
-            if os.path.samefile(change.guard.dir, broken):
-                writers.add(change.user)
-            return commit(change)
+            def noted(change):
+                if os.path.samefile(change.guard.dir, broken):
+                    writers.add(change.user)
+                return commit(change)
 
-        repair = types.SimpleNamespace(displayMessage=lambda *_text, **_how: 0)    # Repair, Restore
-        with mock.patch.object(guard.Change, "commit", noted), \
-                mock.patch.object(hou, "ui", repair, create=True), test_support.captured_log():
-            self.assertTrue(self.apply(broken, "Rowan"), "premise: repaired, it opens")
-        self.assertEqual({its["Rowan"]}, writers, "a repair was written by a stranger")
-        self.assertTrue(self.apply(folder, "Fern"))
+            for answers, opens in (([0, 2], False), ([0, 0], True)):    # Repair, then Cancel or Restore
+                asked = iter(answers)
+                repair = types.SimpleNamespace(displayMessage=lambda *_text, **_how: next(asked, 0))
+                with mock.patch.object(guard.Change, "commit", noted), \
+                        mock.patch.object(hou, "ui", repair, create=True), test_support.captured_log():
+                    self.assertEqual(opens, self.apply(broken, name), "%s, answers %s" % (name, answers))
+                if not opens:
+                    self.assertEqual(unread, state(broken), "a repair not chosen wrote: " + name)
+            self.assertEqual({users.named(self.pane.prefs, name)}, writers, "a stranger wrote a repair")
+            self.assertTrue(self.apply(folder, "Fern"))
         other, made = self.library("Sage")
         before = state(other)
         settings = os.path.join(self.pane.prefs.path, "settings.json")

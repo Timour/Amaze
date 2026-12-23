@@ -509,21 +509,29 @@ class AmazePrefsState(mainprefs.PrefsState):
         if not switching and uid == self._prefs.library_user:
             return {}
         self._prefs.save()    # before the switch: unsaved edits belong to the library they were made in
-        if switching and self._pane is not None and not self._pane.library.takes_library(
-                folder, "" if uid.startswith(NEW_USER) else uid):    # a repair is written as its user
-            return refused    # checked before anything is written to it
         closed = switching and library_actions.stays_closed(folder)    # the open says why, or offers
-        new, name = uid.startswith(NEW_USER), uid[len(NEW_USER):]
-        if new and not closed:    # made first: no library opens without its user
-            uid = users.create(self._prefs, name, library=folder if switching else "")
-            if not uid:
-                if users.name_taken(self._prefs, name, library=folder if switching else ""):
-                    self._show_name_taken(name)
-                return refused
-            refused[(USER, "")] = uid    # made now: a pick left pending names them, not a new user
-        made = not uid.startswith(NEW_USER)    # one not made yet: none set, its name passed on
+
+        def user() -> str:
+            """The picked user's id, a new one made at the first call; "" for one that is not made."""
+            picked = refused[(USER, "")]
+            if not picked.startswith(NEW_USER):
+                return picked
+            name, library = picked[len(NEW_USER):], folder if switching else ""
+            made = "" if closed else users.create(self._prefs, name, library=library)
+            if made:
+                refused[(USER, "")] = made    # a pick left pending names them, not a new user
+            elif not closed and users.name_taken(self._prefs, name, library=library):
+                self._show_name_taken(name)
+            return made
+
+        if switching and self._pane is not None and not self._pane.library.takes_library(folder, user):
+            return refused    # checked before anything but a repair the user chose is written to it
+        new_name = uid[len(NEW_USER):] if uid.startswith(NEW_USER) else ""
+        uid = user()    # made first: no library opens without its user
+        if not uid and not closed:
+            return refused
         if switching and (self._pane is None or not self._pane.library.switch_to(
-                folder, uid if made else "", "" if made else name)):
+                folder, uid, "" if uid else new_name)):
             return refused
         library_db.flush()    # pending changes are saved as the user who made them
         users.set_current_user(self._prefs, uid)

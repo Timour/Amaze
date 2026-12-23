@@ -16,7 +16,7 @@ LS-30, Repair CL-26. The levels and the rules for tests are in the [README](READ
 
 ## Wrong output
 
-- SW-20 Wrong output: A library opens only with one of its own users selected, a new library's new user included; a user of another library counts as none, and nothing is written to it: no starters, no version stamp, no trash expiry, no folder icon.
+- SW-20 Wrong output: A library opens only with one of its own users selected, a new library's new user included; a user of another library counts as none, and nothing is written to it: no starters, no version stamp, no trash expiry, no folder icon. A repair on the way in is written as the user picked, a new one made when the repair is chosen.
 - SW-21 Wrong output: A library that does not open, for any reason, or a Cancel, leaves the open library, its user and the settings as they were, and writes nothing.
 - SW-22 Wrong output: Picking another library or user in Preferences changes nothing until Apply; Apply switches both together, once.
 - SW-23 Wrong output: After a switch, every section's grid and sidebar show the new library as it is on disk, the grid filtered on the row its sidebar shows.
