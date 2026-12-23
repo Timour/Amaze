@@ -303,7 +303,7 @@ class OnlineSourceTest(unittest.TestCase):
             test_support.pump_until(lambda: not model._loading)
         self.assertEqual(["From Brick Works", "From Stone Yard"], sorted(
             model.index(row, 0).data() for row in range(model.rowCount())))
-        self.assertEqual(1, sum("Gone Site" in line for line in log.messages("refuse")),
+        self.assertEqual(["Gone Site cannot be reached at the moment."], log.messages("refuse"),
                          log.messages(None))
         main, refreshed, listed, overlapped = QtCore.QThread.currentThread(), [], [], []
         release, first_done = threading.Event(), threading.Event()
@@ -452,7 +452,7 @@ class OnlineSourceTest(unittest.TestCase):
 
 
 class _Measured(matx_sources.MatxSource):
-    """A source of measured materials: a record's uid `fails` cannot be had, `esc` is stopped."""
+    """Measured materials: uid `fails` cannot be had, `down` gets no answer, `esc` is stopped."""
 
     name = "Measured"
 
@@ -464,6 +464,8 @@ class _Measured(matx_sources.MatxSource):
     def fetch(record, resolution, dest, progress=None):
         if record.uid == "fails":
             raise OSError("the site sent nothing")
+        if record.uid == "down":
+            raise urllib.error.URLError("no route to host")
         if record.uid == "esc":
             raise hou.OperationInterrupted()
         return {"values": {"color": [0.5, 0.4, 0.3]}}
@@ -564,6 +566,11 @@ class InThePaneTest(unittest.TestCase):
             made.name for made in test_support.arrived(self.model, before)))
         self.assertEqual([(messages.AMAZE_COULD_NOT % (1, 3), "Basalt: ")], [
             (text, details[:len("Basalt: ")]) for text, details in self.said])
+        self.said[:] = []
+        self.pane.online_import.import_records([measured("down", "Flint")])
+        self.assertEqual([(messages.AMAZE_COULD_NOT % (1, 1), "Flint: Measured cannot be reached at the moment.")],
+                         self.said, "a source that gives no answer")
+        self.said[:] = []
         before, self.rendered[:] = test_support.asset_ids(self.model), []
         self.pane.online_import.import_records([measured("c", "Slate"), measured(
             "esc", "Onyx"), measured("d", "Chalk")])
