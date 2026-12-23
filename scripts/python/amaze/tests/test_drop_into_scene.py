@@ -715,6 +715,23 @@ class WhereADropGoesTest(_Drops):
         made, = helpers.placed_nodes()
         self.assertEqual(([made], []), (list(free.inputs()), [
             node for node in made.inputs() if node is not None]))
+        with self.subTest("several wired nodes, placed in another order than their wires run"):
+            top, bottom, aside = (self.geo.createNode("null", name) for name in ("top", "bottom", "aside"))
+            bottom.setInput(0, top)
+            before, after = self.geo.createNode("box", "before"), self.geo.createNode("null", "after")
+            after.setInput(0, before)
+            wire = after.inputConnections()[0]
+            with mock.patch.object(helpers, "placed_nodes", return_value=[bottom, aside, top]):
+                self.assertTrue(self.released_by(lambda: [(wire, "", 0)]))
+                self.assertEqual(([before], [top], [bottom], []), tuple(
+                    [node for node in end.inputs() if node is not None] for end in (top, bottom, after, aside)),
+                    "the chain was not spliced by its wires")
+                after.setInput(0, None)
+                top.setInput(0, None)
+                self.assertTrue(self.released_by(lambda: [(before, "output", 0)]))
+                self.assertTrue(self.released_by(lambda: [(after, "input", 0)]))
+            self.assertEqual(([before], [top], [bottom]), tuple(list(end.inputs()) for end in (top, bottom, after)),
+                             "the chain's ends were not wired to the free connectors")
 
     def test_dd22_a_file_dropped_on_a_node_sets_its_first_file_parameter(self):
         pane = types.SimpleNamespace(file_files_model=file_section.file_library.FileFiles,

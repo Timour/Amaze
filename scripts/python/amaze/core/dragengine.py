@@ -382,13 +382,31 @@ def drop_group(label: str):
         yield
 
 
+def wired_chain(nodes) -> list:
+    """The run of `nodes` wired through the first one, top to bottom, as the host's drag builds it."""
+    chain = nodes[:1]
+    while chain:    # up through the first wired input, while it is one of `nodes`
+        above = next((wire.inputItem() for wire in chain[0].inputConnections()), None)
+        if above not in nodes or above in chain:
+            break
+        chain.insert(0, above)
+    while chain:    # down through the first output that is one of `nodes`
+        below = next((wire.outputItem() for wire in chain[-1].outputConnections()
+                      if wire.outputItem() in nodes and wire.outputItem() not in chain), None)
+        if below is None:
+            break
+        chain.append(below)
+    return chain
+
+
 def connect_to_neighbour(target, nodes, editor=None) -> bool:
     """Wire the dropped nodes to the target connector; an occupied input is replaced. ▸r/drop-targets"""
     node, name, index = target
     nodes = [n for n in nodes if n is not None]
     if node is None or not nodes:
         return False
-    first, last = nodes[0], nodes[-1]
+    chain = wired_chain(nodes)
+    first, last = chain[0], chain[-1]
     try:
         with hou.undos.group("Amaze Connect"):
             if name == "output":
@@ -478,7 +496,7 @@ def splice_preview(editor, connection, position, shapes=()) -> tuple:
 
 
 def splice_into_wire(connection, nodes, editor=None) -> bool:
-    """Insert the list `nodes` into `connection` via the host's `insertItemsIntoWire`. ▸r/drop-targets"""
+    """Insert the wired run of `nodes` into `connection`, as the host's own drop. ▸r/drop-targets"""
     nodes = [n for n in nodes if n is not None]
     if connection is None or not nodes:
         return False
@@ -489,7 +507,7 @@ def splice_into_wire(connection, nodes, editor=None) -> bool:
     try:
         with hou.undos.group("Amaze Insert Into Wire"):
             nodegraphutils.insertItemsIntoWire(
-                connection, nodes, nodes,
+                connection, wired_chain(nodes), nodes,
                 remove_existing_connections=True)
     except (AttributeError, hou.OperationFailed, hou.PermissionError,
             hou.ObjectWasDeleted):
