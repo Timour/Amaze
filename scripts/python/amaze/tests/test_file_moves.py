@@ -24,6 +24,7 @@ from amaze.tests import faults, test_support  # noqa: E402
 
 try:    # without Houdini the tests that need it skip
     import hou
+    from amaze.core import scene_captures
 except ImportError:
     hou = None
 
@@ -180,11 +181,32 @@ class AFileIsNeverLostTest(_Folders):
 
 class SceneWorkIsNeverLostTest(_Folders):
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fm10_the_scene_open_in_houdini_is_never_moved(self):
         other = os.path.join(self.a, "other.exr")
         test_support.write_text(other, "other")
         pairs, kept = file_moves.targets([self.plate, other], self.b, scene=self.plate)
         self.assertEqual(([(other, os.path.join(self.b, "other.exr"))], [self.plate]), (pairs, kept))
+        section, why = self.section_on(self.a), messages.MOVE_OPEN_SCENE % "plate.exr"
+        self.select("plate.exr", "other.exr")
+
+        def binned(paths):
+            """`file_moves.to_trash` into a folder of the scratch root: each file's place there."""
+            return {path: shutil.move(path, os.path.join(self.root, os.path.basename(path)))
+                    for path in paths}
+        with mock.patch.object(scene_captures, "current_scene_path", return_value=self.plate), \
+                mock.patch.object(file_moves, "to_trash", binned), test_support.captured_log() as log:
+            self.assertTrue(section.move_files_to(self.b))
+            test_support.pump_until(lambda: not file_moves.mover.busy())
+            test_support.listed(self.pane.file_files_model)
+            scene = self.select("plate.exr")
+            section.menu_trash(scene, scene[0])
+            test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual((["plate.exr"], ["other.exr"], [messages.MOVE_DONE % (messages.MOVE_ONE_FILE, "b")
+                                                         + " " + why, why]),
+                         (os.listdir(self.a), os.listdir(self.b), log.messages("refuse")),
+                         "(folder a, folder b, what the user was told) after a move and Move To Trash "
+                         "of the open scene")
 
     def test_fm11_a_file_another_program_holds_is_tried_again_then_left_and_reported(self):
         real, refusals = hostos.rename_exclusive, [2]
