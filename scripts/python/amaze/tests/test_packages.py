@@ -378,6 +378,13 @@ class PackageTest(_Library):
             summary = self.bring(self.package(brick()))
         self.assertEqual(1, summary["imported"])
         self.assertIn(messages.PACKAGE_COMMENTS_NOT_WRITTEN % "Brick 1", summary["problems"])
+        told = messages.PACKAGE_IMPORT_SUMMARY % (summary["imported"], summary["files"])
+        self.assertNotIn("category", told, "the asset went to Walls: no import makes an Import category")
+        before, self.prefs.library_user = self.state(), ""    # the databases take no change now
+        summary = self.bring(self.package(brick(2), name="q.amazepkg"))
+        self.assertEqual((0, 1, ["Brick 2: " + messages.NO_USER_PICKED]),
+                         (summary["imported"], summary["refused"], summary["problems"]))
+        self.assertEqual(before, self.state(), "a refused asset was unpacked")
 
     def test_pk28_an_amaze_that_cannot_read_a_packages_textures_refuses_it_as_too_new(self):
         self.exported()
@@ -487,6 +494,7 @@ class InThePaneTest(unittest.TestCase):
         test_support.listed(files)
         rows = [index for index in (files.index(row, 0) for row in range(files.rowCount()))
                 if not os.path.isdir(index.data(files.PathRole))][:2]    # a folder is never packed
+        os.utime(rows[0].data(files.PathRole), (0, 0))    # dated before 1980, as some unpackers leave it
         entries = self.packed(self.pane.sections["file"].export_package_to, rows)
         wanted = []
         for index in rows:

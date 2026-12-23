@@ -80,6 +80,23 @@ class AssetEditingTest(_Edits):
         faced = [a.name for row, a in enumerate(self.model.assets) if self.model.tile_icon(row)]
         self.assertEqual((["gold"], ["gold"], ["gold"], 6),
                          (picked, starred, faced, self.model.rowCount()))
+        if hou is None:
+            return    # the delete prompt is Houdini's
+        section = types.SimpleNamespace(
+            deletes_rows=True, proxy_attr="", delete_prompt=lambda count, name: name,
+            delete_rows=lambda indexes: self.model.remove_rows([index.row() for index in indexes]))
+        self.assertLess(0, self.row("gold"), "premise: a row above gold can go")
+        before = {a.name for a in self.model.assets[1:]}
+
+        def asked(_text, **_how) -> int:
+            """Delete pressed, after the rows moved under the open prompt."""
+            self.model.remove_rows([0])    # every row below moves up one
+            return 0
+        with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=asked), create=True):
+            pane_assets.Assets(types.SimpleNamespace(active_section=lambda: section)).delete(
+                [self.model.index(self.row("gold"), 0)])
+        self.assertEqual(before - {"gold"}, {a.name for a in self.model.assets},
+                         "rows moved under the delete prompt: another tile was deleted")
 
     def test_ed20_a_rename_to_a_blank_or_unchanged_name_changes_nothing(self):
         row = self.row("gold")
@@ -96,6 +113,9 @@ class AssetEditingTest(_Edits):
         self.model.edit_tiles({gold, glass}, tags="metal, new")
         self.assertEqual((["rough", "metal", "new"], ["metal", "new"]),
                          (self.field("gold", "tags"), self.field("glass", "tags")))
+        self.model.edit_tiles({gold, "a tile deleted since Settings opened"}, tags="late")
+        self.assertEqual(["rough", "metal", "new", "late"], self.field("gold", "tags"),
+                         "Settings opened on several tiles replaced the tags of the one left")
         self.model.edit_tiles({gold}, tags="")
         self.assertEqual(([], ["metal", "new"]), (self.on_disk()["assets"][gold]["tags"],
                                                   self.on_disk()["assets"][glass]["tags"]))
@@ -344,6 +364,23 @@ class AssetEditingTest(_Edits):
         refused, self.prefs.library_user = shown(), test_support.FIXTURE_USER
         window.commit("Other", "probe")
         self.assertEqual((before, ("Other", ["probe"])), (refused, shown()))
+        from amaze.core import file_library
+        folder = test_support.scratch_dir("amaze_refused_icon_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        QtGui.QImage(8, 8, QtGui.QImage.Format.Format_RGB32).save(os.path.join(folder, "a.png"))
+        files = file_library.FileFiles(self.prefs)    # a tile with an icon and no other field
+        files.set_folder(folder)
+        test_support.listed(files)
+        pane_assets.Assets(pane).edit_tile_icon(files, None, [files.index(0, 0)])
+        window = customize.Customize(*opened[1], ask_colour=None)
+        window.set_face("custom")
+        self.prefs.library_user = ""
+        with mock.patch.object(pane_assets.rc_calls, "warn") as warned:
+            window.commit()
+        self.prefs.library_user = test_support.FIXTURE_USER
+        window.commit()
+        self.assertEqual((1, window.icon), (warned.call_count, files.tile_icon(0).get("name")),
+                         "an icon the library refused was not written by the next commit")
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_ed37_esc_or_closing_customize_writes_nothing(self):

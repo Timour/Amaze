@@ -124,10 +124,9 @@ def run(preferences=None) -> None:
         show(folder, preferences, report_only=check_library.held_here(folder))
 
 
-def repair_failed(library_dir: str, preferences) -> None:
-    """A library whose Material or Node database cannot be read: restore or rebuild, as picked."""
+def repair_failed(library_dir: str, user: str) -> None:
+    """An unreadable Material or Node database restored or rebuilt, as picked; written as `user`."""
     findings, held = check_library.survey(library_dir), guard.Guard(library_dir)
-    user = str(getattr(preferences, "library_user", "") or "")
     for entry in findings["databases"]:
         name, label = entry["name"], library_files.section_label(entry["name"])
         if name not in library_files.ASSET_SECTIONS or entry["state"] not in ("unreadable", "missing"):

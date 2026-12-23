@@ -23,6 +23,7 @@ LOCAL_DATA = {"Redshift": "REDSHIFT_LOCALDATAPATH"}    # a renderer's cache and 
 PLUGIN_FILES = {"Redshift": "redshift4houdini.*", "Octane": "Houdini_Octane*"}    # ▸r/husk-startup
 PROGRESS = "ALF_PROGRESS"
 DONE = "AMAZE_FRAME_DONE"
+FIRST_FRAME = 1    # the frame husk starts at: a file's picture is its stage at this time
 
 PREFRAME = '''from pxr import UsdShade
 import hou
@@ -94,7 +95,7 @@ class HuskJob(QtCore.QObject):
         cmd = [os.path.join(hou.getenv("HFS"), "bin", "husk"), "-V", "1a",
                "-R", DELEGATES[self.renderer],
                "--purpose", "geometry,render", "--complexity", "veryhigh",    # the ROP's own
-               "-f", "1", "-n", str(len(self.frames)),
+               "-f", str(FIRST_FRAME), "-n", str(len(self.frames)),
                "--postframe-script", _script_arg(postfr),
                "-o", os.path.join(self.job_dir, "frame.$F4.exr")]
         if self.batch.get("ball"):    # the script that binds each frame's material

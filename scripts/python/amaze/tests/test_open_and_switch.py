@@ -349,6 +349,21 @@ class OpenTest(_Pane):
                           if isinstance(table, dict) for entry in table.values()
                           if isinstance(entry, dict) and documents.BY in entry}
                 self.assertLessEqual(stamps, {fern, ""}, "%s was written by a stranger" % name)
+        broken, its = self.library("Rowan")
+        test_support.put(broken, MATERIALS, b"{ not a database")
+        writers, commit = set(), guard.Change.commit
+
+        def noted(change):
+            if os.path.samefile(change.guard.dir, broken):
+                writers.add(change.user)
+            return commit(change)
+
+        repair = types.SimpleNamespace(displayMessage=lambda *_text, **_how: 0)    # Repair, Restore
+        with mock.patch.object(guard.Change, "commit", noted), \
+                mock.patch.object(hou, "ui", repair, create=True), test_support.captured_log():
+            self.assertTrue(self.apply(broken, "Rowan"), "premise: repaired, it opens")
+        self.assertEqual({its["Rowan"]}, writers, "a repair was written by a stranger")
+        self.assertTrue(self.apply(folder, "Fern"))
         other, made = self.library("Sage")
         before = state(other)
         settings = os.path.join(self.pane.prefs.path, "settings.json")

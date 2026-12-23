@@ -99,8 +99,8 @@ class Library(QtCore.QObject):
                 and hostos.comparable_path(str(self.models_dir or ""))
                 == hostos.comparable_path(str(folder or "")))
 
-    def _repaired(self, folder: str, name: str = library_files.MATERIALS) -> bool:
-        """Offer a repair of `folder`'s unreadable database `name`; True once the fix makes it read."""
+    def _repaired(self, folder: str, user: str, name: str = library_files.MATERIALS) -> bool:
+        """Offer `user` a repair of `folder`'s unreadable database `name`; True once it reads."""
         from amaze.dialogs import check_dialog
         switching = getattr(self.pane, "material_model", None) is not None    # a library is open
         debug.event("session", "library index unreadable", dir=folder, switching=switching,
@@ -120,7 +120,7 @@ class Library(QtCore.QObject):
         if choice != 0:
             debug.event("session", "index repair declined")
             return False
-        check_dialog.repair_failed(folder, self.pane.prefs)    # the user picks the fix there
+        check_dialog.repair_failed(folder, user)    # the fix is picked there
         if library_actions.index_unreadable(folder, name):
             debug.event("session", "index still unreadable after Check Library", dir=folder)
             rc_calls.warn(messages.DATABASE_STILL_UNREADABLE_SWITCHING % label if switching
@@ -140,13 +140,13 @@ class Library(QtCore.QObject):
 
         debug.event("session", "library reloaded")
 
-    def takes_library(self, folder: str) -> bool:
-        """Accept a picked folder only once its index reads: Repair first, or nothing is written."""
+    def takes_library(self, folder: str, user: str = "") -> bool:
+        """Accept a picked folder only once its index reads: Repair first, as its user `user`."""
         if library_actions.folder_not_empty_without_library(folder):
             debug.event("session", "library not opened - the folder is not empty and holds no library", dir=folder)
             rc_calls.warn(messages.LIBRARY_FOLDER_NOT_EMPTY)
             return False
-        return not library_actions.index_unreadable(folder) or self._repaired(folder)
+        return not library_actions.index_unreadable(folder) or self._repaired(folder, user)
 
     def switch_to(self, folder: str, user: str = "") -> bool:
         """Open `folder` as `user`, "" for this computer's; both are put back when it does not open."""
@@ -177,10 +177,10 @@ class Library(QtCore.QObject):
         if self._library_to_convert():
             return self._stay_closed()    # the conversion is offered once Qt is idle
         if (library_actions.index_unreadable(prefs.dir)
-                and not self._repaired(prefs.dir)):
+                and not self._repaired(prefs.dir, prefs.library_user)):
             return self._stay_closed()
         if library_actions.index_unreadable(prefs.dir, library_files.NODES):
-            self._repaired(prefs.dir, library_files.NODES)    # declined, Nodes opens read-only
+            self._repaired(prefs.dir, prefs.library_user, library_files.NODES)    # declined: read-only
         library_actions.prepare(prefs)
         if not library_actions.index_present(prefs.dir):    # prepare could not set one up
             return self._stay_closed()
@@ -384,6 +384,7 @@ class Library(QtCore.QObject):
         prefs.dir, prefs.library_user = folder, user
         prefs.save()    # the open re-reads the settings
         self.open_library()
+        self.pane.library_updated.emit()    # stamped here, so the open's own update finds no change
 
     def _offer_amaze_update(self) -> None:
         """Update Amaze or Cancel, for the library left closed; headless, no dialog is shown."""

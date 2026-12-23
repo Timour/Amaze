@@ -89,14 +89,20 @@ def takes_change(model, tell: bool = False) -> bool:
         debug.event("library", "change refused - the rows are from another library",
                     store=name, dir=str(getattr(preferences, "dir", "") or ""))
         return False    # the folder changed and the models have not switched yet
+    reason = why_refused(preferences, name)
+    if reason and tell:    # an edit the user made: the status line says why it was not made
+        debug.refuse(reason)
+    return not reason
+
+
+def why_refused(preferences, name: str) -> str:
+    """The sentence for a change database `name` does not take now; "" when it `accepts` one."""
     if accepts(preferences, name):
-        return True
-    if tell:    # an edit the user made: the status line says why it was not made
-        held = document(preferences, name)
-        debug.refuse(messages.CHANGE_REFUSED_FOLDER_AWAY if held.guard.unreachable()
-                     else messages.NO_USER_PICKED if not held.user()
-                     else messages.CHANGE_REFUSED_READ_ONLY % library_files.section_label(name))
-    return False
+        return ""
+    held = document(preferences, name)
+    return (messages.CHANGE_REFUSED_FOLDER_AWAY if held.guard.unreachable()
+            else messages.NO_USER_PICKED if not held.user()
+            else messages.CHANGE_REFUSED_READ_ONLY % library_files.section_label(name))
 
 
 def _read_again(key: str, held: documents.Document) -> None:

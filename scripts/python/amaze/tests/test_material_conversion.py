@@ -605,6 +605,16 @@ class ConvertTest(_Convert):
             alert.assert_not_called()
             self.assertIn(messages.MATERIAL_NOT_UPDATED_LINE % ("Brick Wall", "refused"), details)
             self.assertIn("brick.$F4.png", details)
+        with self.subTest("a save the database refused is its line, not a whole conversion"), \
+                test_support.full_disk_for(os.path.join(self.prefs.dir, library_files.MATERIALS)), \
+                mock.patch.object(material_actions.debug, "_ui") as shown:
+            message, details, complete = material_actions.convert_rows(
+                self.model, [self.source.mat_id, second.mat_id], TARGET)
+            self.assertEqual(messages.CONVERSION_SUMMARY % (0, 2, "MaterialX", TARGET), message)
+            self.assertFalse(complete)
+            self.assertEqual([messages.ASSET_NOT_SAVED_DATABASE_REFUSED % "Brick Wall"] * 2,
+                             details.splitlines())
+            shown.status.assert_not_called()
 
 
 class RouteTest(_Convert):

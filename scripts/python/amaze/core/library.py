@@ -283,11 +283,12 @@ class AssetLibrary(grid_engine.GridEngine,
             return False
         keys = {str(key) for key in keys}
         rows = [row for row, asset in enumerate(self._assets) if str(asset.mat_id) in keys]
+        single = len(keys) == 1    # as Settings was opened: a tile gone since leaves it on several
         edited = set()
-        if name and len(rows) == 1 and "name" in self.TILE_FIELDS:
+        if name and single and rows and "name" in self.TILE_FIELDS:
             edited.update(rows if self.set_tile_name(rows[0], name, save=False) else ())
         if tags is not None and "tags" in self.TILE_FIELDS:
-            tag = self.set_tile_tags if len(rows) == 1 else self.add_tile_tags    # several: added
+            tag = self.set_tile_tags if single else self.add_tile_tags    # several: added
             edited.update(row for row in rows if tag(row, tags, save=False))
         if category and "category" in self.TILE_FIELDS:
             edited.update(row for row in rows if self.set_tile_category(row, category, save=False))
@@ -709,6 +710,8 @@ class AssetLibrary(grid_engine.GridEngine,
         if not records:
             return
         self._put_rows(len(self._assets), records)
+        for record in records:    # each new row's .mat as it is now: a later change is seen
+            self.rebase_content(record.mat_id)
         self.rebuild_thumbs()
         self.resort()    # now: the save that added them may still hold its own rows
 
@@ -814,12 +817,12 @@ class AssetLibrary(grid_engine.GridEngine,
             self._restore_unsaved_removals(going, taken)    # nothing on disk changed: the change is all or nothing
             self._report_refused_delete(going[-1][1])
             return 0
-        return len(going)
+        return len(going) - self.relist_kept(taken)
 
     def _unlist_for_delete(self, going) -> tuple:
         """Take `(row, record)` pairs out and stage their delete, unsaved: (the save's `also`, taken)."""
         guard = library_db.guard_of(self.preferences)
-        owned = [guard.inside(path) for _row, asset in going
+        owned = [(str(asset.mat_id), guard.inside(path)) for _row, asset in going
                  for path in self._owned_paths(asset.mat_id) if os.path.lexists(path)]
         for row, _asset in reversed(going):    # highest first, so every row number stays valid
             self._unlist_row(row)
@@ -829,8 +832,9 @@ class AssetLibrary(grid_engine.GridEngine,
             taken = self._unlist_what_belongs(going)    # its comments' pictures are in its folder
 
         def trash(change):
-            for relative in owned:
-                if relative:
+            listed = self._doc().table(ROWS)    # at each try: a merge keeps an asset edited elsewhere
+            for key, relative in owned:
+                if relative and key not in listed:
                     change.trash(relative)
         return trash, taken
 
@@ -839,13 +843,15 @@ class AssetLibrary(grid_engine.GridEngine,
         return list(self.asset_directories(mat_id).values())
 
     def _report_refused_delete(self, asset) -> None:
-        """Tell the user a delete did not happen because the list could not be written."""
+        """Tell the user, at every try, a delete did not happen: the list could not be written."""
         debug.event("library", "delete refused - the library list "
                     "could not be written", name=asset.name,
                     mat_id=str(asset.mat_id))
-        debug.alert(
-            messages.ASSET_NOT_DELETED_LIST_NOT_UPDATED % asset.name,
-            key="delete-refused-index-write")
+        debug.refuse(debug.Damage(self._delete_refused_text(asset)))
+
+    def _delete_refused_text(self, asset) -> str:
+        """The sentence for a delete the database refused; a section overrides it with its own."""
+        return messages.ASSET_NOT_DELETED_LIST_NOT_UPDATED % asset.name
 
     def _unlist_what_belongs(self, going) -> dict:
         """Drop each deleted asset's comments, icon and every user's favorite; {id: what they were}."""
@@ -858,16 +864,29 @@ class AssetLibrary(grid_engine.GridEngine,
             held.drop("icons", key)
         return taken
 
-    def _restore_unsaved_removals(self, going, taken=None) -> None:
-        """Put back `(row, record)` pairs whose delete failed to save, in the model and the database."""
+    def _relist_what_belongs(self, taken) -> None:
+        """Put back the comments, icon and favorites `_unlist_what_belongs` took, unsaved."""
         held = self._doc()
         with library_db.library_for(self.preferences).holding():
-            for key, (page, icon, stars) in (taken or {}).items():
+            for key, (page, icon, stars) in taken.items():
                 if page is not None:
                     held.put("comments", key, page)
                 if icon is not None:
                     held.put("icons", key, icon)
                 held.put_everyones("favorites", key, stars)
+
+    def relist_kept(self, taken) -> int:
+        """After a saved delete: what belongs to each asset the merge kept listed goes back; how many."""
+        listed = self._doc().table(ROWS)    # another session edited it since, and an edit is kept
+        kept = {key: was for key, was in taken.items() if key in listed}
+        if kept:
+            self._relist_what_belongs(kept)
+            library_db.changed(self.preferences, self.DB_FILENAME)
+        return len(kept)
+
+    def _restore_unsaved_removals(self, going, taken=None) -> None:
+        """Put back `(row, record)` pairs whose delete failed to save, in the model and the database."""
+        self._relist_what_belongs(taken or {})
         for row, asset in going:    # ascending, so each returns to its old row
             self._put_rows(min(max(row, 0), len(self._assets)), [asset])
         self.rebuild_thumbs()
@@ -905,6 +924,8 @@ class AssetLibrary(grid_engine.GridEngine,
         if not (self.KEEPS_VERSIONS and 0 <= row < len(self._assets)):
             return False
         mat = self._assets[row]
+        if versions.base_holds(self.preferences, mat.mat_id, number):
+            return True    # the material holds this version already: nothing to put on it
         usd = usd_for(self.preferences, mat, number)
         if not versions.switch_active(self.preferences, mat.mat_id, number, staged=usd):
             asset_record.discard(usd)

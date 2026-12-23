@@ -30,9 +30,11 @@ SLEEPER = [test_support.plain_python(), "-c", "import time; time.sleep(30)"]
 REFUSER = [test_support.plain_python(), "-c", "raise SystemExit(3)"]
 
 
-def picture(path: str, width: int = 64, height: int = 64, **attributes) -> str:
-    """A checker picture written by OpenImageIO, `attributes` in its header; its path."""
+def picture(path: str, width: int = 64, height: int = 64, frame: tuple = (), **attributes) -> str:
+    """A checker picture's path; `frame`: where its pixels start in a window, and that window's size."""
     spec = oiio.ImageSpec(width, height, 3, oiio.UINT8)
+    if frame:
+        spec.x, spec.y, spec.full_width, spec.full_height = frame
     for key, value in attributes.items():
         spec.attribute(key, value)
     pattern = oiio.ImageBuf(spec)
@@ -181,6 +183,11 @@ class ConversionTest(unittest.TestCase):
             sizes["wide.rat"] = image.width(), image.height()
         self.assertEqual({"wide.png": (128, 32), "tall.png": (32, 128), "strip.png": (128, 1),
                           "small.png": (40, 20), "turned.jpg": (64, 128), "wide.rat": (128, 43)}, sizes)
+        cropped = picture(os.path.join(self.user, "cropped.exr"), 800, 400, frame=(100, 50, 1920, 1080))
+        image, _unfinished = conversion.convert_image(cropped, 128)
+        self.assertEqual((128, 64), (image.width(), image.height()))
+        self.assertTrue(all(image.pixelColor(*corner).red() for corner in ((0, 0), (127, 63))),
+                        "the pixels of a cropped render do not fill its picture")
 
     def test_cv22_a_conversion_that_did_not_finish_is_no_verdict(self):
         engine, source = thumbnails.ThumbnailEngine(), self.user_file("tex.rat")

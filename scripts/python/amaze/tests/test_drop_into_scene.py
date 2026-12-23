@@ -326,6 +326,22 @@ class ADropIsWholeOrNothingTest(_Drops):
                 self.drag(_Viewer(self.lopnet, "/world/ball"), _MenuHost("Set as Material on ball"))
             self.assertEqual(before, self.names(self.lopnet), "the failed assign left its nodes")
             self.assertIn("not assigned", self.refused[-1])
+        usd, failing = "/library/materials/dd02_ref__1/1.usd", mock.patch.object(
+            _houdini_drop_script(), "assignMat", side_effect=hou.OperationFailed("not assigned"))
+        self.pane.loading.material_reference = lambda asset_id: (
+            (usd, types.SimpleNamespace(name=asset_id, mat_id=asset_id)) if asset_id == "dd02_ref" else None)
+        for ids in (["dd02_mat", "dd02_ref"], ["dd02_ref", "dd02_mat"]):
+            with self.subTest("a failed Set as Material brings in none of the other tiles", ids=ids), failing:
+                self.ids, self.imported = ids, []
+                self.drag(_Viewer(self.lopnet, "/world/ball"), _MenuHost("Set as Material on ball"))
+                self.assertEqual((before, [aid for aid in ids[:1] if aid == "dd02_mat"]),    # the copy pressed
+                                 (self.names(self.lopnet), self.imported), "a tile dragged with it came in")
+        with self.subTest("a failed Set as Material empties a library that was there"), failing:
+            library = self.sphere.createOutputNode("materiallibrary")
+            library.setDisplayFlag(True)
+            self.ids = ["dd02_mat", "dd02_two"]
+            self.drag(_Viewer(self.lopnet, "/world/ball"), _MenuHost("Set as Material on ball"))
+            self.assertEqual([], self.names(library), "a material of the failed drop stayed in the library")
         with self.subTest("an object whose Material parameter is locked keeps no imported material"):
             loads = self.pane.loading = loading.Loading(self.pane)
             loads._import_material_builder = lambda aid, target: hou.node("/mat").createNode("subnet", aid)

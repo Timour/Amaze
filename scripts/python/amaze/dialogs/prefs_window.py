@@ -503,7 +503,8 @@ class AmazePrefsState(mainprefs.PrefsState):
         if not switching and uid == self._prefs.library_user:
             return True
         self._prefs.save()    # before the switch: unsaved edits belong to the library they were made in
-        if switching and self._pane is not None and not self._pane.library.takes_library(folder):
+        if switching and self._pane is not None and not self._pane.library.takes_library(
+                folder, "" if uid.startswith(NEW_USER) else uid):    # a repair is written as its user
             return False    # checked before anything is written to it
         unopenable = switching and library_actions.index_unopenable(folder)    # the open says why
         if uid.startswith(NEW_USER) and not unopenable:    # made first: no library opens without its user

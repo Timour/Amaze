@@ -242,6 +242,14 @@ class ConversionTest(unittest.TestCase):
             self.assertLessEqual(set(self.files.values()), set(cut.values()),
                                  "a file was lost when the conversion was cut at step %d" % step)
             self.assertEqual(whole, self.converted(folder), "cut at step %d" % step)
+        unread = self.library()
+        put(unread, MATERIALS, b"{ not a database")
+        before = state(unread)
+        with self.assertRaises(OSError, msg="a library with a database that does not read converted"):
+            layout_conversion.convert(guard.Guard(unread, now=Clock()), "u1")
+        self.assertEqual(before, {path: data for path, data in state(unread).items()
+                                  if guard.UNREADABLE_MARK not in path},
+                         "a conversion that was refused moved or trashed files")
 
     def test_ls19_a_2_0_library_is_not_opened_until_it_is_converted(self):
         self.assertTrue(layout_conversion.needs_conversion(self.library()))
@@ -500,6 +508,13 @@ class LibraryFilesTest(_Library):
         self.save(MATERIALS, assets(11))
         self.assertIsNone(self.guard.read(MATERIALS).shrunk)
 
+        def locations(count):    # a per-user section: one user's table holds the locations
+            return {"locations": {"u1": {"L%02d" % n: {"path": "/p%d" % n} for n in range(count)}}}
+        self.save("files.json", locations(40))
+        self.clock.forward(hours=1)
+        self.save("files.json", locations(2))
+        self.assertEqual((2, 40), self.guard.read("files.json").shrunk)
+
     def test_ls10_a_restore_keeps_the_file_it_replaces_as_an_undo_copy(self):
         old = self.bytes_of(MATERIALS)
         self.save(MATERIALS, assets(2, "mistake"))
@@ -718,6 +733,22 @@ class TwoSessionsTest(_TwoUsers):
         found = asset_record.read(os.path.join(own, "A1.json"))
         self.assertEqual(("new", ["mine"]), (found[asset_record.BUILDER]["type"],
                                              found[asset_record.METADATA]["tags"]))
+        from amaze.core import library    # a delete meets another session's edit of that asset
+        held = library_db.document(prefs, MATERIALS)
+        held.put("comments", "A1", {"text": "keep"})
+        self.assertTrue(library_db.save(prefs, MATERIALS))
+        model = library.MaterialLibrary(prefs)
+        other = self.open(ERIK).document(MATERIALS)
+        other.edit(ASSETS, "A1", renderer="Arnold")
+        self.assertTrue(other.save())
+        self.assertEqual(0, model.remove_rows([model.find_asset_row_by_id("A1")]),
+                         "an asset another session edited since was counted as deleted")
+        self.assertTrue(os.path.isfile(os.path.join(own, "A1.json")),
+                        "the asset's row was kept by the merge and its folder went to the trash")
+        library_db.flush(prefs)
+        kept = self.on_disk()
+        self.assertEqual(("Arnold", "keep"),
+                         (kept[ASSETS]["A1"]["renderer"], kept["comments"]["A1"]["text"]))
 
     def test_ls04_one_field_changed_by_two_users_keeps_one_and_names_the_other(self):
         self.anna.edit(ASSETS, "A1", name="Anna's name")

@@ -98,7 +98,8 @@ def _read(path: str, wide: int, high: int, cancelled, largest_mb: float, upright
         source.close()
     if spec.deep or spec.width < 1 or spec.height < 1 or cancelled():
         return None
-    channels = 1 if spec.nchannels < 3 else 4 if spec.alpha_channel == 3 else 3
+    colours = 1 if spec.nchannels < 3 else 3
+    channels = colours + (spec.alpha_channel == colours)    # the alpha right after the colour is read too
     decoded_mb = spec.width * spec.height * channels * spec.format.size() / 1e6
     if largest_mb and decoded_mb > largest_mb:
         debug.event("picture", "a picture too large to read - declined", path=path,
@@ -110,10 +111,13 @@ def _read(path: str, wide: int, high: int, cancelled, largest_mb: float, upright
         return _failed(path, picture.geterror())
     if cancelled():
         return None
-    counts = _counted(picture) if counted else None    # the file's own values, before anything changes them
+    picture.roi_full = picture.roi    # the picture is the pixels the file holds: a resize maps this window
+    counts = _counted(picture) if counted else None   # the file's own values, before anything changes them
     linear = spec.format.basetype in (oiio.HALF, oiio.FLOAT, oiio.DOUBLE)    # scene values
+    if picture.nchannels == 2:    # grey with alpha: its grey as red, green and blue, drawn as RGBA
+        picture = oiio.ImageBufAlgo.channels(picture, (0, 0, 0, 1), ("R", "G", "B", "A"))
     if (width, height) != (spec.width, spec.height):
-        small = oiio.ImageBuf(oiio.ImageSpec(width, height, channels,
+        small = oiio.ImageBuf(oiio.ImageSpec(width, height, picture.nchannels,
                                              oiio.FLOAT if linear else oiio.UINT8))
         if not oiio.ImageBufAlgo.resize(small, picture, filtername=SCALE_FILTER) or cancelled():
             return None

@@ -280,18 +280,21 @@ def convert_rows(model, ids, target: str):
         eligible += 1
         sources.add(renderers.normalized(mat.renderer))
         report = conversion_report.ConversionReport(mat.name)
-        try:
-            ok, report = convert(model, model.index(row, 0), target, render=False, report=report)
-            told += [report.sequence] if report.sequence else []
-        except nodes.SaveRefused as refusal:    # nothing was saved: its reason is its line
-            lines.append(messages.MATERIAL_NOT_UPDATED_LINE % (mat.name, refusal))
-            continue
-        except Exception as exc:                              # noqa: BLE001 - one crash costs its row
-            lines.append(messages.CONVERSION_CRASHED_LINE % (mat.name, exc))
-            continue
+        with debug.held_refusals() as refused:    # a save the database refused says why: its line
+            try:
+                ok, report = convert(model, model.index(row, 0), target, render=False, report=report)
+                told += [report.sequence] if report.sequence else []
+            except nodes.SaveRefused as refusal:    # nothing was saved: its reason is its line
+                lines.append(messages.MATERIAL_NOT_UPDATED_LINE % (mat.name, refusal))
+                continue
+            except Exception as exc:                              # noqa: BLE001 - one crash costs its row
+                lines.append(messages.CONVERSION_CRASHED_LINE % (mat.name, exc))
+                continue
         converted += 1 if ok else 0
-        clean = clean and report.is_clean()    # a skipped or approximated input is reported, as the node menu does
-        lines.extend(report.summary_lines())
+        clean = clean and report.is_clean() and not refused    # each is reported, as the node menu does
+        lines.extend(str(reason) for reason, _data in refused)
+        if ok or not refused:    # a copy the database refused has no conversion to report
+            lines.extend(report.summary_lines())
     if not eligible:
         return None
     message = conversion_report.summary(converted, eligible, sources, renderers.label(target))

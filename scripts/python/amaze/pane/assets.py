@@ -12,6 +12,11 @@ from amaze.render import material_usd
 from amaze.utils import rc_calls
 
 
+def rows_of(model, tile_keys) -> list:
+    """The rows that hold `tile_keys` now: a prompt or a save can move rows, never a tile key."""
+    return [row for row in range(model.rowCount()) if model.tile_key(row) in tile_keys]
+
+
 class Assets:
     """The grid selection's library work; the pane holds it as `assets`."""
 
@@ -46,25 +51,22 @@ class Assets:
         if context is None or not context.deletes_rows:
             return
         proxy = getattr(self.pane, context.proxy_attr, None) if context.proxy_attr else None
-        sources = []
-        seen = set()
-        for index in indexes:
-            source = proxy.mapToSource(index) if proxy is not None else index
-            if source.isValid() and source.row() not in seen:
-                seen.add(source.row())
-                sources.append(source)
+        sources = [proxy.mapToSource(index) if proxy is not None else index for index in indexes]
+        sources = [source for source in sources if source.isValid()]
         if not sources:
             return
+        model = sources[0].model()
+        tile_keys = {model.tile_key(source.row()) for source in sources}    # tile keys, never rows
         name = sources[0].data(QtCore.Qt.ItemDataRole.DisplayRole) or ""    # for a prompt that quotes it
         ui = getattr(hou, "ui", None)
         if ui is None or ui.displayMessage(
-            context.delete_prompt(len(sources), name),
+            context.delete_prompt(len(tile_keys), name),
             buttons=messages.BUTTONS_DELETE,
             default_choice=1, close_choice=1,
             title=messages.TITLE_AMAZE, severity=hou.severityType.Warning,
         ) != 0:
             return
-        context.delete_rows(sources)
+        context.delete_rows([model.index(row, 0) for row in rows_of(model, tile_keys)])
 
     def convert_selected(self, target: str) -> None:
         """`Convert to`: a converted copy of each selected material with a route to `target`."""
@@ -121,7 +123,7 @@ class Assets:
                 return None
             if isinstance(picked, dict):    # Delete in the QML window: the question to show next
                 return self.delete_version(model, row, int(picked["delete"]))
-            if picked is not None and picked != model.version_list(row)[1]:
+            if picked is not None:    # the model skips a version the material holds already
                 self.select_version(model, row, picked)
             return None
 
@@ -211,20 +213,21 @@ class Assets:
                 return False    # refused, and the user told: the icon is not written either
             if unwritten:
                 debug.refuse(messages.IMPORT_AS_KEPT_COPY % wording.count(len(unwritten), noun))
-            rows = [row for row in range(model.rowCount())    # by key, after that save: rows move
-                    if model.tile_key(row) in tile_keys]
-            if rows and answer.spec is not None:    # an icon not picked: each tile keeps its own
-                self.apply_icon_spec(model, rows, answer.spec)
+            rows = rows_of(model, tile_keys)    # after that save: rows move
+            if rows and answer.spec is not None \
+                    and not self.apply_icon_spec(model, rows, answer.spec):
+                return False    # an icon refused, and the user told: the next commit writes it
             return answer if answer.import_as is None else answer._replace(import_as=import_as_of(rows))
 
         self.pane.ui.open_customize(question, apply)
 
-    def apply_icon_spec(self, model, rows, spec) -> None:
-        """One icon-store write for the selection's new icons; a failed write is shown once."""
+    def apply_icon_spec(self, model, rows, spec) -> bool:
+        """One icon-store write for the selection's new icons; False, shown once, when one failed."""
         failed = model.set_tile_icons(rows, spec)    # one icon-store write for the whole selection
         model.commit_tile_icons(rows)    # once per selection, never per row
         if failed:
             rc_calls.warn(messages.TILE_ICON_SAVE_FAILED % wording.count(failed, "tile icon"))
+        return not failed
 
     def exportable_selection(self) -> tuple:
         """(the shown context, its grid selection) when that selection can be exported."""
