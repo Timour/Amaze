@@ -289,17 +289,20 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(2, versions.version_count(self.prefs, GOLD))
 
     def test_vs22_a_render_goes_into_the_active_version_while_it_holds_the_material(self):
+        model, rendered = library.MaterialLibrary(preferences=self.prefs), material_actions.husk_job.jobs
+        material_actions.connect(model)    # a finished render reaches the model, as in a panel
+        self.addCleanup(rendered.thumbnailWritten.disconnect, model.thumbnail_written)
         self.assertTrue(versions.switch_active(self.prefs, GOLD, 1))
         other = read(self.archive(2, ".png"))
         with open(self.files["thumbnail"], "wb") as handle:
             handle.write(b"a fresh render")
-        self.assertTrue(versions.record_render(self.prefs, GOLD))
+        rendered.thumbnailWritten.emit(GOLD)    # what the render queue tells of a picture it wrote
         self.assertEqual((b"a fresh render", other),
                          (read(self.archive(1, ".png")), read(self.archive(2, ".png"))))
         self.network(b"saved over with Versions off", "off")
         with open(self.files["thumbnail"], "wb") as handle:
             handle.write(b"its render")
-        self.assertFalse(versions.record_render(self.prefs, GOLD))
+        rendered.thumbnailWritten.emit(GOLD)
         self.assertEqual(b"a fresh render", read(self.archive(1, ".png")))
 
     def delete_answered(self, model, number: int, answer: int) -> tuple:
