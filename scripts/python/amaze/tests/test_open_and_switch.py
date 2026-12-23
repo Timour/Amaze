@@ -17,7 +17,8 @@ import hou  # noqa: E402 - the pane engine is Houdini's: hython runs this module
 from amaze import messages  # noqa: E402
 from amaze.actions import library as library_actions  # noqa: E402
 from amaze.core import (debug, documents, guard, layout_conversion, library_db,  # noqa: E402
-                        library_files, library_policy, model_registry, notes, users)
+                        library_files, library_policy, library_settings, model_registry, notes,
+                        users)
 from amaze.dialogs import prefs_window  # noqa: E402
 from amaze.prefs import persistence  # noqa: E402
 from amaze.prefs import prefs as prefs_mod  # noqa: E402
@@ -544,6 +545,21 @@ class OpenTest(_Pane):
                                 "Convert did not open it as %s" % user)
             self.assertEqual(user, users.name_for(prefs, prefs.library_user))
             self.assertEqual({"Anna", user}, set(users.all_users(prefs).values()))
+
+    def test_sw32_asset_versions_takes_no_change_while_another_library_is_picked(self):
+        other, _made = self.library("Sage")
+        versions = prefs_window.OVERWRITE
+        kept = (library_settings.allow_overwrite(self.first), library_settings.allow_overwrite(other))
+        picked = prefs_window.AmazePrefsState(self.pane.prefs, pane=self.pane)
+        picked.pick_library(other)
+        test_support.pick_user(picked, "Sage")
+        shown = picked.getPref(versions)
+        picked.setPref(versions, "0" if kept[0] else "1")    # the row is drawn off; a change is refused
+        self.assertEqual(shown, picked.getPref(versions), "the switch took a change for a library not open")
+        self.assertTrue(self.apply(other, "Sage", state_=picked))
+        self.assertEqual(kept, (library_settings.allow_overwrite(self.first),
+                                library_settings.allow_overwrite(other)),
+                         "(the library left, the library opened): Apply changed Enable Asset Versions")
 
 
 if __name__ == "__main__":

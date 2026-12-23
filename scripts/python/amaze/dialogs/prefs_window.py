@@ -330,6 +330,9 @@ class AmazePrefsState(mainprefs.PrefsState):
         if record and name == USER and value == CREATE:
             self._ask_new_user()
             return
+        if record and name == OVERWRITE and not self.libraryOpen:
+            self.prefsUpdated.emit()    # the open library's row, off while another is picked
+            return
         if (record and name == OVERWRITE and _switch_value(value)
                 and not library_settings.allow_overwrite(self._prefs)
                 and not self._overwrite_confirmed()):

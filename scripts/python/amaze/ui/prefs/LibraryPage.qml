@@ -146,6 +146,7 @@ PrefsPage {
         TogglePref {
             label: "Enable Asset Versions"
             pref: "allow_overwrite"
+            enabled: SharedState.libraryOpen    // the open library's policy, as Reload and Check
         }
     }
     Group {

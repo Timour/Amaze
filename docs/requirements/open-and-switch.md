@@ -28,3 +28,4 @@ LS-30, Repair CL-26. The levels and the rules for tests are in the [README](READ
 - SW-29 Wrong output: Houdini holds one scene callback for a library however many panels show it, and a save repaints every panel's File grid once.
 - SW-30 Wrong output: A panel that reads the settings again, at a switch or Reload Library, shows the section tabs and sidebar rows those settings ask for: a section turned off in another panel gives way to the first one shown.
 - SW-31 Wrong output: A 2.0 library picked in Preferences, with one of its users or a new one, is exactly as it was until Convert is chosen: no setting, no format stamp and no new user is written to it, also when the settings are saved while they name it.
+- SW-32 Wrong output: Enable Asset Versions is the open library's: while another library is picked in Preferences the switch takes no change, and Apply changes it in neither library.
