@@ -645,6 +645,7 @@ class Change:
             steps, tickets, written = [], {}, []
             try:
                 self._files_as_read()
+                self._taken_as_written()
                 writes = self._changed_databases()
                 for name, (old, data) in writes.items():
                     if old and name in self._replacing and _parse(old, DATABASES[name])[0] is None:
@@ -706,6 +707,12 @@ class Change:
             path = self.guard._relative(relative)
             if (disk.read(path) if disk.exists(path) else None) != was:
                 raise Moved("%s changed since it was read" % relative)
+
+    def _taken_as_written(self) -> None:
+        """Moved, before any write, when a taken file is no longer where it was written."""
+        for relative, source in self._taken.items():
+            if not self.guard.disk.exists(source):    # its folder renamed meanwhile: `_apply` would skip it
+                raise Moved("the file written for %s is no longer where it was written" % relative)
 
     def _changed_databases(self) -> dict:
         """{name: (old bytes or None, new bytes)} for each database that really changes."""

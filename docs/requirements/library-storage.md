@@ -48,3 +48,4 @@ in `core/material.py`, `core/texstore.py` and the comment pictures in `core/note
 - LS-38 Wrong output: A texture path saved in the 2.0 layout is read as the same file in the material's own folder.
 - LS-39 Wrong output: Deleting an asset moves its whole folder to the trash.
 - LS-40 Wrong output: A picture pasted into an asset's comment is kept in that asset's folder and still shows after the asset is renamed; the comment text stays in its section's database.
+- LS-41 Wrong output: A save whose written file is no longer where it was written, because another session renamed the asset's folder meanwhile, writes nothing and fails with a message; it is never reported as saved.

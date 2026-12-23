@@ -645,6 +645,23 @@ class LibraryFilesTest(_Library):
         self.assertEqual((guard.HELD, "the file cannot be read:\n%s." % path),
                          (reading.verdict, reading.why))
 
+    def test_ls41_a_save_whose_written_file_was_moved_away_writes_nothing_and_fails(self):
+        put(self.dir, "materials/Oak__A7/A7.mat", b"old nodes")
+        scratch = hostos.unique_scratch(self.at("materials", "Oak__A7", "A7.mat"))
+        with open(scratch, "wb") as handle:
+            handle.write(b"new nodes")
+        os.rename(self.at("materials", "Oak__A7"), self.at("materials", "Pine__A7"))    # another session's rename
+        before = state(self.dir)
+        for with_record in (False, True):
+            change = self.guard.change("u1")
+            change.take("materials/Oak__A7/A7.mat", scratch)
+            if with_record:    # the record is read as absent at the old path
+                change.put_file("materials/Oak__A7/A7.json", b"{}", was=None)
+            with self.assertRaises(guard.Moved, msg="a save of a file that is gone was reported done"):
+                change.commit()
+            self.assertEqual(before, state(self.dir))
+        self.assertFalse(os.path.exists(self.at("materials", "Oak__A7")), "a second folder was made")
+
 
 class _TwoUsers(unittest.TestCase):
     """One library folder opened by two users, each in a session of their own."""
