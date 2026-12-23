@@ -518,6 +518,11 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
             return self._records[row]
         return None
 
+    def tile_key(self, row: int) -> str:
+        """The key a painted picture's url names this row by: its source and id, "" for no row."""
+        rec = self.record(row)
+        return "%s/%s" % (rec.source, rec.uid) if rec is not None else ""
+
     def tile_picture(self, row: int, face: str = "") -> grid_engine.Picture:
         """Its store or hosted picture, else what its record paints, its preview, else its generic icon."""
         from amaze.core import code_library, cop_library, gradient_library, matx_icon

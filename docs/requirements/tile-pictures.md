@@ -42,3 +42,4 @@ levels and the rules for tests are in the [README](README.md).
 - TP-37 Wrong output: One Esc during Render Image on several SOP or COP tiles in the Node section stops the tiles not yet rendered too: they keep their pictures.
 - TP-38 Wrong output: Render Image on several USD files, one of them empty or cut off, still renders the others; the file that cannot be opened keeps its picture. A Z-up file stands upright in its picture.
 - TP-39 Wrong output: A Node tile's menu shows Render Image only when a selected tile is a COP, SOP or LOP network: a selection of DOP, TOP, CHOP or Object networks alone, which have no picture to render, does not show it.
+- TP-40 Wrong output: After an asset or a file above it is removed, a tile that paints its own picture (a snippet's code, a colour, a custom icon, a system file icon) still shows its own picture at every tile size, never a neighbour's and never an empty tile.

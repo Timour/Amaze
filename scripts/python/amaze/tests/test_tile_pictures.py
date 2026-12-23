@@ -1136,6 +1136,31 @@ class PicturesTest(_Library):
         self.assertTrue(abs(middle[0] - 47.5) <= 2 and abs(middle[1] - 47.5) <= 2 and span >= 80,
                         "the cube sits at %s, %d pixels across, in a 96 pixel picture" % (middle, span))
 
+    def test_tp40_a_painted_tile_keeps_its_own_picture_after_a_row_above_is_removed(self):
+        from amaze.core import code_library, grid_engine, matx_library, matx_sources
+        from amaze.qml import pane as qml_pane
+        model = code_library.CodeLibrary(preferences=test_support.fixture_prefs(self))
+        code = {name: "print('%s')" % name for name in ("Alpha", "Brick", "Copper")}
+        for name, text in code.items():
+            model.add_asset(text, name, "Python", "", "")
+        rows = {asset.name: row for row, asset in enumerate(model.assets) if asset.name in code}
+        above = min(rows, key=rows.get)
+        urls = {name: model.picture_for_view(row)["url"] for name, row in rows.items() if name != above}
+        shown = qml_pane.TilePictures(types.SimpleNamespace(    # the pane's provider over this model
+            gridModel=types.SimpleNamespace(sourceModel=lambda: model)))
+        self.assertEqual(1, model.remove_rows([rows[above]]), "the snippet above was not deleted")
+        for name, url in urls.items():    # what a tile below asks for at its next tile size
+            asked = shown.picture(url.split(grid_engine.PAINTED + "/", 1)[1])
+            self.assertEqual(code_library.paint_code_preview(code[name]), asked,
+                             "%s's tile does not show its own code after %s was deleted" % (name, above))
+        online = matx_library.MatxOnlineLibrary()    # two sources that list a material under one id
+        self.addCleanup(online.shutdown)
+        online._all = [matx_sources.MatxRecord(source=source, uid="Gold", title="Gold", kind="values")
+                       for source in ("One", "Two")]
+        online._apply_filter()
+        self.assertEqual([0, 1], [online.row_of_key(online.tile_key(row)) for row in (0, 1)],
+                         "a tile shows the picture of another source's material")
+
     def test_tp32_a_husk_starts_only_its_own_renderer(self):
         for renderer in ("Karma", "Octane", "Redshift"):
             job = husk_job.HuskJob(dict(batch(), renderer=renderer), self.dir, [])
