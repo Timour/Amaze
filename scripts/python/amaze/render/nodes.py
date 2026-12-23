@@ -1950,7 +1950,7 @@ class NodeHandler:
                                  else (root, root.allItems()))    # NOT children(): a dot is no child ▸r/node-items
                 staged.extend(material_usd.staged(    # before the rewrite: the scene's COPs are baked
                     self._preferences, asset_id, name,
-                    lambda _folder: root if whole else list(items)))
+                    lambda _folder: list(items) if loose else root))    # a builder goes whole, as it is
                 if path_map:
                     self.rewrite_cop_refs((root,), path_map)
                 handed = True

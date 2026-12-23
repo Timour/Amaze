@@ -11,10 +11,10 @@ from PySide6 import QtCore, QtWidgets  # noqa: E402
 
 import hou
 
-from amaze import messages
+from amaze import messages, preview
 from amaze.actions import materials as material_actions, nodes as node_actions
 from amaze.core import asset_record, guard, library, library_db, library_files, library_settings
-from amaze.core import cop_library, debug, material
+from amaze.core import cop_library, debug, material, renderers
 from amaze.pane import asks, menus, node_drop, pane as pane_mod
 from amaze.prefs import prefs as prefs_mod
 from amaze.render import nodes, thumbs
@@ -703,6 +703,18 @@ class SavingTest(unittest.TestCase):
         self.change()
         self.assertTrue(self.save_over())
         self.assertEqual(0.5, round(self.usd()[1][1]["surface.specular_roughness"], 4))
+        with self.subTest("a builder of a renderer that keeps no mark, holding a note and a box"):
+            self.node = self.karma("sl_copper")
+            with hou.undos.disabler():
+                self.node.createStickyNote()
+                self.node.createNetworkBox().addItem(self.node.node("surface"))
+            with mock.patch.object(nodes, "renderer_of", lambda node: renderers.REDSHIFT.key), \
+                    mock.patch.object(preview, "write_material", wraps=preview.write_material) as write:
+                self.assertTrue(self.add())
+            self.assertIsInstance(write.call_args[0][0], hou.Node, "the USD writer was not handed the builder itself")
+            prim, values, _assets, unresolved = self.usd()[1]
+            self.assertEqual(("sl_copper", 0.321, []),
+                             (prim, round(values["surface.specular_roughness"], 4), unresolved))
 
     def test_sl30_an_older_material_gets_its_usd_only_when_it_is_asked_for(self):
         from amaze.render import material_usd
