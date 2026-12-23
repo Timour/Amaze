@@ -307,11 +307,9 @@ class LocationsTest(_Folders):
         grid.render_geo = lambda misses: viewport.append([full for _row, full in misses])
         grid.render_usd = lambda paths: asked.append(list(paths)) or "told"
         cache = grid.geo_cache()
-        with mock.patch.object(cache, "invalidate", wraps=cache.invalidate) as dropped:
-            said = grid.rerender_thumbnails([rows["chair.usda"], rows["cube.bgeo"]])
-        self.assertEqual(("told", [[grid._full_path(rows["chair.usda"])]], [[cube]], [cube]),
-                         (said, asked, viewport, [call.args[0] for call in dropped.call_args_list]),
-                         "(what it says, sent to husk, sent to the viewport render, pictures dropped at once)")
+        said = grid.rerender_thumbnails([rows["chair.usda"], rows["cube.bgeo"]])
+        self.assertEqual(("told", [[grid._full_path(rows["chair.usda"])]], [[cube]]), (said, asked, viewport),
+                         "(what it says, sent to husk, sent to the viewport render)")
         started = []
         with mock.patch.object(files_actions.preview, "ocio_from_viewer", lambda: None), \
                 mock.patch.object(files_actions.thumbs.ThumbNailRenderer, "render_usd_file",
@@ -328,6 +326,48 @@ class LocationsTest(_Folders):
             return image.save(path, "PNG")
         self.assertTrue(put(started[0][3], painted), "husk's picture was not put in the cache")
         self.assertEqual(cache.png_path(usd), cache.valid_path(usd))
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi50_render_image_keeps_the_picture_a_file_has_until_the_new_one_is_in(self):
+        from amaze.core import conversion, thumbnails
+
+        def painted(path) -> bool:
+            image = QtGui.QImage(8, 8, QtGui.QImage.Format.Format_RGB32)
+            image.fill(QtGui.QColor("orange"))
+            return image.save(path, "PNG")
+        self.assertTrue(painted(self.at("a", "plate.png")))
+        grid = file_library.FileFiles(self.prefs)
+        grid.set_folder(self.a)
+        test_support.listed(grid)
+        plate, cube = (test_support.file_row(grid, self.at("a", name)) for name in ("plate.png", "cube.bgeo"))
+        self.assertTrue(test_support.pump_until(lambda: grid.picture_for_view(plate)["url"]),
+                        "premise: the image has no picture")
+        images, renders = grid._get_image_cache(), grid.geo_cache()
+        image, geometry = grid._full_path(plate), grid._full_path(cube)
+        self.assertTrue(painted(renders.png_path(geometry)) and renders.record_png(geometry, renders.png_path(geometry)))
+
+        def kept() -> tuple:    # (the image's picture, the geometry's): in the cache and on the tile
+            return tuple(bool(cache.valid_path(path) and not cache.known_failure(path)
+                              and grid.picture_for_view(row)["url"])
+                         for cache, path, row in ((images, image, plate), (renders, geometry, cube)))
+        self.assertEqual((True, True), kept(), "premise: a file has no picture")
+        grid.render_geo = lambda misses: None    # Esc before the pass reaches the file
+        grid.rerender_thumbnails([plate, cube])
+        self.assertTrue(thumbnails.engine.is_pending(grid._row_specs[plate][0]), "premise: no conversion waits")
+        grid.cancel_conversions()    # Cancel while the conversion waits
+        self.assertEqual((True, True), kept(), "a Render Image that was stopped took the picture")
+        grid.render_geo = lambda misses: files_actions.render_geo_misses(grid, misses)
+        with mock.patch.object(conversion, "convert_image", lambda *args, **named: (None, False)), \
+                mock.patch.object(files_actions.thumbs, "ThumbNailRenderer") as renderer:
+            renderer.return_value.create_thumb_geo_file.return_value = False
+            grid.rerender_thumbnails([plate, cube])
+            self.assertTrue(test_support.pump_until(lambda: not grid.converting()), "the conversion never ended")
+        renderer.return_value.create_thumb_geo_file.assert_called_once()
+        self.assertEqual((True, True), kept(), "a Render Image that failed took the picture")
+        grid.refresh_current_folder()
+        test_support.listed(grid)
+        plate, cube = (test_support.file_row(grid, path) for path in (image, geometry))
+        self.assertEqual((True, True), kept(), "the picture was gone on the next visit")
 
     def test_fi21_one_id_for_every_user_and_each_users_own_name_colour_and_place(self):
         second = prefs_mod.Prefs()

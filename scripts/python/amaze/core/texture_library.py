@@ -214,22 +214,25 @@ class ThumbnailCache:
                 "untouched." % exc, path=self.cache_dir)
             return False
 
-    def remember_failure(self, full_path: str, lasting: bool = True) -> None:
-        """Record that this file gave no thumbnail; `lasting=False` keeps it for this session only."""
+    def remember_failure(self, full_path: str, lasting: bool = True) -> bool:
+        """Record that this file gave no thumbnail; False, and nothing recorded, over a valid picture."""
         full_path = self._key(full_path)
+        if self.valid_path(full_path) is not None:
+            return False
         try:
             st = os.stat(full_path)
         except OSError:
-            return
+            return False
         if not lasting:
             self._session_failures[full_path] = (st.st_mtime, st.st_size)
-            return
+            return True
         self._manifest[full_path] = {"mtime": st.st_mtime,
                                      "size": st.st_size,
                                      "failed": True}
         if self._failure_tag:
             self._manifest[full_path]["tag"] = self._failure_tag
         self._dirty = True
+        return True
 
     def known_failure(self, full_path: str, stat=None) -> bool:
         """True when this exact file already gave no thumbnail, in the manifest or this session."""
@@ -286,22 +289,13 @@ class ThumbnailCache:
         self._dirty = True
         self.save()
 
-    def invalidate(self, full_path: str, flush: bool = True) -> None:
-        """Evict one cache entry, valid or not; in a loop pass `flush=False` and save() once after."""
+    def forget_failure(self, full_path: str) -> None:
+        """Forget that this file gave no thumbnail, so it is tried again; a picture stays. save() after."""
         full_path = self._key(full_path)
         self._session_failures.pop(full_path, None)
-        if full_path not in self._manifest:
-            return
-        cache_path = self._cache_path(full_path)
-        if os.path.exists(cache_path):
-            try:
-                os.remove(cache_path)
-            except OSError:
-                pass
-        del self._manifest[full_path]
-        self._dirty = True
-        if flush:
-            self.save()
+        if self._manifest.get(full_path, {}).get("failed"):
+            del self._manifest[full_path]
+            self._dirty = True
 
     def clear(self) -> None:
         """Delete every texture and geometry thumbnail directory and reset the manifest."""

@@ -813,7 +813,7 @@ class PicturesTest(_Library):
         broken = test_support.put(self.dir, "user/broken.exr", b"no picture")
         cache.remember_failure(broken)
         self.assertTrue(cache.known_failure(broken), "a file that cannot be read is tried again")
-        cache.invalidate(broken)    # Render Image
+        cache.forget_failure(broken)    # Render Image
         self.assertFalse(cache.known_failure(broken), "Render Image did not try it again")
         cache.remember_failure(broken)
         test_support.put(self.dir, "user/broken.exr", b"a file that changed since")

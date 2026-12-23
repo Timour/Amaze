@@ -623,8 +623,8 @@ class FileFiles(grid_engine.GridEngine,
         image_cache = self._get_image_cache()
         geo_cache = self.geo_cache()
         geo_misses = []
-        usd_asks = []    # each keeps its picture until husk's is in
-        queued = set()
+        usd_asks = []
+        queued = set()    # every kind keeps its picture until the new one is in
         for row in rows:
             full = self._full_path(row)
             if not full or not 0 <= row < len(self._kinds):
@@ -635,7 +635,7 @@ class FileFiles(grid_engine.GridEngine,
             if kind == locations.KIND_IMAGE:
                 if not queued:
                     self._configure_engine_convert()
-                image_cache.invalidate(full, flush=False)  # one manifest write after the loop, not one per row
+                image_cache.forget_failure(full)    # its picture stays until the new one is written over it
                 key = ("tex", full, image_cache.size)
                 thumbnails.engine.discard(key)
                 self._row_specs[row] = (key, "convert", full)
@@ -648,9 +648,8 @@ class FileFiles(grid_engine.GridEngine,
                 usd_asks.append(full)
                 continue
             elif kind == locations.KIND_GEO:
-                geo_cache.invalidate(full, flush=False)
+                geo_cache.forget_failure(full)    # its picture stays, and shows, until the render's is in
                 key = ("geo", full, geo_cache.cache_dir)
-                thumbnails.engine.discard(key)
                 self._row_specs[row] = (key, "render", full)
                 geo_misses.append((row, full))
             else:

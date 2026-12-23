@@ -93,6 +93,7 @@ def _pictured(model, cache, full: str, tmp_path: str, ok: bool, failed: list) ->
     finally:  # deleted before the next item, so no later render reads it
         hostos.discard_scratch(tmp_path)
     if pictured:
+        thumbnails.engine.discard(("geo", full, cache.cache_dir))    # over an older one: views load it again
         model.picture_made(("geo", full, cache.cache_dir), png)    # its rows read the PNG alone
         thumbnails.engine.picture_made(("geo", full, cache.cache_dir))
     return pictured
@@ -108,7 +109,6 @@ def render_usd_files(model, paths: list) -> str:
     def put(full, _target, write) -> bool:    # husk's picture in: over the one the cache holds
         tmp_path = hostos.render_scratch(os.path.join(cache.cache_dir, "geo_render.png"))
         ok = write(tmp_path) is not False
-        thumbnails.engine.discard(("geo", full, cache.cache_dir))
         pictured = _pictured(model, cache, full, tmp_path, ok, [])
         cache.save()
         return pictured
@@ -162,8 +162,8 @@ def render_geo_misses(model, misses: list) -> None:
                                     file=full, error=str(exc))
                 if not _pictured(model, cache, full, tmp_path, ok, failed):
                     operation.updateProgress(done / total)    # a render stopped by Esc has no image either; this raises
-                    cache.remember_failure(full)
-                    model.mark_missing(("geo", full, cache.cache_dir), full)
+                    if cache.remember_failure(full):    # a file that has a picture keeps it
+                        model.mark_missing(("geo", full, cache.cache_dir), full)
                 done += 1
                 model.progress_changed.emit(done, total)
                 QtCore.QCoreApplication.processEvents(  # repaint only: user input is skipped, so the panel is not re-entered
