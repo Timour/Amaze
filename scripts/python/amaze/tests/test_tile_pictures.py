@@ -889,6 +889,32 @@ class PicturesTest(_Library):
             faces = [there.picture_for_view(row)["art"] for row in range(there.rowCount())]
         self.assertEqual(["face_file"] * 2, faces, "a tile whose conversion was stopped is empty")
 
+    @needs_houdini
+    def test_tp36_a_capture_taken_during_a_render_is_not_replaced_by_it(self):
+        from amaze import preview
+        from amaze.actions import materials as material_actions
+        from amaze.core import captures, model_registry
+        test_support.reset_database_singletons()
+        self.addCleanup(test_support.reset_database_singletons)
+        prefs = test_support.fixture_prefs(self)
+        self.addCleanup(model_registry.release, prefs)
+        model = model_registry.shared(prefs).models["material_model"]
+        material_actions.connect(model)    # its signals reach the render queue, as in a panel
+        self.addCleanup(husk_job.jobs.thumbnailWritten.disconnect, model.thumbnail_written)
+        target = model.capture_path(0)
+        job_dir = test_support.scratch_dir("amaze_job_")
+        self.addCleanup(shutil.rmtree, job_dir, True)
+        job = husk_job.HuskJob({"renderer": "Karma", "ocio": None, "user": test_support.FIXTURE_USER},
+                               job_dir, [(model.tile_key(0), target)])
+        test_support.put(job_dir, "f1.exr", b"exr")
+        with mock.patch.object(husk_job.jobs, "_running", job), mock.patch.object(
+                preview, "exr_to_png", lambda exr, out, *_rest: test_support.put(
+                    os.path.dirname(out), os.path.basename(out), FLAT)):
+            test_support.put(os.path.dirname(target), os.path.basename(target), NEW)    # the capture
+            captures.signal_capture_saved(model.tile_key(0))
+            husk_job.jobs._frame_done(job, 1)    # husk finished the frame after the capture
+        self.assertEqual(NEW, self.shown(target), "the render replaced the capture taken after it began")
+
     def test_tp27_two_libraries_never_share_a_picture(self):
         from amaze.core import library
         test_support.reset_database_singletons()

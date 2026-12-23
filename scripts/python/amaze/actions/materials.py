@@ -16,10 +16,10 @@ from amaze.render.material_conversion import report as conversion_report
 
 
 def connect(model) -> None:
-    """`model`'s tile repainted at a render's end, its renders dropped at a version switch: once."""
+    """`model`'s tile repainted at a render's end, its renders dropped at a new picture: once."""
     if not model.renders_connected:
         husk_job.jobs.thumbnailWritten.connect(model.thumbnail_written)    # a bound method
-        model.versionSwitched.connect(husk_job.jobs.forget)    # they are of the version before
+        model.pictureReplaced.connect(husk_job.jobs.forget)    # they are older than its picture
         model.renders_connected = True
 
 
