@@ -927,6 +927,31 @@ class SavingTest(unittest.TestCase):
         again = loaded(work, [work])    # a selection without one keeps the new network's own
         self.assertEqual(own, sorted((node.name(), node.comment()) for node in again.children()))
 
+    def test_sl40_a_path_to_a_node_outside_a_saved_selection_stays_as_written(self):
+        model = cop_library.CopLibrary(preferences=self.prefs)
+        with hou.undos.disabler():
+            source = hou.node("/obj").createNode("geo", "sl40_source")
+            other = source.createNode("null", "OUT_other")
+            box = source.createNode("box", "the_box")
+            read = source.createNode("object_merge", "read")
+            read.parm("numobj").set(3)
+            for number, path in enumerate((other.path(), box.path(), "../OUT_other"), 1):
+                read.parm("objpath%d" % number).set(path)
+            into = hou.node("/obj").createNode("geo", "sl40_into")
+        for made in (source, into):
+            self.addCleanup(test_support.drop_node, made)
+        node_actions.add_asset(model, read, "", "", items=[box, read])
+        index = model.index(model.find_asset_row_by_id(read.userData("assetlib_id")), 0)
+        for where in (into, hou.node("/obj")):    # among a network's nodes, and in a new network
+            ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=where)
+            self.assertTrue(ok, reason)
+            held = into if where == into else created[0]
+            if where != into:
+                self.addCleanup(test_support.drop_node, held)
+            self.assertEqual([other.path(), held.path() + "/the_box", "../OUT_other"], [
+                held.node("read").parm("objpath%d" % number).unexpandedString() for number in (1, 2, 3)],
+                where.path())
+
 
 class ImportIsTheDoubleClickTest(unittest.TestCase):
     """The pane engine on the fixture library, a tile in every section, two networks shown."""

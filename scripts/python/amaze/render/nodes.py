@@ -1659,8 +1659,8 @@ class NodeHandler:
                 return [], debug.Damage('"%s": failed to load its linked nodes (%s).' % (mat.name, exc))
         return brought, ""
 
-    def _restore_links(self, mat: material.Material, moved: dict, made) -> str:
-        """Put the setup's linked nodes back and set `made`'s paths by `moved`: why not, or ""."""
+    def _restore_links(self, mat: material.Material, moved: dict, made, setup: str) -> str:
+        """Put the linked nodes of the network `setup` back, set `made`'s paths by `moved`: why not."""
         from amaze.helpers import helpers
         brought, refusal = self._linked_back(mat, moved)
         if refusal:
@@ -1671,7 +1671,7 @@ class NodeHandler:
                                    self._textures_in(mat, NODES))
             node.setSelected(False)    # a copy arrives selected
             helpers.auto_place(node)
-        node_paths.repoint(list(made) + brought, moved)
+        node_paths.repoint(list(made) + brought, moved, (setup,))    # a full path into it: its nodes' only
         debug.event("import", "linked nodes restored", count=len(brought))
         return ""
 
@@ -1781,7 +1781,7 @@ class NodeHandler:
         moved = {setup: dest.path()} if setup else {}    # then each node by itself: a taken name
         moved.update({setup + "/" + name: copy.path() for name, copy in named.items()} if setup else {})
         refusal = self._restore_links(    # the new node's own paths too: they are the saved network's
-            mat, moved, list(named.values()) if new is None else [new])
+            mat, moved, list(named.values()) if new is None else [new], setup)
         if refusal:
             for copy in copies:
                 try:
