@@ -223,7 +223,7 @@ class DropPlacement:
         return (shown.parent() if shown is not None else viewer.pwd()), shown
 
     def _import_into_library_lop(self, stock, lopnet, target_lop, ids):
-        """`ids` imported into Houdini's own pick of library LOP: (anchor, library, pressed VOP), or None."""
+        """`ids` imported into Houdini's own pick of library LOP: (anchor, library, VOPs made), or None."""
         from amaze.helpers import helpers
         before = set(lopnet.children())
         try:    # Houdini's own library picker ▸r/houdini-after-create
@@ -246,11 +246,10 @@ class DropPlacement:
         if pressed_vop is None:    # its reason is shown; a library made for it goes too
             _destroy_new(lopnet, before)
             return None
-        for aid in ids[1:]:
-            self.pane.loading.import_material_into_container(aid, liblop)
+        others = [self.pane.loading.import_material_into_container(aid, liblop) for aid in ids[1:]]
         debug.event("drag", "materials imported into a library LOP", imported=len(ids),
                     library=liblop.path())
-        return anchor, liblop, pressed_vop
+        return anchor, liblop, [pressed_vop] + [vop for vop in others if vop is not None]    # pressed first
 
     def swap_material(self, viewer, ids, obj, prim: str) -> None:
         """The pressed material in place of the one on `obj`, else bound to `prim`: one undo step."""
@@ -317,31 +316,33 @@ class DropPlacement:
         imported = self._import_into_library_lop(stock, lopnet, target_lop, ids)
         if imported is None:
             return False
-        node2, liblop, pressed_vop = imported
+        node2, liblop, vops = imported
         debug.event("drag", "lop assign", assign=str(assign_path),
                     swap=bool(swap_targets))
         if swap_targets is not None:
             try:
                 reason = lop_assign.swap_assignments(    # edits the USD; a reason back is shown by the pane
                     stock, lopnet, liblop, node2, swap_targets,
-                    pressed_vop
+                    vops[0]
                 )
             except hou.Error as refusal:    # Houdini refused the new binding: the import goes again
                 debug.event("drag", "swap bind refused", error=str(refusal))
-                self._take_back(stock, lopnet, before, liblop, pressed_vop)
-                reason = messages.SWAP_NOT_BOUND % refusal
+                self._take_back(stock, lopnet, before, liblop, vops)
+                debug.refuse(messages.SWAP_NOT_BOUND % refusal)
+                return False
             if reason:
                 debug.refuse(reason)
         elif assign_path:
             try:
                 matpath = stock.getMaterialPrimPathForNode(
-                    liblop, pressed_vop
+                    liblop, vops[0]
                 )
                 self._assign(stock, lopnet, assign_path, matpath, node2)
             except Exception as exc:
                 debug.event("drag", "lop assign failed", error=str(exc))
-                self._take_back(stock, lopnet, before, liblop, pressed_vop)    # as a refused swap
+                self._take_back(stock, lopnet, before, liblop, vops)    # as a refused swap
                 debug.refuse(messages.MATERIAL_ASSIGN_FAILED % exc)
+                return False
         return True
 
     @staticmethod
@@ -371,16 +372,18 @@ class DropPlacement:
             debug.event("drag", "lop assign failed", error=str(exc), swap=targets is not None)
             _destroy_new(lopnet, before)
             debug.refuse((messages.MATERIAL_ASSIGN_FAILED if targets is None else messages.SWAP_NOT_BOUND) % exc)
+            return False
         return True
 
     @staticmethod
-    def _take_back(stock, lopnet, before, liblop, vop) -> None:
-        """What a refused swap made goes: the nodes it added, then its material in a library kept."""
+    def _take_back(stock, lopnet, before, liblop, vops) -> None:
+        """What a refused bind made goes: the nodes it added, then its materials in a library kept."""
         from amaze.core import lop_assign
-        matpath = str(stock.getMaterialPrimPathForNode(liblop, vop)) if liblop in before else ""
-        _destroy_new(lopnet, before)    # a library made for the import takes its material with it
-        if matpath:
-            lop_assign.remove_unreferenced_material(lopnet, liblop, matpath)
+        kept = liblop in before    # a library made for the import takes its materials with it
+        matpaths = [str(stock.getMaterialPrimPathForNode(liblop, vop)) for vop in vops] if kept else []
+        _destroy_new(lopnet, before)
+        if matpaths:
+            lop_assign.remove_unreferenced_material(lopnet, liblop, *matpaths)
 
     def import_materials_into_context(self, context, ids,
                                       position=None) -> bool:
