@@ -62,9 +62,9 @@ def _read(*parts) -> bytes:
         return handle.read()
 
 
-def simready(testcase) -> tuple:
+def simready(testcase, swap=(b"", b"")) -> tuple:
     """SimReady's Volga Blue served as its release serves it: (source, record, texture members)."""
-    usda = _read("Materials", "Stone", "Volga_Blue.usda")
+    usda = _read("Materials", "Stone", "Volga_Blue.usda").replace(*swap)    # `swap`: one reference for another
     textures = {os.path.normpath("Materials/Stone/" + ref).replace(os.sep, "/"): bytes(
         (n + i) % 251 for i in range(BIG if n == 0 else 4096)) for n, ref in enumerate(
         re.findall(r"_texture_file = @([^@]+)@", usda.decode("utf-8")))}
@@ -141,6 +141,25 @@ class OnlineSourceTest(unittest.TestCase):
         self.assertEqual(["download"], os.listdir(self.dir), "a file was written outside it")
         self.assertTrue(os.path.isfile(os.path.join(dest, "textures", "a.png")))
         alert.assert_called_once()
+        with self.subTest("a member of an archive"), mock.patch.object(debug, "alert") as alert:
+            archive, unpacked = io.BytesIO(), os.path.join(self.dir, "download", "zipped")
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("m.mtlx", '<materialx version="1.38"/>')
+                bundle.writestr("../../escaped.png", b"png")
+            test_support.serve(self, lambda url, headers: archive.getvalue())
+            matx_sources.GPUOpenSource().fetch(self.record(_resolved=[("1k", "id", URL)]), "1k", unpacked)
+            self.assertEqual((["download"], ["m.mtlx"]), (os.listdir(self.dir), os.listdir(unpacked)))
+            alert.assert_called_once()
+        with self.subTest("a texture a document in an archive names"), \
+                mock.patch.object(debug, "alert") as alert:
+            source, record, textures = simready(self, (b"textures/Volga_Blue_normal.jpg",
+                                                       b"../../../escaped.png"))
+            unpacked = os.path.join(self.dir, "download", "stone")
+            source.fetch(record, None, unpacked)    # the archive holds the member the reference names
+            self.assertEqual((["brick", "stone", "zipped"], ["../escaped.png"]), (
+                sorted(os.listdir(os.path.dirname(unpacked))), sorted(
+                    name for name in textures if not os.path.isfile(os.path.join(unpacked, name)))))
+            alert.assert_called_once()
         inside = test_support.put(dest, "wood.png", b"png")
         test_support.put(self.dir, "outside.png", b"png")
         for value, resolved in (("wood.png", inside), ("../../outside.png", ""),
