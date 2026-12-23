@@ -96,12 +96,16 @@ class Houdini:
     """`hou` for the dialog: each message is answered with the next of `answers`, else Cancel."""
 
     def __init__(self, *answers) -> None:
-        self.answers, self.asked = list(answers), []
+        self.answers, self.asked, self.keys = list(answers), [], []
         self.severityType = types.SimpleNamespace(Message=0, Warning=1, Error=2)
         self.ui = types.SimpleNamespace(displayMessage=self._message)
 
-    def _message(self, text, buttons=("OK",), **_how):
+    def _message(self, text, buttons=("OK",), default_choice=0, close_choice=-1, **_how):
+        """As `hou.ui.displayMessage`; `keys`: the buttons Return and Esc pick in each question."""
         self.asked.append((text, tuple(buttons)))
+        if len(buttons) > 1:
+            self.keys.append((buttons[default_choice], buttons[close_choice] if close_choice >= 0
+                              else None))
         return self.answers.pop(0) if self.answers else len(buttons) - 1
 
 
@@ -293,13 +297,14 @@ class NothingIsLostTest(_Library):
             self.assertFalse(os.path.exists(self.at(*path.split("/"))), path + " stayed")
 
     def test_cl08_no_fix_runs_unless_chosen_and_cancel_changes_nothing(self):
-        before = state(self.dir)
+        before, keyed = state(self.dir), []    # keyed: what Return and Esc pick in each question
         for answers in ((), (0,)):    # Cancel at the report; Fix All, then Cancel at the named list
             houdini = Houdini(*answers)
             with mock.patch.object(check_dialog, "hou", houdini):
                 self.assertFalse(check_dialog.show(self.dir))
             self.assertEqual(before, state(self.dir), answers)
             self.assertTrue(houdini.asked)
+            keyed += houdini.keys
         os.remove(self.at(CODE))    # late from a sync service
         self.assertEqual([messages.MEND_EMPTY % "Code"], check_library.mend_lines(self.dir))
         prefs, missing = self.prefs(), state(self.dir)
@@ -309,6 +314,7 @@ class NothingIsLostTest(_Library):
                 shown = check_dialog.show(self.dir, prefs, changed)
             self.assertIn((messages.CONFIRM_FIX_ALL_MISSING, messages.BUTTONS_FIX_ALL_MISSING),
                           houdini.asked, "Fix All did not ask before writing a missing database")
+            keyed += houdini.keys
             if written is None:
                 self.assertEqual(missing, state(self.dir), "Cancel at the question fixed something")
                 continue
@@ -331,6 +337,8 @@ class NothingIsLostTest(_Library):
         self.assertEqual([messages.FIXED_RELISTED % "1 version", messages.FIX_LEFT_MISSING
                           % "Materials"], closing[:2])
         self.assertFalse(os.path.exists(self.at(MATERIALS)))
+        self.assertEqual({(messages.BUTTON_FIX_CANCEL,) * 2}, set(keyed + houdini.keys),
+                         "Return or Esc picked something other than Cancel in a question")
 
     def test_cl09_a_library_this_houdini_has_open_is_only_reported(self):
         prefs = self.prefs()
