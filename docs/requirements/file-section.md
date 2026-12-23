@@ -44,9 +44,11 @@ are in the [README](README.md).
 - FI-56 Wrong output: A folder with no name of its own, a whole drive, is not pasted: Paste Folder is off while the clipboard holds nothing else.
 - FI-57 Wrong output: Undo Move is offered only while the library the move was made in is open, so a file moved back keeps its comments, tile picture, capture and hearts.
 - FI-61 Wrong output: A move or a Move To Trash in which no file moved leaves Undo Move offered for the move before it.
+- FI-62 Wrong output: A File tile's menu shows Render Image only when a selected file can be rendered: `.bgeo.sc`, `.bgeo.gz` and `.vdb` files alone, which Amaze never renders (FI-34), do not show it.
 - FI-59 Wrong output: A sidebar row Amaze selects itself, as after a double-click on a folder tile, is scrolled into view: a row already in view stays where it is, and one out of view is scrolled just far enough to show.
 - FI-58 Wrong output: Convert Image is off while a move, paste or conversion runs, and a format picked while one runs is refused with a message.
 - FI-27 Wrong output: New Folder and Save Scene act on the folder shown and are off while no folder is shown; the scene's extension follows the licence.
+- FI-81 Wrong output: On Windows, New Folder and Save Scene refuse a name that holds a character Windows does not take, say which characters those are, and make nothing. On macOS and Linux only a slash is refused.
 - FI-28 Wrong output: Removing a location leaves every other location, one whose path starts the same included.
 - FI-29 Wrong output: A USD file brought into Solaris by Import, double-click or a drop becomes a Reference LOP, or a Sublayer LOP when Import USD As says so, its path spelled as Write Paths As says; never a SOP Create. Reference is the default. By Import, by double-click and dropped on a scene viewer it is chained to the display node and displayed.
 - FI-30 Wrong output: A geometry or USD file dropped on network space is made at the drop point and wired to nothing, and the network's display node stays the one it was.

@@ -165,13 +165,28 @@ class TheUsersFilesAreSafeTest(_Folders):
         self.assertEqual(taken, file_library.make_folder(self.a, "sub"))
         self.assertEqual(messages.SAVE_SCENE_TAKEN % (scene, self.a), files_actions.save_scene_as(self.a, scene))
         self.assertEqual(messages.SAVE_SCENE_TAKEN % (scene, self.a), files_actions.save_scene_as(self.a, "shot"))
-        for name in ("x/y", "x" + os.sep + "y"):
-            self.assertEqual(messages.NEW_NAME_HAS_A_SLASH % name, file_library.make_folder(self.a, name))
-            self.assertEqual(messages.NEW_NAME_HAS_A_SLASH % name, files_actions.save_scene_as(self.a, name))
+        with mock.patch.object(hostos, "is_windows", return_value=False):    # FI-81 has Windows' answer
+            for name in ("x/y", "x" + os.sep + "y"):
+                self.assertEqual(messages.NEW_NAME_HAS_A_SLASH % name, file_library.make_folder(self.a, name))
+                self.assertEqual(messages.NEW_NAME_HAS_A_SLASH % name, files_actions.save_scene_as(self.a, name))
         with mock.patch.object(os.path, "lexists", return_value=False):    # taken a moment ago
             self.assertEqual(taken, file_library.make_folder(self.a, "sub"))
             self.assertIn(scene, files_actions.save_scene_as(self.a, "shot"))
         self.assertEqual((before, path), (_tree(self.root), hou.hipFile.path()))
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi81_on_windows_a_name_windows_does_not_take_is_refused_and_nothing_is_made(self):
+        before, path = _tree(self.root), hou.hipFile.path()
+        for mark in '\\/:*?"<>|':
+            name = "take%s1" % mark
+            with self.subTest(name), mock.patch.object(hostos, "is_windows", return_value=True):
+                refused = 'A name on Windows cannot hold any of these: \\ / : * ? " < > |'
+                self.assertEqual((refused, refused), (file_library.make_folder(self.a, name),
+                                                      files_actions.save_scene_as(self.a, name)))
+        self.assertEqual((before, path), (_tree(self.root), hou.hipFile.path()))
+        for windows, name in ((True, "take 1"), (False, 'take:*?"<>|1')):
+            with mock.patch.object(hostos, "is_windows", return_value=windows):
+                self.assertEqual("", file_library.new_name_refusal(name))
 
 
 @unittest.skipUnless(hou, "Houdini is not loaded")
@@ -1387,6 +1402,18 @@ class FolderTilesTest(_Folders):
         test_support.pump_until(lambda: not file_moves.mover.busy())
         self.assertEqual((True, True), (offered, os.path.exists(self.at("a", "notes.txt"))),
                          "(Undo Move offered after the refused move, the first move's file back in `a`)")
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi62_render_image_is_shown_only_where_a_selected_file_can_be_rendered(self):
+        caches = ("sim.bgeo.sc", "sim.bgeo.gz", "smoke.vdb")
+        for name in caches:
+            test_support.write_text(self.at("a", name), "cache")
+        _panel, state, section = self.pane_on(self.a)
+        tiles = {name: self.tile(state, name) for name in caches + ("cube.bgeo", "top.png")}
+        self.assertEqual([False] * 4 + [True] * 3, [section.menu_offers_preview(indexes, indexes[0]) for indexes in (
+            [tiles[caches[0]]], [tiles[caches[1]]], [tiles[caches[2]]], [tiles[name] for name in caches],
+            [tiles["cube.bgeo"]], [tiles["top.png"]], [tiles[caches[0]], tiles["cube.bgeo"]])],
+                         "(each cache file, the three together, a .bgeo, a picture, a cache file with a .bgeo)")
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fi60_locate_points_the_right_clicked_location_of_several_selected_at_the_folder(self):

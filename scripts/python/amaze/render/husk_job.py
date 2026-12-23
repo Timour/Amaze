@@ -7,11 +7,12 @@ import shutil
 import subprocess
 import threading
 import time
+import types
 
 import hou
 from PySide6 import QtCore
 
-from amaze.core import debug, guard
+from amaze.core import debug, guard, library_files, versions
 from amaze.helpers import hostos
 
 DELEGATES ={"Karma": "BRAY_HdKarma", "Octane": "HdOctaneRendererPlugin",
@@ -70,7 +71,7 @@ class HuskJob(QtCore.QObject):
         self.renderer = batch["renderer"]
         self.job_dir = job_dir
         self.frames = list(frames)
-        self.stale = set()    # the asset ids given a newer picture than this job's: none is written
+        self.versions = {}    # asset id -> the version its picture is of, once another took its place; 0: none
         self.status = ""
         self._proc = None
         self._lines = queue.Queue()    # husk's output lines from the reader, then None at husk's exit
@@ -329,11 +330,20 @@ class Jobs(QtCore.QObject):
         if self._running is not None:
             self._running.cancel()
 
-    def forget(self, asset_id: str) -> None:
-        """`asset_id` has a newer picture: the jobs submitted so far write none for it."""
-        for job in self._waiting + [self._running]:
-            if job is not None:
-                job.stale.add(str(asset_id))
+    def _submitted(self) -> list:
+        """The jobs not finished yet, the running one included."""
+        return [job for job in self._waiting + [self._running] if job is not None]
+
+    def keep_for(self, asset_id: str, version: int) -> None:
+        """`asset_id` held `version` until now: the pictures of the jobs so far are that version's."""
+        for job in self._submitted():
+            job.versions.setdefault(asset_id, version)    # an earlier switch already named its own
+
+    def forget(self, asset_id: str, version: int) -> None:
+        """`asset_id`, which holds `version`, has a newer picture: the jobs so far write none for it."""
+        for job in self._submitted():
+            if job.versions.get(asset_id, version) == version:    # not one kept for another version
+                job.versions[asset_id] = 0
 
     def _next(self) -> None:
         if not self._waiting:
@@ -358,13 +368,16 @@ class Jobs(QtCore.QObject):
         from amaze import preview
         put = job.batch.get("put") or (    # a picture outside a library has its own way in
             lambda target, write: guard.put_rendered(target, write, job.batch.get("user", "")))
-        stale = asset_id in job.stale
-        if not stale and os.path.exists(exr) and put(
+        version = job.versions.get(asset_id)
+        if version is not None:    # another version took its place, or a newer picture did
+            png = versions.picture_path(types.SimpleNamespace(
+                dir=library_files.library_of_file(png)), asset_id, version)
+        if png and os.path.exists(exr) and put(
                 png, lambda scratch: preview.exr_to_png(exr, scratch, job.batch["ocio"], asset_id)):
             self.thumbnailWritten.emit(asset_id)
         else:    # the tile keeps its old image: this log record is the only one
             debug.event("thumb", "frame done without a picture", asset_id=asset_id, frame=frame,
-                        exr_found=os.path.exists(exr), renderer=job.renderer, stale=stale)
+                        exr_found=os.path.exists(exr), renderer=job.renderer, version=version)
         try:
             os.remove(exr)
         except OSError:

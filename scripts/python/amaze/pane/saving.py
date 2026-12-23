@@ -178,14 +178,22 @@ class Saving:
             """The library's name of the material, else the node's."""
             row = model.find_asset_row_by_id(mat_id)
             return model.assets[row].name if row >= 0 else node.name()    # read first: a save can remove the row
+        no_version = []    # one sentence per material saved whose new version was not written
+
+        def update(mat_id, node):
+            saved = self._update_existing_asset(mat_id, node)
+            if saved and saved.no_version:
+                no_version.append(saved.no_version)
+            return saved
         refused, _silent, sequences = self.save_batch(    # a save that did not complete showed its own message
-            messages.UPDATING_MATERIALS, existing, self._update_existing_asset,
-            material_actions.UpdateRefused, name_of)
+            messages.UPDATING_MATERIALS, existing, update, material_actions.UpdateRefused, name_of)
         lines = [messages.MATERIAL_NOT_UPDATED_LINE % (name, reason) for name, reason in refused]
         if len(refused) == 1:    # once the progress window is gone
-            self.tell_batch(messages.MATERIAL_NOT_UPDATED % (refused[0][0], refused[0][1]), [], sequences)
+            self.tell_batch(messages.MATERIAL_NOT_UPDATED % (refused[0][0], refused[0][1]), no_version, sequences)
+        elif refused:
+            self.tell_batch(messages.MATERIALS_NOT_UPDATED, lines + no_version, sequences)
         else:
-            self.tell_batch(messages.MATERIALS_NOT_UPDATED if refused else "", lines, sequences)
+            self.tell_batch("\n\n".join(no_version), [], sequences)
 
     @staticmethod
     def tell_batch(failed: str, lines: list, sequences: list) -> None:

@@ -25,8 +25,9 @@ class FaultDisk(guard.Disk):
     """`guard.Disk` that crashes at step `cut_at` (`torn`: mid-write), fills at write `full_from`."""
 
     def __init__(self, cut_at: int = 0, torn: bool = False, full_from: int = 0, busy: str = "",
-                 racing: str = "") -> None:
-        """`busy`: a file held until `free`; `racing`: a database another session keeps saving."""
+                 racing: str = "", between=None) -> None:
+        """`busy`: held until `free`; `racing`: saved at each read; `between()`: run before a write."""
+        self.between = between    # once: after a save's check of the file, before it replaces it
         self.cut_at, self.torn, self.full_from = cut_at, torn, full_from
         self.busy, self.free = busy, False
         self.racing, self.races = racing, 0
@@ -54,6 +55,9 @@ class FaultDisk(guard.Disk):
         return super().read(path)
 
     def write(self, path, data):
+        between, self.between = self.between, None
+        if between is not None:
+            between()
         if self._reached():
             if self.torn:
                 super().write(path, data[: len(data) // 2])

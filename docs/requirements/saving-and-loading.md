@@ -22,7 +22,7 @@ and `core/asset_record.py`, with `core/texstore.py` at save and load, `pane/savi
 
 ## Wrong output
 
-- SL-20 Wrong output: A saved material loads back with the same nodes, wires, values, expressions, keyframes and builder controls, with its surface output wired.
+- SL-20 Wrong output: A saved material loads back with the same nodes, wires, values, expressions, keyframes and builder controls, with its surface output wired. A surface saved without a builder keeps the displacement it is joined with, whether a Collect, a MaterialX Surface Material or a subnet's output joins them, and so does its USD file.
 - SL-21 Wrong output: A saved node setup loads back with its nodes, notes, boxes and dots, wires through dots included; into a network of its own kind it lands loose in its saved layout, elsewhere in a new container.
 - SL-22 Wrong output: A material that uses a COP network loads with that network beside it and its references pointing at it; saving it over without one removes the old one.
 - SL-23 Wrong output: A loaded material's texture paths point into its own folder, written as Write Paths As says.

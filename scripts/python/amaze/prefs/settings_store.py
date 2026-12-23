@@ -86,6 +86,11 @@ class _NotRead(OSError):
     """settings.json is there but could not be read now."""
 
 
+def _reason(exc) -> str:
+    """Why a read raised, as a message shows it: the system's words, without the path."""
+    return str(getattr(exc, "strerror", None) or exc)
+
+
 class SettingsFile:
     """One Prefs object's copy of `settings.json`, with the base its next save merges against."""
 
@@ -94,20 +99,37 @@ class SettingsFile:
         self.reread()
 
     def reread(self) -> bool:
-        """Read the file again; whether it can be written."""
-        self._table, self._raw, self.state = {}, None, FRESH
+        """Read the file again, as the base of the next save too; whether it can be written."""
+        self._read()
+        self._base = copy.deepcopy(self._table)
+        return self.writable
+
+    def _read(self) -> None:
+        self._table, self._raw, self.state, self.why = {}, None, FRESH, ""
         if os.path.exists(self.path):
             try:
                 with open(self.path, "rb") as handle:
                     raw = handle.read()
                 self._table, self._raw, self.state = _document(raw), raw, READ
             except (OSError, ValueError) as exc:
-                self.state = UNREADABLE
-                hostos.preserve_unreadable(self.path, why="settings")
-                debug.event("prefs", "settings.json unreadable - not written this session",
-                            path=self.path, error=str(exc))
-        self._base = copy.deepcopy(self._table)
-        return self.writable
+                self._mark_unreadable(exc)
+
+    def _mark_unreadable(self, exc) -> None:
+        """No writes until the file reads again; `why` is the reason, and a copy is kept."""
+        self.state, self.why = UNREADABLE, _reason(exc)
+        hostos.preserve_unreadable(self.path, why="settings")
+        debug.event("prefs", "settings.json unreadable - not written until it reads",
+                    path=self.path, error=str(exc))
+
+    def check(self) -> bool:
+        """Whether the file reads now, or is gone; the base stays, so a save writes only changes."""
+        if not self.writable:
+            self._read()    # repaired or removed since, perhaps
+            return self.writable
+        try:
+            return self._on_disk() is not False
+        except _NotRead:    # held a moment: the save reads it again, under the lock
+            return True
 
     @property
     def writable(self) -> bool:
@@ -122,18 +144,21 @@ class SettingsFile:
 
     def _on_disk(self):
         """The file's document now, another save's or our last one: None for no file, False if unreadable."""
+        self.why = ""
         try:
             with open(self.path, "rb") as handle:
                 raw = handle.read()
         except FileNotFoundError:
             return None
         except OSError as exc:
+            self.why = _reason(exc)
             raise _NotRead(exc) from exc    # held a moment: a write now drops its changes
         if raw == self._raw:
             return copy.deepcopy(self._table)
         try:
             return _document(raw)
-        except ValueError:
+        except ValueError as exc:
+            self._mark_unreadable(exc)
             return False
 
     def _merge(self, staged: dict, theirs: dict) -> None:
@@ -161,8 +186,6 @@ class SettingsFile:
                         path=self.path, error=str(exc))
             return False    # the next save tries again
         if theirs is False:
-            self.state = UNREADABLE
-            hostos.preserve_unreadable(self.path, why="settings")
             return False
         if theirs is not None:
             self._merge(staged, theirs)

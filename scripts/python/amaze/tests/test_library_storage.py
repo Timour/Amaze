@@ -1,5 +1,6 @@
 """Library storage: one test per requirement in docs/requirements/library-storage.md."""
 
+import contextlib
 import datetime
 import hashlib
 import json
@@ -764,6 +765,15 @@ class _TwoUsers(unittest.TestCase):
         self.assertTrue(self.erik.save())
         return self.on_disk()
 
+    def overwrite(self, change, *first) -> None:
+        """A `change` saved over the saves `first`, which reach the file after its check of it."""
+        late = self.open(ERIK, disk=faults.FaultDisk(
+            between=lambda: [self.assertTrue(save()) for save in first])).document(MATERIALS)
+        change(late)
+        with mock.patch.object(hostos, "file_lock",    # two computers: neither sees the other's lock
+                               lambda path: contextlib.nullcontext(True)):
+            self.assertTrue(late.save())
+
 
 class TwoSessionsTest(_TwoUsers):
     """Requirements on what two users or two sessions do to one database."""
@@ -782,6 +792,31 @@ class TwoSessionsTest(_TwoUsers):
         self.assertTrue(here.save() and there.save())
         self.assertEqual({"A2": True}, self.on_disk()[STARS][ANNA],
                          "a session's heart change was lost")
+        self.anna.refresh()    # two computers save in the same moment: Erik's replaces Anna's two
+        self.anna.put(ASSETS, "A4", {"name": "Anna's fourth"})
+        self.anna.edit(ASSETS, "A2", name="Anna's oak")
+        self.anna.put_mine(STARS, "A4", True)
+
+        def again():
+            self.anna.drop(ASSETS, "A3")
+            return self.anna.save()
+        self.overwrite(lambda late: (late.put(ASSETS, "E4", {"name": "Erik's fourth"}),
+                                     late.edit(ASSETS, "A2", renderer="Octane")),
+                       self.anna.save, again)
+        lost = self.on_disk()
+        self.assertEqual({"A1", "A2", "A3", "E4"}, set(lost[ASSETS]), "premise: no save was replaced")
+        self.anna.refresh()
+        self.assertTrue(self.anna.save())
+        both = self.on_disk()
+        self.assertEqual({"A1", "A2", "A4", "E4"}, set(both[ASSETS]),
+                         "a save another computer replaced in the same moment was lost")
+        self.assertEqual(("Anna's oak", "Octane", True), (
+            both[ASSETS]["A2"]["name"], both[ASSETS]["A2"]["renderer"], both[STARS][ANNA].get("A4")))
+        self.anna.put(ASSETS, "A5", {"name": "Anna's fifth"})
+        self.overwrite(lambda late: late.drop(ASSETS, "E4"), self.anna.save)
+        self.anna.put(ASSETS, "A6", {"name": "Anna's sixth"})    # found by the next save, not a read
+        self.assertTrue(self.anna.save())
+        self.assertEqual({"A1", "A2", "A4", "A5", "A6"}, set(self.on_disk()[ASSETS]))
         disk = faults.FaultDisk()
         racing = self.open(ERIK, disk=disk).document(MATERIALS)
         racing.put(ASSETS, "E9", {"name": "Erik's"})
@@ -826,6 +861,90 @@ class TwoSessionsTest(_TwoUsers):
         kept = self.on_disk()
         self.assertEqual(("Arnold", "keep"),
                          (kept[ASSETS]["A1"]["renderer"], kept["comments"]["A1"]["text"]))
+
+    def test_ls94_what_another_computer_removed_after_this_ones_save_is_not_put_back(self):
+        self.anna.put(ASSETS, "A3", {"name": "Anna's"})
+        self.assertTrue(self.anna.save())
+        self.erik.refresh()
+        self.erik.drop(ASSETS, "A3")
+        self.assertTrue(self.erik.save())
+        self.anna.refresh()
+        self.assertEqual((None, False), (self.anna.get(ASSETS, "A3"), self.anna.dirty))
+        for count in range(guard.SAVES_KEPT + 2):    # Anna's save leaves the record, and is no lost one
+            self.erik.put(ASSETS, "E%d" % count, {"name": "Erik's"})
+            self.assertTrue(self.erik.save())
+            self.anna.refresh()
+        self.erik.drop(ASSETS, "E0")
+        self.assertTrue(self.erik.save())
+        self.anna.refresh()
+        self.assertEqual((None, False), (self.anna.get(ASSETS, "E0"), self.anna.dirty))
+        self.now += datetime.timedelta(hours=1)
+        self.anna.put(ASSETS, "A4", {"name": "Anna's mistake"})
+        self.assertTrue(self.anna.save())    # its backup is the file before the mistake
+        self.now += datetime.timedelta(hours=1)
+        held = guard.Guard(self.dir, now=lambda: self.now)
+        held.restore(MATERIALS, held.plain_backups(MATERIALS)[0][0], ERIK)
+        third = self.open(ERIK).document(MATERIALS)    # saved after the restore, before Anna reads
+        third.put(ASSETS, "E99", {"name": "Erik's"})
+        self.assertTrue(third.save())
+        self.anna.refresh()
+        self.assertEqual((None, False), (self.anna.get(ASSETS, "A4"), self.anna.dirty),
+                         "a restored backup was undone")
+
+    def test_ls95_an_amaze_without_the_record_of_saves_keeps_it_when_it_saves(self):
+        for name, kind in guard.DATABASES.items():    # the sections an older Amaze merges
+            self.assertEqual(guard.SHARED, kind.sections.get(kind.saves), name)
+        with mock.patch.object(guard, "SAVES", "unknown:here"):    # reads the record as any entry
+            older = self.open(ERIK).document(MATERIALS)
+        self.anna.put(ASSETS, "A3", {"name": "Anna's"})
+        self.assertTrue(self.anna.save())
+
+        def record():
+            return self.on_disk()[guard.DATABASES[MATERIALS].saves][guard.SAVES]
+        written = record()
+        with mock.patch.object(guard, "SAVES", "unknown:here"):
+            older.put(ASSETS, "E1", {"name": "Erik's"})
+            self.assertTrue(older.save())
+            self.assertEqual("Anna's", older.get(ASSETS, "A3")["name"], "premise: not merged")
+            older.drop(ASSETS, "A3")
+            self.assertTrue(older.save())
+        self.assertEqual(written, record(), "an older Amaze wrote back an older record")
+        self.anna.refresh()
+        self.assertEqual((None, False), (self.anna.get(ASSETS, "A3"), self.anna.dirty))
+
+    def test_ls97_the_record_names_a_computer_by_a_random_id_kept_in_its_settings(self):
+        self.anna.edit(ASSETS, "A1", name="Brick 2")
+        self.assertTrue(self.anna.save())
+        kept = os.path.join(hostos.config_root(), hostos.COMPUTER_ID)
+        with open(kept, encoding="ascii") as handle:
+            ident = handle.read()
+        self.assertRegex(ident, "^[0-9a-f]{12}$")
+        self.assertEqual([ident], list(self.on_disk()["icons"][guard.SAVES]))
+        self.assertNotIn(hostos.machine_name(), json.dumps(self.on_disk()))
+        self.addCleanup(test_support.put, os.path.dirname(kept), hostos.COMPUTER_ID, ident.encode())
+        test_support.put(os.path.dirname(kept), hostos.COMPUTER_ID, b"0123456789ab")
+        self.assertEqual("0123456789ab", hostos.computer_id(), "the id is the one kept, not derived")
+        os.remove(kept)
+        made = hostos.computer_id()    # none kept: one is made and kept
+        self.assertRegex(made, "^[0-9a-f]{12}$")
+        self.assertEqual((made, True), (hostos.computer_id(), os.path.isfile(kept)))
+
+    def test_ls96_the_record_of_saves_stays_small(self):
+        for number in range(guard.COMPUTERS_KEPT + 5):
+            self.now += datetime.timedelta(minutes=1)
+            with mock.patch.object(hostos, "computer_id", lambda: "computer-%d" % number):
+                self.anna.edit(ASSETS, "A1", name="Brick %d" % number)
+                self.assertTrue(self.anna.save())
+        for number in range(guard.SAVES_KEPT + 5):
+            self.now += datetime.timedelta(minutes=1)
+            self.anna.edit(ASSETS, "A2", name="Oak %d" % number)
+            self.assertTrue(self.anna.save())
+        record = self.on_disk()[guard.DATABASES[MATERIALS].saves][guard.SAVES]
+        self.assertEqual((guard.COMPUTERS_KEPT, guard.SAVES_KEPT),
+                         (len(record), len(record[hostos.computer_id()]["saves"])))
+        self.assertNotIn("computer-0", record, "the computer that saved longest ago goes first")
+        self.assertEqual([], self.anna.changed("icons") + list(self.anna.table("icons")),
+                         "the record showed as an icon")
 
     def test_ls04_one_field_changed_by_two_users_keeps_one_and_names_the_other(self):
         self.anna.edit(ASSETS, "A1", name="Anna's name")

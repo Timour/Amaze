@@ -274,7 +274,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         self._check_button = check_library.CHECK    # what the button does now, by the last check
         self._addons_found: list = []    # what the last add-on check found, until installed
         self._addon_rows: dict = {}    # an add-on switch's `pref` -> (root, folder, row)
-        self._refused: dict = {}    # the library pick the last Apply could not open, kept pending
+        self._refused: dict = {}    # what the last Apply could not apply, kept pending
         self._applied_names = frozenset()    # the settings the last Apply set
         self.shadingOptions = thumbs.shading_options()
         model_registry.refresh_all(prefs)    # other sessions' saves first, as the old dialog ▸r/peer-read
@@ -356,6 +356,11 @@ class AmazePrefsState(mainprefs.PrefsState):
                                  if self.getBool(renderer.switch)]
 
     def _apply(self) -> None:
+        refusal = self._prefs.save_refusal()
+        if refusal:    # nothing is set, and every change stays pending for the next Apply
+            self._refused, self._applied_names = dict(self._overlay), frozenset()
+            rc_calls.warn(refusal)
+            return
         pending = {name: value for (name, _registry), value in self._overlay.items()}
         self._applied_names = frozenset(pending)
         drawn_weight = self._prefs.icon_line_weight    # what the tiles were composed with
@@ -383,7 +388,7 @@ class AmazePrefsState(mainprefs.PrefsState):
 
     @QtCore.Slot()
     def apply(self) -> None:
-        """Houdini's Apply; a library pick that could not be opened stays pending, its line says why."""
+        """Houdini's Apply; what could not be applied, as a library not opened, stays pending."""
         super().apply()
         self._overlay.update(self._refused)
         self._updateFlags()
@@ -391,7 +396,7 @@ class AmazePrefsState(mainprefs.PrefsState):
 
     @QtCore.Slot()
     def accept(self) -> None:
-        """Houdini's Accept; it stays open on a library pick Apply could not open, as the old Accept."""
+        """Houdini's Accept; it stays open on what Apply could not apply, as the old Accept."""
         self.apply()
         if self._refused:
             return
@@ -467,7 +472,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         label = library_settings.version_label
         if not folder:
             return "", "", False
-        if not os.path.isdir(folder):
+        if not os.path.isdir(folder) or library_actions.known_but_gone(self._prefs, folder):
             return "", amazetheme.LABEL_LIBRARY_UNREACHABLE, False
         if not library_actions.index_present(folder):
             return amazetheme.LABEL_LIBRARY_FORMAT % label(known), "", True    # set up on Apply
@@ -509,21 +514,29 @@ class AmazePrefsState(mainprefs.PrefsState):
         if not switching and uid == self._prefs.library_user:
             return {}
         self._prefs.save()    # before the switch: unsaved edits belong to the library they were made in
-        if switching and self._pane is not None and not self._pane.library.takes_library(
-                folder, "" if uid.startswith(NEW_USER) else uid):    # a repair is written as its user
-            return refused    # checked before anything is written to it
         closed = switching and library_actions.stays_closed(folder)    # the open says why, or offers
-        new, name = uid.startswith(NEW_USER), uid[len(NEW_USER):]
-        if new and not closed:    # made first: no library opens without its user
-            uid = users.create(self._prefs, name, library=folder if switching else "")
-            if not uid:
-                if users.name_taken(self._prefs, name, library=folder if switching else ""):
-                    self._show_name_taken(name)
-                return refused
-            refused[(USER, "")] = uid    # made now: a pick left pending names them, not a new user
-        made = not uid.startswith(NEW_USER)    # one not made yet: none set, its name passed on
+
+        def user() -> str:
+            """The picked user's id, a new one made at the first call; "" for one that is not made."""
+            picked = refused[(USER, "")]
+            if not picked.startswith(NEW_USER):
+                return picked
+            name, library = picked[len(NEW_USER):], folder if switching else ""
+            made = "" if closed else users.create(self._prefs, name, library=library)
+            if made:
+                refused[(USER, "")] = made    # a pick left pending names them, not a new user
+            elif not closed and users.name_taken(self._prefs, name, library=library):
+                self._show_name_taken(name)
+            return made
+
+        if switching and self._pane is not None and not self._pane.library.takes_library(folder, user):
+            return refused    # checked before anything but a repair the user chose is written to it
+        new_name = uid[len(NEW_USER):] if uid.startswith(NEW_USER) else ""
+        uid = user()    # made first: no library opens without its user
+        if not uid and not closed:
+            return refused
         if switching and (self._pane is None or not self._pane.library.switch_to(
-                folder, uid if made else "", "" if made else name)):
+                folder, uid, "" if uid else new_name)):
             return refused
         library_db.flush()    # pending changes are saved as the user who made them
         users.set_current_user(self._prefs, uid)

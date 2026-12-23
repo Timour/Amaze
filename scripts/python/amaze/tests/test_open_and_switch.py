@@ -14,7 +14,7 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 import hou  # noqa: E402 - the pane engine is Houdini's: hython runs this module
 
-from amaze import messages  # noqa: E402
+from amaze import amazetheme, messages  # noqa: E402
 from amaze.actions import library as library_actions  # noqa: E402
 from amaze.core import (debug, documents, guard, layout_conversion, library_db,  # noqa: E402
                         library_files, library_policy, library_settings, model_registry, notes,
@@ -137,7 +137,7 @@ class SwitchTest(_Pane):
         holder = types.SimpleNamespace(dir=folder, library_user="")
         with test_support.captured_log():
             library_actions.prepare(holder)
-            self.assertFalse(self.pane.library.takes_library(folder))
+            self.assertFalse(self.pane.library.takes_library(folder, lambda: ""))
             self.assertFalse(self.apply(folder, "Fern"))
         self.assertEqual(before, state(folder), "a library was started in a folder in use")
         self.assertEqual(self.first, self.pane.library.models_dir)
@@ -367,21 +367,26 @@ class OpenTest(_Pane):
                           if isinstance(table, dict) for entry in table.values()
                           if isinstance(entry, dict) and documents.BY in entry}
                 self.assertLessEqual(stamps, {fern, ""}, "%s was written by a stranger" % name)
-        broken, its = self.library("Rowan")
-        test_support.put(broken, MATERIALS, b"{ not a database")
-        writers, commit = set(), guard.Change.commit
+        for name in ("Rowan", "Heath"):    # a user the library holds, then a new one
+            broken, _its = self.library("Rowan")
+            test_support.put(broken, MATERIALS, b"{ not a database")
+            unread, writers, commit = state(broken), set(), guard.Change.commit
 
-        def noted(change):
-            if os.path.samefile(change.guard.dir, broken):
-                writers.add(change.user)
-            return commit(change)
+            def noted(change):
+                if os.path.samefile(change.guard.dir, broken):
+                    writers.add(change.user)
+                return commit(change)
 
-        repair = types.SimpleNamespace(displayMessage=lambda *_text, **_how: 0)    # Repair, Restore
-        with mock.patch.object(guard.Change, "commit", noted), \
-                mock.patch.object(hou, "ui", repair, create=True), test_support.captured_log():
-            self.assertTrue(self.apply(broken, "Rowan"), "premise: repaired, it opens")
-        self.assertEqual({its["Rowan"]}, writers, "a repair was written by a stranger")
-        self.assertTrue(self.apply(folder, "Fern"))
+            for answers, opens in (([0, 2], False), ([0, 0], True)):    # Repair, then Cancel or Restore
+                asked = iter(answers)
+                repair = types.SimpleNamespace(displayMessage=lambda *_text, **_how: next(asked, 0))
+                with mock.patch.object(guard.Change, "commit", noted), \
+                        mock.patch.object(hou, "ui", repair, create=True), test_support.captured_log():
+                    self.assertEqual(opens, self.apply(broken, name), "%s, answers %s" % (name, answers))
+                if not opens:
+                    self.assertEqual(unread, state(broken), "a repair not chosen wrote: " + name)
+            self.assertEqual({users.named(self.pane.prefs, name)}, writers, "a stranger wrote a repair")
+            self.assertTrue(self.apply(folder, "Fern"))
         other, made = self.library("Sage")
         before = state(other)
         settings = os.path.join(self.pane.prefs.path, "settings.json")
@@ -404,6 +409,37 @@ class OpenTest(_Pane):
             notes.copy_image_into_library(self.pane.prefs, shot, key)
             library_db.flush()
         self.assertEqual(kept, state(folder), "a user of another library wrote to this one")
+
+    def test_sw43_a_known_library_whose_folder_is_empty_now_is_not_started_as_a_new_one(self):
+        other, _made = self.library("Sage")
+        self.assertTrue(self.apply(other, "Sage"))
+        self.assertTrue(self.apply(self.first, test_support.FIXTURE_USER_NAME))
+        away = self.empty_folder()
+        for name in os.listdir(other):    # its drive is not mounted: the folder it is mounted on is empty
+            shutil.move(os.path.join(other, name), os.path.join(away, name))
+        said = []
+        with mock.patch.object(debug, "refuse", lambda why: said.append(str(why))):
+            picked = prefs_window.AmazePrefsState(self.pane.prefs, pane=self.pane)
+            self.assertFalse(self.apply(other, "Fern", state_=picked), "a new library was started")
+            self.assertEqual(amazetheme.LABEL_LIBRARY_UNREACHABLE, picked.applyLine)
+            self.assertFalse(self.pane.library.switch_to(other))    # as a start with settings that name it
+        self.assertEqual(([], self.first), (os.listdir(other), self.pane.library.models_dir))
+        self.assertEqual(1, len(said), said)
+        self.assertIn("cannot be reached", said[0])
+        for name in os.listdir(away):
+            shutil.move(os.path.join(away, name), os.path.join(other, name))
+        self.assertTrue(self.apply(other, "Sage"), "it does not open once its drive is back")
+        for name in os.listdir(other):    # and gone again while it is open
+            shutil.move(os.path.join(other, name), os.path.join(away, name))
+        with test_support.captured_log():
+            self.assertFalse(self.pane.material_model.set_tile_name(1, "renamed with the drive gone"))
+            library_db.flush()
+        self.assertEqual([], os.listdir(other), "a save started a new library in the empty folder")
+        for name in os.listdir(away):
+            shutil.move(os.path.join(away, name), os.path.join(other, name))
+        self.assertTrue(self.pane.material_model.set_tile_name(1, "renamed with the drive back"))
+        library_db.flush()
+        self.assertIn("renamed with the drive back", [row.get("name") for row in self.rows(other).values()])
 
     def test_sw21_a_library_that_does_not_open_leaves_everything_as_it_was(self):
         other, _made = self.library("Sage")

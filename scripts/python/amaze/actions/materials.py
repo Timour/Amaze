@@ -16,10 +16,11 @@ from amaze.render.material_conversion import report as conversion_report
 
 
 def connect(model) -> None:
-    """`model`'s tile repainted at a render's end, its renders dropped at a new picture: once."""
+    """`model`'s tile repainted at a render's end; a switch or a capture told to the queue: once."""
     if not model.renders_connected:
         husk_job.jobs.thumbnailWritten.connect(model.thumbnail_written)    # a bound method
         model.pictureReplaced.connect(husk_job.jobs.forget)    # they are older than its picture
+        model.versionReplaced.connect(husk_job.jobs.keep_for)    # they are of the version before
         model.renders_connected = True
 
 
@@ -27,6 +28,7 @@ class Saved(str):
     """A save's renderer, "" when nothing was saved; `sequence`: its sentence on an image sequence."""
 
     sequence = ""    # told by whoever started the save, once for one save or a batch of them
+    no_version = ""    # a save-over's sentence when its new version was not written, told the same way
 
 
 def _saved(renderer: str, name: str, paths) -> Saved:
@@ -105,7 +107,7 @@ def update_asset_content(model, row: int, node: hou.Node) -> Saved:
     keeps_versions = library_settings.allow_overwrite(model.preferences)  # Preferences > Versions
     if keeps_versions:
         kept = versions.keep_base(model.preferences, mat.mat_id)  # the material as it was, unless a version holds it
-        model.versions_changed(mat)
+        model.versions_changed(mat.mat_id)
         if not kept:
             debug.event("versions", "overwrite refused - the material as it was "
                         "could not be kept as a version", mat_id=str(mat.mat_id), name=mat.name)
@@ -135,11 +137,14 @@ def update_asset_content(model, row: int, node: hou.Node) -> Saved:
                 )
     model.content_updated(row)  # its labels are read again, the repaint fetches the new PNG
     model.save()    # the gate passed above: the row's change waits for the timer with the rest
+    saved = _saved(renderer, mat.name, handler.sequence_paths)
     if keeps_versions:    # after the row and its companion are settled: the version keeps both
-        versions.create_version(model.preferences, mat.mat_id)  # the new state, active
-        model.versions_changed(mat)
+        made = versions.create_version(model.preferences, mat.mat_id)  # the new state, active
+        model.versions_changed(mat.mat_id)
+        if not made:
+            saved.no_version = messages.NEW_VERSION_NOT_WRITTEN % (mat.name, made.why.rstrip("."))
     nodes.stamp_asset_id(node, mat.mat_id)
-    return _saved(renderer, mat.name, handler.sequence_paths)
+    return saved
 
 
 def render_thumbnails(model, rows) -> str:

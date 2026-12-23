@@ -17,6 +17,7 @@ import tempfile
 import time
 import typing
 import urllib.parse
+import uuid
 
 APP_DIR = "Amaze"
 
@@ -56,7 +57,20 @@ def foreign_path(path: str) -> bool:
     return windows_spelled
 
 
-_DRIVE_ROOTS = ("/run/media", "/media", "/mnt")    # the folders Linux mounts drives under
+_MOUNTED, _CONFIGURED = "/proc/self/mounts", "/etc/fstab"    # Linux's mounts now, and those it is to make
+_AUTOMOUNTER = "autofs"    # the type of a mount point whose share is mounted when it is used
+_DRIVE_ROOTS = ("/run/media", "/media", "/mnt")    # where Linux mounts a drive that no list names
+
+
+def _mount_points(table: str) -> list:
+    """(mount point, file system type) of each line of `table`; none where the system has no such file."""
+    try:
+        with open(table, encoding="utf-8", errors="surrogateescape") as lines:
+            fields = [line.split() for line in lines if not line.lstrip().startswith("#")]
+    except OSError:
+        return []
+    return [(os.path.normpath(re.sub(r"\\([0-7]{3})", lambda code: chr(int(code[1], 8)), one[1])), one[2])
+            for one in fields if len(one) > 2]    # a space in a path is written `\040`
 
 
 def volume_unreachable(path: str) -> bool:
@@ -69,14 +83,15 @@ def volume_unreachable(path: str) -> bool:
         return bool(drive) and not os.path.exists(drive + os.sep)
     if path.startswith("/Volumes/"):
         return not os.path.exists("/".join(path.split("/")[:3]))      # /Volumes/<name>
-    root = next((root for root in _DRIVE_ROOTS if path.startswith(root + "/")), "")
-    if not root:
-        return False
-    while len(path) >= len(root):       # a mount point at any depth, the root included: connected
-        if os.path.ismount(path):
-            return False
+    table = _mount_points(_MOUNTED)
+    mounted = {point for point, kind in table if kind != _AUTOMOUNTER}
+    awaited = {point for point, _kind in table + _mount_points(_CONFIGURED)}.union(_DRIVE_ROOTS) - mounted
+    path = os.path.realpath(path)    # the lists name real folders, a location may be behind a link
+    while path not in mounted and path != os.path.dirname(path):    # the nearest mount point decides
+        if path in awaited:
+            return True    # its folder stays when its drive is not mounted
         path = os.path.dirname(path)
-    return True     # a mount point's folder stays when its drive is not mounted
+    return False
 
 
 def rehome(path: str) -> str:
@@ -215,6 +230,27 @@ def machine_name() -> str:
     raw = raw.split(".")[0]
     cleaned = re.sub(r"[^A-Za-z0-9_-]+", "-", raw).strip("-")
     return cleaned[:32] or os_tag()  # the OS tag when no character is left
+
+
+COMPUTER_ID = "computer-id"    # the file in the settings folder that holds this computer's random id
+_UNKEPT_ID = uuid.uuid4().hex[:12]    # this Houdini's id where the settings folder takes no file
+
+
+def computer_id() -> str:
+    """This computer's random id, made at the first call and kept in the settings folder."""
+    path = os.path.join(config_root(), COMPUTER_ID)
+    for write in (False, True):
+        try:
+            if write:    # two Houdinis starting at once both write: the next read gives both one id
+                with scratch_beside(path) as scratch, open(scratch, "w", encoding="ascii") as made:
+                    made.write(_UNKEPT_ID)
+            with open(path, encoding="ascii") as kept:
+                found = kept.read().strip()
+        except (OSError, ValueError):
+            found = ""
+        if re.fullmatch(r"[0-9a-f]{12}", found):
+            return found
+    return _UNKEPT_ID
 
 
 def open_path(path: str) -> None:
@@ -518,33 +554,36 @@ def _drop_lock(handle) -> None:
     fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
-@contextlib.contextmanager
-def file_lock(path: str):
-    """Lock `path` on this machine for the body, yielding whether it was taken. ▸p/merge-needs-a-base"""
-    handle = None
-    held = False
+def held_lock(path: str, wait: bool = True):
+    """The open file that holds the lock on `path` until it is closed or its process ends, or None."""
     try:
         handle = open(lock_path(path), "a+", encoding="utf-8", newline="\n")    # never written: the lock is a byte range
     except OSError:
-        handle = None
-    if handle is not None:
-        for attempt in range(LOCK_TRIES):
-            try:
-                _take_lock(handle)
-                held = True
-                break
-            except OSError:
-                if attempt + 1 < LOCK_TRIES:
-                    time.sleep(LOCK_WAIT)
+        return None
+    tries = LOCK_TRIES if wait else 1
+    for attempt in range(tries):
+        try:
+            _take_lock(handle)
+            return handle
+        except OSError:
+            if attempt + 1 < tries:
+                time.sleep(LOCK_WAIT)
+    handle.close()
+    return None
+
+
+@contextlib.contextmanager
+def file_lock(path: str, wait: bool = True):
+    """Lock `path` on this machine for the body, yielding whether it was taken. ▸p/merge-needs-a-base"""
+    handle = held_lock(path, wait)
     try:
-        yield held
+        yield handle is not None
     finally:
         if handle is not None:
-            if held:
-                try:
-                    _drop_lock(handle)
-                except OSError:
-                    pass
+            try:
+                _drop_lock(handle)
+            except OSError:
+                pass
             try:
                 handle.close()
             except OSError:
@@ -878,6 +917,11 @@ def why_failed(exc: OSError, path: str = "") -> tuple:
     return cause, sentence
 
 
+def why_not_there(folder: str) -> str:
+    """The sentence of `why_failed` for a library folder that is not there now."""
+    return why_failed(FileNotFoundError(errno.ENOENT, "", folder), os.path.join(folder, ""))[1]
+
+
 def why_not_read(exc: OSError, path: str) -> str:
     """The sentence for a read that raised: a permission names the file, else as `why_failed`."""
     cause, sentence = why_failed(exc, path)
@@ -1022,10 +1066,12 @@ _WIN_RESERVED_NAMES = re.compile(
     r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$", re.IGNORECASE
 )
 
+WINDOWS_FORBIDS = '<>:"/\\|?*'    # the printable characters no Windows file or folder name can hold
+
 
 def safe_filename(name: str, fallback: str = "unnamed") -> str:
     """A string made safe as a file or directory name on every OS, else `fallback`."""
-    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name))  # the characters Windows forbids
+    cleaned = re.sub(r"[%s\x00-\x1f]" % re.escape(WINDOWS_FORBIDS), "_", str(name))
     cleaned = cleaned.rstrip(". ")  # Windows silently DROPS a trailing dot or space, which changes the name without telling the caller
     if not cleaned:
         return fallback

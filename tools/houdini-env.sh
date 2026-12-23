@@ -129,6 +129,12 @@ amaze_app_version() {
     awk -F'"' '/^APP_VERSION *= *"/ { print $2; exit }' "$file"
 }
 
+# The files of a checkout that are in no commit, compared by content with HEAD; untracked ones too.
+amaze_uncommitted() {
+    git -C "${1:-}" diff --name-only HEAD 2>/dev/null
+    git -C "${1:-}" ls-files --others --exclude-standard 2>/dev/null
+}
+
 # Package files that may define $AMAZE, one list for every platform, most authoritative LAST.
 # Keep ~/Library last: on macOS it is the real pref dir and outranks a stray ~/houdini*.
 amaze_package_files() {

@@ -723,6 +723,28 @@ class PicturesTest(_Library):
                          "(a SOP, a DOP, a DOP and a TOP, a DOP with a SOP, no tile)")
 
     @needs_houdini
+    def test_tp42_capture_image_is_on_only_where_the_tile_shows_a_capture(self):
+        from amaze.core import captures, cop_library, material
+        from amaze.sections import node as node_section
+        networks = cop_library.CopLibrary(preferences=test_support.fixture_prefs(self))
+        section = types.SimpleNamespace(_model_and_rows=lambda rows: (networks, rows))
+        offered, shown = {}, {}
+        for context in ("SOP", "COP", "LOP", "DOP", "TOP", "CHOP", "Object"):
+            self.assertTrue(networks.add_saved(material.Material(name="tp42 " + context, renderer=context)))
+            row = next(row for row, asset in enumerate(networks.assets) if asset.name == "tp42 " + context)
+            offered[context] = node_section.CopSection.menu_capture_enabled(section, [row], None)
+            asset = networks.assets[row]
+            material.claim_asset_dir(networks.preferences, networks.DB_FILENAME, asset.mat_id, asset.name)
+            path = networks.capture_path(row)
+            write(NEW)(path)
+            captures.signal_capture_saved(networks.tile_key(row))    # what a capture ends with
+            shown[context] = os.path.basename(path) in networks.picture_for_view(row)["url"]
+        self.assertEqual({"SOP", "COP", "LOP"}, {context for context, seen in shown.items() if seen},
+                         "premise: the networks whose tile shows a capture")
+        self.assertEqual(shown, offered, "Capture Image is offered where no capture shows, or the reverse")
+        self.assertFalse(node_section.CopSection.menu_capture_enabled(section, [0, 1], None), "two tiles")
+
+    @needs_houdini
     def test_tp22_each_picture_is_a_png_of_its_own_shape_and_size(self):
         from amaze import preview
         from amaze.actions import nodes as node_actions

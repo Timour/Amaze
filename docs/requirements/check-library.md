@@ -18,7 +18,7 @@ own folder. The levels and the rules for tests are in the [README](README.md).
 - CL-10 Catastrophe: Restoring a backup brings back every asset saved after it from its record, and brings assets changed after it up to date.
 - CL-11 Catastrophe: Rebuilding a database from records keeps every asset whose record can be read, in the section whose folder holds it.
 - CL-12 Catastrophe: Repairing a library other than the open one never writes to the open one.
-- CL-13 Catastrophe: Only the File section's favorites are checked against the disk; a material, node, code or color favorite is never removed.
+- CL-13 Catastrophe: Only the File section's favorites are checked against the disk; a material, node, code or color favorite is never removed. A favorite of a missing file, which another computer may still have, is never removed by Fix Safe, and by Fix All only after a confirmation that names it.
 - CL-14 Catastrophe: A File location whose folder is not on this computer is set aside, keeping its id, comments, tile pictures and favorites, which come back with the folder; a location on a drive that is not connected is left as it is.
 - CL-15 Catastrophe: The user's files in `import/`, comment pictures, version stores, a material's `<id>.usd` and the pictures baked beside it, and the system's folder-icon files are never leftovers or unknown.
 - CL-16 Catastrophe: Code and Colors rows are never checked for files, and never changed.
@@ -43,3 +43,4 @@ own folder. The levels and the rules for tests are in the [README](README.md).
 - CL-35 Wrong output: An asset's folder is read as its folder whatever its name holds: an asset named like a scratch file or a system file keeps its files in the report, and no fix trashes its folder as a leftover.
 - CL-36 Wrong output: On Linux a deleted File location on a drive mounted at any depth under `/run/media`, `/media` or `/mnt` is listed as gone and a fix sets it aside; it is not reported as on a drive that is not connected.
 - CL-37 Wrong output: An asset whose id two folders carry has its files when either folder holds its network: its row is not reported as missing files, and removing a row whose files are missing trashes every folder of its id and no other.
+- CL-47 Wrong output: On Linux a File location on a share that `/etc/fstab` or an automounter mounts, at any folder and also behind a symbolic link, is on a drive that is not connected while that mount is down: it is kept, and so are the favorites in it. While the share is mounted, a folder that is not on it is gone.

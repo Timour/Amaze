@@ -185,6 +185,7 @@ echo "suite: viewport draw single-threaded for this run" \
 # and push on the FULL suite affordable. `--isolated` restores the
 # per-module run - weaker isolation, so reach for it on a failure you
 # suspect is cross-module pollution, and re-check before a release.
+impact_map="${AMAZE_IMPACT_MAP:-}"
 if [ -n "$wanted_modules" ]; then
     run_modules="$wanted_modules"
     echo "SUBSET RUN: NOT the full gate - run with no arguments before"
@@ -192,12 +193,14 @@ if [ -n "$wanted_modules" ]; then
 else
     run_modules="$MODULES"
     # A full run in one hython maps what each module runs, for run-tests.sh --affected.
-    if [ "$isolated" = "0" ] && [ -z "${AMAZE_IMPACT_MAP:-}" ]; then
+    if [ "$isolated" = "0" ] && [ -z "$impact_map" ]; then
         common="$(git -C "$tests_dir" rev-parse --path-format=absolute \
             --git-common-dir 2>/dev/null || true)"
-        [ -z "$common" ] || export AMAZE_IMPACT_MAP="$common/amaze-test-impact.json"
+        [ -z "$common" ] || impact_map="$common/amaze-test-impact.json"
     fi
 fi
+# hython writes the map into this run's own folder; only a green end below puts it in place.
+if [ -n "$impact_map" ]; then export AMAZE_IMPACT_MAP="$AMAZE_LOG_DIR/impact-map.json"; fi
 
 # A subset's requirement tests run first on Houdini's own Python, seconds instead of a hython start.
 # The full run stays in one hython, which maps every module. hython gets what needs Houdini.
@@ -227,4 +230,12 @@ fi
 
 echo "---------------------------"
 "$python" "$tests_dir/check_log_leak.py" "$before" || status=1
+
+# Moved beside the last map, then renamed over it, so no reader sees half a map.
+if [ "$status" -eq 0 ] && [ -n "$impact_map" ] && [ -f "$AMAZE_IMPACT_MAP" ]; then
+    if ! { mv -f "$AMAZE_IMPACT_MAP" "$impact_map.writing" \
+           && mv -f "$impact_map.writing" "$impact_map"; }; then
+        echo "suite: could not put the test map at $impact_map" >&2
+    fi
+fi
 exit "$status"

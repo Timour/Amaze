@@ -35,16 +35,31 @@ BACKUP_SPACING_S = 30 * 60    # a save sooner than this after the newest backup 
 TRASH_DAYS = 30
 SHRUNK_FLOOR = 4    # a database this small or smaller in its backup is never called shrunk
 COMMIT_TRIES = 3    # reads of a file that keeps moving before a change gives up
+SAVES = "amaze:saves"    # the key of the record of each computer's last saves, in `Kind.saves`
+SAVES_KEPT = 10    # the ids of its last saves recorded for one computer
+COMPUTERS_KEPT = 50    # the computers in the record: the one that saved longest ago goes first
 UNCHECKED = object()    # `Change.put_file` without the bytes its content was made from
 
 
 class Kind:
     """One database a library holds: its sections, the one counted, and how an older one reads."""
 
-    def __init__(self, sections: dict, counted: str = "", upgrade=None) -> None:
+    def __init__(self, sections: dict, counted: str = "", upgrade=None, saves="icons") -> None:
         self.sections = dict(sections)
         self.counted = counted
         self.upgrade = upgrade    # `upgrade(document)`: an older shape read as this Amaze's
+        self.saves = saves    # the shared section holding SAVES: an older Amaze merges it there
+
+    def saves_in(self, document: dict) -> dict:
+        """{computer: {"at", "saves": [id]}}: the last saves of each computer a document contains."""
+        found = (document.get(self.saves) or {}).get(SAVES)
+        return {computer: one for computer, one in found.items()
+                if isinstance(one, dict) and isinstance(one.get("saves"), list)
+                } if isinstance(found, dict) else {}
+
+    def with_saves(self, document: dict, saves: dict) -> dict:
+        """The document holding `saves` as its record of each computer's last saves."""
+        return dict(document, **{self.saves: dict(document.get(self.saves) or {}, **{SAVES: saves})})
 
     def rows(self, document) -> int:
         """How many entries the counted section holds; a per-user one sums every user's table."""
@@ -65,7 +80,7 @@ _ASSETS = {"assets": SHARED, "categories": SHARED, "comments": SHARED, "icons": 
 
 DATABASES = {
     MASTER: Kind({"policy": SHARED, "settings": SHARED, "users": SHARED, MANIFEST: SHARED,
-                  "marks": SHARED}),
+                  "marks": SHARED}, saves="marks"),
     "materials.json": Kind(_ASSETS, "assets", _categories_by_id),
     "nodes.json": Kind(_ASSETS, "assets", _categories_by_id),
     "code.json": Kind(_ASSETS, "assets", _categories_by_id),
@@ -235,6 +250,11 @@ def _parse(raw: bytes, kind: Kind) -> tuple:
     return document, ""
 
 
+def holds_database(library_dir: str) -> bool:
+    """Whether any database of a library is in `library_dir`, readable or not."""
+    return any(os.path.isfile(os.path.join(library_dir, name)) for name in DATABASES)
+
+
 class Guard:
     """One library's files: every read, write, removal and verdict on them goes through here."""
 
@@ -243,6 +263,7 @@ class Guard:
         self.disk = disk or Disk()
         self._now = now or datetime.datetime.now
         self._lock = threading.RLock()
+        self._was_here = False    # a database was read: an empty folder now is a drive not mounted
         self._quietly(self.recover)    # a change still waiting on a file reads as HELD, never raises here
 
     def stamp(self) -> str:
@@ -257,11 +278,10 @@ class Guard:
         return self.path(*library_files.split(str(relative)))
 
     def unreachable(self) -> str:
-        """Why the library folder cannot be used: it is not there now; "" while it is."""
-        if os.path.isdir(self.dir):
+        """Why the library cannot be used: its folder, or every database read here, is gone; else ""."""
+        if os.path.isdir(self.dir) and (holds_database(self.dir) or not self._was_here):
             return ""
-        return hostos.why_failed(FileNotFoundError(errno.ENOENT, "", self.dir),
-                                 os.path.join(self.dir, ""))[1]
+        return hostos.why_not_there(self.dir)
 
     def inside(self, path: str) -> str:
         """`path` relative to the library, `/` separated; empty for one outside it."""
@@ -392,6 +412,7 @@ class Guard:
             raw = self.disk.read(path)
         except OSError as exc:
             return Reading(name, HELD, why=hostos.why_not_read(exc, path))
+        self._was_here = True
         document, why = _parse(raw, kind)
         if document is None:
             self._keep_unreadable(name, raw)
@@ -536,6 +557,20 @@ class Guard:
         change = Change(self, user, setup=name == MASTER)    # its users list: needed to pick a user
         change._forced[name] = data
         change.commit()
+
+    def restored_over(self, name: str, save_id: str) -> bool:
+        """Whether a restore replaced a file holding this save: its undo copy records the id."""
+        kind = DATABASES[name]
+        for entry, _when in self.backups(name):
+            if not entry.endswith(UNDO_TAIL):
+                continue
+            try:
+                document, _why = _parse(self.disk.read(self.path(BACKUP_DIR, entry)), kind)
+            except OSError:
+                continue
+            if any(save_id in one["saves"] for one in kind.saves_in(document or {}).values()):
+                return True
+        return False
 
     def trash_held(self) -> dict:
         """{path, files, bytes, days}: each day is (day, the day it is removed, files, bytes)."""

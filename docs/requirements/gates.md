@@ -18,6 +18,7 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 
 - GT-20 Wrong output: A sync to the install is refused while the checkout has an uncommitted or untracked file; it names the file and copies nothing.
 - GT-21 Wrong output: A scratch sync is refused when its destination is the real install.
+- GT-89 Wrong output: A sync is refused, and deletes nothing, when the install is the checkout itself, reached by its own path or a link.
 - GT-22 Wrong output: A sync to an install folder that does not exist is refused before anything is copied.
 - GT-23 Wrong output: A sync leaves an install holding a newer Amaze as it is, names both versions and exits with 3.
 - GT-24 Wrong output: Versions compare as numbers, so 1.10.0 is newer than 1.9.12; an install of the same or an older version is copied over.
@@ -33,7 +34,8 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-34 Wrong output: `AMAZE_SKIP_TESTS` set to the commit being pushed skips the tests.
 - GT-35 Wrong output: `AMAZE_SKIP_TESTS` set to any other commit skips nothing.
 - GT-36 Wrong output: A push whose tests pass goes through, says how many ran, and prints its last line.
-- GT-37 Wrong output: A push is refused when its test run crashes, runs no test, prints nothing, or writes to the real debug log.
+- GT-37 Wrong output: A push is refused when its test run crashes, runs no test, prints nothing, or writes to the real debug log, and the refusal says which.
+- GT-90 Wrong output: A push whose tests pass and whose copy to the install fails is refused, and the refusal prints the copy's own reason.
 - GT-38 Wrong output: A push runs only the tests its change reaches, and that run leaves the install as it is.
 - GT-39 Wrong output: A push whose selected tests fail is refused.
 - GT-40 Wrong output: A push that reaches no test runs none and goes through.
@@ -42,7 +44,7 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-43 Wrong output: A new major version runs the whole suite.
 - GT-44 Wrong output: A change the map cannot answer, such as a new code file, runs the whole suite.
 - GT-45 Wrong output: With no map, a push runs the whole suite.
-- GT-46 Wrong output: Uncommitted files run the whole suite.
+- GT-46 Wrong output: A push with uncommitted or untracked files is refused before any test runs, and the refusal names them.
 - GT-47 Wrong output: A pushed ref that is not the checked-out commit runs the whole suite.
 - GT-48 Wrong output: A new branch runs the whole suite.
 - GT-49 Wrong output: A push with no refs runs the whole suite.
@@ -78,9 +80,12 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-79 Wrong output: A change the map cannot place runs the whole suite: code run on import, a file no test reads, code that does not parse, new code, the runner, or no map.
 - GT-80 Wrong output: The selection reads the suite's modules from `start_test.sh`, each once.
 - GT-81 Wrong output: The map covers the files git tracks, and no bytecode cache.
+- GT-91 Wrong output: The code rules read the files git tracks and new ones, never a file git ignores.
 - GT-82 Wrong output: A def run by two test modules is charged to both.
 - GT-83 Wrong output: A file a test reads is charged to it; a read by an import or a traceback, or after the recorder stops, is not.
 - GT-84 Wrong output: A def run while the suite loads is charged to the statement that ran it.
 - GT-85 Wrong output: The map is written whole, with what ran while the suite loaded, and without defs a file no longer has.
-- GT-87 Wrong output: `run-tests.sh` removes every temporary folder it made when it ends, with `--all-versions` too.
+- GT-93 Wrong output: The map holds the files as they stood before the tests loaded, so an edit made during the run counts as a change.
+- GT-92 Wrong output: The map is replaced only when the run ends green, after Houdini has closed and the log check has passed.
+- GT-87 Wrong output: `run-tests.sh` removes every temporary folder it made when it ends, with `--all-versions` too, and runs when the temp folder's path holds a space.
 - GT-88 Wrong output: A command that fails inside Houdini's own setup script does not end the suite. When that setup gives no hython, the run stops and says so.

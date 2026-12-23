@@ -28,3 +28,4 @@ The levels and the rules for tests are in the [README](README.md).
 - QM-29 Wrong output: After a drag on the toolbar's tile-size slider an arrow key still moves through the tiles: the slider keeps no keyboard focus, so the key does not change the tile size.
 - QM-30 Wrong output: A change to Show Tooltips or Tooltip Delay applied in Preferences reaches a window of the pane that is already open: its tips stop, or wait the new delay, without closing it.
 - QM-31 Wrong output: A name that holds a tag, such as `<b>Wood</b>`, is shown as typed on its tile and in its list row: no part of it is read as markup.
+- QM-32 Wrong output: After a click on a section tab an arrow key still moves through the tiles: the tab takes no keyboard focus, so the key does not move the tab highlight.

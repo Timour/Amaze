@@ -34,8 +34,7 @@ def show(library_dir: str, preferences=None, changed=None, report_only: bool = F
              details=trash)
         return False
     safe = bool(check_library.recoverable(findings) or findings["unlisted_versions"] or
-                findings["locations_gone"] or findings["favorites_gone"]
-                or any(findings["no_record"].values()))
+                findings["locations_gone"] or any(findings["no_record"].values()))
     buttons = ((messages.BUTTON_FIX_ALL,) + ((messages.BUTTON_FIX_SAFE,) if safe else ())
                + (messages.BUTTON_FIX_CANCEL,))
     picked = buttons[_ask("\n".join([messages.CHECK_FOUND_HEAD, ""] + lines), buttons, trash)]
@@ -124,8 +123,8 @@ def run(preferences=None) -> None:
         show(folder, preferences, report_only=check_library.held_here(folder))
 
 
-def repair_failed(library_dir: str, user: str) -> None:
-    """An unreadable Material or Node database restored or rebuilt, as picked; written as `user`."""
+def repair_failed(library_dir: str, user) -> None:
+    """An unreadable Material or Node database restored or rebuilt, as picked; `user()` writes it."""
     findings, held = check_library.survey(library_dir), guard.Guard(library_dir)
     for entry in findings["databases"]:
         name, label = entry["name"], library_files.section_label(entry["name"])
@@ -137,11 +136,11 @@ def repair_failed(library_dir: str, user: str) -> None:
                 answer = _ask(messages.CHECK_PICK_REPAIR % (label, backup[1].strftime("%Y-%m-%d %H:%M")),
                               messages.BUTTONS_RESTORE_OR_REBUILD)
                 if answer == 0:
-                    check_library.restore(library_dir, name, backup[0], user)
+                    check_library.restore(library_dir, name, backup[0], user())
                 elif answer == 1:
-                    check_library.rebuild(library_dir, name, user)
+                    check_library.rebuild(library_dir, name, user())
             elif _ask(messages.CHECK_PICK_REBUILD % label, messages.BUTTONS_REBUILD_ONLY) == 0:
-                check_library.rebuild(library_dir, name, user)
+                check_library.rebuild(library_dir, name, user())
         except (guard.Refused, OSError) as exc:    # a fix refused, or no user selected
             debug.event("check", "a repair was refused", database=name, error=str(exc))
             _say(messages.NOTHING_CHANGED_REASON % str(exc).rstrip("."), warn=True)

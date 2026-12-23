@@ -13,6 +13,7 @@ ASSET_NOT_DELETED_LIST_NOT_UPDATED = "\"%s\" was not deleted because its databas
 SAVE_KEPT_MOVING = "another Amaze session kept saving the %s database at the same moment."
 LIBRARY_BUSY_HERE = "another Amaze session on this computer is saving to the library right now."
 CHANGE_REFUSED_READ_ONLY = "The change was not made: your %s database is read-only right now. Use Check in Preferences ▸ Library, then try again."
+COMMENT_NOT_SAVED = "Not saved"
 CHANGE_REFUSED_FOLDER_AWAY = "The change was not made: Amaze cannot reach the library folder. Connect its drive or network folder, then try again."
 EDIT_CONFLICT_KEPT_YOURS = "Someone else changed \"%s\" while you had it open.\n\nAmaze kept your version and discarded theirs."
 EDIT_CONFLICT_KEPT_YOURS_BY = "%s changed \"%s\" while you had it open.\n\nAmaze kept your version and discarded theirs."
@@ -32,6 +33,7 @@ VERSION_NOT_DELETED = 'The version "%s" could not be deleted.'
 USER_NAME_TAKEN = "A user named \"%s\" already exists in this library. Choose another name."
 NO_USER_PICKED = "No user is picked for this library. Open Preferences, pick or create your user, and press Apply."
 MATERIAL_VERSIONS_TURN_ON_CONFIRM = "Turn on Material Versions for this library?"
+SETTINGS_NOT_READ = "Amaze could not read its settings file (%s), so nothing was changed. Repair or remove the file and try again."
 LIBRARY_SETTING_NOT_WRITTEN = "The setting could not be written to the library folder, so it was not changed."
 PICTURE_NOT_COPIED_TO_LIBRARY = "That picture could not be copied into the library, so it was not added."
 PICTURE_COPIED_BUT_UNREADABLE = "That file was copied but couldn't be read as a picture, so it was not added."
@@ -78,6 +80,7 @@ GALLERY_NOT_PUT_BACK = "Amaze read the gallery %s, but could not put it back in 
 
 NO_LIBRARY_OPEN = "Open a library first."
 AMAZE_COULD_NOT = "%d of %d items could not be imported."
+MORE_LINES = "... and %d more."
 SCENE_BUILD_PARTIAL_FAILURE = "%d of %d could not be built."
 TILE_ICON_SAVE_FAILED = "%s could not be saved - check that the library folder is writable."
 IMPORT_AS_KEPT_COPY = "Import As stays Copy for %s: its USD file could not be written."
@@ -197,6 +200,7 @@ GENERATED_MATERIAL_NOT_REGISTERED = "\"%s\" was created in %s but is not on the 
 MATERIAL_GENERATION_ERROR = "Material generation failed (%s)."
 NO_MATERIAL_SELECTED = "No material selected."
 MATERIAL_NOT_UPDATED = "\"%s\" was not updated: %s"
+NEW_VERSION_NOT_WRITTEN = '"%s" was saved, but its new version could not be written: %s.'
 MATERIALS_NOT_UPDATED = "Some materials were not updated."
 MATERIAL_NOT_UPDATED_LINE = "\"%s\": %s"
 UPDATE_REFUSED_GONE = "it is no longer in the library."
@@ -229,6 +233,7 @@ AMAZE_NOT_IMPORTABLE = "Amaze can't be imported in this session (%s).\n\nCheck t
 NO_RELEASE_TO_INSTALL = "No release to install — check for updates first."
 INSTALL_LOCATION_UNKNOWN = "Amaze can't tell where it's installed, so it can't replace itself. Check that $AMAZE points at the install."
 UPDATE_ALREADY_RUNNING = "Another Houdini on this computer is installing an add-on or an Amaze update. Try again once it has finished."
+UPDATE_AMAZE_OPEN_ELSEWHERE = "Another Houdini on this computer has Amaze open. Close it, then install the update."
 UPDATE_OFFER = "%s\n\nRestart Houdini after installing."
 UPDATE_LIBRARY_AVAILABLE = "Amaze v%s is available. The library will be updated to v%s."
 LIBRARY_UPDATE_WARNING = "The library will be updated and won't work with Amaze versions older than %s."
@@ -522,6 +527,7 @@ NO_SCENE_VIEWER_FOR_THUMBNAIL = "Thumbnails render with a Scene Viewer's color s
 THUMBNAIL_RENDERER_NOT_LOADED = '"%s" was not rendered because %s isn\'t loaded in this Houdini session.'
 
 NEW_NAME_HAS_A_SLASH = '"%s" cannot be a name here: a slash divides folders.'
+NEW_NAME_NOT_FOR_WINDOWS = 'A name on Windows cannot hold any of these: \\ / : * ? " < > |'
 NEW_FOLDER_TAKEN = 'A folder named %s is already in %s.'
 NEW_FOLDER_FAILED = 'The folder %s could not be made: %s'
 SAVE_SCENE_TAKEN = 'A file named %s is already in %s, so the scene was not saved.'
@@ -550,6 +556,8 @@ CONVERT_ASK = 'Convert "%s" to %s?'
 CONVERT_ASK_MANY = 'Convert %d materials to %s?'
 
 NOT_IN_OPEN_LIBRARY = '"%s" is not in the open library.'
+
+RENDERER_SWITCHED_OFF = '"%s" is a %s material, and %s is switched off in Preferences. Switch it on to see its tile.'
 
 CHANGE_TO_LIBRARY_ASK = 'Replace "%s" with the library version?'
 

@@ -3,6 +3,21 @@
 ## 2.22.0
 
 - An import from PolyHaven downloads several files at once: a material's files together, and the next materials' files while one is being saved. Before, each file waited for the one before it. **Parallel Downloads** in Preferences sets how many files; before, it set only how many previews.
+## 2.21.4
+
+- **Install Update** keeps your own files and folders in the install folder. It is refused while another Houdini on the computer has Amaze open.
+- **Check Library:** **Fix Safe** never removes a favorite. Folders on a Linux share that is not mounted are kept.
+- A library whose drive is not mounted is reported as not reachable. Before, it could be started as a new, empty library.
+- **Saving with several computers:** two computers that save the same database in the same moment both keep their changes.
+- **Versions:** deleting, renaming or selecting a version acts on the material it was opened for, also when the tiles re-sort meanwhile. A render that finishes after a version switch goes to the version it was made for. A save over a material says when its new version could not be written.
+- **Comments:** text that cannot be saved stays on the page, marked **Not saved**.
+- **Preferences:** **Apply** says when the settings file cannot be read and keeps your changes. A new user can repair a library whose Materials cannot be read.
+- **Show in Library** says when the material's renderer is switched off in Preferences.
+- **File section:** **Render Image** is offered only on files Amaze can render. On Windows, **New Folder** and **Save Scene** refuse a name Windows does not take.
+- **Capture Image** is grey on Node tiles that never show a capture.
+- Arrow keys move through the tiles after a click on a section tab. Joining categories with **Hide Empty Categories** on no longer fails.
+- Import summaries with more than ten failures say how many more there are.
+- **Conversion:** a Karma surface saved without a material builder keeps its displacement. Redshift inverted ranges, contrast and gamma convert with their own values.
 
 ## 2.21.3
 

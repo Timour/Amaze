@@ -15,7 +15,7 @@ from amaze.actions import materials as material_actions
 from amaze.core import asset_files, asset_record, captures, documents, guard, library, library_db
 from amaze.core import library_files, library_settings, notes, versions
 from amaze.dialogs import versions_window
-from amaze.pane import assets
+from amaze.pane import assets, saving
 from amaze.render import husk_job, material_usd
 from amaze.tests import faults, test_support
 
@@ -86,12 +86,11 @@ class StoreTest(unittest.TestCase):
             self.builder(self.archive(3, ".json")), read(self.archive(3, ".png"))))
         self.assertEqual(read(self.archive(1, ".png")), read(self.files["thumbnail"]))
         model = library.MaterialLibrary(preferences=self.prefs)
-        row = model.find_asset_row_by_id(GOLD)
         with open(self.files["thumbnail"], "wb") as handle:
             handle.write(b"a capture")
         captures.signal_capture_saved(GOLD)    # what a capture onto the tile ends with
         for number in (3, 1):
-            self.assertTrue(model.switch_version(row, number, USD))
+            self.assertTrue(model.switch_version(GOLD, number, USD))
         self.assertEqual(b"a capture", read(self.files["thumbnail"]))
 
     def cut(self, act, disk) -> dict:
@@ -242,20 +241,66 @@ class StoreTest(unittest.TestCase):
 
     def test_vs12_deleting_the_version_in_use_first_selects_the_newest_left(self):
         model = library.MaterialLibrary(preferences=self.prefs)
-        row = model.find_asset_row_by_id(GOLD)
         network = read(self.archive(1, ".mat"))
         os.remove(self.archive(1, ".mat"))    # version 1 cannot be put on the material
         before = test_support.library_state(self.prefs.dir)
-        self.assertFalse(model.delete_version(row, 2, USD))
+        self.assertFalse(model.delete_version(GOLD, 2, USD))
         self.assertEqual(before, test_support.library_state(self.prefs.dir))
         with open(self.archive(1, ".mat"), "wb") as handle:
             handle.write(network)
         with mock.patch.object(model, "switch_version", wraps=model.switch_version) as select:
-            self.assertTrue(model.delete_version(row, 2, USD))
-        select.assert_called_once_with(row, 1, USD)
+            self.assertTrue(model.delete_version(GOLD, 2, USD))
+        select.assert_called_once_with(GOLD, 1, USD)
         self.assertEqual((b"network 1", [1], 1), (
             read(self.files["mat"]), [entry["n"] for entry in versions.list_versions(self.prefs, GOLD)],
             versions.active_version(self.prefs, GOLD)))
+
+    def moved_rows(self) -> tuple:
+        """(a new library's model, the material whose row GOLD's takes once `peer_adds` is merged)."""
+        self.prefs = self.library()
+        model = library.MaterialLibrary(preferences=self.prefs)
+        row = model.find_asset_row_by_id(GOLD)
+        self.assertLess(0, row, "premise: a material sorts before GOLD")
+        other = str(model.assets[row - 1].mat_id)
+        for number in (1, 2, 3):    # version 2 is not in use, so a delete would take it
+            self.assertEqual(number, versions.create_version(self.prefs, other))
+        return model, other
+
+    def peer_adds(self) -> None:
+        """Another computer saves a material sorting first; a change here waits, so a save merges it."""
+        peer = documents.Library(self.prefs.dir, test_support.FIXTURE_USER).document(MATERIALS)
+        peer.put("assets", "PEER", {"name": "!first"})
+        self.assertTrue(peer.save())
+        library_db.document(self.prefs, MATERIALS).edit("assets", GLASS, tags=["new"])
+
+    def numbers(self, mat_id: str) -> list:
+        return [entry["n"] for entry in versions.list_versions(self.prefs, mat_id)]
+
+    def test_vs65_a_version_action_keeps_to_its_material_when_the_rows_move(self):
+        with self.subTest("the switch before the delete merges the other computer's save"):
+            model, other = self.moved_rows()
+            row = model.find_asset_row_by_id(GOLD)
+            self.peer_adds()
+            self.assertTrue(model.delete_version(GOLD, 2, USD))
+            self.assertEqual((other, [1, 2, 3], [1]), (
+                str(model.assets[row].mat_id), self.numbers(other), self.numbers(GOLD)))
+            self.assertEqual("Version 1", model.data(model.index(
+                model.find_asset_row_by_id(GOLD), 0), model.ActiveVersionRole))
+        with self.subTest("the merge comes while the question is open"):
+            model, other = self.moved_rows()
+            row = model.find_asset_row_by_id(GOLD)
+
+            def answer(_text, **_how):
+                self.peer_adds()
+                self.assertTrue(library_db.save(self.prefs, MATERIALS))
+                model.apply_refresh()
+                self.assertEqual(other, str(model.assets[row].mat_id), "premise: the rows moved")
+                return 0
+            with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=answer),
+                                   create=True):
+                shown = assets.Assets(None).delete_version(model, GOLD, 2)
+            self.assertEqual(([1, 2, 3], [1], [1]), (
+                self.numbers(other), self.numbers(GOLD), [entry["n"] for entry in shown["listed"]]))
 
     def test_vs13_a_capture_on_the_tile_is_the_picture_of_the_version_in_use(self):
         model = library.MaterialLibrary(preferences=self.prefs)
@@ -263,8 +308,8 @@ class StoreTest(unittest.TestCase):
         with open(model.capture_path(row), "wb") as handle:
             handle.write(b"a capture")
         captures.signal_capture_saved(model.tile_key(row))    # what a capture tells every model
-        self.assertTrue(model.switch_version(row, 1, USD))
-        self.assertTrue(model.switch_version(row, 2, USD))
+        self.assertTrue(model.switch_version(GOLD, 1, USD))
+        self.assertTrue(model.switch_version(GOLD, 2, USD))
         self.assertEqual(b"a capture", read(model.capture_path(row)))
 
     def test_vs20_select_puts_the_whole_version_on_the_material(self):
@@ -330,19 +375,10 @@ class StoreTest(unittest.TestCase):
 
     def test_vs22_a_render_goes_into_the_active_version_while_it_holds_the_material(self):
         model, jobs = library.MaterialLibrary(preferences=self.prefs), husk_job.Jobs()
-        job = husk_job.HuskJob({"renderer": "Karma", "ocio": None}, test_support.scratch_dir(
-            "amaze_job_"), [(GOLD, self.files["thumbnail"])])    # version 2's render, still waiting
-        self.addCleanup(shutil.rmtree, job.job_dir, True)
-        jobs._waiting.append(job)
         with mock.patch.object(husk_job, "jobs", jobs):
             material_actions.connect(model)    # a finished render reaches the model, as in a panel
-        self.assertTrue(model.switch_version(model.find_asset_row_by_id(GOLD), 1, USD))
-        test_support.put(job.job_dir, "f1.exr", b"exr")
+        self.assertTrue(model.switch_version(GOLD, 1, USD))
         other = read(self.archive(2, ".png"))
-        with mock.patch.object(preview, "exr_to_png") as made:
-            jobs._frame_done(job, 1)
-        made.assert_not_called()
-        self.assertEqual((other, other), (read(self.files["thumbnail"]), read(self.archive(1, ".png"))))
         with open(self.files["thumbnail"], "wb") as handle:
             handle.write(b"a fresh render")
         jobs.thumbnailWritten.emit(GOLD)    # what the render queue tells of a picture it wrote
@@ -363,13 +399,12 @@ class StoreTest(unittest.TestCase):
             return answer
         with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=message),
                                create=True):
-            shown = assets.Assets(None).delete_version(model, model.find_asset_row_by_id(GOLD),
-                                                       number)
+            shown = assets.Assets(None).delete_version(model, GOLD, number)
         return asked, shown
 
     def test_vs28_delete_asks_first_and_names_the_version(self):
         model = library.MaterialLibrary(preferences=self.prefs)
-        self.assertTrue(model.rename_version(model.find_asset_row_by_id(GOLD), 1, "Hero"))
+        self.assertTrue(model.rename_version(GOLD, 1, "Hero"))
         asked, shown = self.delete_answered(model, 1, 1)
         self.assertEqual([(messages.VERSION_DELETE_CONFIRM % "Hero",
                            messages.HELP_DELETE_VERSION % guard.TRASH_DAYS,
@@ -401,10 +436,9 @@ class StoreTest(unittest.TestCase):
         self.assertFalse(state.deletable)
 
     def said_on_a_full_disk(self, act) -> list:
-        """The messages shown by `act(the pane's assets, the model, GOLD's row)` once the disk is full."""
+        """The messages shown by `act(the pane's assets, the model)` once the disk is full."""
         model = library.MaterialLibrary(preferences=self.prefs)
-        row = model.find_asset_row_by_id(GOLD)
-        self.assertTrue(model.rename_version(row, 1, "Hero"))
+        self.assertTrue(model.rename_version(GOLD, 1, "Hero"))
         said = []
 
         def message(text, **_how):
@@ -413,14 +447,14 @@ class StoreTest(unittest.TestCase):
         with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=message),
                                create=True):
             library_db.guard_of(self.prefs).disk = faults.FaultDisk(full_from=1)
-            act(assets.Assets(None), model, row)
+            act(assets.Assets(None), model)
         return said
 
     def test_vs31_a_select_that_could_not_be_done_says_so_and_names_the_version(self):
         with mock.patch.object(library_db.debug, "alert") as alert, \
                 mock.patch.object(library_db.debug, "status") as status:
             said = self.said_on_a_full_disk(
-                lambda pane, model, row: pane.select_version(model, row, 1))
+                lambda pane, model: pane.select_version(model, GOLD, 1))
         self.assertEqual(([], []), (alert.call_args_list, said), "the save alert was shown")
         status.assert_called_once_with(messages.VERSION_NOT_SELECTED_BECAUSE
                                        % ("Hero", "the disk is full"))
@@ -429,28 +463,50 @@ class StoreTest(unittest.TestCase):
     def test_vs32_a_delete_that_could_not_be_done_says_so_and_lists_the_versions_as_they_are(self):
         shown = []
         said = self.said_on_a_full_disk(
-            lambda pane, model, row: shown.append(pane.delete_version(model, row, 1)))
+            lambda pane, model: shown.append(pane.delete_version(model, GOLD, 1)))
         self.assertEqual([messages.VERSION_DELETE_CONFIRM % "Hero",
                           messages.VERSION_NOT_DELETED % "Hero"], said)
         self.assertEqual(([1, 2], 2), ([entry["n"] for entry in shown[0]["listed"]],
                                        shown[0]["active"]))
 
-    def test_vs34_a_render_running_at_a_switch_is_not_put_on_the_version_selected(self):
-        model = library.MaterialLibrary(preferences=self.prefs)
-        material_actions.connect(model)    # a finished render reaches the model, as in a panel
-        self.addCleanup(husk_job.jobs.thumbnailWritten.disconnect, model.thumbnail_written)
-        job_dir = test_support.scratch_dir("amaze_job_")
-        self.addCleanup(shutil.rmtree, job_dir, True)
-        job = husk_job.HuskJob({"renderer": "Karma", "ocio": None, "user": test_support.FIXTURE_USER},
-                               job_dir, [(GOLD, self.files["thumbnail"])])
-        test_support.put(job_dir, "f1.exr", b"exr")
+    def test_vs34_a_render_running_at_a_switch_goes_to_the_version_it_was_made_for(self):
+        look = b"the look of version 2"
+
+        def capture(model, row):
+            test_support.put(os.path.dirname(model.capture_path(row)), GOLD + ".png", b"a capture")
+            captures.signal_capture_saved(model.tile_key(row))
+
+        def switch(number):
+            return lambda model, row: self.assertTrue(model.switch_version(GOLD, number, USD))
+
+        def delete(model, row):
+            self.assertTrue(model.delete_version(GOLD, 2, USD))
         own = read(self.archive(1, ".png"))
-        with mock.patch.object(husk_job.jobs, "_running", job), mock.patch.object(
-                preview, "exr_to_png", lambda exr, out, *_rest: test_support.put(
-                    os.path.dirname(out), os.path.basename(out), b"the look of version 2")):
-            self.assertTrue(model.switch_version(model.find_asset_row_by_id(GOLD), 1, USD))
-            husk_job.jobs._frame_done(job, 1)   # husk finished the frame after the switch
-        self.assertEqual((own, own), (read(self.files["thumbnail"]), read(self.archive(1, ".png"))))
+        for steps, tile, first, second in (    # what is done while version 2's render runs, then each picture
+                ((switch(1),), own, own, look),
+                ((switch(1), capture), b"a capture", b"a capture", look),
+                ((switch(1), switch(2)), look, own, look),
+                ((switch(1), switch(2), capture), b"a capture", own, b"a capture"),
+                ((delete,), own, own, None)):
+            self.prefs = self.library()
+            model, jobs = library.MaterialLibrary(preferences=self.prefs), husk_job.Jobs()
+            with mock.patch.object(husk_job, "jobs", jobs):
+                material_actions.connect(model)    # its signals reach the render queue, as in a panel
+            job_dir = test_support.scratch_dir("amaze_job_")
+            self.addCleanup(shutil.rmtree, job_dir, True)
+            jobs._running = job = husk_job.HuskJob(
+                {"renderer": "Karma", "ocio": None, "user": test_support.FIXTURE_USER}, job_dir,
+                [(GOLD, self.files["thumbnail"])])
+            test_support.put(job_dir, "f1.exr", b"exr")
+            for step in steps:
+                step(model, model.find_asset_row_by_id(GOLD))
+            with mock.patch.object(preview, "exr_to_png", lambda exr, out, *_rest: test_support.put(
+                    os.path.dirname(out), os.path.basename(out), look)):
+                jobs._frame_done(job, 1)    # husk finished the frame after all that
+            kept = self.archive(2, ".png")
+            self.assertEqual((tile, first, second), (
+                read(self.files["thumbnail"]), read(self.archive(1, ".png")),
+                read(kept) if os.path.exists(kept) else None), "after %d steps" % len(steps))
 
 
 class TileMarkTest(unittest.TestCase):
@@ -538,7 +594,7 @@ class SavedOverTest(unittest.TestCase):
     def test_vs24_after_a_switch_saving_over_is_not_refused(self):
         self.change()
         self.assertTrue(self.save_over())
-        self.assertTrue(self.model.switch_version(self.row, 1, USD))
+        self.assertTrue(self.model.switch_version(GOLD, 1, USD))
         self.change()
         self.assertTrue(self.save_over())
 
@@ -555,7 +611,7 @@ class SavedOverTest(unittest.TestCase):
         self.change()
         self.assertTrue(self.save_over())
         second = self.roughness()
-        assets.Assets(None).select_version(self.model, self.row, 1)
+        assets.Assets(None).select_version(self.model, GOLD, 1)
         self.assertEqual((round(first / 2 + 0.25, 4), round(first, 4)), (second, self.roughness()))
         self.assertEqual(([], []), (
             test_support.usd_material(os.path.splitext(self.mat)[0] + ".usd")[3],
@@ -573,6 +629,24 @@ class SavedOverTest(unittest.TestCase):
         self.assertEqual(kept, {path: data for path, data in test_support.library_state(
             self.prefs.dir).items() if "/versions/" in path})
 
+    def test_vs55_a_save_over_whose_new_version_is_not_written_says_so_every_time(self):
+        self.change()
+        self.assertTrue(self.save_over())
+        said, name = [], self.model.assets[self.row].name
+        ui = types.SimpleNamespace(displayMessage=lambda text, **how: said.append((text, how.get("details"))))
+        pane = types.SimpleNamespace(material_model=self.model, prefs=self.prefs, refresh_filter=lambda: None)
+        told = '"%s" was saved, but its new version could not be written: the disk is full.' % name
+        for number in (3, 4):    # the second time, the state no version holds becomes version 3 first
+            old = self.change()
+            with mock.patch.object(hou, "ui", ui, create=True), test_support.full_disk_for(os.path.join(
+                    versions.versions_dir(self.prefs, GOLD),
+                    versions.file_stem(GOLD, number) + library_files.NETWORK_SUFFIX)):
+                saving.Saving(pane)._update_existing_assets([(GOLD, self.node)])
+            self.assertNotEqual(old, read(self.mat), "the material was not saved")
+            self.assertEqual((number - 1, 0), self.count(), "premise: the new version was written")
+            self.assertEqual([(told, None)], said)
+            said.clear()
+
     def saved_over_with_versions_off(self) -> bytes:
         """The material saved over with Preferences > Versions off: the network it now holds."""
         self.assertTrue(library_settings.set_allow_overwrite(self.prefs, False))
@@ -582,7 +656,7 @@ class SavedOverTest(unittest.TestCase):
 
     def shown(self) -> tuple:
         """(the version numbers listed, the one in use, the Version column's text)."""
-        listed, active = self.model.version_list(self.row)
+        listed, active = self.model.version_list(GOLD)
         return ([entry["n"] for entry in listed], active, self.model.data(
             self.model.index(self.row, 0), self.model.ActiveVersionRole))
 
@@ -603,7 +677,7 @@ class SavedOverTest(unittest.TestCase):
             os.path.join(versions.versions_dir(self.prefs, GOLD), versions.file_stem(GOLD, 3)
                          + library_files.NETWORK_SUFFIX)), self.shown()))
         unkept = self.saved_over_with_versions_off()
-        self.assertTrue(self.model.delete_version(self.row, 2, USD))
+        self.assertTrue(self.model.delete_version(GOLD, 2, USD))
         self.assertEqual((unkept, ([1, 3], 0, "")), (read(self.mat), self.shown()))
 
 
@@ -618,7 +692,7 @@ class WindowTest(unittest.TestCase):
         grid.setFilter(0, last)    # a search: the grid's first row is the model's last
         picked = grid.index(0, 0)
         with mock.patch.object(pane.ui, "open_versions", lambda *shown: opened.append(shown[:3])), \
-                mock.patch.object(model, "version_list", lambda row: (["v1", "v2"], "v1")):
+                mock.patch.object(model, "version_list", lambda mat_id: (["v1", "v2"], "v1")):
             pane.assets.open_versions(QtCore.QModelIndex(), grid, model)
             self.assertEqual([], opened, "a row that is gone opened another material's versions")
             pane.assets.open_versions(picked, grid, model)

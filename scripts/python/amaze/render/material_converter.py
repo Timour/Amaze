@@ -705,11 +705,9 @@ def read_math_range(w, rs_node, role):
         clamp = w.make("mtlxclamp")
         clamp.setNamedInput("in", remap, 0)
         signature = walker.effective_signature(clamp)
-        new_min, new_max = rs_node.parm("new_min"), rs_node.parm("new_max")
-        if new_min is not None:
-            walker.set_poly_parm(clamp, "low", float(new_min.eval()), signature)
-        if new_max is not None:
-            walker.set_poly_parm(clamp, "high", float(new_max.eval()), signature)
+        ends = sorted(float(rs_node.parm(name).eval()) for name in ("new_min", "new_max"))
+        for name, value in zip(("low", "high"), ends):    # New Min is above New Max in an inverted range
+            walker.set_poly_parm(clamp, name, value, signature)
         result = clamp
     return result
 
@@ -741,12 +739,9 @@ def read_color_correction(w, rs_node, role):
     if abs(contrast - 0.5) > 1e-4:
         node = w.make("mtlxcontrast")
         w.wire(node, "in", current)
-        amount = node.parm("amount")
-        pivot = node.parm("pivot")
-        if amount is not None:
-            amount.set(contrast * 2.0)
-        if pivot is not None:
-            pivot.set(0.5)
+        signature = walker.effective_signature(node)    # after the wire: it picks the parms in use
+        walker.set_poly_parm(node, "amount", contrast * 2.0, signature)
+        walker.set_poly_parm(node, "pivot", 0.5, signature)
         w.report.approximate(
             "colour-correction contrast %.3g mapped onto MaterialX's "
             "contrast around a 0.5 pivot - the two curves are not "
@@ -758,9 +753,7 @@ def read_color_correction(w, rs_node, role):
     if abs(gamma - 1.0) > 1e-4:
         node = w.make("mtlxrange")
         w.wire(node, "in", current)
-        gamma_parm = node.parm("gamma")
-        if gamma_parm is not None:
-            gamma_parm.set(gamma)
+        walker.set_poly_parm(node, "gamma", gamma, walker.effective_signature(node))
         current = (node, 0)
     return current
 

@@ -16,7 +16,7 @@ LS-30, Repair CL-26. The levels and the rules for tests are in the [README](READ
 
 ## Wrong output
 
-- SW-20 Wrong output: A library opens only with one of its own users selected, a new library's new user included; a user of another library counts as none, and nothing is written to it: no starters, no version stamp, no trash expiry, no folder icon.
+- SW-20 Wrong output: A library opens only with one of its own users selected, a new library's new user included; a user of another library counts as none, and nothing is written to it: no starters, no version stamp, no trash expiry, no folder icon. A repair on the way in is written as the user picked, a new one made when the repair is chosen.
 - SW-21 Wrong output: A library that does not open, for any reason, or a Cancel, leaves the open library, its user and the settings as they were, and writes nothing.
 - SW-22 Wrong output: Picking another library or user in Preferences changes nothing until Apply; Apply switches both together, once.
 - SW-23 Wrong output: After a switch, every section's grid and sidebar show the new library as it is on disk, the grid filtered on the row its sidebar shows.
@@ -30,3 +30,4 @@ LS-30, Repair CL-26. The levels and the rules for tests are in the [README](READ
 - SW-31 Wrong output: A 2.0 library picked in Preferences, with one of its users or a new one, is exactly as it was until Convert is chosen: no setting, no format stamp and no new user is written to it, also when the settings are saved while they name it.
 - SW-32 Wrong output: Enable Asset Versions is the open library's: while another library is picked in Preferences the switch takes no change, and Apply changes it in neither library.
 - SW-33 Wrong output: A new user named in Preferences for a library that did not open at that Apply is that one user from then on: once made, the next Apply or Accept opens the library as them, and it is never answered as a name already taken or listed twice.
+- SW-43 Wrong output: A library this computer has opened before, whose folder is there without any of its databases, as a drive that is not mounted leaves it, is said not to be reachable: it is not opened, no new library is started in the folder, and nothing is written to it.

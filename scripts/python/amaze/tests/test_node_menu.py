@@ -417,6 +417,30 @@ class FromTheLibraryTest(_Menu):
                          (shown(), [text for text, _details in self.said]),
                          "an id the library does not hold changed the pane, or was not told")
 
+    def test_nm49_show_in_library_names_a_renderer_switched_off_and_leaves_the_pane(self):
+        from amaze.core import grid_columns, renderers
+        pane = test_support.fixture_pane(self)
+        self.opened(types.SimpleNamespace(pane=pane))
+        gold, node = self.gold(pane)
+        node.setName("nm49_renamed", unique_name=True)    # the message names the library's material
+        renderer, section = renderers.get(gold.renderer), pane.sections["material"]
+        setattr(pane.prefs, renderer.switch, False)
+        pane.refresh_filter()
+        pane.choose_tab("code")
+        rc_calls.show_in_library(node)
+        self.assertEqual(
+            (["\"gold\" is a %s material, and %s is switched off in Preferences. Switch it on to see "
+              "its tile." % (renderer.label, renderer.label)], "code"),
+            ([text for text, _details in self.said], pane.current_section), "(what was said; the tab shown)")
+        self.said = []
+        setattr(pane.prefs, renderer.switch, True)
+        rc_calls.show_in_library(node)
+        chosen = [pane.material_sorted_model.mapToSource(index).row()
+                  for index in grid_columns.selected_rows(section.grid_selection_model())]
+        self.assertEqual(([], "material", [gold.mat_id]),
+                         (self.said, pane.current_section,
+                          [pane.material_model.assets[row].mat_id for row in chosen]))
+
     def test_nm28_change_to_library_version_puts_the_librarys_material_in_the_nodes_place(self):
         pane = test_support.fixture_pane(self)
         self.opened(types.SimpleNamespace(pane=pane))

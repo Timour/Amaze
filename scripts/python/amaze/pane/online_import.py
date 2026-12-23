@@ -7,6 +7,7 @@ import hou
 
 from amaze import messages
 from amaze.core import debug, downloads, matx_sources, renderers
+from amaze.helpers import wording
 from amaze.utils import rc_calls
 
 
@@ -117,7 +118,8 @@ class OnlineImport:
         if self.pane.material_model is not None:
             self.pane.assets.render_new_thumbnails(before)
         self.pane.saving.tell_batch(    # ONE dialog for the batch, never one per record
-            messages.AMAZE_COULD_NOT % (len(failures), total) if failures else "", failures[:10], sequences)
+            messages.AMAZE_COULD_NOT % (len(failures), total) if failures else "",
+            wording.first_lines(failures), sequences)
 
     def import_material(self, record, on_progress=None,
                         renderer=renderers.INTERMEDIATE.key, render=True, look_up=None):
@@ -219,7 +221,7 @@ class OnlineImport:
                     failed=len(failures), stopped_after=stopped_after)
         if failures:
             rc_calls.warn(messages.SCENE_BUILD_PARTIAL_FAILURE % (len(failures), total),
-                          "\n".join(failures[:10]))
+                          "\n".join(wording.first_lines(failures)))
         elif last is not None and stopped_after is None:
             debug.status(messages.STATUS_BUILT_IN % (", ".join(built[:3]), last.parent().path()))
         if stopped_after is not None:

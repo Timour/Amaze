@@ -1,5 +1,6 @@
 """Check Library: one test per requirement in docs/requirements/check-library.md."""
 
+import contextlib
 import json
 import os
 import pathlib
@@ -127,6 +128,17 @@ class _Library(unittest.TestCase):
 
     def rows(self, name: str = MATERIALS) -> dict:
         return guard.Guard(self.dir).read(name).document["assets"]
+
+    @contextlib.contextmanager
+    def mounts(self, mounted, configured: str = "", automounted=()):
+        """Linux's list of mounts holding `mounted`, `automounted` waiting for use; its fstab."""
+        folder = test_support.scratch_dir("amaze_mounts_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        rows = ["map %s autofs rw 0 0" % point for point in automounted] + [
+            "drive %s ext4 rw 0 0" % point.replace(" ", "\\040") for point in ("/", *mounted)]
+        with mock.patch.object(hostos, "_MOUNTED", put(folder, "mounts", "\n".join(rows))), \
+                mock.patch.object(hostos, "_CONFIGURED", put(folder, "fstab", configured)):
+            yield
 
     def named(self, name: str = MATERIALS) -> dict:
         """{row id: the names of its categories} of a database on disk."""
@@ -383,13 +395,22 @@ class NothingIsLostTest(_Library):
         prefs = self.prefs()
         here = os.path.join(self.dir, "import")
         self.assertTrue(locations.register(prefs, here))
-        gone = hostos.canonical_path_key(os.path.join(here, "gone.png"))    # as the library keeps a path
-        self.assertTrue(locations.set_favourites(prefs, {gone: True}))
+        gone, other = (hostos.canonical_path_key(os.path.join(here, name))    # as the library keeps a path
+                       for name in ("gone.png", "other.png"))
+        self.assertTrue(locations.set_favourites(prefs, {gone: True, other: True}))
         self.assertTrue(locations.set_favourites(prefs, {"A1": True}, MATERIALS))
-        self.assertEqual([gone], check_library.survey(self.dir, prefs)["favorites_gone"])
-        check_library.fix_safe(self.dir, prefs, check_library.survey(self.dir, prefs), USER)
-        self.assertEqual((False, True), (locations.is_favourite(prefs, gone),
-                                         locations.is_favourite(prefs, "A1", MATERIALS)))
+
+        def kept() -> tuple:
+            return (locations.is_favourite(prefs, gone), locations.is_favourite(prefs, other),
+                    locations.is_favourite(prefs, "A1", MATERIALS))
+        shown = check_library.survey(self.dir, prefs)
+        self.assertEqual([gone, other], shown["favorites_gone"])
+        check_library.fix_safe(self.dir, prefs, shown, USER)
+        self.assertEqual((True, True, True), kept(), "Fix Safe removed a favorite")
+        check_library.fix_all(self.dir, prefs, shown, [], USER)
+        self.assertEqual((True, True, True), kept(), "Fix All removed a favorite it did not name")
+        check_library.fix_all(self.dir, prefs, shown, [("favorite", gone)], USER)
+        self.assertEqual((False, True, True), kept())
 
     def test_cl14_a_location_not_here_is_set_aside_with_its_annotations(self):
         prefs = self.prefs()
@@ -416,9 +437,7 @@ class NothingIsLostTest(_Library):
         paths = ["/run/media/ann/STICK/lib", "/run/media/ann/GONE/lib", "/media/NAS/lib", "/media/GONE/lib",
                  "/mnt/render/lib", "/mnt/gone/lib", "/home/ann/deleted",
                  "/Volumes/HERE/lib", "/Volumes/GONE/lib", "E:\\lib"]
-        with mock.patch.object(os.path, "ismount", lambda path: path in mounted), \
-                mock.patch.object(os.path, "isdir", lambda path: False), \
-                mock.patch.object(os.path, "exists", lambda path: path in there):
+        with self.mounts(mounted), mock.patch.object(os.path, "exists", lambda path: path in there):
             if hostos.is_windows():    # drive letters; a path in another system's form is never deleted
                 self.assertEqual([False, True, True], [hostos.volume_unreachable(path) for path in (
                     "D:\\lib", "E:\\lib", "/Volumes/GONE/lib")])
@@ -434,11 +453,32 @@ class NothingIsLostTest(_Library):
             return
         mounted = {"/mnt/nas/projects", "/media/ann/box/data", "/mnt"}
         paths = ["/mnt/nas/projects/refs", "/media/ann/gone/refs", "/media/ann/box/data/a/b", "/mnt/refs"]
-        with mock.patch.object(os.path, "ismount", lambda path: path in mounted), \
-                mock.patch.object(os.path, "isdir", lambda path: False):
+        with self.mounts(mounted):
             self.assertEqual([False, True, False, False], [hostos.volume_unreachable(path) for path in paths],
                              "(a mount point anywhere between the folder and the root that holds drives "
                              "means the drive is connected, so the missing folder is deleted)")
+
+    def test_cl47_a_location_on_a_configured_share_that_is_not_mounted_is_kept(self):
+        if hostos.is_windows():    # Linux's own lists; Windows has drive letters
+            return
+        prefs, link = self.prefs(), self.at("nas")
+        os.symlink("/srv/my nas", link)
+        share, behind = "/srv/my nas/refs", hostos.canonical_path_key(os.path.join(link, "refs"))
+        paths = [share, behind, "/net/farm/refs", "/srv/other/refs"]
+        for path in paths:
+            self.assertTrue(locations.register(prefs, path))
+        self.assertTrue(locations.set_favourites(prefs, {share + "/a.png": True}))
+        configured = "# the farm\nnas:/refs /srv/my\\040nas nfs noauto 0 0\n/swap.img none swap sw 0 0\n"
+        for mounted, kept in (((), paths[:3]), (("/srv/my nas", "/net/farm"), [])):
+            with self.mounts(mounted, configured, automounted=("/net",)):
+                found = check_library.survey(self.dir, prefs)
+                self.assertEqual((kept, [path for path in paths if path not in kept]), (
+                    [path for path in paths if path in found["locations_unreachable"]],
+                    [path for path in paths if path in found["locations_gone"]]), "mounted: %s" % (mounted,))
+                if not mounted:
+                    check_library.fix_safe(self.dir, prefs, found, USER)
+                    self.assertTrue(set(kept) <= set(locations.registered_paths(prefs)))
+                    self.assertTrue(locations.register(prefs, paths[3]))    # gone both times
 
     def test_cl15_the_users_and_amazes_own_kept_files_are_never_leftovers_or_unknown(self):
         usd = ["materials/Brick__A1/A1.usd", "materials/Brick__A1/A1.usd.textures/obj/c/p.1.exr"]
@@ -580,7 +620,7 @@ class WhatTheReportSaysTest(_Library):
         with mock.patch.object(check_library.hostos, "volume_unreachable",
                                lambda path: path.startswith(stub)):
             self.assertEqual([], check_library.survey(self.dir, prefs)["favorites_gone"])
-            check_library.drop_favorites(prefs, {"favorites_gone": [star]})
+            check_library.drop_favorites(prefs, {"favorites_gone": [star]}, [("favorite", star)])
         self.assertTrue(locations.is_favourite(prefs, star), "the favorite was removed")
 
     def test_cl34_a_location_set_aside_keeps_its_name_and_colour(self):
@@ -698,10 +738,14 @@ class WhatTheReportSaysTest(_Library):
         self.assertEqual((check_library.UNCHECKED, check_library.CHECK, []),
                          (shown["state"], shown["button"], shown["lines"]), "a part went unchecked")
         put(light, "materials/Brick__A1/A1 2.mat", b"other nodes")    # a sync copy that differs: kept
+        os.makedirs(os.path.join(light, "import"))
+        self.assertTrue(locations.register(prefs, os.path.join(light, "import")))
+        self.assertTrue(locations.set_favourites(prefs, {os.path.join(light, "import", "gone.png"): True}))
         shown = check_library.summary(check_library.survey(light, prefs))
         self.assertEqual((check_library.UNCHECKED, check_library.CHECK,
-                          [messages.CHECK_CONFLICTS_KEPT % "1 copy"]),
-                         (shown["state"], shown["button"], shown["lines"]), "no fix puts it right")
+                          [messages.CHECK_CONFLICTS_KEPT % "1 copy",
+                           messages.CHECK_FAVORITES_GONE % "1 favorite"]),
+                         (shown["state"], shown["button"], shown["lines"]), "no fix puts them right")
         found = check_library.survey(self.dir, self.prefs())
         shown = check_library.summary(found)
         self.assertEqual((check_library.FOUND, check_library.REPAIR, check_library.report_lines(found)),
@@ -742,7 +786,7 @@ class InThePaneTest(unittest.TestCase):
         put(other, MATERIALS, b"{ not a database")    # the restore's undo copy is the newest file
         houdini = Houdini(0)    # Restore Backup
         with mock.patch.object(check_dialog, "hou", houdini):
-            check_dialog.repair_failed(other, self.pane.prefs.library_user)
+            check_dialog.repair_failed(other, lambda: self.pane.prefs.library_user)
         self.assertEqual((1, guard.FINE), (len(houdini.asked), guard.Guard(other).read(
             MATERIALS).verdict), "the backup offered does not read: %s" % houdini.asked[-1][0])
         put(other, NODES, b"{ not a database")

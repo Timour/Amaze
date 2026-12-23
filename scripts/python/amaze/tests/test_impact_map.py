@@ -311,13 +311,30 @@ class TheRecorderChargesEachTestWhatItRan(unittest.TestCase):
         self.assertEqual([("impact_built.py", "TABLE")],
                          built["files"]["impact_built.py"]["loaded"]["build"])
 
+    def test_gt93_the_map_holds_the_files_as_they_stood_before_the_tests_loaded(self):
+        """An edit made during the run is then a change, and the tests it reaches run again."""
+        probe = os.path.join(self.root, "impact_probe.py")
+        with open(probe, "rb") as handle:
+            tested = impact_map.digest(handle.read())
+        path = os.path.join(self.root, "map.json")
+        with mock.patch.object(impact_map, "repository_files", return_value=["impact_probe.py"]), \
+                mock.patch.object(impact_map, "follow_tests"), \
+                mock.patch.object(impact_map.Recorder, "start", return_value=True):
+            recorder = impact_map.recorder(path, self.root)
+            with open(probe, "a", encoding="utf-8") as handle:
+                handle.write("\n\ndef added():\n    return 2\n")
+            recorder.save(path, 1)
+        with open(path, encoding="utf-8") as handle:
+            written = json.load(handle)["files"]["impact_probe.py"]
+        self.assertEqual((tested, ["touch"]), (written["sha"], sorted(written["shape"]["defs"])))
+
     def test_gt85_the_map_is_written_whole_with_the_loading_bucket_in_it(self):
         recorder = impact_map.Recorder(self.root)
         recorder.ran = {impact_map.LOADING: {"impact_probe.py": {"touch"}},
                         "test_a": {"impact_probe.py": {"touch", "gone"}}}
+        recorder.files = impact_map.snapshot(self.root, ["impact_probe.py"])
         path = os.path.join(self.root, "map.json")
-        with mock.patch.object(impact_map, "repository_files", return_value=["impact_probe.py"]):
-            recorder.save(path, 7)
+        recorder.save(path, 7)
         with open(path, encoding="utf-8") as handle:
             written = json.load(handle)
         self.assertEqual([impact_map.LOADING, "test_a"], written["keys"])

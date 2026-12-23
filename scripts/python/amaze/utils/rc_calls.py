@@ -7,8 +7,10 @@ from PySide6 import QtGui
 
 from amaze import branding
 from amaze import messages
-from amaze.core import debug
+from amaze.core import debug, updater
 from amaze.helpers import helpers, hostver
+
+updater.hold_session_lock()    # the pane, the shelf and the node menu all import this module
 
 
 def warn(text: str, details: str | None = None) -> None:
@@ -127,8 +129,9 @@ def show_in_library(node=None) -> None:
     """Right-click `Show in Library`: the tile of the asset `node` came from, selected and in view."""
     start()
     pane = getattr(_find_panel(), "pane", None)
-    if pane is not None and not pane.show_asset(library_id(node)):
-        warn(messages.NOT_IN_OPEN_LIBRARY % node.name())
+    why = pane.show_asset(library_id(node), node.name()) if pane is not None else ""
+    if why:
+        warn(why)
 
 
 def change_to_library(node=None) -> None:

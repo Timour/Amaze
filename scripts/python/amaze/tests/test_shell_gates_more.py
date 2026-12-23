@@ -1,9 +1,11 @@
 """The gate scripts' slower cases, each a hook in a throwaway git repo. ▸p/gate-fixture-safety"""
 
+import importlib.util
 import json
 import os
 import subprocess
 import unittest
+from unittest import mock
 
 from amaze.tests import impact_map
 from amaze.tests import test_support  # importing it arms the sandbox
@@ -12,6 +14,7 @@ from amaze.tests.test_shell_gates import (
     PUSH_END,
     PUSH_GREEN_MSG,
     PUSH_RED_END,
+    REPO,
     SYNC_END,
     SYNC_SHIPPED_MSG,
     _write)
@@ -114,15 +117,26 @@ class PrePushGateTest(GateFixture):
 
     def test_gt37_a_suite_that_cannot_run_blocks_the_push(self):
         self._commit(os.path.join("scripts", "python", "amaze", "widget.py"))
-        for mode in ("crash", "no_tests", "silent", "leak"):    # crashes, runs no test, prints nothing, or leaks
+        for mode, reason in (("crash", "unable to obtain a licence"), ("no_tests", "Ran 0 tests"),
+                             ("silent", "no test ran"), ("leak", "LOG LEAK")):
             with self.subTest(mode=mode):
                 result = self.push(mode)
+                self.assertIn(reason, result.stderr, "the refusal does not say why")
                 self.assertNotEqual(result.returncode, 0,
                                     "the push gate passed a %s suite:\n%s"
                                     % (mode, self.both(result)))
                 self.assertNotIn(PUSH_END, result.stdout)
                 self.assertIn("PUSH REFUSED", result.stderr)
                 self.assertReachedEnd(result, PUSH_RED_END)
+
+    def test_gt90_a_whole_run_whose_copy_to_the_install_fails_says_why(self):
+        """The tests pass, so no failing test names the reason: it is what the sync printed."""
+        self._commit(os.path.join("scripts", "python", "amaze", "widget.py"))
+        result = self.push("green", AMAZE=self.repo)
+        self.assertEqual(result.returncode, 1, self.both(result))
+        self.assertIn("the tests passed and the run failed", result.stderr)
+        self.assertIn("the install is this checkout", result.stderr)
+        self.assertReachedEnd(result, PUSH_RED_END)
 
     def test_gt35_a_stale_amaze_skip_tests_does_not_skip_the_suite(self):
         """Exported and forgotten - set, but to a sha that is no longer HEAD, so the suite still runs."""
@@ -240,7 +254,7 @@ class PrePushSelectionTest(GateFixture):
         script = os.path.join(self.repo, "tools", "run-tests.sh")
         for args in ([], ["--all-versions"]):
             with self.subTest(args=args):
-                temp = os.path.join(self.tmp, "temp" + "".join(args))
+                temp = os.path.join(self.tmp, "temp folder" + "".join(args))
                 os.makedirs(temp)
                 result = subprocess.run([test_support.bash(), script] + args, capture_output=True, text=True,
                                         cwd=self.tmp, env=self._env("green", TMPDIR=temp))
@@ -270,11 +284,18 @@ class PrePushSelectionTest(GateFixture):
         self._commit(os.path.join("scripts", "python", "amaze", "widget.py"))
         self.assertWhole(self.push("green"), "the map cannot answer")
 
-    def test_gt46_uncommitted_files_run_the_whole_suite(self):
+    def test_gt46_uncommitted_files_refuse_the_push_before_any_test_runs(self):
+        """The tests read the folder, not the commit; a whole run ended in a refused sync anyway."""
         self._mapped()
         self._change("return 1", "return 2")
-        _write(os.path.join(self.repo, "docs", "draft.md"), "draft\n")
-        self.assertWhole(self.push("green"), "uncommitted files")
+        for path, text in (("docs/draft.md", "draft\n"), (WIDGET, "VALUE = 3\n")):    # new, then edited
+            with self.subTest(path=path):
+                _write(os.path.join(self.repo, *path.split("/")), text)
+                result = self.push("green")
+                self.assertEqual(result.returncode, 1, self.both(result))
+                self.assertEqual([], self.suite_calls(), "tests ran before the refusal")
+                self.assertIn("PUSH REFUSED - uncommitted files", result.stderr)
+                self.assertIn(path, result.stderr, "the refusal did not name the file")
 
     def test_gt47_a_ref_that_is_not_head_runs_the_whole_suite(self):
         self._mapped()
@@ -298,6 +319,28 @@ class PrePushSelectionTest(GateFixture):
         self._git("rm", "-q", os.path.join("tools", "select-tests.py"))
         self._git("commit", "-q", "-m", "no selector")
         self.assertWhole(self.push("green"), "the selection failed")
+
+
+class CheckCodeFilesTest(GateFixture):
+    """`check-code.py` on the fixture's repository."""
+
+    def test_gt91_the_code_rules_read_what_git_tracks_and_new_files_never_ignored_ones(self):
+        spec = importlib.util.spec_from_file_location(
+            "check_code", os.path.join(REPO, "tools", "check-code.py"))
+        check_code = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(check_code)
+        long = "# %s\n" % ("x" * 120)
+        _write(os.path.join(self.repo, ".gitignore"), "__pycache__/\nother/\n")
+        for path in ("tracked.py", "deleted.py"):
+            _write(os.path.join(self.repo, path), long)
+        self._git("add", "-A")
+        self._git("commit", "-q", "-m", "long comments")
+        os.remove(os.path.join(self.repo, "deleted.py"))
+        for path in (("new.py",), ("other", "ignored.py")):
+            _write(os.path.join(self.repo, *path), long)
+        with mock.patch.object(check_code, "ROOT", self.repo):
+            self.assertEqual(["new.py", "tracked.py"],
+                             [line.split(":")[0] for line in check_code.comment_length()])
 
 
 class RunTestsWrapperTest(GateFixture):

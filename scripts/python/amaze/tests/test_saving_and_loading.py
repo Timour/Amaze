@@ -380,6 +380,7 @@ class SavingTest(unittest.TestCase):
                 self.assertEqual((False, [], before), (ok, created, scene()), context.path())
 
     def test_sl20_a_saved_material_loads_back_as_it_was_saved(self):
+        from pxr import Usd, UsdShade
         surface = self.node.node("surface")
         surface.parm("metalness").setExpression("0.25 + 0.5", hou.exprLanguage.Hscript)
         for frame, value in ((1, 1.2), (24, 1.8)):
@@ -422,6 +423,28 @@ class SavingTest(unittest.TestCase):
         self.assertEqual(([("base_color", "sl_dotted")], 1, True), (
             wires(loaded.node("sl_loose")), len(loaded.networkDots()), nodes.surface_terminal_wired(loaded)),
             "(the wire through the dot, the dot, the surface output wired)")
+        for kind, slot in (("mtlxsurfacematerial", 2), ("suboutput", 1)):    # the others that take both shaders
+            with self.subTest("a loose surface whose %s also takes a displacement" % kind):
+                with hou.undos.disabler():
+                    network = nodes.emptied(hou.node("/mat").createNode("subnet", "sl20_network"))
+                    self.addCleanup(test_support.drop_node, network)
+                    surface = network.createNode("mtlxstandard_surface", "sl20_surface")
+                    height = network.createNode("mtlxdisplacement", "sl20_height")
+                    height.setInput(0, network.createNode("mtlxfractal3d", "sl20_noise"))
+                    join = network.createNode(kind, "sl20_join")
+                    join.setInput(0, surface)
+                    join.setInput(slot, height)
+                self.node = surface
+                self.add()
+                stage = Usd.Stage.Open(material.payload_path(
+                    self.prefs, self.saved()[0], library_files.USD_SUFFIX, nodes.MATERIALS))
+                outputs = [each.GetFullName() for prim in stage.Traverse() if prim.IsA(UsdShade.Material)
+                           for each in UsdShade.Material(prim).GetDisplacementOutputs() if each.HasConnectedSource()]
+                self.assertEqual(["outputs:mtlx:displacement"], outputs, "the USD file has no displacement")
+                loaded = self.imported(target="mat")
+                fed = [nodes.terminal_feed(loaded, role) for role in ("surface", "displacement")]
+                self.assertEqual(["sl20_surface", "sl20_height"], [each and each[0].name() for each in fed])
+                self.assertIsNotNone(loaded.node("sl20_noise"), "the displacement's own inputs were not saved")
         with self.subTest("a builder control keyed once comes back with its frame and value"):
             builder = self.karma("sl_keyed")
             group = builder.parmTemplateGroup()

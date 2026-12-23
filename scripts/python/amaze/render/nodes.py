@@ -81,8 +81,9 @@ TERMINAL_INPUTS = {    # a Redshift terminal's input spellings per role
     "bump": ("Bump Map", "BumpMap"),
 }
 OCTANE_TERMINAL = "octane_material"    # Octane's Solaris builder's terminal, its surface on input 0
+JOINS = ("collect", "mtlxsurfacematerial")    # a material's shaders joined, with no builder around them
 TERMINAL_SHAPES = (REDSHIFT_TERMINALS, (OCTANE_TERMINAL,), ("subnetconnector",),
-                   ("collect",), ("suboutput",))    # in precedence: a builder may hold several
+                   JOINS, ("suboutput",))    # in precedence: a builder may hold several
 
 
 def _shader_for(source, renders) -> bool:
@@ -104,7 +105,7 @@ def _terminal_roles(node, renders=None) -> dict:
         output, role = node.parm("connectorkind"), node.parm("parmname")
         return ({role.eval(): 0} if output is not None and output.eval() == 1
                 and role is not None else {})
-    if kind == "collect":    # one shader per renderer: by the data type, and the mask of what feeds it
+    if kind in JOINS:    # one shader per renderer: by the data type, and the mask of what feeds it
         typed = [(index, str(each)) for index, each in enumerate(node.inputDataTypes())
                  if renders is None or _shader_for(node.input(index), renders)]
         return {name: index for index, name in reversed(typed) if name in ("surface", "displacement")}
@@ -114,8 +115,8 @@ def _terminal_roles(node, renders=None) -> dict:
 
 
 def terminals(container, renders=None) -> list:
-    """(terminal, roles) of the first shape `container` holds; a collect is its own; [] for none."""
-    held = (container,) if container.type().name() == "collect" else container.children()
+    """(terminal, roles) of the first shape `container` holds; a join is its own; [] for none."""
+    held = (container,) if container.type().name() in JOINS else container.children()
     for shape in TERMINAL_SHAPES:
         found = [(node, _terminal_roles(node, renders)) for node in held if node.type().name() in shape]
         if found:
@@ -266,8 +267,8 @@ def _holds_materialx(node) -> bool:
 
 
 def loose_root(node):
-    """The collect a loose surface feeds, every input of which is the material's; else `node`."""
-    return next((out for out in node.outputs() if out.type().name() == "collect"), node)
+    """The join or subnet output a loose surface feeds: all its inputs are the material's; else `node`."""
+    return next((out for out in node.outputs() if out.type().name() in JOINS + ("suboutput",)), node)
 
 
 def saved_as_own_builder(renderer, saved_type) -> bool:
@@ -1331,7 +1332,7 @@ class NodeHandler:
         collect_nodes = []
         for child in loaded:    # the first of each kind, for a file whose collect names none
             tname = child.type().name()
-            if tname == "collect":
+            if tname in JOINS:
                 collect_nodes.append(child)
             elif tname == "mtlxdisplacement" and displacement_node is None:
                 displacement_node = child

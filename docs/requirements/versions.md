@@ -15,6 +15,7 @@ for tests are in the [README](README.md).
 - VS-05 Catastrophe: Losing a material's versions, the whole folder or only its list, never touches the material itself: it still opens, imports and renders.
 - VS-06 Catastrophe: Deleting a version takes away that version's files and its line in the list, and nothing else: no other version's file and none of the material's own. The files go to the library's trash.
 - VS-07 Catastrophe: Deleting a version is applied whole or not at all: cut off by a full disk, a crash or a file another program holds, the list names every version whose files are in place and none whose files are gone.
+- VS-65 Catastrophe: Select, Rename and Delete act only on the material they were asked for, also when another computer's changes move the materials in the grid while the question is open or while the version is being switched.
 
 ## Severe
 
@@ -27,10 +28,11 @@ for tests are in the [README](README.md).
 
 - VS-20 Wrong output: Select in the Versions window puts that version on the material, whole: its network, builder, picture and COP companion with the companion's name in the row; nothing of the version shown before stays. Cancel changes nothing.
 - VS-21 Wrong output: Changing a material's name, category, tags or comments makes no new version.
-- VS-22 Wrong output: A fresh render goes into the active version only, and only while that version holds the material; every other version keeps its own picture.
+- VS-22 Wrong output: A render of the material as it is goes into the active version only, and only while that version holds the material; every other version keeps its own picture.
 - VS-24 Wrong output: After a switch, saving over that material is not refused as changed elsewhere.
 - VS-25 Wrong output: Select in the Versions window writes the material's `<id>.usd` again, from the version selected. A stored version has no USD file of its own.
 - VS-26 Wrong output: With Versions off, saving over a material replaces it and makes no version; the versions it already has stay as they are.
+- VS-55 Wrong output: When a save-over saves the material but cannot write its new version, the user is told every time, with the material's name and the reason, and the material keeps what was saved.
 - VS-27 Wrong output: The Versions window opens for the material whose Versions row was picked; a row that is gone opens none.
 - VS-28 Wrong output: Delete in the Versions window asks first and names the version; Cancel there deletes nothing.
 - VS-29 Wrong output: After a delete the window lists the versions left with the one in use picked, and a later version never gets a deleted version's number.
@@ -38,5 +40,5 @@ for tests are in the [README](README.md).
 - VS-31 Wrong output: A Select that could not be done says so once on the status line, naming the version and the reason when it is known.
 - VS-32 Wrong output: A Delete that could not be done says so in a message that names the version, and the window lists the versions as they are.
 - VS-33 Wrong output: A material with two versions or more shows the versions mark on its tile; one with a single version does not.
-- VS-34 Wrong output: A render still running when another version is selected is not put on that version: the tile and the selected version keep that version's own picture.
+- VS-34 Wrong output: A render still running when another version is selected becomes the picture of the version it was made for: the selected version keeps its own, a capture taken meanwhile stays, and a deleted version gets none.
 - VS-35 Wrong output: After a save-over that made no version, the Versions window and the Version column show no version as in use, and any version can be selected or deleted: Select first keeps the saved-over state as a new version.
