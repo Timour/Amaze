@@ -1001,6 +1001,41 @@ class ADragShowsWhereItIsTest(unittest.TestCase):
                          "(centred on the pointer over the grid, the sidebar, the grid again, gone at the "
                          "end; drawn above the sidebar; its size; its art for one tile, then for two)")
 
+    def test_dd34_a_release_on_a_window_lying_over_the_pane_is_not_taken_by_the_row_under_it(self):
+        panel = test_support.fixture_qml_pane(self)
+        view, pane, root = panel.view, panel.pane, panel.view.rootObject()
+        sidebar = next(item for item in root.findChildren(QtQuick.QQuickItem)
+                       if item.property("gapRow") is not None)
+        outline = root.findChild(QtQuick.QQuickItem, "dragOutline")
+
+        def row_at(point):
+            return QtCore.QMetaObject.invokeMethod(
+                root, "sidebarIndexAt", QtCore.Qt.ConnectionType.DirectConnection, QtCore.Q_RETURN_ARG("QVariant"),
+                QtCore.Q_ARG("QVariant", point.x()), QtCore.Q_ARG("QVariant", point.y()))
+        points = (sidebar.mapToScene(QtCore.QPointF(sidebar.width() / 2, y)).toPoint()
+                  for y in range(12, int(sidebar.height()), 12))
+        side = next(point for point in points if pane.sidebar.drop_target(row_at(point)) != (None, None))
+        category = pane.sidebar.drop_target(row_at(side))[0]
+        own = types.SimpleNamespace(activeInterfaceRootWidget=lambda: panel)    # the Amaze pane's own tab
+        editor = types.SimpleNamespace()    # a floating network editor lying over the sidebar
+        seen = {}
+        for name, tab in (("the pane", own), ("a window over it", editor)):
+            assigned, released = [], []
+            panel.state.dragTile(0, 0)
+            self.addCleanup(view.drag.cancel)
+            with mock.patch.object(QtGui.QCursor, "pos", return_value=view.mapToGlobal(side)), \
+                    mock.patch.object(dragengine, "pane_under_cursor_tracked", return_value=(tab, None, True)), \
+                    mock.patch.object(dragengine, "pane_tab_under_cursor", return_value=tab), \
+                    mock.patch.object(pane.sidebar, "assign_category", assigned.append), \
+                    mock.patch.object(pane.drop_placement, "release",
+                                      lambda *args, **kwargs: released.append(args) or True):
+                view.drag.move()
+                lit = (sidebar.property("dropRow") >= 0, outline.isVisible())
+                view.drag.release()
+            seen[name] = (lit, assigned, len(released))
+        self.assertEqual({"the pane": ((True, True), [category], 0), "a window over it": ((False, False), [], 1)},
+                         seen, "((the row lit, the outline shown), the category given, releases into the scene)")
+
 
 if __name__ == "__main__":
     unittest.main()
