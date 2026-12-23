@@ -322,6 +322,14 @@ class WhatAMoveDoesTest(_Folders):
         self.assertEqual("theirs", _read(os.path.join(into, "plate.exr")))
         file_moves.copy([(self.a, into)], replace=True)
         self.assertEqual("plate", _read(os.path.join(into, "plate.exr")))
+        linked = os.path.join(self.a, "linked")
+        try:
+            os.symlink(os.path.join(self.a, "deep"), linked, target_is_directory=True)
+        except OSError:
+            self.skipTest("this account cannot make a link")
+        alone = file_moves.copy([(self.a, os.path.join(self.b, "alone"))])
+        self.assertEqual(([(linked, messages.COPY_LINKED_FOLDER)], False),
+                         (alone.failed, os.path.lexists(os.path.join(self.b, "alone", "linked"))))
 
 
 def _picture(path, value, pixel):

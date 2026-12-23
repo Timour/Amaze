@@ -126,7 +126,9 @@ MOVE_MORE = '%d more'
 
 MOVE_FAILED = '%s could not be moved: %s.'
 
-MOVE_KEPT_BOTH = 'the copy is in place, but the original could not be removed (%s)'
+COPY_LINKED_FOLDER = 'a linked folder is not copied'    # ▸ MOVE_FAILED's reason for a folder that is a link
+
+MOVE_KEPT_BOTH ='the copy is in place, but the original could not be removed (%s)'
 
 MOVE_OPEN_SCENE = '%s is the scene open in Houdini, so it was not moved.'
 

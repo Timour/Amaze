@@ -295,9 +295,11 @@ def _walk(source: str, dest: str, files: list, failed: list, stopped) -> None:
     def unreadable(exc) -> None:
         failed.append((exc.filename or source, exc.strerror or str(exc)))
     read = []
-    for root, _folders, names in os.walk(source, onerror=unreadable):
+    for root, folders, names in os.walk(source, onerror=unreadable):    # it walks into no link
         if stopped():
             return
+        failed.extend((os.path.join(root, name), messages.COPY_LINKED_FOLDER) for name in folders
+                      if os.path.islink(os.path.join(root, name)))
         read.append((root, os.path.normpath(os.path.join(dest, os.path.relpath(root, source))), names))
     blocked = []    # a folder that could not be made: nothing below it is placed
     for root, place, names in read:
