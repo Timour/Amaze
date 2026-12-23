@@ -35,6 +35,7 @@ class Comments(side_pane.SidePane):
         self._library = ""    # the library the page was read from, and so the one its saves write to
         self._typed_in = None    # the library and user of the typing waiting to be saved
         self._read = []    # the items the document holds, as the store had them at the load or last save
+        self._unsaved = {}    # (library, key) -> (typed items, `_read`) of each page its database refused
         self._quiet = False    # the document is changed by the pane itself, not by typing
         self._add_at = -1    # the text cursor position the open add menu adds at
         self._save_timer = QtCore.QTimer(self)
@@ -70,6 +71,8 @@ class Comments(side_pane.SidePane):
         self._header = (subject.name, subject.type, False)
         if (subject.key, library) == (self._key, self._library):    # a rename: a reload would lose the typing
             self._row = subject.row
+            if self._not_saved():    # the user or the database may take it now
+                self._edited()
             self.changed.emit()
             return
         self.flush()
@@ -85,17 +88,29 @@ class Comments(side_pane.SidePane):
         self._show()
         self.changed.emit()
 
+    def _not_saved(self) -> bool:
+        """Whether the page shown holds typing its database refused."""
+        return (self._library, self._key) in self._unsaved
+
+    def header(self) -> dict:
+        """The subject's header; a page that is not saved says so in place of the type."""
+        shown = super().header()
+        return dict(shown, type=messages.COMMENT_NOT_SAVED) if self._not_saved() else shown
+
     def _show(self) -> None:
-        """The subject's comment in the document, or none; the load is not typing."""
+        """The subject's comment in the document, or none; typing not saved yet waits for its save."""
         if self.document is None:
             return
         with self._not_typing():
-            self._read = [] if self._key is None else notes.note_for(
-                self.pane.prefs, self._key).get("items", [])
             if self._key is None:
+                self._read = []
                 self.document.clear()
             else:
-                self.document.load(self._library, self._key, notes.normalise_items(self._read))
+                stored = notes.note_for(self.pane.prefs, self._key).get("items", [])
+                items, self._read = self._unsaved.get((self._library, self._key), (stored, stored))
+                self.document.load(self._library, self._key, notes.normalise_items(items))
+        if self._not_saved():
+            self._edited()
 
     @contextlib.contextmanager
     def _not_typing(self):
@@ -110,22 +125,12 @@ class Comments(side_pane.SidePane):
         if self._quiet or self._key is None:
             return
         if not self._save_timer.isActive():    # a switch then names another library and its user
-            typing = self._typing()
-            if self._refused(typing):
-                return
-            self._typed_in = typing
+            self._typed_in = self._typing()
         self._save_timer.start()
 
     def _typing(self) -> types.SimpleNamespace:
         """The library the page was read from and the user typing now: where typing is saved."""
         return types.SimpleNamespace(dir=self._library, library_user=self.pane.prefs.library_user)
-
-    def _refused(self, typing) -> bool:
-        """Whether the page's database takes no change from `typing`: told, and the page is as stored."""
-        if notes.takes_change(typing, self._key, tell=True):
-            return False
-        self._show()
-        return True
 
     def flush(self) -> None:
         """Write any pending edit now; switches, hides, closes and the session's end call it."""
@@ -142,9 +147,13 @@ class Comments(side_pane.SidePane):
             ids = {str(item.get("id")) for item in typed}    # an item saved elsewhere is not this document's
             self._read = [item for item in notes.note_for(self._typed_in, self._key).get("items", [])
                           if str(item.get("id")) in ids]
+            self._unsaved.pop((self._library, self._key), None)
             self._mark_row()
-        elif not self._refused(self._typed_in):    # a failed write: the save's own alert said so
-            debug.event("notes", "comment not saved", key=str(self._key))
+        else:
+            self._unsaved[(self._library, self._key)] = (typed, self._read)
+            if notes.takes_change(self._typed_in, self._key, tell=True):    # a failed write alerted itself
+                debug.event("notes", "comment not saved", key=str(self._key))
+        self.changed.emit()
 
     def _mark_row(self) -> None:
         """The subject's row reads its comment mark again, in every pane that shows it."""
@@ -165,7 +174,8 @@ class Comments(side_pane.SidePane):
 
     def add(self, key: str, position: int) -> int:
         """Run the add menu's row `key` at cursor `position`; the new cursor position, -1 for none."""
-        if self._key is None or self.document is None or self._refused(self._typing()):
+        if self._key is None or self.document is None \
+                or not notes.takes_change(self._typing(), self._key, tell=True):
             return -1
         if key == "todo":
             return self.document.insert_todo(position)
