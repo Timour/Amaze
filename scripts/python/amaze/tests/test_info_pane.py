@@ -261,16 +261,17 @@ class FactsTest(_Info):
         cops = cop_library.CopLibrary(self.prefs)
         nodes = section(node_section.CopSection, cops)
         node_row = cops._append_record(cops._asset_from_row({"id": "node01", "name": "Rig"}))
-        put(self.folder_of(cops, "node01"), "node01.mat", b"n" * 2000)
         for (model_of, chosen, mat_id) in ((model, materials, METAL), (cops, nodes, "node01")):
             folder = self.folder_of(model_of, mat_id)
-            for name, size in (("versions/%s_1.mat" % mat_id, 3 << 20), ("versions/versions.json", 90),
-                               ("textures/wood.png", 5000), ("source.zip", 7000),
-                               ("comments/shot.png", 600)):
-                put(folder, name, b"x" * size)
+            for name, size in (("%s.json" % mat_id, 89), ("%s.mat" % mat_id, 120), ("%s.png" % mat_id, 70),
+                               ("versions/%s_1.mat" % mat_id, 200), ("versions/versions.json", 90),
+                               ("textures/wood.png", 150), ("source.zip", 170),
+                               ("comments/shot.png", 60)):
+                put(folder, name, b"x" * size)    # under 1 KB the row counts bytes: every file shows
             whole = sum(len(data) for data in every_file(folder).values())
             row = model_of.find_asset_row_by_id(mat_id) if model_of is model else node_row
             with self.subTest(section=model_of.DB_FILENAME):
+                self.assertEqual(949, whole, "the record, network and picture are the only others")
                 self.assertIn(("Size", wording.byte_size(whole)),
                               chosen.info_subject(chosen.index(row)).before)
 
