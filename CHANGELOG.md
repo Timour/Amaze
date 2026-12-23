@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.21.1
+
+- On Linux in Houdini 22.0.541 the Amaze panel was a white field. Amaze now draws its own progress bar, so the panel loads.
+- On Linux, **Undo Move** after **Move To Trash** also takes the file off the trash's list. Before, the trash kept a record of the file, and the next file trashed under that name got a number added to its name.
+
 ## 2.21.0
 
 - **Move To Trash** in the File section's menu moves the selected files to the system's trash. **Undo Move** puts them back. On macOS the Finder moves the files, so the first time, macOS asks whether Houdini may control the Finder.
