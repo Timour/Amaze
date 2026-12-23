@@ -56,6 +56,7 @@ class Assets:
         if not sources:
             return
         name = sources[0].data(QtCore.Qt.ItemDataRole.DisplayRole) or ""    # for a prompt that quotes it
+        keys = [source.model().tile_key(source.row()) for source in sources]    # rows can change while the prompt is open
         ui = getattr(hou, "ui", None)
         if ui is None or ui.displayMessage(
             context.delete_prompt(len(sources), name),
@@ -64,7 +65,10 @@ class Assets:
             title=messages.TITLE_AMAZE, severity=hou.severityType.Warning,
         ) != 0:
             return
-        context.delete_rows(sources)
+        model, _proxy = context.tile_models()
+        rows = [context.asset_row(key) for key in keys if key]    # each tile where it is now, -1 once gone
+        if model is not None:
+            context.delete_rows([model.index(row, 0) for row in rows if row >= 0])
 
     def convert_selected(self, target: str) -> None:
         """`Convert to`: a converted copy of each selected material with a route to `target`."""
