@@ -177,6 +177,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     progressShown: bool = False
     progressDone: int = 0
     progressTotal: int = 0
+    progressBar: dict = amazetheme.drawn_progress()    # frame QML S03b's figures
     emptyHeadline: str = ""
     emptySentence: str = ""
     emptyButton: str = ""

@@ -1,5 +1,6 @@
 """The Amaze pane builds on the main thread and Qt deletes all of it when it closes."""
 import os
+import re
 import time
 import unittest
 
@@ -11,6 +12,7 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 import hou  # noqa: E402,F401
 from amaze.core import matx_sources  # noqa: E402
+from amaze.qml import pane as qml_pane  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
 
 
@@ -88,6 +90,23 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertFalse(listing.isRunning(), "the online listing ran on after its pane closed")
         self.assertEqual([False] * len(parts), [shiboken6.isValid(part) for part in parts],
                          "the pane, its QML view, its state, its engine or its online models outlived the close")
+
+    def test_qm25_the_progress_bar_is_amazes_own_and_fills_by_the_share_done(self):
+        panel = test_support.fixture_qml_pane(self)
+        panel.pane.show_progress(True)
+        panel.pane.progress.emit(1, 4)
+        QtWidgets.QApplication.processEvents()
+        bar = panel.view.rootObject().findChild(QtCore.QObject, "progressBar")
+        self.assertIsNotNone(bar, "the pane has no progress bar of Amaze's own")
+        fill = bar.findChild(QtCore.QObject, "progressFill")
+        houdinis = re.compile(r"^\s*(ProgressBar|BusyIndicator|Dial)\s*\{", re.MULTILINE)    # they need Qt's Basic style
+        using = [name for folder, _dirs, names in os.walk(os.path.dirname(qml_pane.PANE_QML) + "/..")
+                 for name in names if name.endswith(".qml")
+                 and houdinis.search(open(os.path.join(folder, name), encoding="utf-8").read())]
+        self.assertEqual((True, (6, 1, 4), bar.width() / 4, []),
+                         (bar.isVisible(), (bar.height(), fill.y(), fill.height()), fill.width(), using),
+                         "(shown, QML S03b's track height with the fill's inset and height, a quarter filled, "
+                         "QML files using a Houdini control that loads Qt's Basic style plugin)")
 
     def test_qm16_qt_acts_once_on_a_click_on_a_sidebar_row(self):
         panel = test_support.fixture_qml_pane(self)
