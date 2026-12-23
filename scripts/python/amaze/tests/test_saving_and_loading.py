@@ -716,6 +716,20 @@ class SavingTest(unittest.TestCase):
         self.change()
         self.assertTrue(self.save_over())
         self.assertEqual(0.5, round(self.usd()[1][1]["surface.specular_roughness"], 4))
+        with hou.undos.disabler():    # a loose surface: the writer is handed its nodes, not a builder
+            loose = hou.node("/mat").createNode("mtlxstandard_surface", "sl_loose")
+            loose.parm("specular_roughness").set(0.123)
+            image = hou.node("/mat").createNode("mtlximage", "sl_loose_texture")
+            image.parm("file").set(self.texture)
+            loose.setNamedInput("base_color", image, 0)
+            collect = loose.createOutputNode("collect", "sl_collect")
+        for made in (image, loose, collect):
+            self.addCleanup(test_support.drop_node, made)
+        self.node = loose
+        self.add()
+        prim, values, assets, unresolved = self.usd()[1]
+        self.assertEqual(("sl_loose", 0.123, {"./textures/brick.png"}, []), (
+            prim, round(values["sl_loose.specular_roughness"], 4), set(assets), unresolved))
 
     def test_sl30_an_older_material_gets_its_usd_only_when_it_is_asked_for(self):
         from amaze.render import material_usd
