@@ -38,3 +38,4 @@ for tests are in the [README](README.md).
 - VS-31 Wrong output: A Select that could not be done says so once on the status line, naming the version and the reason when it is known.
 - VS-32 Wrong output: A Delete that could not be done says so in a message that names the version, and the window lists the versions as they are.
 - VS-33 Wrong output: A material with two versions or more shows the versions mark on its tile; one with a single version does not.
+- VS-34 Wrong output: A render still running when another version is selected is not put on that version: the tile and the selected version keep that version's own picture.

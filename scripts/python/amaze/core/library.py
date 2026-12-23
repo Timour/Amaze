@@ -50,6 +50,8 @@ class AssetLibrary(grid_engine.GridEngine,
                    QtCore.QAbstractTableModel):
     """The base asset model of every library section; no renderer-specific code is here."""
 
+    version_switched = QtCore.Signal(str)    # the asset id whose files another version replaced
+
     COLUMN_ROLES = {
         "name": QtCore.Qt.ItemDataRole.DisplayRole,
         "type": "RendererLabelRole",
@@ -908,6 +910,7 @@ class AssetLibrary(grid_engine.GridEngine,
         if not versions.switch_active(self.preferences, mat.mat_id, number, staged=usd):
             asset_record.discard(usd)
             return False
+        self.version_switched.emit(str(mat.mat_id))    # a render under way is of the version before
         self.apply_refresh()    # the row's fields a version keeps, saved with its files
         self.rebase_content(mat.mat_id)
         self.content_updated(row, base_changed=False)    # the archive's own picture, no fresh render

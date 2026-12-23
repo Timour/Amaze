@@ -16,7 +16,8 @@ from amaze.core import asset_files, asset_record, documents, guard, library, lib
 from amaze.core import captures, library_settings, notes, versions
 from amaze.dialogs import versions_window
 from amaze.pane import assets
-from amaze.render import material_usd
+from amaze import preview
+from amaze.render import husk_job, material_usd
 from amaze.tests import faults, test_support
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -389,6 +390,23 @@ class StoreTest(unittest.TestCase):
                           messages.VERSION_NOT_DELETED % "Hero"], said)
         self.assertEqual(([1, 2], 2), ([entry["n"] for entry in shown[0]["listed"]],
                                        shown[0]["active"]))
+
+    def test_vs34_a_render_running_at_a_switch_is_not_put_on_the_version_selected(self):
+        model = library.MaterialLibrary(preferences=self.prefs)
+        material_actions.connect(model)    # a finished render reaches the model, as in a panel
+        self.addCleanup(husk_job.jobs.thumbnailWritten.disconnect, model.thumbnail_written)
+        job_dir = test_support.scratch_dir("amaze_job_")
+        self.addCleanup(shutil.rmtree, job_dir, True)
+        job = husk_job.HuskJob({"renderer": "Karma", "ocio": None, "user": test_support.FIXTURE_USER},
+                               job_dir, [(GOLD, self.files["thumbnail"])])
+        test_support.put(job_dir, "f1.exr", b"exr")
+        own = read(self.archive(1, ".png"))
+        with mock.patch.object(husk_job.jobs, "_running", job), mock.patch.object(
+                preview, "exr_to_png", lambda exr, out, *_rest: test_support.put(
+                    os.path.dirname(out), os.path.basename(out), b"the look of version 2")):
+            self.assertTrue(model.switch_version(model.find_asset_row_by_id(GOLD), 1, USD))
+            husk_job.jobs._frame_done(job, 1)   # husk finished the frame after the switch
+        self.assertEqual((own, own), (read(self.files["thumbnail"]), read(self.archive(1, ".png"))))
 
 
 class TileMarkTest(unittest.TestCase):
