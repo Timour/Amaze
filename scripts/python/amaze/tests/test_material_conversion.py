@@ -1009,6 +1009,33 @@ class RedshiftReaderTest(unittest.TestCase):
         self.assertEqual((1, 1, 1), (len(self.named("occlusion")), len(self.named("overall_color")),
                                      len(self.named("transl_weight"))), self.report.summary_lines())
 
+    def test_mc44_a_change_range_that_inverts_and_clamps_keeps_its_range(self):
+        height = _RedshiftNode("redshift::TextureSampler", "height", settings={"tex0": ("height.png",)})
+        for new_min, new_max in ((1.0, 0.0), (0.25, 0.75)):
+            with self.subTest(new_min=new_min):
+                ranged = _RedshiftNode(
+                    "redshift::RSMathRange", "range%d" % (new_min * 100), wired={"input": (height, 0)},
+                    settings={"clamp": (1,)}, values={"old_min": (0.0,), "old_max": (1.0,),
+                                                      "new_min": (new_min,), "new_max": (new_max,)})
+                clamp = self.reader.read(ranged, "data")[0]
+                remap = self.upstream(clamp, "in")[0]
+                self.assertEqual(((new_min,), (new_max,)), (self.held(remap, "outlow"), self.held(remap, "outhigh")))
+                self.assertEqual(((min(new_min, new_max),), (max(new_min, new_max),)),
+                                 (self.held(clamp, "low"), self.held(clamp, "high")),
+                                 "a low above the high makes every value the high")
+
+    def test_mc45_a_color_correction_keeps_its_contrast_and_gamma_on_a_colour(self):
+        albedo = _RedshiftNode("redshift::TextureSampler", "albedo", settings={"tex0": ("albedo.png",)})
+        corrected = _RedshiftNode("redshift::RSColorCorrection", "corrected", wired={"input": (albedo, 0)},
+                                  settings={"contrast": (0.75,), "gamma": (2.2,), "hue": (0.25,)})
+        gamma = self.reader.read(corrected, "color")[0]
+        contrast, hsv = self.upstream(gamma, "in", "in")
+        self.assertEqual(["mtlxrange", "mtlxcontrast", "mtlxhsvadjust"], self.kinds([gamma, contrast, hsv]))
+        self.assertEqual((0.25, 1.0, 1.0), self.held(hsv, "amount"), "both count a hue shift in full turns")
+        self.assertEqual(((2.2,) * 3, (1.5,) * 3, (0.5,) * 3), (
+            self.held(gamma, "gamma"), self.held(contrast, "amount"), self.held(contrast, "pivot")),
+            "(gamma, contrast, pivot) that the colour nodes use")
+
     def test_mc34_a_colour_map_on_a_colour_typed_data_input_keeps_three_channels(self):
         maps = {name: (_RedshiftNode("redshift::TextureSampler", name, settings={"tex0": (name + ".png",)}), 0)
                 for name in ("radius", "rough", "albedo")}
