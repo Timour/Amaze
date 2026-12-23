@@ -858,7 +858,8 @@ class FileSection(FolderSection):
         self.reselect_after_removal(self.pane.files.remove_locations())
 
     def menu_locate_location(self, indexes, current, payload=None) -> None:
-        self.pane.files.locate_folder(self._p(self.sidebar_attr))
+        if self.location_key(current):    # the row the menu opened on, as Rename
+            self.pane.files.locate_folder(self._p(self.sidebar_attr), current.row())
 
     proxy_attr = "file_sorted_model"
     selection_attr = "file_selection_model"

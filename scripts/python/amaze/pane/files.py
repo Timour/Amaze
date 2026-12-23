@@ -109,12 +109,10 @@ class Files:
             return []
         return [paths[row] for row in rows if folders_model.remove_folder(row)]
 
-    def locate_folder(self, folders_model) -> None:
-        """Sidebar "Locate Folder...": re-point the selected registered folder at a new location."""
+    def locate_folder(self, folders_model, row: int) -> None:
+        """Sidebar "Locate Folder...": re-point the location at top row `row` at a new folder."""
         ui = getattr(hou, "ui", None)
-        indexes = self.pane.sidebar.rows()
-        row = indexes[0].row() if indexes and not indexes[0].parent().isValid() else -1    # top rows
-        if row <= 0 or not folders_model.registered_at(row):    # nothing selected or the scene row: no location
+        if not folders_model.registered_at(row):    # the scene row or no row: no location
             rc_calls.warn(messages.NO_FOLDER_SELECTED_TO_RELOCATE)
             return
         path = ui.selectFile(file_type=hou.fileType.Directory) if ui else ""
@@ -128,7 +126,7 @@ class Files:
             return
         if rewritten:
             debug.event("folders", "relocated", favorites=rewritten)
-        self.pane.sidebar.show_row()    # rescan under the new path
+        self.pane.sidebar.show_row(folders_model.index(row, 0))    # rescan under the new path
 
     def locate_unreadable(self, path: str) -> None:
         """Locate in the unreachable-folder empty state: select the named folder, re-point it."""
@@ -140,7 +138,7 @@ class Files:
         if row is None or view_model is None:
             return
         self.pane.sidebar.highlight(view_model.index(row, 0))
-        self.locate_folder(model)
+        self.locate_folder(model, row)
         context = self.pane.active_section()
         if context is not None:
             context.reselect_sidebar_row()    # a cancelled or failed Locate moved only the highlight

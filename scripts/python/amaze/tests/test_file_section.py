@@ -1342,6 +1342,23 @@ class FolderTilesTest(_Folders):
         self.assertEqual((False, [messages.MOVE_BUSY]), (offered, said),
                          "(Convert Image offered while a copy runs, what its OK said)")
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi60_locate_points_the_right_clicked_location_of_several_selected_at_the_folder(self):
+        panel, state, section = self.pane_on(self.a)
+        rows = panel.pane.file_folders_model
+        self.assertTrue(rows.add_folder(self.key(self.b)))
+        flag = QtCore.QItemSelectionModel.SelectionFlag
+        first, clicked = (rows.index(rows.row_of(self.key(path)), 0) for path in (self.a, self.b))
+        state.sidebarSelection.select(first, flag.ClearAndSelect | flag.Rows)
+        state.sidebarSelection.select(clicked, flag.Select | flag.Rows)
+        indexes = section.sidebar_selection()
+        self.assertEqual([first, clicked], indexes, "premise: both locations are selected, `a` first")
+        with mock.patch.object(hou, "ui", types.SimpleNamespace(selectFile=lambda **_k: self.c), create=True):
+            section.menu_locate_location(indexes, clicked)
+        self.assertEqual(["a", "c"], [name for name in "abc" if self.key(self.at(name))
+                                      in panel.pane.prefs.file_folders],
+                         "which of a, b and c are locations after Locate on `b`, picked to be `c`")
+
 
 if __name__ == "__main__":
     unittest.main()
