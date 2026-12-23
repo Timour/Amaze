@@ -4,6 +4,7 @@ import collections
 import errno
 import os
 import shutil
+import types
 
 from PySide6 import QtCore
 
@@ -428,7 +429,7 @@ class _MoveEngine(QtCore.QObject):
     def __init__(self) -> None:
         super().__init__()
         self._worker = None    # a running QThread must keep a reference until it ends ▸r/model-contracts
-        self._job = None    # (preferences, ticked, on_finished, keys_stay) of the running job
+        self._job = None    # (the library and user it began in, ticked, on_finished, keys_stay)
 
     def busy(self) -> bool:
         return self._worker is not None
@@ -442,7 +443,9 @@ class _MoveEngine(QtCore.QObject):
         worker.ticked.connect(self._ticked)    # BOUND slots, so each call runs on this object's thread
         worker.move_finished.connect(self._on_move_finished)
         worker.finished.connect(self._finished)
-        self._worker, self._job = worker, (preferences, ticked, on_finished,
+        began_in = types.SimpleNamespace(    # a switch then names another library and its user
+            dir=preferences.dir, library_user=preferences.library_user)
+        self._worker, self._job = worker, (began_in, ticked, on_finished,
                                            copying or write is not None or trashing or restoring)
         worker.start()
         return True

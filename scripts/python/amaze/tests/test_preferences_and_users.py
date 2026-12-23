@@ -254,6 +254,27 @@ class SettingsFileTest(_Settings):
         self.assertEqual(["The library list is full (20). Remove one in Manage to add another."], said)
         self.assertEqual(20, len(shown._library_folders()))
 
+    def test_pr27_a_save_after_the_library_was_away_keeps_the_librarys_shared_settings(self):
+        p, _users = self.library("Anna")
+        p.save()    # this computer's copy: Render Size 256
+        self.assertTrue(library_settings.set_values(p, {"rendersize": 512}), "another computer's change")
+        test_support.reset_database_singletons()
+        away = p.dir.rstrip("/") + ".away"
+        os.rename(p.dir, away)
+        here = self.prefs()    # a start while the library's drive is not connected
+        os.rename(away, p.dir)
+        self.assertEqual(256, here.rendersize, "premise: the copy in settings.json was not used")
+        library_db.refresh(here)    # as opening Preferences does
+        here.apply_shared_changes()
+        here.view_mode = "list"
+        here.save()
+        self.assertEqual(512, library_settings.all_values(here)["rendersize"],
+                         "this computer's old copy was written over the library's value")
+        self.assertEqual(512, here.rendersize)
+        here.rendersize = 128    # a change made after the library was read is still written
+        here.save()
+        self.assertEqual(128, library_settings.all_values(here)["rendersize"])
+
 
 class UsersTest(_Settings):
     """Requirements on a library's users."""

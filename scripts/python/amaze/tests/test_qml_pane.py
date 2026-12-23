@@ -631,6 +631,28 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             self.assertTrue(test_support.pump_until(lambda: shown_tip() is None, 5.0), "a tip stayed after its item went")
         self.assertEqual(["right", "left"], sides, "(beside the bottom-left item, beside the bottom-right one)")
 
+    def test_qm26_the_tab_shown_checked_is_the_section_the_pane_shows(self):
+        from unittest import mock
+        panel = test_support.fixture_qml_pane(self)
+        show_as_a_window(panel)
+        tabs = {item.property("text"): item for item in drawn_below(panel.view.rootObject())
+                if item.property("checkable") and item.property("text") in
+                [row["label"] for row in panel.state.tabs]}
+
+        def click(label) -> list:
+            """A click on the tab called `label`: the pane's tab, and the tabs drawn checked."""
+            at = tabs[label].mapToScene(QtCore.QPointF(tabs[label].width() / 2, tabs[label].height() / 2))
+            QtTest.QTest.mouseClick(panel.view, QtCore.Qt.MouseButton.LeftButton,
+                                    QtCore.Qt.KeyboardModifier.NoModifier, at.toPoint())
+            QtWidgets.QApplication.processEvents()
+            return [panel.state.tabs[panel.state.currentTab]["label"],
+                    [name for name, tab in tabs.items() if tab.property("checked")]]
+        first, second = (row["label"] for row in panel.state.tabs[:2])
+        with mock.patch.object(panel.pane, "material_model", None):    # as with no library open
+            refused = click(second)
+        self.assertEqual(([first, [first]], [second, [second]]), (refused, click(second)),
+                         "(a click the pane does not follow, a click it follows): each the pane's tab, the tabs checked")
+
 
 class FavouriteIconsOverATile(unittest.TestCase):
     """The favourite icons a right-click on a tile's heart opens, drawn as QML T28."""

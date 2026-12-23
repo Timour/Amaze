@@ -366,10 +366,10 @@ class Pane(QtCore.QObject):
         self.settings_applied()
 
     def settings_applied(self) -> None:
-        """Preferences applied: the sidebars and the tabs follow the settings; File follows in Prefs."""
+        """The settings were read again, at Apply or a switch: the sidebars and the tabs follow them."""
         for proxy in self.sidebar.proxies():
             proxy.set_hide_empty(self.prefs.hide_empty_categories)
-        self.enabled_sections_changed()    # visible section tabs may have changed in Preferences
+        self.enabled_sections_changed()    # the enabled sections may be others now
 
     def show_progress(self, visible: bool) -> None:
         """Background work's bar shown or hidden; the host shows its Cancel button with it."""

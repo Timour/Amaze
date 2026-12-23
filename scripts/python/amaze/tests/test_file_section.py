@@ -21,7 +21,7 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 import amaze  # noqa: E402
 from amaze import amazetheme, messages  # noqa: E402
 from amaze.core import category, file_library, file_moves, folders, grid_columns, grid_engine  # noqa: E402
-from amaze.core import image_preview, locations, notes, texture_library, tile_icons, users  # noqa: E402
+from amaze.core import image_convert, image_preview, locations, notes, texture_library, tile_icons, users  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.prefs import persistence, prefs as prefs_mod  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
@@ -308,11 +308,9 @@ class LocationsTest(_Folders):
         grid.render_geo = lambda misses: viewport.append([full for _row, full in misses])
         grid.render_usd = lambda paths: asked.append(list(paths)) or "told"
         cache = grid.geo_cache()
-        with mock.patch.object(cache, "invalidate", wraps=cache.invalidate) as dropped:
-            said = grid.rerender_thumbnails([rows["chair.usda"], rows["cube.bgeo"]])
-        self.assertEqual(("told", [[grid._full_path(rows["chair.usda"])]], [[cube]], [cube]),
-                         (said, asked, viewport, [call.args[0] for call in dropped.call_args_list]),
-                         "(what it says, sent to husk, sent to the viewport render, pictures dropped at once)")
+        said = grid.rerender_thumbnails([rows["chair.usda"], rows["cube.bgeo"]])
+        self.assertEqual(("told", [[grid._full_path(rows["chair.usda"])]], [[cube]]), (said, asked, viewport),
+                         "(what it says, sent to husk, sent to the viewport render)")
         started = []
         with mock.patch.object(files_actions.preview, "ocio_from_viewer", lambda: None), \
                 mock.patch.object(files_actions.thumbs.ThumbNailRenderer, "render_usd_file",
@@ -329,6 +327,199 @@ class LocationsTest(_Folders):
             return image.save(path, "PNG")
         self.assertTrue(put(started[0][3], painted), "husk's picture was not put in the cache")
         self.assertEqual(cache.png_path(usd), cache.valid_path(usd))
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi50_render_image_keeps_the_picture_a_file_has_until_the_new_one_is_in(self):
+        from amaze.core import conversion, thumbnails
+
+        def painted(path) -> bool:
+            image = QtGui.QImage(8, 8, QtGui.QImage.Format.Format_RGB32)
+            image.fill(QtGui.QColor("orange"))
+            return image.save(path, "PNG")
+        self.assertTrue(painted(self.at("a", "plate.png")))
+        grid = file_library.FileFiles(self.prefs)
+        grid.set_folder(self.a)
+        test_support.listed(grid)
+        plate, cube = (test_support.file_row(grid, self.at("a", name)) for name in ("plate.png", "cube.bgeo"))
+        self.assertTrue(test_support.pump_until(lambda: grid.picture_for_view(plate)["url"]),
+                        "premise: the image has no picture")
+        images, renders = grid._get_image_cache(), grid.geo_cache()
+        image, geometry = grid._full_path(plate), grid._full_path(cube)
+        self.assertTrue(painted(renders.png_path(geometry)) and renders.record_png(
+            geometry, renders.png_path(geometry), renders.seen(geometry)))
+
+        def kept() -> tuple:    # (the image's picture, the geometry's): in the cache and on the tile
+            return tuple(bool(cache.valid_path(path) and not cache.known_failure(path)
+                              and grid.picture_for_view(row)["url"])
+                         for cache, path, row in ((images, image, plate), (renders, geometry, cube)))
+        self.assertEqual((True, True), kept(), "premise: a file has no picture")
+        grid.render_geo = lambda misses: None    # Esc before the pass reaches the file
+        grid.rerender_thumbnails([plate, cube])
+        self.assertTrue(thumbnails.engine.is_pending(grid._row_specs[plate][0]), "premise: no conversion waits")
+        grid.cancel_conversions()    # Cancel while the conversion waits
+        self.assertEqual((True, True), kept(), "a Render Image that was stopped took the picture")
+        grid.render_geo = lambda misses: files_actions.render_geo_misses(grid, misses)
+        with mock.patch.object(conversion, "convert_image", lambda *args, **named: (None, False)), \
+                mock.patch.object(files_actions.thumbs, "ThumbNailRenderer") as renderer:
+            renderer.return_value.create_thumb_geo_file.return_value = False
+            grid.rerender_thumbnails([plate, cube])
+            self.assertTrue(test_support.pump_until(lambda: not grid.converting()), "the conversion never ended")
+        renderer.return_value.create_thumb_geo_file.assert_called_once()
+        self.assertEqual((True, True), kept(), "a Render Image that failed took the picture")
+        grid.refresh_current_folder()
+        test_support.listed(grid)
+        plate, cube = (test_support.file_row(grid, path) for path in (image, geometry))
+        self.assertEqual((True, True), kept(), "the picture was gone on the next visit")
+
+    def pictures_made(self, during=lambda path: None):
+        """Converter and geometry render replaced: `during(path)` runs mid-work, a `part.*` file fails."""
+        from amaze.core import conversion
+        made = []
+
+        def picture(path):    # an image, or None for a file named `part.*`
+            made.append(os.path.basename(path))
+            during(path)
+            image = QtGui.QImage(8, 8, QtGui.QImage.Format.Format_RGB32)
+            image.fill(QtGui.QColor("orange"))
+            return None if os.path.basename(path).startswith("part") else image
+
+        def convert(path, *_args, **_named) -> tuple:
+            return picture(path), False
+
+        def render(path, png, _size) -> bool:
+            image = picture(path)
+            return image is not None and image.save(png, "PNG")
+        for patch in (mock.patch.object(conversion, "convert_image", convert),
+                      mock.patch.object(files_actions.thumbs, "ThumbNailRenderer")):
+            renderer = patch.start()
+            self.addCleanup(patch.stop)
+        renderer.return_value.create_thumb_geo_file.side_effect = render
+        return made
+
+    def shown(self, grid, folder: str) -> dict:
+        """`grid` showing `folder`, its pictures made: name -> (has a picture, marked unreadable)."""
+        grid.render_geo = lambda misses: files_actions.render_geo_misses(grid, misses)
+        grid.set_folder(folder)
+        test_support.listed(grid)
+        self.assertTrue(test_support.pump_until(lambda: not grid.converting()), "the conversion never ended")
+        caches = {locations.KIND_IMAGE: grid._get_image_cache(), locations.KIND_GEO: grid.geo_cache()}
+        return {os.path.basename(path): (bool(cache.valid_path(path)), cache.known_failure(path))
+                for path, cache in ((grid._full_path(row), caches.get(grid.kind(row)))
+                                    for row in range(grid.rowCount())) if cache}
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi51_a_file_changed_while_its_picture_is_made_is_pictured_again(self):
+        for name in ("whole.bgeo", "part.bgeo"):
+            shutil.copy(CUBE, self.at("c", name))
+        for name in ("whole.png", "part.png"):
+            test_support.put(self.c, name, "the first half")
+        changing = [True]
+
+        def written_on(path) -> None:    # the other program ends its write while Amaze reads the file
+            if changing[0]:
+                with open(path, "ab") as handle:
+                    handle.write(b" and the rest")
+        made = self.pictures_made(written_on)
+        grid = file_library.FileFiles(self.prefs)
+        self.assertEqual(dict.fromkeys(("part.bgeo", "part.png", "whole.bgeo", "whole.png"), (False, False)),
+                         self.shown(grid, self.c), "(has a picture, marked unreadable) of a file changed since")
+        changing[0] = False
+        del made[:]
+        self.assertEqual({"part.bgeo": (False, True), "part.png": (False, True),
+                          "whole.bgeo": (True, False), "whole.png": (True, False)}, self.shown(grid, self.c))
+        self.assertEqual(["part.bgeo", "part.png", "whole.bgeo", "whole.png"], sorted(made),
+                         "the files made again on the next visit")
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi52_a_folder_pictured_in_one_pane_is_not_pictured_again_in_another(self):
+        made = self.pictures_made()
+        first, second = (file_library.FileFiles(self.prefs) for _pane in range(2))
+        for grid in (first, second):
+            self.assertEqual({}, self.shown(grid, self.c), "premise: the folder is not empty")
+        for name in ("whole.bgeo", "part.bgeo"):
+            shutil.copy(CUBE, self.at("c", name))
+        for name in ("whole.png", "part.png"):
+            test_support.put(self.c, name, "a picture")
+        pictured = self.shown(first, self.c)
+        self.assertEqual({"part.bgeo": (False, True), "part.png": (False, True),
+                          "whole.bgeo": (True, False), "whole.png": (True, False)}, pictured)
+        once = sorted(made)
+        self.assertEqual((pictured, once), (self.shown(second, self.c), sorted(made)),
+                         "(the second pane's pictures, every picture made)")
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi53_delete_cache_pictures_the_folder_shown_again_in_every_pane(self):
+        from amaze.dialogs import prefs_window
+        made = self.pictures_made()
+        shutil.copy(CUBE, self.at("c", "whole.bgeo"))
+        test_support.put(self.c, "whole.png", "a picture")
+        panes = [file_library.FileFiles(self.prefs) for _pane in range(2)]
+
+        def pictured() -> list:    # per pane: each file with a picture on its tile
+            return [sorted(os.path.basename(grid._full_path(row)) for row in range(grid.rowCount())
+                           if grid.picture_for_view(row)["url"]) for grid in panes]
+        for grid in panes:
+            self.shown(grid, self.c)
+        self.assertEqual([["whole.bgeo", "whole.png"]] * 2, pictured(), "premise: a file has no picture")
+        del made[:]
+        confirmed = types.SimpleNamespace(displayConfirmation=lambda *_args, **_named: True)
+        with mock.patch.object(hou, "ui", confirmed, create=True):
+            prefs_window.AmazePrefsState.deleteCache(None)    # the slot reads nothing of its window
+        for grid in panes:
+            test_support.listed(grid)
+        test_support.pump_until(lambda: pictured() == [["whole.bgeo", "whole.png"]] * 2, timeout=5.0)
+        self.assertEqual(([["whole.bgeo", "whole.png"]] * 2, ["whole.bgeo", "whole.png"]),
+                         (pictured(), sorted(set(made))),
+                         "(the files with a picture per pane after Delete Cache, the pictures made again)")
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi54_a_pane_closed_or_a_quit_while_images_convert_keeps_the_pictures_made(self):
+        from amaze.core import thumbnails
+        held = threading.Event()    # `slow.png` converts until the test ends
+        self.pictures_made(lambda path: os.path.basename(path) == "slow.png" and held.wait(30))
+        for folder in (self.b, self.c):
+            for name in ("quick.png", "slow.png"):
+                test_support.put(folder, name, "a picture")
+        pane = test_support.fixture_pane(self)
+        self.addCleanup(held.set)    # first, so the workers a cleanup stops can end
+
+        def converting(grid, folder: str) -> tuple:
+            """`grid` on `folder` once `quick.png` has its picture: (its path, `slow.png`'s key)."""
+            grid.set_folder(folder)
+            quick, slow = (test_support.file_row(test_support.listed(grid), os.path.join(folder, name))
+                           for name in ("quick.png", "slow.png"))
+            self.assertTrue(test_support.pump_until(lambda: grid.picture_for_view(quick)["url"]),
+                            "premise: the first image got no picture")
+            self.assertTrue(grid.converting(), "premise: the batch has ended")
+            return grid._full_path(quick), grid._row_specs[slow][0]
+
+        def recorded(path: str) -> bool:    # as the next visit reads it: from the manifest on disk
+            return bool(texture_library.ThumbnailCache(self.prefs.rendersize).valid_path(path))
+        other = file_library.FileFiles(self.prefs)    # another pane's list, open when Houdini quits
+        (closed, waiting), (quit_on, _key) = converting(pane.file_files_model, self.c), converting(other, self.b)
+        self.assertEqual((False, False), (recorded(closed), recorded(quit_on)), "premise: saved mid-batch")
+        pane.deleteLater()
+        QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        self.assertEqual((True, False), (recorded(closed), thumbnails.engine.is_pending(waiting)),
+                         "(the closed pane's picture is recorded, its other conversion still waits)")
+        texture_library.save_live_caches()    # what Houdini's quit runs
+        self.assertTrue(recorded(quit_on), "a picture made before the quit was not recorded")
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi55_a_folder_listed_again_during_its_geometry_pass_renders_each_file_once(self):
+        names = ["one.bgeo", "three.bgeo", "two.bgeo"]
+        for name in names:
+            shutil.copy(CUBE, self.at("c", name))
+        grid, again = file_library.FileFiles(self.prefs), []
+
+        def listed_again(path) -> None:    # as a move ending while the first file renders
+            if not again:
+                again.append(grid.refresh_current_folder())
+                grid._listing.wait(5000)    # its answer waits for the pass's next look at the events
+        made = self.pictures_made(listed_again)
+        pictured = self.shown(grid, self.c)
+        self.assertEqual((names, dict.fromkeys(names, (True, False)), [None]), (sorted(made), pictured, again),
+                         "(every render started, (has a picture, marked unreadable) per file, listed again once)")
 
     def test_fi21_one_id_for_every_user_and_each_users_own_name_colour_and_place(self):
         second = prefs_mod.Prefs()
@@ -378,7 +569,8 @@ class LocationsTest(_Folders):
         cache = texture_library.ThumbnailCache(64)
         for path in files:
             test_support.write_text(cache.png_path(path), "picture")
-            self.assertTrue(cache.record_png(path, cache.png_path(path)), "premise: no picture was cached")
+            self.assertTrue(cache.record_png(path, cache.png_path(path), cache.seen(path)),
+                            "premise: no picture was cached")
         cache.save()
         capture = captures.file_path(self.prefs, captures.file_key(self.prefs, self.at("a", "shot.hip")))
         test_support.write_text(capture, "capture")
@@ -1103,6 +1295,52 @@ class FolderTilesTest(_Folders):
             test_support.put(self.root, "trash/info/%s.trashinfo" % name,
                              "[Trash Info]\nPath=%s\n" % urllib.parse.quote(path))
         return places
+
+    def test_fi56_a_folder_with_no_name_of_its_own_is_not_pasted(self):
+        panel, state, section = self.pane_on(self.a)
+        into, drive = self.tile(state, "sub"), os.path.abspath(os.sep)    # `/`, or the drive's root
+        with mock.patch.object(pane_files, "clipboard_files", return_value=[drive]), \
+                mock.patch.object(section, "_ask_overwrite", return_value="skip"), \
+                mock.patch.object(file_moves.mover, "start") as started:
+            offered = section.can_paste_folder([into], into)
+            section.menu_paste_folder([into], into)
+        self.assertEqual((False, 0), (offered, started.call_count),
+                         "(Paste Folder offered with a drive on the clipboard, the pastes started)")
+
+    def test_fi57_undo_move_is_offered_only_in_the_library_the_move_was_made_in(self):
+        panel, state, section = self.pane_on(self.a)
+        here, there = self.at("a", "notes.txt"), self.at("b", "notes.txt")
+        self.assertTrue(section._start_moves([(here, there)], [], "b"))
+        test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual((True, True), (os.path.exists(there), section.can_undo_move([], None)),
+                         "premise: (the file moved, Undo Move offered)")
+        with mock.patch.object(prefs_mod.Prefs, "dir", self.at("other") + os.sep):    # another library is open
+            offered = section.can_undo_move([], None)
+            section.menu_undo_move([], None)
+            test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual((False, True, True), (offered, os.path.exists(there), section.can_undo_move([], None)),
+                         "(Undo Move offered in the other library, the file still where it was moved to, "
+                         "Undo Move offered back in the move's library)")
+
+    def test_fi58_convert_image_is_off_while_a_move_runs_and_one_picked_anyway_is_refused(self):
+        panel, state, section = self.pane_on(self.a)
+        picture, release = self.tile(state, "top.png"), threading.Event()
+        self.assertTrue(section.menu_convert_enabled([picture], picture), "premise: the picture converts")
+
+        def held_copy(pairs, *args, **kwargs):
+            release.wait(5)
+            return file_moves.Result([], [], [])
+        self.addCleanup(release.set)
+        with mock.patch.object(file_moves, "copy", held_copy), mock.patch.object(debug, "refuse") as refused:
+            self.assertTrue(file_moves.mover.start([(self.at("a", "notes.txt"), self.at("c", "notes.txt"))],
+                                                   self.prefs, lambda *_: None, lambda _r: None, copying=True))
+            offered = section.menu_convert_enabled([picture], picture)
+            section._convert([self.at("a", "top.png")], image_convert.FORMATS[0].key, [])    # the Format window's OK
+            said = [call.args[0] for call in refused.call_args_list]
+            release.set()
+            test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual((False, [messages.MOVE_BUSY]), (offered, said),
+                         "(Convert Image offered while a copy runs, what its OK said)")
 
 
 if __name__ == "__main__":

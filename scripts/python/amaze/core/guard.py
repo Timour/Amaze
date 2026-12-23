@@ -315,9 +315,16 @@ class Guard:
             debug.event("guard", "journal holds a step this Amaze does not know - left in place")
             return False
         self._apply(steps)
-        self.disk.remove(journal)
+        self._drop_journal()
         debug.event("guard", "a change left half applied was finished", steps=len(steps))
         return True
+
+    def _drop_journal(self) -> None:
+        """Remove the journal of steps all applied; one already gone was finished by another run."""
+        try:
+            self.disk.remove(self.path(JOURNAL))
+        except FileNotFoundError:
+            pass    # another computer applied the same steps and removed it first
 
     def _runnable(self, steps) -> bool:
         """Whether `_apply` knows every step; ValueError for steps that are no steps at all."""
@@ -652,6 +659,7 @@ class Change:
             steps, tickets, written = [], {}, []
             try:
                 self._files_as_read()
+                self._taken_as_written()
                 writes = self._changed_databases()
                 for name, (old, data) in writes.items():
                     if old and name in self._replacing and _parse(old, DATABASES[name])[0] is None:
@@ -693,7 +701,7 @@ class Change:
                     self.journaled = True
                     try:
                         guard._apply(steps)
-                        disk.remove(journal)
+                        guard._drop_journal()
                     except OSError as exc:    # the journal is written, so the change stands: the next read finishes it
                         debug.event("guard", "a change waits on a file", error=str(exc))
                         self.waiting = str(exc)
@@ -713,6 +721,12 @@ class Change:
             path = self.guard._relative(relative)
             if (disk.read(path) if disk.exists(path) else None) != was:
                 raise Moved("%s changed since it was read" % relative)
+
+    def _taken_as_written(self) -> None:
+        """Moved, before any write, when a taken file is no longer where it was written."""
+        for relative, source in self._taken.items():
+            if not self.guard.disk.exists(source):    # its folder renamed meanwhile: `_apply` would skip it
+                raise Moved("the file written for %s is no longer where it was written" % relative)
 
     def _changed_databases(self) -> dict:
         """{name: (old bytes or None, new bytes)} for each database that really changes."""

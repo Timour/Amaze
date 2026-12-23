@@ -114,6 +114,12 @@ _CLASSIC_REPORT_ONLY = (    # classic parms with no Standard Surface target, rep
 HEIGHT_FIELD = "0"    # redshift::BumpMap `inputType` is a STRING menu: this is its default
 TANGENT_SPACE_NORMAL = "1"    # `2` is an object-space normal
 BUMP_MAP = "redshift::BumpMap"
+BUMP_SETTINGS = ("flipY", "unbiasedNormalMap", "factorInObjScale")    # its parms that are no input
+SRGB, RAW = "sRGB", "Raw"    # redshift::TextureSampler `tex0_colorSpace`; "" picks by the file
+RAW_COLOUR = "raw colour"    # the role of a colour map read untransformed: three channels, Raw
+SAMPLER_CARRIED = frozenset({"scale", "color_multiplier", "color_offset"})    # unless wired
+SAMPLER_SETTINGS = ("color_multiplier", "color_offset", "tex0_gamma",    # its parms checked by name
+                    "mirrorU", "mirrorV", "wrapU", "wrapV")
 DISPLACEMENT = "redshift::Displacement"
 CONTROL = "parameter"    # Houdini's Promote Parameter node, in every renderer's builder
 RENDERS = "Redshift"    # a Redshift shader's render mask ▸r/collect-render-mask
@@ -132,14 +138,79 @@ COLOUR_INPUTS = frozenset({    # inputs of both MaterialX surfaces read as sRGB 
 })
 
 
-def _role(mtlx_name: str) -> str:
-    """How a texture on the MaterialX input `mtlx_name` is read: colour or data."""
-    return "color" if mtlx_name in COLOUR_INPUTS else "data"
+SPLITTER = "redshift::RSColorSplitter"    # outR, outG, outB, outA: one output per channel
+COLOR_MIX = "redshift::RSColorMix"
+MIX_INPUTS = (("bg", "input1"), ("fg", "input2"))    # (MaterialX input, Redshift input), as in MATH
+MIX_AMOUNT = (("mix", "mixAmount"),)
+_BOTH = (("in1", "input1"), ("in2", "input2"))
+MATH = {    # mtlx category -> (RS float node, RS vector node, (MaterialX input, Redshift input) pairs)
+    "mtlxmultiply": ("redshift::RSMathMul", "redshift::RSMathMulVector", _BOTH),
+    "mtlxadd": ("redshift::RSMathAdd", "redshift::RSMathAddVector", _BOTH),
+    "mtlxsubtract": ("redshift::RSMathSub", "redshift::RSMathSubVector", _BOTH),
+    "mtlxdivide": ("redshift::RSMathDiv", "redshift::RSMathDivVector", _BOTH),
+    "mtlxmax": ("redshift::RSMathMax", "redshift::RSMathMaxVector", _BOTH),
+    "mtlxmin": ("redshift::RSMathMin", "redshift::RSMathMinVector", _BOTH),
+    "mtlxpower": ("redshift::RSMathPow", "redshift::RSMathPowVector", (("in1", "base"), ("in2", "exponent"))),
+    "mtlxabsval": ("redshift::RSMathAbs", "redshift::RSMathAbsVector", (("in", "input"),)),
+}
+_MATH_BY_TYPE = {rs_type: (category, pairs)    # the same table read from the Redshift side
+                 for category, (scalar, vector, pairs) in MATH.items() for rs_type in (scalar, vector)}
+
+
+def _role(made, mtlx_name: str) -> str:
+    """How a texture on `made`'s input `mtlx_name` is read: sRGB colour, raw colour or one float."""
+    if mtlx_name in COLOUR_INPUTS:
+        return "color"
+    index = made.inputIndex(mtlx_name)    # -1 for a name the surface does not have
+    return RAW_COLOUR if index >= 0 and made.inputDataTypes()[index] == "color" else "data"
 
 
 def _read_input(w, fed: dict, name: str, role: str):
     """What feeds input `name` of a Redshift node, read for `role`; None when unwired."""
     return w.read(fed[name][0], role, fed[name][1]) if name in fed else None
+
+
+def _inputs_across(w, rs_node, made, pairs, role) -> None:
+    """Each (MaterialX input, Redshift input) of `pairs` onto `made`: what feeds it, else its value."""
+    fed = walker.feeds(rs_node)
+    for mtlx_name, rs_name in pairs:    # wiring first: it changes the signature whose parms get the values
+        if rs_name in fed:
+            w.wire(made, mtlx_name, _read_input(w, fed, rs_name, role))
+    signature = walker.effective_signature(made)
+    for mtlx_name, rs_name in pairs:
+        held, target = rs_node.parmTuple(rs_name), walker.input_parm(made, mtlx_name, signature)
+        if rs_name not in fed and held is not None and target is not None:
+            walker.set_values(target, held.eval(), w.report, "%s.%s" % (rs_node.name(), rs_name))
+
+
+def read_math(w, rs_node, role):
+    """A Redshift math node -> the MaterialX node of the same operation, by the writer's table."""
+    category, pairs = _MATH_BY_TYPE[rs_node.type().name()]
+    made = w.make(category, rs_node)
+    _inputs_across(w, rs_node, made, pairs, role)
+    return made
+
+
+def read_color_mix(w, rs_node, role):
+    """redshift::RSColorMix -> mtlxmix: Input 1 is `bg`, Input 2 is `fg`."""
+    mix = w.make("mtlxmix", rs_node)
+    _inputs_across(w, rs_node, mix, MIX_INPUTS, role)
+    _inputs_across(w, rs_node, mix, MIX_AMOUNT, "data")
+    return mix
+
+
+def read_color_splitter(w, rs_node, role, output):
+    """redshift::RSColorSplitter -> one mtlxseparate3v on its input read raw; alpha is reported."""
+    if output > 2:
+        w.report.skip(messages.CONVERSION_OUTPUT_UNMAPPED % (
+            rs_node.name(), rs_node.outputNames()[output]))
+        return None
+
+    def build():
+        separate = w.make("mtlxseparate3v", rs_node)
+        _inputs_across(w, rs_node, separate, (("in", "input"),), "normal")    # three channels, Raw
+        return separate
+    return (w.shared((rs_node.path(), SPLITTER), build), output)
 
 
 def _uv_chain(w, scale: tuple):
@@ -157,12 +228,25 @@ def _uv_chain(w, scale: tuple):
     return w.shared(("uv", "%.6g,%.6g" % scale), build)
 
 
+def _multiply_add(w, made, factor, offset, named: str):
+    """`made` times `factor` plus `offset`, at the width `made` has; a neutral one adds no node."""
+    for category, values, neutral in (("mtlxmultiply", factor, 1.0), ("mtlxadd", offset, 0.0)):
+        if made is not None and any(abs(value - neutral) > 1e-6 for value in values):
+            node = w.make(category)
+            w.wire(node, "in1", made)    # first: the wire sets the signature the values go on
+            walker.set_values(walker.input_parm(node, "in2", walker.effective_signature(node)),
+                              values, w.report, named)
+            made = (node, 0)
+    return made
+
+
 def _apply_image_colorspace(image_node, role: str, report, label: str) -> None:
     """Set the image's signature by role: colour as sRGB, float and vector3 untransformed."""
     signature, colorspace = {
         "color": ("color3", "srgb_texture"),
         "data": ("float", None),
         "normal": ("vector3", None),
+        RAW_COLOUR: ("vector3", None),
     }.get(role, ("color3", "srgb_texture"))
     for parm_name, value in (
         ("signature", signature),
@@ -180,8 +264,28 @@ def _apply_image_colorspace(image_node, role: str, report, label: str) -> None:
             )
 
 
+def _as_colour(w, image):
+    """A vector3 `image` typed as a colour through mtlxconvert: a colour map read untransformed."""
+    convert = w.make("mtlxconvert")
+    w.wire(convert, "in", (image, 0))
+    convert.parm("signature").set("vector3color3")    # after the wire, which picks an output type
+    return (convert, 0)
+
+
+def _tint(rs_node, fed: dict, name: str, neutral: float) -> tuple:
+    """The sampler's colour setting `name` as three values; `neutral` when it is wired or absent."""
+    held = rs_node.parmTuple(name)
+    if held is None or name in fed:
+        return (neutral,)
+    return tuple(float(value) for value in held.eval())[:3]
+
+
 def read_texture_sampler(w, rs_node, role):
-    """redshift::TextureSampler -> mtlximage on its UV chain; `role` picks the colour space."""
+    """redshift::TextureSampler -> mtlximage on its UV chain, then its multiplier and offset."""
+    space = rs_node.parm("tex0_colorSpace")
+    space = space.evalAsString() if space is not None else ""
+    if role == "color" and space == RAW:
+        role = RAW_COLOUR
     image = w.make("mtlximage")
     path_parm = rs_node.parm("tex0")
     if path_parm is not None:
@@ -199,7 +303,15 @@ def read_texture_sampler(w, rs_node, role):
         except hou.Error:
             pass
     w.wire(image, "texcoord", _uv_chain(w, scale))
-    return image
+    fed = walker.feeds(rs_node)
+    made = _multiply_add(w, _as_colour(w, image) if role == RAW_COLOUR else (image, 0),
+                         _tint(rs_node, fed, "color_multiplier", 1.0),
+                         _tint(rs_node, fed, "color_offset", 0.0), rs_node.name() + "'s colour")
+    w.shared((rs_node.path(), "settings"), lambda: walker.report_uncarried(
+        w.report, rs_node, SAMPLER_CARRIED - set(fed), image, SAMPLER_SETTINGS))
+    if space and (space == SRGB) != (role == "color"):    # the copy reads it the other way: named
+        walker.report_uncarried(w.report, rs_node, rs_node.inputNames(), image, ("tex0_colorSpace",))
+    return made
 
 
 def read_maxon_noise(w, rs_node, role):
@@ -221,17 +333,26 @@ def read_bump_map(w, rs_node, role):
     fed = walker.feeds(rs_node).get("input")
     if fed is None:
         w.report.skip(f'"{rs_node.name()}": bump map has no texture input to convert')
+    carried = {"input", "scale"}
     if kind == HEIGHT_FIELD:    # a height is one float; read as a normal it gives no relief
         scale = rs_node.parm("scale")
-        return walker.bump_from_height(
+        made = walker.bump_from_height(
             w, w.read(fed[0], "data", fed[1]) if fed is not None else None,
             scale.eval() if scale is not None else 1.0, rs_node.name(), rs_node)
-    normal = w.make("mtlxnormalmap")
-    if kind == TANGENT_SPACE_NORMAL:    # a height scale like 0.001 flattens a normal map
-        walker.copy_constant_parm(rs_node, "scale", normal, "scale", w.report)
-    if fed is not None:    # a normal map is data: Vector3, Raw
-        w.wire(normal, "in", w.read(fed[0], "normal", fed[1]))
-    return normal
+    else:
+        made = w.make("mtlxnormalmap")
+        carried.add("flipY")
+        if kind == TANGENT_SPACE_NORMAL:    # a height scale like 0.001 flattens a normal map
+            walker.copy_constant_parm(rs_node, "scale", made, "scale", w.report)
+        if fed is not None:    # a normal map is data: Vector3, Raw
+            texture, flip = w.read(fed[0], "normal", fed[1]), rs_node.parm("flipY")
+            if flip is not None and flip.eval():    # a DirectX map: green is 1 - green
+                texture = _multiply_add(w, texture, (1.0, -1.0, 1.0), (0.0, 1.0, 0.0),
+                                        rs_node.name() + ".flipY")
+            w.wire(made, "in", texture)
+    if made is not None:
+        walker.report_uncarried(w.report, rs_node, carried, made, BUMP_SETTINGS)
+    return made
 
 
 def _normal_map(w, source, output=0):
@@ -575,24 +696,9 @@ def read_fresnel(w, rs_node, role):
 def read_math_range(w, rs_node, role):
     """redshift::RSMathRange -> mtlxremap one-to-one, plus an mtlxclamp when its clamp is on."""
     remap = w.make("mtlxremap")
-    pairs = (
-        ("input", "in"), ("old_min", "inlow"), ("old_max", "inhigh"),
-        ("new_min", "outlow"), ("new_max", "outhigh"),
-    )
-    fed = walker.feeds(rs_node)
-    for rs_name, mtlx_name in pairs:    # wiring first: it changes the signature whose parms get the values
-        if rs_name in fed:
-            w.wire(remap, mtlx_name, _read_input(w, fed, rs_name, role))
-    signature = walker.effective_signature(remap)
-    for rs_name, mtlx_name in pairs:
-        if rs_name in fed:
-            continue
-        parm = rs_node.parm(rs_name)
-        if parm is not None:
-            try:
-                walker.set_poly_parm(remap, mtlx_name, float(parm.eval()), signature)
-            except hou.Error:
-                pass
+    _inputs_across(w, rs_node, remap, (
+        ("in", "input"), ("inlow", "old_min"), ("inhigh", "old_max"),
+        ("outlow", "new_min"), ("outhigh", "new_max")), role)
     result = remap
     clamp_parm = rs_node.parm("clamp")
     if clamp_parm is not None and clamp_parm.eval():
@@ -719,7 +825,7 @@ def _surface(w, rs_node, kind, pairs, carried=()):
                 node=rs_node.path(), inputs=list(fed))
     for rs_name, mtlx_name in pairs:
         if rs_name in fed:
-            w.wire(made, mtlx_name, _read_input(w, fed, rs_name, _role(mtlx_name)))
+            w.wire(made, mtlx_name, _read_input(w, fed, rs_name, _role(made, mtlx_name)))
         else:
             walker.copy_constant_parm(rs_node, rs_name, made, mtlx_name, w.report)
     for rs_name, mtlx_name in NORMALS[kind]:
@@ -745,10 +851,12 @@ def read_openpbr_material(w, rs_node, role):
 
 def read_classic_material(w, rs_node, role):
     """redshift::Material (the classic Redshift shader) -> mtlxstandard_surface."""
+    fed = walker.feeds(rs_node)    # a wired one is named by the surface's own check, the rest here
+    valued = [row for row in _CLASSIC_REPORT_ONLY if row[0] not in fed]
     mtlx = _surface(w, rs_node, "mtlxstandard_surface", CLASSIC_MATERIAL_PARM_MAP,
-                    [name for name, _default, _what in _CLASSIC_REPORT_ONLY])
+                    [name for name, _default, _what in valued])
     _apply_glossiness_inversion(rs_node, mtlx, w.report)
-    for parm_name, default, what in _CLASSIC_REPORT_ONLY:
+    for parm_name, default, what in valued:
         parm = rs_node.parmTuple(parm_name)
         if parm is None:
             continue
@@ -873,6 +981,8 @@ class RedshiftReader(walker.Walker):
 
     READERS = {
         "redshift::RSMathRange": read_math_range,
+        **{rs_type: read_math for rs_type in _MATH_BY_TYPE},
+        COLOR_MIX: read_color_mix,
         "redshift::RSColorLayer": read_color_layer,
         "redshift::Fresnel": read_fresnel,
         "redshift::TextureSampler": read_texture_sampler,
@@ -888,7 +998,8 @@ class RedshiftReader(walker.Walker):
         "redshift::MaterialLayer": read_material_blend,
         CONTROL: walker.read_control,
     }
-    OUTPUTS = {"redshift::ParticleAttributeLookup": read_particle_attribute}
+    OUTPUTS = {"redshift::ParticleAttributeLookup": read_particle_attribute,
+               SPLITTER: read_color_splitter}
     REFUSED = {    # Redshift nodes MaterialX can never express, each with the reason shown
         "redshift::Flakes":
             "a procedural metallic-flake generator (car paint) - it "

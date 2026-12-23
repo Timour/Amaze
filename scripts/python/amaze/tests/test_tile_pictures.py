@@ -935,11 +935,11 @@ class PicturesTest(_Library):
         self.assertTrue(os.path.realpath(cache.cache_dir).startswith(
             os.path.realpath(hostos.cache_root())), cache.cache_dir)
         broken = test_support.put(self.dir, "user/broken.exr", b"no picture")
-        cache.remember_failure(broken)
+        cache.remember_failure(broken, cache.seen(broken))
         self.assertTrue(cache.known_failure(broken), "a file that cannot be read is tried again")
-        cache.invalidate(broken)    # Render Image
+        cache.forget_failure(broken)    # Render Image
         self.assertFalse(cache.known_failure(broken), "Render Image did not try it again")
-        cache.remember_failure(broken)
+        cache.remember_failure(broken, cache.seen(broken))
         test_support.put(self.dir, "user/broken.exr", b"a file that changed since")
         self.assertFalse(cache.known_failure(broken), "a changed file is not tried again")
 

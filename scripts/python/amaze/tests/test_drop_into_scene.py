@@ -149,6 +149,7 @@ class _Marks:
 
     def __init__(self):
         self.misses = 0
+        self.tag = None    # whether the tag was last shown or hidden; None: never said
 
     def show_tag(self, name):
         pass
@@ -157,7 +158,7 @@ class _Marks:
         pass
 
     def tag_shown(self, shown):
-        pass
+        self.tag = shown
 
     def hide_tag(self):
         pass
@@ -669,6 +670,45 @@ class SwapMaterialTest(_Drops):
 
 class WhereADropGoesTest(_Drops):
 
+    def outlined(self, network, section="code", row=None, marks=None) -> bool:
+        """A tile, the snippet by default, dragged over space of `network`: whether it was outlined."""
+        drawn, kind = [], hou.paneTabType.NetworkEditor
+        editor = types.SimpleNamespace(pwd=lambda: network, cursorPosition=lambda: hou.Vector2(0, 0))
+        session = drag_session.DragSession(QtWidgets.QWidget(), marks or _Marks())
+        with mock.patch.object(dragengine, "pane_under_cursor_tracked", return_value=(editor, kind, True)), \
+                mock.patch.object(self.placement, "node_under_cursor", return_value=None), \
+                mock.patch.object(dragengine, "wire_under_cursor", return_value=(None, "", -1)), \
+                mock.patch.object(dragengine, "wire_highlight", lambda *args: None), \
+                mock.patch.object(dragengine, "ghost_show", lambda *args, **kwargs: drawn.append(args)):
+            session.begin(self.pane, section, row or self.pane.code_sorted_model.index(0, 0), "tint")
+            session.move()
+            session.cancel()
+        return bool(drawn)
+
+    def file_tile(self, path: str, kind: str):
+        """A File section over the stub pane, and the row of its one tile: the file at `path`, of `kind`."""
+        roles = file_section.file_library.FileFiles
+        self.files = QtGui.QStandardItemModel()    # kept: the row is an index into it
+        item = QtGui.QStandardItem(os.path.basename(path))
+        item.setData(path, roles.PathRole)
+        item.setData(kind, roles.KindRole)
+        self.files.appendRow(item)
+        self.pane.file_files_model = roles
+        self.pane.sections["file"] = file_section.FileSection(self.pane)
+        return self.files.index(0, 0)
+
+    def test_dd35_a_file_that_only_drops_on_a_node_is_not_outlined_over_network_space(self):
+        seen = {}
+        for kind in ("hip", "other", ""):
+            marks = _Marks()
+            tile = self.file_tile(os.path.join(test_support.FILES_FIXTURE_DIR, "empty.hip"), kind)
+            seen[kind] = (self.outlined(self.geo, "file", tile, marks), marks.tag)
+        self.assertEqual(dict.fromkeys(seen, (False, True)), seen,
+                         "per kind of file: (outlined over network space, its name tag still shown)")
+        marks = _Marks()
+        self.assertEqual((True, False), (self.outlined(self.geo, marks=marks), marks.tag),
+                         "(outlined, its name tag shown) for a snippet, which makes a node there")
+
     def test_dd20_a_tile_goes_to_the_node_under_it_else_into_the_network_shown_else_nowhere(self):
         wrangle = self.geo.createNode("attribwrangle")
         self.assertTrue(self.release(node=wrangle, network=self.geo))
@@ -693,31 +733,11 @@ class WhereADropGoesTest(_Drops):
             self.assertFalse(self.release(network=hou.node("/obj")))
             self.assertEqual([messages.DROP_CANCELED], self.refused)
 
-        def outlined(network, section="code", row=None) -> bool:
-            """A tile, the snippet by default, dragged over space of `network`: whether it was outlined."""
-            drawn, kind = [], hou.paneTabType.NetworkEditor
-            editor = types.SimpleNamespace(pwd=lambda: network, cursorPosition=lambda: hou.Vector2(0, 0))
-            session = drag_session.DragSession(QtWidgets.QWidget(), _Marks())
-            with mock.patch.object(dragengine, "pane_under_cursor_tracked", return_value=(editor, kind, True)), \
-                    mock.patch.object(self.placement, "node_under_cursor", return_value=None), \
-                    mock.patch.object(dragengine, "wire_under_cursor", return_value=(None, "", -1)), \
-                    mock.patch.object(dragengine, "wire_highlight", lambda *args: None), \
-                    mock.patch.object(dragengine, "ghost_show", lambda *args, **kwargs: drawn.append(args)):
-                session.begin(self.pane, section, row or self.pane.code_sorted_model.index(0, 0), "tint")
-                session.move()
-                session.cancel()
-            return bool(drawn)
+        outlined = self.outlined
         with self.subTest("the outline only where the release makes a node"):
             self.assertEqual((True, False), (outlined(self.geo), outlined(hou.node("/obj"))))
         with self.subTest("a geometry file outlined only where its node is made"):
-            files = QtGui.QStandardItemModel()
-            item = QtGui.QStandardItem("cube.bgeo")
-            item.setData(CUBE, file_section.file_library.FileFiles.PathRole)
-            item.setData("geometry", file_section.file_library.FileFiles.KindRole)
-            files.appendRow(item)
-            self.pane.file_files_model = file_section.file_library.FileFiles
-            self.pane.sections["file"] = file_section.FileSection(self.pane)
-            cube = files.index(0, 0)
+            cube = self.file_tile(CUBE, "geometry")
             self.assertEqual([True, True, False, False], [outlined(network, "file", cube) for network in (
                 self.geo, hou.node("/obj"), hou.node("/mat"), hou.node("/out"))])
         with self.subTest("a material outlined only where the release makes it"):
@@ -1103,6 +1123,41 @@ class ADragShowsWhereItIsTest(unittest.TestCase):
                          (seen, stacked, (outline.width(), outline.height()), arts),
                          "(centred on the pointer over the grid, the sidebar, the grid again, gone at the "
                          "end; drawn above the sidebar; its size; its art for one tile, then for two)")
+
+    def test_dd34_a_release_on_a_window_lying_over_the_pane_is_not_taken_by_the_row_under_it(self):
+        panel = test_support.fixture_qml_pane(self)
+        view, pane, root = panel.view, panel.pane, panel.view.rootObject()
+        sidebar = next(item for item in root.findChildren(QtQuick.QQuickItem)
+                       if item.property("gapRow") is not None)
+        outline = root.findChild(QtQuick.QQuickItem, "dragOutline")
+
+        def row_at(point):
+            return QtCore.QMetaObject.invokeMethod(
+                root, "sidebarIndexAt", QtCore.Qt.ConnectionType.DirectConnection, QtCore.Q_RETURN_ARG("QVariant"),
+                QtCore.Q_ARG("QVariant", point.x()), QtCore.Q_ARG("QVariant", point.y()))
+        points = (sidebar.mapToScene(QtCore.QPointF(sidebar.width() / 2, y)).toPoint()
+                  for y in range(12, int(sidebar.height()), 12))
+        side = next(point for point in points if pane.sidebar.drop_target(row_at(point)) != (None, None))
+        category = pane.sidebar.drop_target(row_at(side))[0]
+        own = types.SimpleNamespace(activeInterfaceRootWidget=lambda: panel)    # the Amaze pane's own tab
+        editor = types.SimpleNamespace()    # a floating network editor lying over the sidebar
+        seen = {}
+        for name, tab in (("the pane", own), ("a window over it", editor)):
+            assigned, released = [], []
+            panel.state.dragTile(0, 0)
+            self.addCleanup(view.drag.cancel)
+            with mock.patch.object(QtGui.QCursor, "pos", return_value=view.mapToGlobal(side)), \
+                    mock.patch.object(dragengine, "pane_under_cursor_tracked", return_value=(tab, None, True)), \
+                    mock.patch.object(dragengine, "pane_tab_under_cursor", return_value=tab), \
+                    mock.patch.object(pane.sidebar, "assign_category", assigned.append), \
+                    mock.patch.object(pane.drop_placement, "release",
+                                      lambda *args, **kwargs: released.append(args) or True):
+                view.drag.move()
+                lit = (sidebar.property("dropRow") >= 0, outline.isVisible())
+                view.drag.release()
+            seen[name] = (lit, assigned, len(released))
+        self.assertEqual({"the pane": ((True, True), [category], 0), "a window over it": ((False, False), [], 1)},
+                         seen, "((the row lit, the outline shown), the category given, releases into the scene)")
 
 
 if __name__ == "__main__":

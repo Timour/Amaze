@@ -194,8 +194,9 @@ class FolderSection(base.Section):
                 if index.data(files.KindRole) == locations.KIND_IMAGE]
 
     def menu_convert_enabled(self, indexes, current) -> bool:
-        """Any selected picture OpenImageIO reads: hoiiotool converts only what it reads."""
-        return any(image_preview.can_read(path) for path in self._image_paths(indexes))
+        """Any selected picture OpenImageIO reads, hoiiotool converting only those; off while a job runs."""
+        return not file_moves.mover.busy() and any(
+            image_preview.can_read(path) for path in self._image_paths(indexes))
 
     def menu_offers_preview(self, indexes, current) -> bool:
         files, rows = self._model_and_rows(indexes)    # a scene and any other file cannot re-render
@@ -251,7 +252,7 @@ class FolderSection(base.Section):
     def _convert(self, paths, key, notices) -> None:
         """Convert `paths` to the format `key` on the move worker; names in use are asked once."""
         fmt = image_convert.by_key(key)
-        if fmt is None or file_moves.mover.busy():
+        if fmt is None or self._engine_busy():    # a job begun while the Format window was open
             return
         self._convert_key = key
         pairs = [(path, image_convert.destination(path, fmt)) for path in paths]
@@ -319,6 +320,7 @@ class FolderSection(base.Section):
     takes_file_drops = True    # ▸r/cross-volume-move
     _last_move = ()    # (source, destination) per file of the last move, until it is undone
     _last_trashed = False    # that move was Move To Trash: its undo restores from the trash
+    _last_library = ""    # the library that move was made in, which holds the moved files' data
 
     def accepts_file_drop(self, index) -> bool:
         """Every sidebar row and every folder tile: each shows a folder."""
@@ -364,9 +366,6 @@ class FolderSection(base.Section):
 
     def move_files_to(self, folder: str) -> bool:
         """Move the grid's selected files into `folder`, on a worker; True when a move started."""
-        if file_moves.mover.busy():
-            debug.refuse(messages.MOVE_BUSY)
-            return False
         selection = self._p(self.selection_attr)
         paths = [self._path_of(index) for index in    # a selected folder stays where it is
                  (grid_columns.selected_rows(selection) if selection is not None else ())
@@ -392,15 +391,16 @@ class FolderSection(base.Section):
             if notices:
                 debug.refuse(" ".join(notices))
             return False
-        self._start_job(pairs, "move", name, notices, **start)
-        return True
+        return self._start_job(pairs, "move", name, notices, **start)
 
     def can_undo_move(self, indexes, current) -> bool:
-        return bool(self._last_move) and not file_moves.mover.busy()
+        """A last move, made in the library open now: its undo re-keys the files' data there."""
+        return bool(self._last_move and self._last_library == self.pane.prefs.dir
+                    and not file_moves.mover.busy())
 
     def menu_undo_move(self, indexes, current, payload=None) -> None:
         """The last move's files back where they were; the open scene's move stays to undo later."""
-        if file_moves.mover.busy():
+        if not self.can_undo_move(indexes, current):
             return
         pairs, kept = file_moves.back(self._last_move, scene_captures.current_scene_path())
         self._last_move = tuple(kept)
@@ -434,13 +434,13 @@ class FolderSection(base.Section):
 
     @staticmethod
     def _clipboard(folders: bool) -> list:
-        """The clipboard's folders, or its files, as normalized paths."""
-        return [os.path.normpath(path) for path in pane_files.clipboard_files()
-                if os.path.isdir(path) == folders]
+        """The clipboard's folders, or its files, as normalized paths; never a drive, which has no name."""
+        paths = [os.path.normpath(path) for path in pane_files.clipboard_files()]
+        return [path for path in paths if os.path.basename(path) and os.path.isdir(path) == folders]
 
     def _paste(self, paths, folder: str) -> None:
         """Copy `paths` into `folder` on the move worker; names in use are asked about once."""
-        if not folder or not paths or file_moves.mover.busy():
+        if not folder or not paths or self._engine_busy():
             return
         pairs = [(path, os.path.join(folder, os.path.basename(path))) for path in paths]
         asked = self._asked(pairs, [pair for pair in pairs if os.path.lexists(pair[1])
@@ -473,13 +473,22 @@ class FolderSection(base.Section):
             title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
         return ("overwrite", "skip", "cancel")[choice]
 
-    def _start_job(self, pairs, kind: str, name: str, notices=(), undo=False, **start) -> None:
-        """A move, paste or convert on the move worker; `name` is what its lines end with."""
+    def _engine_busy(self) -> bool:
+        """Whether the move worker runs a job, said on the status line: it runs one at a time."""
+        busy = file_moves.mover.busy()
+        if busy:
+            debug.refuse(messages.MOVE_BUSY)
+        return busy
+
+    def _start_job(self, pairs, kind: str, name: str, notices=(), undo=False, **start) -> bool:
+        """A move, paste or convert on the move worker, True when it started; `name` ends its lines."""
+        if self._engine_busy():    # the running job's record stays its own
+            return False
         self._move_job = {"count": len(pairs), "name": name, "notices": list(notices),
                           "undo": undo, "percent": -1, "kind": kind,
-                          "trashed": bool(start.get("trashing"))}
-        file_moves.mover.start(pairs, self.pane.prefs, self._move_progress, self._move_finished,
-                               **start)
+                          "trashed": bool(start.get("trashing")), "library": self.pane.prefs.dir}
+        return file_moves.mover.start(pairs, self.pane.prefs, self._move_progress,
+                                      self._move_finished, **start)
 
     def _move_progress(self, done, total) -> None:
         """A copy's progress on the status line, once per whole percent."""
@@ -501,6 +510,7 @@ class FolderSection(base.Section):
         kind, name = job["kind"], job["name"]
         if kind == "move" and not job["undo"]:    # a paste, a convert or an undo keeps what is undoable
             self._last_move, self._last_trashed = tuple(result.moved), job["trashed"]
+            self._last_library = job["library"]    # the one whose data an undo re-keys
         lines = list(job["notices"])
         if result.moved:
             count = _file_count(len(result.moved))

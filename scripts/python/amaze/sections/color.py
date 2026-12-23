@@ -6,7 +6,7 @@ import hou
 from PySide6 import QtCore, QtGui
 
 from amaze import messages
-from amaze.core import category_list, debug, gradient_library, section_list
+from amaze.core import debug, gradient_library, section_list
 from amaze.helpers import wording
 from amaze.sections import base
 
@@ -124,13 +124,6 @@ class GradientSection(base.AssetSection):
         base.MenuEntry("Label", handler="menu_label_colour", children="label_colours",
                   shown="on_a_category", glyph="tag"),
     )
-
-    def on_a_category(self, indexes, current) -> bool:
-        """Whether the row under the cursor is a real user category, by its stored name."""
-        if current is None:
-            return False
-        name = self.sidebar_key(current)
-        return bool(name) and not category_list.is_all(name)
 
     def _entry_at(self, index):
         """The palette under a grid index, or None."""

@@ -25,3 +25,10 @@ Convert to is its own engine. The levels and the rules for tests are in the [REA
 - MC-25 Wrong output: The copy keeps the source's name, categories, tags and licence; it is not a favorite and has no comments.
 - MC-26 Wrong output: Every input the conversion leaves out or only approximates is named in its report.
 - MC-27 Wrong output: After Convert to, one message says how many selected materials were converted, with each one's report, each refused save and each image sequence. One that fails does not stop the others.
+- MC-28 Wrong output: A Redshift material's Color Mix, Color Splitter and math nodes convert to their MaterialX nodes, so a material converted to Redshift converts back with its packed texture's channels and its products wired.
+- MC-29 Wrong output: A math, mix or channel-split node that Redshift cannot be given every input of is left out of the Redshift copy, so the input it fed keeps the shader's own value as the report says, and a geometry input lost this way is named.
+- MC-30 Wrong output: A MaterialX remap converts to a Redshift Change Range that does not clamp, so values outside the input range run past the output range as they do in Karma; a clamp converts to one that does.
+- MC-31 Wrong output: A Redshift Bump Map with Flip Y on converts with its green channel flipped, so a DirectX normal map keeps its relief, and every other Bump Map setting the copy does not carry is named in the report.
+- MC-32 Wrong output: A Redshift Texture Sampler's colour multiplier and colour offset convert to a multiply and an add after the image, a colour map set to Raw is read untransformed, and each other sampler setting the copy does not carry is named in the report once.
+- MC-33 Wrong output: A texture wired into an input of the classic Redshift Material that Standard Surface has no input for, such as the overall tint, is named in the report once, as a value set there is.
+- MC-34 Wrong output: A Redshift texture on an input that is a colour but not colour-managed, such as the subsurface radius, the transmission scatter or the opacity, converts with its three channels read untransformed, not as one grey value.

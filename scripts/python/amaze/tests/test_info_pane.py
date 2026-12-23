@@ -294,9 +294,9 @@ class FactsTest(_Info):
         before = materials.info_subject(materials.index(row))
         self.assertEqual((("Name", "Metal"), ("Date", "2026-01-27")), before.before[:2])
         self.assertEqual((("ID", METAL),), before.after, "an empty licence or version has a row")
+        self.assertEqual(1, versions.create_version(self.prefs, METAL), "premise: no version in use")
         for named, shown in (("glossy", (("Version", "glossy"),)), ("Metal", ())):
-            put(versions.versions_dir(self.prefs, METAL), library_files.LEDGER,
-                json.dumps({"active": 1, "versions": [{"n": 1, "name": named}]}))
+            self.assertTrue(versions.rename_version(self.prefs, METAL, 1, named))
             model, materials = self.materials()
             model._assets[model.find_asset_row_by_id(METAL)].license = "MIT"
             after = materials.info_subject(materials.index(model.find_asset_row_by_id(METAL))).after

@@ -29,6 +29,10 @@ class PackageError(Exception):
     """A package this build cannot read or write - the message holds the complete reason."""
 
 
+class PackageTooNew(PackageError):
+    """A whole package in a format newer than this build reads: unreadable until Amaze is updated."""
+
+
 def collect_assets(model, chosen) -> list:
     """The assets `chosen()` gives, as an export packs them; it is called after pending saves."""
     from amaze.core import library_db
@@ -184,7 +188,7 @@ def manifest_from(bundle, path: str) -> dict:
     got = fields.get("format")
     newest = ADDON_FORMAT if fields.get("kind") == ADDON_KIND else FORMAT    # each kind has its own number
     if _whole_number(got) and got > newest:
-        raise PackageError(
+        raise PackageTooNew(
             "package format %s is newer than the %s this build reads "
             "- update Amaze to import it" % (got, newest))
     problems = _shape_problems(manifest)

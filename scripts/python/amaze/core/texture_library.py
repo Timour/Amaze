@@ -61,6 +61,37 @@ def live_caches(cache_dir: str) -> list:
 THUMBNAIL_CACHES = ("texture_thumbnails_", "geo_thumbnails_")    # the File grid's cache folders
 
 
+def save_live_caches() -> None:
+    """Every live cache writes the pictures it recorded and has not saved, as at Houdini's quit."""
+    for cache in list(_LIVE):
+        cache.save()
+
+
+class _CacheSignals(QtCore.QObject):
+    """Signals kept across reloads, as the thumbnail engine's: the File models connect here."""
+
+    cleared = QtCore.Signal()    # every thumbnail folder was deleted: a model lists its folder again
+
+
+signals = globals().get("signals")
+if signals is None or not hasattr(signals, "cleared"):
+    signals = _CacheSignals()
+
+
+def clear_caches() -> None:
+    """Delete every texture and geometry thumbnail folder: each live cache is empty, each model told."""
+    root = hostos.cache_root()
+    try:
+        for name in os.listdir(root):
+            if name.startswith(THUMBNAIL_CACHES):
+                shutil.rmtree(os.path.join(root, name), ignore_errors=True)
+    except OSError:
+        pass
+    for cache in list(_LIVE):
+        cache.emptied()
+    signals.cleared.emit()
+
+
 def _cache_dir_for(size: int, prefix: str = "texture_thumbnails") -> str:
     # a machine-local cache, one directory per prefix and render size
     return os.path.join(hostos.cache_root(), f"{prefix}_{size}")
@@ -118,6 +149,10 @@ class ThumbnailCache:
                 % exc, path=self.manifest_path)
             return {}
 
+    def take_in(self) -> None:
+        """Take in the pictures another pane or Houdini recorded since our read; one read of the manifest."""
+        self._merge_entries_from_disk()
+
     def _merge_entries_from_disk(self) -> None:
         """Merge in entries another writer added since our read; only adds, and a key in both keeps ours."""
         answer = hostos.peer_read(self.manifest_path,    # ▸r/peer-read
@@ -169,16 +204,20 @@ class ThumbnailCache:
         """Where `full_path`'s thumbnail PNG is in this cache - what a convert worker writes."""
         return self._cache_path(self._key(full_path))
 
-    def record_png(self, full_path: str, png: str) -> bool:
-        """Record a worker PNG for `full_path`; False if `png` is not its file here or no source exists."""
-        full_path = self._key(full_path)
-        if hostos.comparable_path(png) != hostos.comparable_path(self._cache_path(full_path)):
-            return False
+    @staticmethod
+    def seen(full_path: str):
+        """The source's stat, taken before its picture is made, for the record; None: no file."""
         try:
-            st = os.stat(full_path)
+            return os.stat(full_path)
         except OSError:
+            return None
+
+    def record_png(self, full_path: str, png: str, seen) -> bool:
+        """Record a worker PNG for the file `seen` was; False if `png` is not its file here."""
+        full_path = self._key(full_path)
+        if seen is None or hostos.comparable_path(png) != hostos.comparable_path(self._cache_path(full_path)):
             return False
-        self._manifest[full_path] = {"mtime": st.st_mtime, "size": st.st_size}
+        self._manifest[full_path] = {"mtime": seen.st_mtime, "size": seen.st_size}
         self._dirty = True
         return True
 
@@ -214,22 +253,21 @@ class ThumbnailCache:
                 "untouched." % exc, path=self.cache_dir)
             return False
 
-    def remember_failure(self, full_path: str, lasting: bool = True) -> None:
-        """Record that this file gave no thumbnail; `lasting=False` keeps it for this session only."""
+    def remember_failure(self, full_path: str, seen, lasting: bool = True) -> bool:
+        """Record that the file `seen` was gave no thumbnail; False, nothing recorded, over its picture."""
         full_path = self._key(full_path)
-        try:
-            st = os.stat(full_path)
-        except OSError:
-            return
+        if seen is None or self.valid_path(full_path, stat=lambda _path: seen) is not None:
+            return False
         if not lasting:
-            self._session_failures[full_path] = (st.st_mtime, st.st_size)
-            return
-        self._manifest[full_path] = {"mtime": st.st_mtime,
-                                     "size": st.st_size,
+            self._session_failures[full_path] = (seen.st_mtime, seen.st_size)
+            return True
+        self._manifest[full_path] = {"mtime": seen.st_mtime,
+                                     "size": seen.st_size,
                                      "failed": True}
         if self._failure_tag:
             self._manifest[full_path]["tag"] = self._failure_tag
         self._dirty = True
+        return True
 
     def known_failure(self, full_path: str, stat=None) -> bool:
         """True when this exact file already gave no thumbnail, in the manifest or this session."""
@@ -286,36 +324,19 @@ class ThumbnailCache:
         self._dirty = True
         self.save()
 
-    def invalidate(self, full_path: str, flush: bool = True) -> None:
-        """Evict one cache entry, valid or not; in a loop pass `flush=False` and save() once after."""
+    def forget_failure(self, full_path: str) -> None:
+        """Forget that this file gave no thumbnail, so it is tried again; a picture stays. save() after."""
         full_path = self._key(full_path)
         self._session_failures.pop(full_path, None)
-        if full_path not in self._manifest:
-            return
-        cache_path = self._cache_path(full_path)
-        if os.path.exists(cache_path):
-            try:
-                os.remove(cache_path)
-            except OSError:
-                pass
-        del self._manifest[full_path]
-        self._dirty = True
-        if flush:
-            self.save()
+        if self._manifest.get(full_path, {}).get("failed"):
+            del self._manifest[full_path]
+            self._dirty = True
 
-    def clear(self) -> None:
-        """Delete every texture and geometry thumbnail directory and reset the manifest."""
-        parent = os.path.dirname(self.cache_dir)
-        try:
-            for name in os.listdir(parent):
-                if name.startswith(THUMBNAIL_CACHES):
-                    shutil.rmtree(os.path.join(parent, name), ignore_errors=True)
-        except OSError:
-            pass
-        os.makedirs(self.cache_dir, exist_ok=True)
-        self._manifest = {}
-        self._dirty = True
-        self.save()
+    def emptied(self) -> None:
+        """The cache's folder was deleted: it holds what a new cache over no folder holds."""
+        self._manifest = self._load_manifest()    # none on disk: empty, and readable again
+        self._session_failures = {}
+        self._dirty = False
 
 
 class TextureFilterProxyModel(grid_proxy.GridProxyModel):

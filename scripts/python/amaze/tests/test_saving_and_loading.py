@@ -437,6 +437,45 @@ class SavingTest(unittest.TestCase):
             self.assertEqual([(24.0, 0.7)], [(round(each.frame(), 3), round(each.value(), 3))
                                              for each in builder.parm("keyed_once").keyframes()])
 
+    def test_sl38_a_surface_saved_without_a_builder_loads_into_a_whole_materialx_builder(self):
+        with hou.undos.disabler():
+            loose = hou.node("/mat").createNode("mtlxstandard_surface", "sl38_loose")
+            new = nodes.make_karma_builder(hou.node("/mat"), "sl38_new")
+        for made in (loose, new):
+            self.addCleanup(test_support.drop_node, made)
+        made_with = [parm.name() for parm in new.parms()]
+        self.assertIn("tabmenumask", made_with, "premise: a new builder has no Tab menu mask")
+        self.change()
+        self.add()    # from a builder, with a control of its own
+        row, own = self.saved()[1:]
+        self.assertIn("control1", asset_record.read(own["json"])[asset_record.BUILDER]["interface"])
+        material_actions.update_asset_content(self.model, row, loose)
+        loaded = self.imported(target="mat")
+        self.assertEqual(made_with, [parm.name() for parm in loaded.parms()])
+        self.assertEqual((new.evalParm("tabmenumask"), "mtlx"), (
+            loaded.evalParm("tabmenumask"), loaded.evalParm("shader_rendercontextname")))
+        self.assertEqual({}, asset_record.read(own["json"])[asset_record.BUILDER],
+                         "the record keeps a builder the saved surface does not have")
+
+    def test_sl42_a_collect_of_two_shaders_loads_with_the_materialx_one_wired(self):
+        with hou.undos.disabler():    # the preview shader made first, and first on the collect
+            preview = hou.node("/mat").createNode("usdpreviewsurface", "sl42_preview")
+            surface = hou.node("/mat").createNode("mtlxstandard_surface", "sl42_surface")
+            collect = hou.node("/mat").createNode("collect", "sl42_collect")
+            collect.setInput(0, preview)
+            collect.setInput(1, surface)
+        for made in (preview, surface, collect):
+            self.addCleanup(test_support.drop_node, made)
+        self.assertEqual((True, False, True), (
+            "surface" in preview.outputDataTypes(), "mtlx" in preview.renderMask().split(),
+            "mtlx" in surface.renderMask().split()), "premise: both are surfaces, one is Karma's")
+        self.node = collect
+        self.add()
+        loaded = self.imported(target="mat")
+        fed = nodes.terminal_feed(loaded, "surface")
+        self.assertEqual("sl42_surface", fed[0].name() if fed else None,
+                         "the builder's surface output is not fed by the MaterialX shader")
+
     def test_sl32_a_lop_setup_saves_what_its_nodes_produce_as_one_usd_file(self):
         from pxr import Usd
         model = cop_library.CopLibrary(preferences=self.prefs)
@@ -925,6 +964,29 @@ class SavingTest(unittest.TestCase):
         self.assertEqual((False, [], before, messages.LINKED_NETWORK_MISSING % ("sl_pot", "/obj/sl_kit/shaders")),
                          (ok, created, scene(), str(reason)))
 
+    def test_sl41_a_setup_whose_linked_nodes_need_a_plugin_not_loaded_is_not_imported(self):
+        model = cop_library.CopLibrary(preferences=self.prefs)
+        vase = self.vase()
+        node_actions.add_asset(model, vase, "", "")
+        asset_id = vase.userData("assetlib_id")
+        index = model.index(model.find_asset_row_by_id(asset_id), 0)
+        links = model.asset_files(asset_id)["links"]
+        held = read(links)
+        self.assertIn(b"type = mtlxstandard_surface", held, "premise: the links file holds the material")
+        with open(links, "wb") as handle:    # as a session without the material's plugin reads it
+            handle.write(held.replace(b"type = mtlxstandard_surface", b"type = mtlxstandard_surfacQ"))
+        with hou.undos.disabler():
+            shown = hou.node("/obj").createNode("geo", "sl_shown")
+        self.addCleanup(test_support.drop_node, shown)
+        for where in (shown, hou.node("/obj")):
+            before = scene()
+            ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=where)
+            for path in sorted(scene() - before):
+                if os.path.dirname(path) in before:
+                    self.addCleanup(test_support.drop_node, hou.node(path))
+            self.assertEqual((False, [], before), (ok, created, scene()), where.path())
+            self.assertIn("mtlxstandard_surfacQ", str(reason))
+
     def test_sl36_a_new_node_gets_the_values_saved_from_the_node(self):
         model = cop_library.CopLibrary(preferences=self.prefs)
         with hou.undos.disabler():
@@ -962,6 +1024,62 @@ class SavingTest(unittest.TestCase):
         self.addCleanup(test_support.drop_node, created[0])
         self.assertEqual(((3.0, 0.5, -2.0), 0.4), (created[0].parmTuple("t").eval(), spare(created[0])),
                          "a selection's new network lacks the values or layout of the one it was saved from")
+
+
+    def test_sl39_a_saved_node_takes_the_place_of_the_one_houdini_makes_with_a_new_network(self):
+        model = cop_library.CopLibrary(preferences=self.prefs)
+
+        def loaded(node, items=None):
+            """The new network `node`'s saved setup loads into from /obj."""
+            node_actions.add_asset(model, node, "", "", items=items)
+            ok, reason, created = node_actions.import_asset_to_scene(model, model.index(
+                model.find_asset_row_by_id(node.userData("assetlib_id")), 0), context_node=hou.node("/obj"))
+            self.assertTrue(ok, reason)
+            self.addCleanup(test_support.drop_node, created[0])
+            return created[0]
+        with hou.undos.disabler():
+            farm = hou.node("/obj").createNode("topnet", "sl39_farm")
+            solver = hou.node("/obj").createNode("dopnet", "sl39_solver")
+            for made in (farm, solver):
+                self.addCleanup(test_support.drop_node, made)
+                made.children()[0].setComment("the saved one")
+            work = farm.createNode("genericgenerator", "work")
+            work.setDisplayFlag(True)
+        own = [(farm.children()[0].name(), ""), ("work", "")]
+        for made in (farm, solver):    # whole: Houdini's own node of a new network is in the file
+            again = loaded(made)
+            self.assertEqual(sorted((node.name(), node.comment()) for node in made.children()),
+                             sorted((node.name(), node.comment()) for node in again.children()))
+            if made is farm:
+                self.assertEqual("the saved one", again.parm("topscheduler").evalAsNode().comment(),
+                                 "the new network does not use the saved scheduler")
+        again = loaded(work, [work])    # a selection without one keeps the new network's own
+        self.assertEqual(own, sorted((node.name(), node.comment()) for node in again.children()))
+
+    def test_sl40_a_path_to_a_node_outside_a_saved_selection_stays_as_written(self):
+        model = cop_library.CopLibrary(preferences=self.prefs)
+        with hou.undos.disabler():
+            source = hou.node("/obj").createNode("geo", "sl40_source")
+            other = source.createNode("null", "OUT_other")
+            box = source.createNode("box", "the_box")
+            read = source.createNode("object_merge", "read")
+            read.parm("numobj").set(3)
+            for number, path in enumerate((other.path(), box.path(), "../OUT_other"), 1):
+                read.parm("objpath%d" % number).set(path)
+            into = hou.node("/obj").createNode("geo", "sl40_into")
+        for made in (source, into):
+            self.addCleanup(test_support.drop_node, made)
+        node_actions.add_asset(model, read, "", "", items=[box, read])
+        index = model.index(model.find_asset_row_by_id(read.userData("assetlib_id")), 0)
+        for where in (into, hou.node("/obj")):    # among a network's nodes, and in a new network
+            ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=where)
+            self.assertTrue(ok, reason)
+            held = into if where == into else created[0]
+            if where != into:
+                self.addCleanup(test_support.drop_node, held)
+            self.assertEqual([other.path(), held.path() + "/the_box", "../OUT_other"], [
+                held.node("read").parm("objpath%d" % number).unexpandedString() for number in (1, 2, 3)],
+                where.path())
 
 
 class ImportIsTheDoubleClickTest(unittest.TestCase):

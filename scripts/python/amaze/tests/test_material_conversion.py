@@ -105,6 +105,81 @@ def crossed(made, renderer: str) -> tuple:
             image.parm(file_parm).rawValue() if image is not None else None)
 
 
+class _RedshiftNode:
+    """A Redshift node as the reader sees it, for a Houdini without Redshift: type, values, wires."""
+
+    def __init__(self, kind: str, name: str, values=None, wired=None, settings=None):
+        self.kind, self._name = kind, name
+        self.values, self.wired = values or {}, wired or {}    # {input: tuple}, {input: (node, output)}
+        self.settings = settings or {}    # {a parm that is no input: tuple}, each off its default
+
+    def type(self):
+        return mock.Mock(**{"name.return_value": self.kind})
+
+    def name(self) -> str:
+        return self._name
+
+    def path(self) -> str:
+        return "/redshift/" + self._name
+
+    def inputNames(self) -> tuple:
+        return tuple(dict.fromkeys((*self.values, *self.wired)))
+
+    def outputNames(self) -> tuple:
+        return ("outR", "outG", "outB", "outA")
+
+    def inputConnections(self) -> list:
+        return [mock.Mock(**{"inputIndex.return_value": self.inputNames().index(name),
+                             "inputNode.return_value": node, "outputIndex.return_value": output})
+                for name, (node, output) in self.wired.items()]
+
+    def parmTuple(self, name: str):
+        held = {**self.settings, **self.values}
+        if name not in held:
+            return None
+        found = mock.MagicMock(**{"eval.return_value": held[name]})
+        found.__iter__.side_effect = lambda: iter([mock.Mock(**{"isAtDefault.return_value": False})])
+        return found
+
+    def parm(self, name: str):
+        held = {**self.settings, **self.values}
+        if name not in held:
+            return None
+        value = held[name][0]
+        return mock.Mock(**{"eval.return_value": value, "evalAsString.return_value": str(value),
+                            "unexpandedString.return_value": str(value)})
+
+
+class _RedshiftBuilt:
+    """What the Redshift writer makes, for a Houdini without Redshift: the builder and each node."""
+
+    def __init__(self, kind: str = "builder"):
+        self.kind, self._name, self.removed = kind, kind, False
+        self.values, self.wired = {}, {}    # {parm: what was set}, {input: (node, output)}
+
+    def createNode(self, kind: str):
+        return _RedshiftBuilt(kind)
+
+    def setName(self, name: str, unique_name: bool = False) -> None:
+        self._name = name
+
+    def name(self) -> str:
+        return self._name
+
+    def parmTuple(self, name: str):
+        held = mock.MagicMock(**{"set.side_effect": lambda value: self.values.update({name: value})})
+        held.__len__.return_value = 3
+        return held
+
+    parm = parmTuple
+
+    def setNamedInput(self, name: str, node, output: int) -> None:
+        self.wired[name] = (node, output)
+
+    def destroy(self) -> None:
+        self.removed = True
+
+
 class _Reader(engine.RendererAPI):
     name = "Reader"
 
@@ -653,6 +728,77 @@ class ConvertTest(_Convert):
                              details.splitlines())
             shown.status.assert_not_called()
 
+    def test_mc28_redshifts_mix_splitter_and_math_nodes_convert_to_materialx(self):
+        from amaze.render import material_converter
+        from amaze.render.material_conversion import walker
+        scratch = hou.node("/obj").createNode("matnet")
+        self.addCleanup(test_support.drop_node, scratch)
+        builder = nodes.make_karma_builder(scratch, "from_redshift")
+
+        def colour(name):    # a real source node every Houdini has: a promoted colour
+            control = builder.createNode("parameter", name)
+            control.parm("parmtype").set("color")
+            return control, 0
+
+        def kind(made):
+            return made[0].type().name().split("::")[0]
+
+        def held(node, name):
+            return tuple(round(value, 4) for value in walker.input_parm(
+                node, name, walker.effective_signature(node)).eval())
+
+        split = _RedshiftNode("redshift::RSColorSplitter", "channels", wired={"input": colour("packed")})
+        tint = _RedshiftNode("redshift::RSMathMulVector", "tint", {"input2": (0.5, 0.25, 0.125)},
+                             {"input1": colour("albedo")})
+        blend = _RedshiftNode("redshift::RSColorMix", "blend",
+                              {"input1": (0.1, 0.2, 0.3, 1.0), "mixAmount": (0.3,)}, {"input2": colour("dirt")})
+        curve = _RedshiftNode("redshift::RSMathPow", "curve", {"exponent": (2.0,)}, {"base": (split, 0)})
+        report = ConversionReport("from_redshift")
+        reader = material_converter.RedshiftReader(builder, report)
+        rough, metal = reader.read(split, "data", 1), reader.read(split, "data", 2)
+        self.assertIsNotNone(rough, report.summary_lines())
+        self.assertEqual(("mtlxseparate3v", 1, 2, "mtlxconstant"), (
+            kind(rough), rough[1], metal[1], kind(wires(rough[0])["in"])))
+        self.assertEqual(rough[0], metal[0], "one splitter became two")
+        self.assertIsNone(reader.read(split, "data", 3))
+        self.assertTrue([line for line in report.skipped if "outA" in line], report.summary_lines())
+        multiply, mix, power = (reader.read(node, role)[0] for node, role in (
+            (tint, "color"), (blend, "color"), (curve, "data")))
+        self.assertEqual(
+            ("mtlxmultiply", ["in1"], (0.5, 0.25, 0.125), "mtlxmix", ["fg"], (0.1, 0.2, 0.3), (0.3,),
+             "mtlxpower", {"in1": (rough[0], 0)}, (2.0,)),
+            (kind((multiply,)), sorted(wires(multiply)), held(multiply, "in2"), kind((mix,)),
+             sorted(wires(mix)), held(mix, "bg"), held(mix, "mix"),
+             kind((power,)), wires(power), held(power, "in2")))
+        for category, operation in (("mtlxmultiply", "Mul"), ("mtlxadd", "Add"), ("mtlxsubtract", "Sub"),
+                                    ("mtlxdivide", "Div"), ("mtlxmax", "Max"), ("mtlxmin", "Min"),
+                                    ("mtlxpower", "Pow"), ("mtlxabsval", "Abs")):
+            for form in ("", "Vector"):
+                source = _RedshiftNode("redshift::RSMath" + operation + form, operation + form)
+                with self.subTest(source=source.kind):
+                    self.assertEqual(category, kind(reader.read(source, "data") or (builder,)))
+        self.assertEqual([], [line for line in report.skipped if "MaterialX default" in line])
+        with self.subTest("a material converted to Redshift converts back node for node"):
+            scratch = self.scratch()
+            karma = nodes.make_karma_builder(scratch, "sums")
+            surface = karma.createNode("mtlxstandard_surface")
+            sums = dict(zip(
+                ("base_color", "specular_color", "coat_color", "emission_color", "subsurface_color",
+                 "sheen_color", "transmission_color", "opacity"),
+                ("mtlxmultiply", "mtlxadd", "mtlxsubtract", "mtlxdivide", "mtlxmax", "mtlxmin",
+                 "mtlxpower", "mtlxabsval")))
+            for name, category in sums.items():
+                image, node = karma.createNode("mtlximage"), karma.createNode(category)
+                image.parm("signature").set("color3")
+                node.setInput(0, image, 0)
+                surface.setNamedInput(name, node, 0)
+            nodes.wire_builder_output(karma, surface)
+            there = engine.convert(karma, "Karma", "Redshift", scratch, "sums")
+            back = engine.convert(there.builder, "Redshift", "Karma", scratch, "sums_back")
+            self.assertEqual(sums, {name: node.type().name().split("::")[0]
+                                    for name, (node, _output) in wires(back.shader).items()},
+                             back.report.summary_lines())
+
 
 class RouteTest(_Convert):
 
@@ -720,6 +866,172 @@ class RouteTest(_Convert):
             made = engine.convert(rs, "Redshift", "Karma", scratch, "open_pbr").shader
             self.assertEqual(("mtlxopen_pbr_surface", 0.7), (
                 made.type().name(), round(made.parm("thin_film_thickness").eval(), 3)))
+
+
+class RedshiftWriterTest(unittest.TestCase):
+    """Karma nodes written through the Redshift writer into stand-ins, so no plugin is needed."""
+
+    def setUp(self):
+        from amaze.render import redshift_converter
+        scratch = hou.node("/obj").createNode("matnet")
+        self.addCleanup(test_support.drop_node, scratch)
+        self.karma = nodes.make_karma_builder(scratch, "written")
+        self.report = ConversionReport("written")
+        self.writer = redshift_converter.RedshiftWriter(_RedshiftBuilt(), self.report)
+
+    def fed(self, kind: str, name: str, **inputs):
+        """A `kind` node named `name`, each of `inputs` wired from (node, output) or a new image."""
+        node = self.karma.createNode(kind, name)
+        for input_name, source in inputs.items():
+            source = source or (self.karma.createNode("mtlximage"), 0)
+            node.setNamedInput(input_name, source[0], source[1])
+        return node
+
+    def named(self, name: str) -> list:
+        return [line for line in self.report.skipped
+                if '"%s"' % name in line and "shader's own value" in line]
+
+    def test_mc29_a_redshift_node_missing_an_input_is_left_out_and_named(self):
+        flipped = self.karma.createNode("mtlxinvert", "flipped"), 0
+        tint = self.karma.createNode("mtlxconstant", "tint"), 0
+        split = self.fed("mtlxseparate2", "split", **{"in": (self.karma.createNode("mtlxtexcoord", "uvs"), 0)})
+        for name, node, output in (
+                ("a product of a node Redshift has none for",
+                 self.fed("mtlxmultiply", "lost", in1=None, in2=flipped), 0),
+                ("a channel of the geometry's own UVs", split, 0),
+                ("a mix by that channel", self.fed("mtlxmix", "blend", fg=None, bg=None, mix=(split, 1)), 0),
+                ("a sum of a product left out",
+                 self.fed("mtlxadd", "sum", in1=None, in2=(self.karma.node("lost"), 0)), 0)):
+            with self.subTest(name):
+                self.assertIsNone(self.writer.read(node, "color", output), self.report.summary_lines())
+        self.assertTrue(self.named("flipped"), self.report.summary_lines())
+        self.assertTrue(self.named("uvs"), self.report.summary_lines())
+        with self.subTest("a product by a constant or by its own value is kept"):
+            for name, second in (("tinted", {"in2": tint}), ("plain", {})):
+                kept = self.writer.read(self.fed("mtlxmultiply", name, in1=None, **second), "color")[0]
+                self.assertEqual((False, "redshift::TextureSampler", True), (
+                    kept.removed, kept.wired["input1"][0].kind, "input2" in kept.values))
+        with self.subTest("the geometry's normal into a normal is Redshift's own: not named"):
+            self.assertIsNone(self.writer.read(self.karma.createNode("mtlxnormal", "facing"), "normal"))
+            self.assertEqual([], self.named("facing"))
+
+    def test_mc30_a_remap_becomes_a_change_range_that_does_not_clamp(self):
+        height = self.karma.createNode("mtlximage", "height")
+        height.parm("signature").set("float")
+        ranges = [self.writer.read(self.fed(kind, kind + "_height", **{"in": (height, 0)}), "data")
+                  for kind in ("mtlxremap", "mtlxclamp")]
+        self.assertEqual([("redshift::RSMathRange", 0), ("redshift::RSMathRange", 1)],
+                         [made and (made[0].kind, made[0].values.get("clamp")) for made in ranges],
+                         self.report.summary_lines())
+
+
+class RedshiftReaderTest(unittest.TestCase):
+    """Redshift stand-ins read through the Redshift reader into a Karma builder: no plugin needed."""
+
+    def setUp(self):
+        from amaze.render import material_converter
+        scratch = hou.node("/obj").createNode("matnet")
+        self.addCleanup(test_support.drop_node, scratch)
+        self.report = ConversionReport("read")
+        self.reader = material_converter.RedshiftReader(nodes.make_karma_builder(scratch, "read"), self.report)
+
+    def upstream(self, node, *names) -> list:
+        """The node on each input of `names` in turn, walking up from `node`; ends at an unwired one."""
+        found = []
+        for name in names:
+            node = wires(node).get(name, (None,))[0]
+            if node is None:
+                break
+            found.append(node)
+        return found
+
+    def kinds(self, found) -> list:
+        return [node.type().name().split("::")[0] for node in found]
+
+    def held(self, node, name: str) -> tuple:
+        from amaze.render.material_conversion import walker
+        return tuple(round(value, 4) for value in walker.input_parm(
+            node, name, walker.effective_signature(node)).eval())
+
+    def named(self, word: str) -> list:
+        return [line for line in self.report.skipped + self.report.approximated if word in line]
+
+    def test_mc31_a_directx_normal_map_is_flipped_and_unread_bump_settings_are_named(self):
+        relief = _RedshiftNode("redshift::TextureSampler", "relief", settings={"tex0": ("relief_dx.png",)})
+        bump = _RedshiftNode("redshift::BumpMap", "directx", wired={"input": (relief, 0)}, settings={
+            "inputType": ("1",), "flipY": (1,), "unbiasedNormalMap": (1,)})
+        normal = self.reader.read(bump, "bump")[0]
+        chain = self.upstream(normal, "in", "in1", "in1")
+        self.assertEqual(["mtlxnormalmap", "mtlxadd", "mtlxmultiply", "mtlximage"],
+                         self.kinds([normal] + chain), self.report.summary_lines())
+        self.assertEqual(((0.0, 1.0, 0.0), (1.0, -1.0, 1.0)),
+                         (self.held(chain[0], "in2"), self.held(chain[1], "in2")))
+        self.assertTrue(self.named("unbiasedNormalMap"), self.report.summary_lines())
+        self.assertEqual([], self.named("flipY"))
+        with self.subTest("a map with Flip Y off goes straight in"):
+            plain = _RedshiftNode("redshift::BumpMap", "opengl", wired={"input": (relief, 0)},
+                                  settings={"inputType": ("1",)})
+            made = self.reader.read(plain, "bump")[0]
+            self.assertEqual(["mtlximage"], self.kinds(self.upstream(made, "in")))
+            self.assertEqual([], self.named("opengl"))
+
+    def test_mc32_a_samplers_tint_offset_and_raw_choice_cross_and_the_rest_is_named(self):
+        tinted = _RedshiftNode("redshift::TextureSampler", "tinted", settings={
+            "tex0": ("albedo.png",), "color_multiplier": (0.5, 0.4, 0.3), "color_offset": (0.1, 0.0, 0.0),
+            "tex0_colorSpace": ("Raw",), "tex0_gamma": (1.8,)})
+        made = self.reader.read(tinted, "color")[0]
+        chain = [made] + self.upstream(made, "in1", "in1", "in")
+        self.assertEqual(["mtlxadd", "mtlxmultiply", "mtlxconvert", "mtlximage"], self.kinds(chain),
+                         self.report.summary_lines())
+        self.assertEqual(((0.1, 0.0, 0.0), (0.5, 0.4, 0.3), "vector3color3", "vector3"), (
+            self.held(chain[0], "in2"), self.held(chain[1], "in2"),
+            chain[2].parm("signature").evalAsString(), chain[3].parm("signature").evalAsString()))
+        self.reader.read(tinted, "data")
+        self.assertEqual((1, [], []), (len(self.named("tex0_gamma")), self.named("color_multiplier"),
+                                       self.named("tex0_colorSpace")), self.report.summary_lines())
+        with self.subTest("a sampler left as it comes is one sRGB image and no line"):
+            plain = _RedshiftNode("redshift::TextureSampler", "plain", settings={"tex0": ("albedo.png",)})
+            image = self.reader.read(plain, "color")[0]
+            self.assertEqual((["mtlximage"], "color3", "srgb_texture", []), (
+                self.kinds([image]), image.parm("signature").evalAsString(),
+                image.parm("filecolorspace").evalAsString(), self.named("plain")))
+        with self.subTest("sRGB chosen on a map the copy reads raw is named"):
+            rough = _RedshiftNode("redshift::TextureSampler", "rough", settings={
+                "tex0": ("rough.png",), "tex0_colorSpace": ("sRGB",)})
+            self.reader.read(rough, "data")
+            self.assertTrue(self.named("tex0_colorSpace"), self.report.summary_lines())
+
+    def test_mc33_a_texture_on_a_classic_input_the_copy_has_none_for_is_named(self):
+        shade = _RedshiftNode("redshift::TextureSampler", "occlusion", settings={"tex0": ("ao.png",)})
+        classic = _RedshiftNode("redshift::Material", "classic", wired={"overall_color": (shade, 0)}, values={
+            "overall_color": (0.5, 0.5, 0.5), "transl_weight": (0.4,)})
+        self.assertIsNotNone(self.reader.read(classic, "surface"))
+        self.assertEqual((1, 1, 1), (len(self.named("occlusion")), len(self.named("overall_color")),
+                                     len(self.named("transl_weight"))), self.report.summary_lines())
+
+    def test_mc34_a_colour_map_on_a_colour_typed_data_input_keeps_three_channels(self):
+        maps = {name: (_RedshiftNode("redshift::TextureSampler", name, settings={"tex0": (name + ".png",)}), 0)
+                for name in ("radius", "rough", "albedo")}
+        raw, one, srgb = ("mtlxconvert", "mtlximage", "vector3"), ("mtlximage", "default"), ("mtlximage", "color3")
+        self.maxDiff = None
+        for kind, wired, expected in (
+                ("redshift::StandardMaterial", {
+                    "ms_radius": "radius", "opacity_color": "radius", "ss_scatter_color": "radius",
+                    "refl_roughness": "rough", "base_color": "albedo"},
+                 {"subsurface_radius": raw, "opacity": raw, "transmission_scatter": raw,
+                  "specular_roughness": one, "base_color": srgb}),
+                ("redshift::OpenPBRMaterial", {
+                    "subsurface_radius_scale": "radius", "transmission_scatter": "radius",
+                    "subsurface_radius": "rough", "geometry_opacity": "rough", "base_color": "albedo"},
+                 {"subsurface_radius_scale": raw, "transmission_scatter": raw,
+                  "subsurface_radius": one, "geometry_opacity": one, "base_color": srgb})):
+            with self.subTest(kind):
+                shader = _RedshiftNode(kind, kind.split("::")[1], wired={name: maps[fed] for name, fed in wired.items()})
+                read = {}
+                for name, (node, _output) in wires(self.reader.read(shader, "surface")[0]).items():
+                    chain = [node] + self.upstream(node, "in")
+                    read[name] = (*self.kinds(chain), chain[-1].parm("signature").evalAsString())
+                self.assertEqual(expected, read, self.report.summary_lines())
 
 
 if __name__ == "__main__":

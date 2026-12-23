@@ -83,7 +83,7 @@ class Prefs(_Persistence):
             setattr(self, attr, default)
         for _prop, attr, default in USER_KEYS.values():  # per user; load() reads the same table
             setattr(self, attr, default)
-        self._shared_seen: dict = {}  # stored key -> the value last read from or written to the library
+        self._shared_seen = None  # stored key -> the value last read from or written to the library; None: never read
         self._section_filters: dict = {}  # the Filter menu's choice per section key, as the entry's id
         self._thumbsize = 128  # the grid view; `_thumbsize_list` is the list view
         self._thumbsize_list = 128

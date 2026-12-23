@@ -30,10 +30,19 @@ are in the [README](README.md).
 - FI-23 Wrong output: Removing a location asks first, then unregisters it for this user and sweeps its cached tile pictures; captures stay.
 - FI-24 Wrong output: Double-click and Import on a geometry file, a USD file in Solaris excepted (FI-29), do exactly what Houdini's File ▸ Import ▸ Geometry does: it follows the scene viewer's Create at Object Level or Create in Context, and a selected node's file is not changed. With no scene viewer it goes into the network shown, as DD-23. One undo step per command. An image goes to the one selected node that has a parameter reading images, else a new image node; a scene opens; any other file copies its path.
 - FI-48 Wrong output: Render Image on a USD file starts a render of it through husk. The file keeps the picture it has until the new one is in. With no Scene Viewer open, Render Image starts nothing and says that one is needed. Other geometry files keep the viewport render.
+- FI-50 Wrong output: Render Image on an image file or a geometry file keeps the picture the file has until the new one is in: after Cancel, Esc or a render that fails, the tile shows the old picture, also on the next visit.
+- FI-51 Wrong output: A file another program changes while its picture is made is pictured again on the next visit: neither the picture of its earlier content nor a mark that it cannot be read is kept for it.
+- FI-52 Wrong output: A folder whose pictures were made in one pane, or in another Houdini, shows them in every other pane without making them again.
+- FI-53 Wrong output: After Delete Cache, the folder each pane shows is listed again and its pictures are made again: no tile is left with neither a picture nor its generic file icon.
+- FI-54 Wrong output: A pane closed, or Houdini quit, while a folder's images convert keeps every picture made so far, so the next visit makes only the rest, and the closed pane's waiting conversions stop.
+- FI-55 Wrong output: A folder listed again while its geometry pictures render, as when a move or a paste ends, goes on in the one pass: each file is rendered once, and Esc stops all of it.
 - FI-47 Wrong output: A new image node is the network's own: a File node in Copernicus, an RS Texture in a Redshift material builder and Octane's image texture in an Octane one, classic or USD, and a MaterialX Image anywhere else, an Octane builder that holds MaterialX nodes included.
 - FI-25 Wrong output: A path written into the scene, and Copy Path's text, are spelled as Write Paths As says, one path per line.
 - FI-26 Wrong output: The `$HIP` row is the first row and shows the folder Houdini's `$HIP` names, for a scene not yet saved too, and follows Save, Open and New.
 - FI-49 Wrong output: Undo Move after Move To Trash takes each file back out of the trash, and where the trash keeps a record of the file, that record goes too.
+- FI-56 Wrong output: A folder with no name of its own, a whole drive, is not pasted: Paste Folder is off while the clipboard holds nothing else.
+- FI-57 Wrong output: Undo Move is offered only while the library the move was made in is open, so a file moved back keeps its comments, tile picture, capture and hearts.
+- FI-58 Wrong output: Convert Image is off while a move, paste or conversion runs, and a format picked while one runs is refused with a message.
 - FI-27 Wrong output: New Folder and Save Scene act on the folder shown and are off while no folder is shown; the scene's extension follows the licence.
 - FI-28 Wrong output: Removing a location leaves every other location, one whose path starts the same included.
 - FI-29 Wrong output: A USD file brought into Solaris by Import, double-click or a drop becomes a Reference LOP, or a Sublayer LOP when Import USD As says so, its path spelled as Write Paths As says; never a SOP Create. Reference is the default. By Import, by double-click and dropped on a scene viewer it is chained to the display node and displayed.

@@ -81,7 +81,7 @@ class AssetLibrary(grid_engine.GridEngine,
     CategoryColorRole = QtCore.Qt.ItemDataRole.UserRole + 8  # 264: this asset's category colour, "" for none, from the dict the Categories model writes
     VersionsRole = QtCore.Qt.ItemDataRole.UserRole + 9  # 265 - how many versions; the delegate draws the chevrons badge at > 1
     NotesRole = QtCore.Qt.ItemDataRole.UserRole + 10  # 266: whether this asset carries a note, read live from the notes store
-    ActiveVersionRole = QtCore.Qt.ItemDataRole.UserRole + 11  # 267: the active version's name, "" when there are none
+    ActiveVersionRole = QtCore.Qt.ItemDataRole.UserRole + 11  # 267: the name of the version in use, "" when none is
 
     CategoryLabelRole = QtCore.Qt.ItemDataRole.UserRole + 13  # 269: the Category column, its name
 
@@ -934,7 +934,6 @@ class AssetLibrary(grid_engine.GridEngine,
         self.apply_refresh()    # the row's fields a version keeps, saved with its files
         self.rebase_content(mat.mat_id)
         self.content_updated(row, base_changed=False)    # the archive's own picture, no fresh render
-        self.versions_changed(mat)
         return True
 
     def delete_version(self, row: int, number: int, usd_for) -> bool:
@@ -996,9 +995,10 @@ class AssetLibrary(grid_engine.GridEngine,
         self._content_state[str(mat_id)] = self._content_stat(mat_id)
 
     def content_updated(self, row: int, base_changed: bool = True) -> None:
-        """Row `row`'s files were rewritten: the labels read from them are dropped, its tile repainted."""
+        """Row `row`'s files were rewritten: what is read from them is read again, its tile repainted."""
         self._drop_content_label_caches(self._assets[row].mat_id)
         self.repaint_tile(row, base_changed)
+        self.versions_changed(self._assets[row])    # the version in use is read from the files
 
     def _remember_content_state(self) -> None:
         """Record each .mat's state for the stale-write check; clear the two per-id version caches."""

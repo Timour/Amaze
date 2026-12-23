@@ -101,7 +101,7 @@ IMG_SUBDIR = "img/"  # with each asset section's folder, what a library needs â–
 
 GEOMETRY_SHADING = "ghost"  # the flipbook ROP's Hidden Line Ghost token, the geometry pictures' default
 
-_NEVER_SYNCED = object()  # a shared key this session never read from nor wrote to the library: the next push writes it
+_NEVER_SYNCED = object()  # a shared key the library, once read, did not hold: the next push writes it
 
 SHARED_KEYS = {  # stored in the library's shared settings: stored key -> (property or None, attr, default)
     "extension": (None, "_ext", ".mat"),    # these three are kept for an older Amaze; no path reads them
@@ -212,14 +212,18 @@ class _Persistence:
 
     def _apply_shared_settings(self, unchanged_only: bool = False) -> None:
         """Apply the library's shared settings to attributes; `unchanged_only`: keys unchanged here."""
-        if not unchanged_only or not hasattr(self, "_shared_seen"):
-            self._shared_seen = {}    # a load or another library: nothing written there yet
+        if getattr(self, "_shared_seen", None) is None:
+            unchanged_only = False    # this library was never read: every value it holds is taken
+        if not unchanged_only:
+            self._shared_seen = None    # a load or another library: not read yet
         directory = self.dir  # every setter that changes `dir` calls this, so save unsaved edits before changing it
         if not directory or not os.path.isdir(directory):
             return
         from amaze.core import library_settings
-        values = library_settings.all_values(self)    # fresh, unreadable or empty: a key not in it keeps the local copy
-        seen = self._shared_seen
+        if not library_settings.policy_readable(self):
+            return    # away or unreadable is not empty: the next call reads it whole
+        values = library_settings.all_values(self)    # a key not in it keeps the local copy
+        seen = self._shared_seen = {} if self._shared_seen is None else self._shared_seen
         for stored, (prop, attr, _default) in SHARED_KEYS.items():
             if stored not in values:
                 continue
@@ -242,6 +246,8 @@ class _Persistence:
             return
         self._apply_shared_settings(unchanged_only=True)    # first read what other sessions wrote, for each key unchanged here
         seen = self._shared_seen
+        if seen is None:
+            return    # the library could not be read: nothing is written before its values are known
         changed = {stored: getattr(self, attr)
                    for stored, (_prop, attr, _default) in SHARED_KEYS.items()
                    if getattr(self, attr) != seen.get(stored, _NEVER_SYNCED)}

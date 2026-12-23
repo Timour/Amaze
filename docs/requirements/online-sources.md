@@ -17,6 +17,7 @@ import's report is MC-26. The levels and the rules for tests are in the [README]
 - ON-10 Severe: Only https is fetched, redirects included; a certificate is verified against certifi's list and the system's own certificates together, and one that cannot be verified refuses the fetch, never retried unverified.
 - ON-11 Severe: An import into the library leaves the scene as it was: what it builds is off the undo list and removed when it ends.
 - ON-12 Severe: An import never freezes Houdini: it shows its progress, Esc stops it, and nothing over the cap is read into memory.
+- ON-13 Severe: Esc is read before each material's resolution lookup, and a source that does not answer is asked once for a material, not once for each of its packages.
 
 ## Wrong output
 
@@ -29,3 +30,5 @@ import's report is MC-26. The levels and the rules for tests are in the [README]
 - ON-26 Wrong output: Import to Scene builds into the network the editor shows when it is a Material Library, /mat or a Material Network, as one undo step; anywhere else it builds nothing and says why. The last one is current and selected; its download is kept in `$HIP/tex`, and texture paths are written as Write Paths As says.
 - ON-27 Wrong output: Generate builds one random material, in the network the editor shows when it is a Material Library, /mat or a Material Network (else nothing, with the reason), as one undo step, its provenance in its comment, and adds nothing to the library.
 - ON-28 Wrong output: A finished download whose folder Windows refuses to rename for a moment is put in place on a later try; a rename refused for good fails the import with the reason and leaves no folder behind.
+- ON-29 Wrong output: A store package that cannot be read while the Amaze tab lists names the source as not reached and leaves its tiles and the saved catalogue as they were; a package in a format newer than this build reads is left out.
+- ON-30 Wrong output: A source whose categories could not be read is named and its listing is shown but not saved over the catalogue; a later listing that differs only in categories shows them.

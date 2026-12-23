@@ -334,6 +334,22 @@ class TwoPanelsTest(_Pane):
         ours[0](hou.hipFileEventType.AfterSave)
         self.assertEqual({id(self.pane), id(self.beside)}, marked, "a File grid missed the save")
 
+    def test_sw30_a_panel_that_reads_the_settings_again_shows_their_tabs_and_sidebar(self):
+        pane, beside, state_ = self.pane, self.beside, self.panel.state
+        pane.choose_tab("code")
+        beside.prefs.enabled_sections = [key for key in beside.prefs.enabled_sections if key != "code"]
+        beside.prefs.hide_empty_categories = True
+        persistence._Persistence.save(beside.prefs)    # the fixture's saves write nothing
+        beside.settings_applied()    # Apply in the other panel: only that panel follows it
+        self.assertIn("Code", [row["label"] for row in state_.tabs], "premise: the tab is still shown")
+        pane.library.reload()
+        labels = [label for _key, label in pane.tabs()]
+        self.assertNotIn("Code", labels, "premise: the settings read again hold no Code")
+        self.assertEqual((labels, pane.tabs()[0][0], 0, [True] * len(pane.sidebar.proxies())),
+                         ([row["label"] for row in state_.tabs], pane.current_section, state_.currentTab,
+                          [proxy.hide_empty for proxy in pane.sidebar.proxies()]),
+                         "(the tabs drawn, the section shown, the tab checked, each sidebar hiding empty rows)")
+
 
 class OpenTest(_Pane):
     """Requirements on which library opens, and with whom."""
@@ -496,6 +512,38 @@ class OpenTest(_Pane):
         self.assertEqual([], [name for name in library_files.LISTS
                               if not test_support.serves(name, other)])
         self.assertIn(messages.DATABASE_CORRUPT_READ_ONLY % "Nodes", log.messages("alert"))
+
+    def test_sw31_a_2_0_library_is_as_it_was_until_convert_is_chosen(self):
+        prefs, asked, answers = self.pane.prefs, [], []
+        real_save = mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save)
+
+        def answer(text, buttons=(), **how):
+            asked.append(text)
+            return answers.pop(0)
+
+        named, open_user = self.old_library(), prefs.library_user
+        before = state(named)
+        prefs.dir, prefs.library_user = named, "u-anna"    # the settings name it, as after an update
+        with real_save:
+            prefs.save()
+        self.assertEqual(before, state(named), "a save of the settings wrote into a 2.0 library")
+        prefs.dir, prefs.library_user = self.first, open_user
+        for user in ("Anna", "Fern"):    # one of its users, then one named for it in Preferences
+            old = self.old_library()
+            before, offers, opened = state(old), len(asked), self.pane.library.models_dir
+            answers[:] = [1, 0]    # Cancel, then Convert
+            with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=answer),
+                                   create=True), real_save:
+                self.assertFalse(self.apply(old, user), "premise: a 2.0 library opens once converted")
+                self.assertTrue(test_support.pump_until(lambda: len(asked) > offers, 5),
+                                "Convert was not offered as %s" % user)
+                self.assertEqual(before, state(old), "written before Convert was chosen, as %s" % user)
+                self.assertEqual(opened, self.pane.library.models_dir)
+                self.assertFalse(self.apply(old, user))
+                self.assertTrue(test_support.pump_until(lambda: self.pane.library.serves(old), 5),
+                                "Convert did not open it as %s" % user)
+            self.assertEqual(user, users.name_for(prefs, prefs.library_user))
+            self.assertEqual({"Anna", user}, set(users.all_users(prefs).values()))
 
 
 if __name__ == "__main__":

@@ -73,14 +73,17 @@ class DragSession:
         if self._switch_to_native_drag(pane_tab, pane_kind):
             return
         self.marks.move_tag()
-        if self._drop_rows is not None:
+        if self._on_own_pane(pane_tab):
             self._drop_rows.hover()
+        elif self._drop_rows is not None:
+            self._drop_rows.clear()
         self._update_viewer_hover(pane_tab, pane_kind)    # the glow or the prim highlight; the end clears it
         self._update_drop_outline(pane_tab, pane_kind)    # the outline; the end clears it
 
     def _drop(self, row):
         """Onto a sidebar category or folder or a folder tile, else into Houdini by the row's own rule."""
-        category, folder = self._drop_rows.target() if self._drop_rows is not None else (None, None)
+        on_pane = self._on_own_pane(dragengine.pane_tab_under_cursor())
+        category, folder = self._drop_rows.target() if on_pane else (None, None)
         if category is not None:
             self.pane.sidebar.assign_category(category)
             return True
@@ -88,6 +91,14 @@ class DragSession:
             return self.pane.files.move_files(folder)
         model, proxy = self.pane.sections.get(self.section).tile_models()
         return self.pane.drop_placement.release(self.section, model.tile_key(proxy.mapToSource(row).row()))
+
+    def _on_own_pane(self, pane_tab) -> bool:
+        """Whether `pane_tab`, the pane tab under the cursor, holds the view and its rows take drops."""
+        try:
+            panel = pane_tab.activeInterfaceRootWidget() if self._drop_rows is not None else None
+        except (AttributeError, hou.OperationFailed, hou.ObjectWasDeleted):    # no pane, or no Python panel
+            return False
+        return panel is not None and panel.isAncestorOf(self.source)
 
     def _end(self, miss: bool = False) -> None:
         """The one end of a drag, for every way out: what the drag set is taken back."""
@@ -155,9 +166,11 @@ class DragSession:
         if rule is None:
             dragengine.ghost_clear()
             return
-        self.marks.tag_shown(pane_type != hou.paneTabType.NetworkEditor)    # there the outline shows it
+        makes_node = bool(rule.on_space or rule.resolve)    # else the row drops on a node only: no outline
+        outlines = makes_node and pane_type == hou.paneTabType.NetworkEditor
+        self.marks.tag_shown(not outlines)    # there the outline shows it
         try:
-            if pane_tab is None or pane_type != hou.paneTabType.NetworkEditor:
+            if pane_tab is None or not outlines:
                 dragengine.ghost_clear()
                 return
             spot = pane_tab.cursorPosition()
@@ -168,7 +181,7 @@ class DragSession:
                 type_name = "" if blocked else self._preview_node_type(pane_tab.pwd(), row)
                 if rule.holder_node_type and not placement.holds_node_type(pane_tab.pwd(), type_name):
                     blocked = True    # the release would make no node here
-                if not blocked and (rule.on_space or rule.resolve):
+                if not blocked:
                     target = dragengine.wire_under_cursor(pane_tab, spot)
                 dragengine.set_ghost_tick_results(blocked, target, type_name)
                 dragengine.wire_highlight(pane_tab, target)

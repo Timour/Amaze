@@ -18,7 +18,7 @@ class OnlineImport:
 
     @contextlib.contextmanager
     def download_operation(self, records):
-        """The operation around a multi-record import; yields progress_for(i, name), which can raise Esc."""
+        """The interruptable operation of an import; yields progress_for(i, name), which reads Esc."""
         total = max(len(records), 1)
         self.downloading = True
         try:
@@ -30,7 +30,7 @@ class OnlineImport:
                         frac = 0.0 if frac < 0.0 else (1.0 if frac > 1.0 else frac)
                         op.updateLongProgress((i + frac) / total,
                                               "%d/%d  %s" % (i + 1, total, name))
-                    on_progress(0.0)    # shows the record as started: one with no download says no more
+                    on_progress(0.0)    # the record is named and Esc read before its lookup
                     return on_progress
                 yield progress_for
         finally:
@@ -47,8 +47,8 @@ class OnlineImport:
             for i, rec in enumerate(records):
                 try:    # one bad record must not abandon the batch
                     ok, reason = self.import_material(
-                        rec, on_progress=progress_for(i, rec.title), renderer=renderer, render=False
-                    )
+                        rec, on_progress=progress_for(i, rec.title), renderer=renderer,
+                        render=False)
                 except hou.OperationInterrupted:
                     debug.status(messages.ONLINE_IMPORT_STOPPED % (i, total))
                     break
@@ -133,14 +133,15 @@ class OnlineImport:
                 if destination is None:
                     return
                 for i, rec in enumerate(records):
-                    source, resolution, error = self.source_for(rec)
-                    if error:
-                        failures.append("%s: %s" % (rec.title, error))
-                        continue
                     try:
+                        on_progress = progress_for(i, rec.title)
+                        source, resolution, error = self.source_for(rec)
+                        if error:
+                            failures.append("%s: %s" % (rec.title, error))
+                            continue
                         builder, reason = matx_import.build_in_scene(
                             rec, source, resolution, destination,
-                            progress=progress_for(i, rec.title), renderer=renderer,
+                            progress=on_progress, renderer=renderer,
                             path_style=self.pane.prefs.path_style,
                         )
                     except hou.OperationInterrupted:

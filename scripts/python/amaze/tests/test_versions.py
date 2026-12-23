@@ -257,6 +257,16 @@ class StoreTest(unittest.TestCase):
             read(self.files["mat"]), [entry["n"] for entry in versions.list_versions(self.prefs, GOLD)],
             versions.active_version(self.prefs, GOLD)))
 
+    def test_vs13_a_capture_on_the_tile_is_the_picture_of_the_version_in_use(self):
+        model = library.MaterialLibrary(preferences=self.prefs)
+        row = model.find_asset_row_by_id(GOLD)
+        with open(model.capture_path(row), "wb") as handle:
+            handle.write(b"a capture")
+        captures.signal_capture_saved(model.tile_key(row))    # what a capture tells every model
+        self.assertTrue(model.switch_version(row, 1, USD))
+        self.assertTrue(model.switch_version(row, 2, USD))
+        self.assertEqual(b"a capture", read(model.capture_path(row)))
+
     def test_vs20_select_puts_the_whole_version_on_the_material(self):
         os.remove(self.files["thumbnail"])
         self.network(b"network 3", "builder 3")
@@ -425,6 +435,23 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(([1, 2], 2), ([entry["n"] for entry in shown[0]["listed"]],
                                        shown[0]["active"]))
 
+    def test_vs34_a_render_running_at_a_switch_is_not_put_on_the_version_selected(self):
+        model = library.MaterialLibrary(preferences=self.prefs)
+        material_actions.connect(model)    # a finished render reaches the model, as in a panel
+        self.addCleanup(husk_job.jobs.thumbnailWritten.disconnect, model.thumbnail_written)
+        job_dir = test_support.scratch_dir("amaze_job_")
+        self.addCleanup(shutil.rmtree, job_dir, True)
+        job = husk_job.HuskJob({"renderer": "Karma", "ocio": None, "user": test_support.FIXTURE_USER},
+                               job_dir, [(GOLD, self.files["thumbnail"])])
+        test_support.put(job_dir, "f1.exr", b"exr")
+        own = read(self.archive(1, ".png"))
+        with mock.patch.object(husk_job.jobs, "_running", job), mock.patch.object(
+                preview, "exr_to_png", lambda exr, out, *_rest: test_support.put(
+                    os.path.dirname(out), os.path.basename(out), b"the look of version 2")):
+            self.assertTrue(model.switch_version(model.find_asset_row_by_id(GOLD), 1, USD))
+            husk_job.jobs._frame_done(job, 1)   # husk finished the frame after the switch
+        self.assertEqual((own, own), (read(self.files["thumbnail"]), read(self.archive(1, ".png"))))
+
 
 class TileMarkTest(unittest.TestCase):
     """The Amaze pane on the fixture library, its Materials grid: GOLD keeps two versions, GLASS one."""
@@ -506,7 +533,7 @@ class SavedOverTest(unittest.TestCase):
             with self.assertRaises(material_actions.UpdateRefused) as refused:
                 self.save_over()
         self.assertEqual(messages.UPDATE_REFUSED_NOT_KEPT, str(refused.exception))
-        self.assertEqual((unkept, (3, 3)), (read(self.mat), self.count()))
+        self.assertEqual((unkept, (3, 0)), (read(self.mat), self.count()))    # VS-35: none in use
 
     def test_vs24_after_a_switch_saving_over_is_not_refused(self):
         self.change()
@@ -545,6 +572,39 @@ class SavedOverTest(unittest.TestCase):
         self.assertNotEqual(old, read(self.mat))
         self.assertEqual(kept, {path: data for path, data in test_support.library_state(
             self.prefs.dir).items() if "/versions/" in path})
+
+    def saved_over_with_versions_off(self) -> bytes:
+        """The material saved over with Preferences > Versions off: the network it now holds."""
+        self.assertTrue(library_settings.set_allow_overwrite(self.prefs, False))
+        self.change()
+        self.assertTrue(self.save_over())
+        return read(self.mat)
+
+    def shown(self) -> tuple:
+        """(the version numbers listed, the one in use, the Version column's text)."""
+        listed, active = self.model.version_list(self.row)
+        return ([entry["n"] for entry in listed], active, self.model.data(
+            self.model.index(self.row, 0), self.model.ActiveVersionRole))
+
+    def test_vs35_after_a_save_over_that_made_no_version_none_is_in_use(self):
+        self.change()
+        self.assertTrue(self.save_over())
+        self.assertEqual(([1, 2], 2, "Version 2"), self.shown())
+        second, unkept = read(self.mat), self.saved_over_with_versions_off()
+        self.assertEqual(([1, 2], 0, ""), self.shown())
+        asked = []
+        pane = types.SimpleNamespace(ui=types.SimpleNamespace(
+            open_versions=lambda *question: asked.append(question)))
+        assets.Assets(pane).open_versions(self.model.index(self.row, 0), types.SimpleNamespace(
+            mapToSource=lambda index: index), self.model)
+        self.assertEqual(0, asked[0][2], "the window was told a version is in use")
+        asked[0][3](2)    # Version 2 picked, then Select
+        self.assertEqual((second, unkept, ([1, 2, 3], 2, "Version 2")), (read(self.mat), read(
+            os.path.join(versions.versions_dir(self.prefs, GOLD), versions.file_stem(GOLD, 3)
+                         + library_files.NETWORK_SUFFIX)), self.shown()))
+        unkept = self.saved_over_with_versions_off()
+        self.assertTrue(self.model.delete_version(self.row, 2, USD))
+        self.assertEqual((unkept, ([1, 3], 0, "")), (read(self.mat), self.shown()))
 
 
 class WindowTest(unittest.TestCase):

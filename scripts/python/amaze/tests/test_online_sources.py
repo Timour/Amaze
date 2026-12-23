@@ -1,6 +1,7 @@
 """Online sources: one test per requirement in docs/requirements/online-sources.md."""
 
 import io
+import json
 import os
 import re
 import shutil
@@ -522,6 +523,74 @@ class OnlineSourceTest(unittest.TestCase):
                 hou.undos.performUndo()
                 self.assertEqual((), network.children(), "one undo did not take back both materials")
 
+    def catalogue(self, sources):
+        """A model over `sources` whose catalogue and pictures are kept in this test's folder."""
+        for name in ("catalogue_cache", "preview_cache"):
+            self.enterContext(mock.patch.object(
+                matx_library, name, lambda name=name: os.path.join(self.dir, name)))
+        self.enterContext(mock.patch.object(matx_sources, "all_sources", lambda: sources))
+        model = matx_library.MatxOnlineLibrary()
+        self.addCleanup(model.shutdown)
+        return model
+
+    def listed(self, model) -> list:
+        """The titles `model` shows after listing every source again, as Refresh does."""
+        model.reload(force=True)
+        test_support.pump_until(lambda: not model._loading)
+        return sorted(model.index(row, 0).data() for row in range(model.rowCount()))
+
+    def test_on29_a_store_package_not_read_names_the_source_and_keeps_the_catalogue(self):
+        def package(title, version=packages.FORMAT):
+            blob = io.BytesIO()
+            with zipfile.ZipFile(blob, "w") as bundle:
+                bundle.writestr(packages.MANIFEST, json.dumps(
+                    {"format": version, "entries": [{"id": title, "name": title}]}))
+            return test_support.ranges_of(blob.getvalue())
+        hosted = {"Stone/a.amazepkg": package("Granite"), "Wood/b.amazepkg": package("Oak"),
+                  "Later/c.amazepkg": package("Newer", packages.FORMAT + 1)}
+        cut = []
+
+        def answer(url, headers):
+            if url.endswith("/index.json"):
+                return {"files": [{"path": "packages/" + path} for path in hosted]}
+            path = url.split("/packages/")[1]
+            return urllib.error.URLError("timed out") if path in cut else hosted[path](url, headers)
+        test_support.serve(self, answer)
+        with test_support.captured_log() as log:
+            model = self.catalogue([matx_sources.AmazeSource()])
+            self.assertEqual((["Granite", "Oak"], []), (self.listed(model), log.messages("refuse")),
+                             "a package in a newer format is not left out without a word")
+            cut.append("Wood/b.amazepkg")
+            shown = self.listed(model)
+        self.assertEqual((["Granite", "Oak"], ["Granite", "Oak"], 1), (
+            shown, sorted(record.title for record in model._load_cache()),
+            sum("Amaze" in line for line in log.messages("refuse"))), log.messages(None))
+
+    def test_on30_a_source_without_its_categories_is_named_and_not_saved_as_the_catalogue(self):
+        lost = [True]
+
+        def answer(url, headers):
+            if "/categories/" in url:
+                return urllib.error.URLError("timed out") if lost else {
+                    "results": [{"id": 7, "title": "metal"}]}
+            return {"results": [{"id": "steel", "title": "Steel", "category": [7]}]}
+        test_support.serve(self, answer)
+        source = matx_sources.GPUOpenSource()
+        self.enterContext(mock.patch.object(source, "_preview_places", dict))    # no hosted pictures
+
+        def state(model) -> tuple:
+            """After a listing: the tile's category, the saved ones, how often the source was named."""
+            self.listed(model)
+            return (model.index(0, 0).data(model.CategoryRole),
+                    [record.category for record in model._load_cache() or ()],
+                    sum("GPUOpen" in line for line in log.messages("refuse")))
+        with test_support.captured_log() as log:
+            model = self.catalogue([source])
+            without = state(model)
+            lost.clear()
+            self.assertEqual(((["Uncategorized"], [], 1), (["Metal"], ["Metal"], 1)),
+                             (without, state(model)), log.messages(None))
+
 
 class _Measured(matx_sources.MatxSource):
     """A source of measured materials: a record's uid `fails` cannot be had, `esc` is stopped."""
@@ -601,6 +670,50 @@ class InThePaneTest(unittest.TestCase):
                 ok, why = self.pane.online_import.import_material(tiles, render=False)
                 self.assertEqual((not refusal, refusal, got, [messages.STATUS_LINE % text for text in told]),
                                  (ok, why if refusal else "", fetched, self.bar))
+
+    def test_on13_esc_is_read_before_each_lookup_and_a_source_not_answering_is_asked_once(self):
+        steps = []
+
+        class Sized(matx_sources.MatxSource):    # its lookup finds no size, as when its host hangs
+            name = "Sized"
+
+            def resolutions(self, record):
+                steps.append("lookup " + record.uid)
+                return []
+
+        class Operation:    # Houdini reads Esc only when the operation is told its progress
+            def __init__(self, *args, **how) -> None:
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def updateLongProgress(self, fraction, text=""):
+                steps.append("esc read")
+        self.pane.matx_online_model._sources.append(Sized())
+        self.addCleanup(self.pane.matx_online_model._sources.pop)
+        records = [matx_sources.MatxRecord(source="Sized", uid=uid, title=uid) for uid in "ab"]
+        with mock.patch.object(hou, "InterruptableOperation", Operation):
+            self.pane.online_import.import_records(records)
+            self.pane.online_import.import_records_to_scene(records)
+        self.assertEqual(["esc read", "lookup a", "esc read", "lookup b"] * 2, steps)
+
+        def answer(url, headers):
+            if "/gone/" in url:
+                return urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+            return urllib.error.URLError("timed out") if "/hangs" in url else {
+                "label": "2k 8b", "file_url": "https://example.invalid/p.zip"}
+        asked = test_support.serve(self, answer)
+        source = matx_sources.GPUOpenSource()
+        with test_support.captured_log():
+            found = [source.resolutions(matx_sources.MatxRecord(
+                source="GPUOpen", uid="steel", title="Steel", payload={"packages": packages}))
+                for packages in (["hangs1", "hangs2", "hangs3"], ["gone", "there"])]
+        self.assertEqual(([[], ["2k"]], ["hangs1", "gone", "there"]),
+                         (found, [url.rstrip("/").rsplit("/", 1)[-1] for url in asked]))
 
     def test_on23_the_new_material_has_its_renderer_fields_and_a_credit_comment(self):
         folder = test_support.scratch_dir("amaze_on23_")

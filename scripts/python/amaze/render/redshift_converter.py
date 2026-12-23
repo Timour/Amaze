@@ -13,17 +13,21 @@ from amaze.render.material_conversion import materialx, walker
 from amaze.render.material_conversion.report import ConversionReport
 from amaze.render.material_converter import (    # the forward converter's tables
     BUMP_MAP,
+    COLOR_MIX,
     COLOUR_INPUTS,
     CONTROL,
     HEIGHT_FIELD,
+    MATH,
+    MIX_AMOUNT,
+    MIX_INPUTS,
     NORMALS,
     OPENPBR_INPUTS,
+    SPLITTER,
     STANDARD_MATERIAL_PARM_MAP,
     TANGENT_SPACE_NORMAL,
 )
 
-GEOMETRY_TYPES = ("mtlxtexcoord", "mtlxtangent", "mtlxnormal", "mtlxposition")    # Redshift supplies these itself; nothing to build and nothing to report
-SPLITTER = "redshift::RSColorSplitter"    # outR, outG, outB, outA: one output per channel
+GEOMETRY_TYPES = ("mtlxtexcoord", "mtlxtangent", "mtlxnormal", "mtlxposition")    # Redshift supplies these itself: nothing to build
 
 
 def make_redshift_builder(parent: hou.Node, name: str) -> hou.Node:
@@ -78,26 +82,34 @@ def _value_behind(node) -> tuple | None:
     return None
 
 
-def _connect(w, target: hou.Node, name: str, fed: tuple, role: str) -> None:
-    """`fed`, the (node, output) on a MaterialX input, onto `target`'s `name`; a constant's value."""
+def _connect(w, target: hou.Node, name: str, fed: tuple, role: str) -> bool:
+    """`fed`, a MaterialX input's (node, output), onto `target`'s `name`; False when it got nothing."""
     made = w.read(fed[0], role, fed[1])
     if made is not None:
-        w.wire(target, name, made)
-        return
+        return w.wire(target, name, made)
     values = _value_behind(fed[0])
     held = target.parmTuple(name)
-    if values and held is not None:
-        walker.set_values(held, values, w.report, "%s.%s" % (fed[0].name(), name))
+    return bool(values and held is not None and walker.set_values(
+        held, values, w.report, "%s.%s" % (fed[0].name(), name)))
 
 
-def _inputs_across(w, node, target, pairs, role) -> None:
-    """Each (MaterialX input, Redshift input) of `pairs`: what feeds it, else its value."""
-    fed = walker.feeds(node)
+def _inputs_across(w, node, target, pairs, role) -> bool:
+    """Each (MaterialX, Redshift) input of `pairs`: its feed, else its value; False if a feed is lost."""
+    fed, filled = walker.feeds(node), True
     for mtlx_name, rs_name in pairs:
         if mtlx_name in fed:
-            _connect(w, target, rs_name, fed[mtlx_name], role)
+            filled = _connect(w, target, rs_name, fed[mtlx_name], role) and filled
         else:
             _copy_signature_parm(w, node, mtlx_name, target, rs_name)
+    return filled
+
+
+def _whole(made: hou.Node, filled: bool) -> hou.Node | None:
+    """`made` if `filled`; else removed, for None: an empty Redshift input is 0. ▸r/redshift-nodes"""
+    if filled:
+        return made
+    made.destroy()
+    return None
 
 
 def _surface(rs_type: str, pairs, normals):
@@ -290,10 +302,9 @@ def convert_mix(w, node: hou.Node, role: str):
     """mtlxmix -> RS Color Mix (`bg` Input 1, `fg` Input 2); two surfaces -> a Material Blender."""
     if role == "surface":
         return _surface_mix(w, node)
-    mix = w.make("redshift::RSColorMix", node)
-    _inputs_across(w, node, mix, (("bg", "input1"), ("fg", "input2")), role)
-    _inputs_across(w, node, mix, (("mix", "mixAmount"),), "data")
-    return mix
+    mix = w.make(COLOR_MIX, node)
+    filled = _inputs_across(w, node, mix, MIX_INPUTS, role)
+    return _whole(mix, _inputs_across(w, node, mix, MIX_AMOUNT, "data") and filled)
 
 
 def _surface_mix(w, node: hou.Node):
@@ -304,34 +315,15 @@ def _surface_mix(w, node: hou.Node):
     return blender
 
 
-def convert_multiply(w, node: hou.Node, role: str):
-    """mtlxmultiply -> RS Mul or RS Mul Vector, each input converted or copied."""
-    mul = w.make("redshift::RSMathMul" if _is_scalar(node) else "redshift::RSMathMulVector", node)
-    _inputs_across(w, node, mul, (("in1", "input1"), ("in2", "input2")), role)
-    return mul
-
-
-TWO_INPUT_MATH = {    # mtlx category -> (RS float node, RS vector node, (mtlx input, RS connector) pairs)
-    "mtlxadd": ("redshift::RSMathAdd", "redshift::RSMathAddVector", (("in1", "input1"), ("in2", "input2"))),
-    "mtlxsubtract": ("redshift::RSMathSub", "redshift::RSMathSubVector", (("in1", "input1"), ("in2", "input2"))),
-    "mtlxdivide": ("redshift::RSMathDiv", "redshift::RSMathDivVector", (("in1", "input1"), ("in2", "input2"))),
-    "mtlxmax": ("redshift::RSMathMax", "redshift::RSMathMaxVector", (("in1", "input1"), ("in2", "input2"))),
-    "mtlxmin": ("redshift::RSMathMin", "redshift::RSMathMinVector", (("in1", "input1"), ("in2", "input2"))),
-    "mtlxpower": ("redshift::RSMathPow", "redshift::RSMathPowVector", (("in1", "base"), ("in2", "exponent"))),
-    "mtlxabsval": ("redshift::RSMathAbs", "redshift::RSMathAbsVector", (("in", "input"),)),
-}
-
-
 def _is_scalar(node: hou.Node) -> bool:
     return walker.effective_signature(node) in ("default", "float", "FA")
 
 
 def convert_math(w, node: hou.Node, role: str):
     """A MaterialX math node -> the Redshift node of the same operation. ▸r/redshift-nodes"""
-    scalar_type, vector_type, pairs = TWO_INPUT_MATH[materialx.kind(node)]
+    scalar_type, vector_type, pairs = MATH[materialx.kind(node)]
     made = w.make(scalar_type if _is_scalar(node) else vector_type, node)
-    _inputs_across(w, node, made, pairs, role)
-    return made
+    return _whole(made, _inputs_across(w, node, made, pairs, role))
 
 
 def convert_clamp(w, node: hou.Node, role: str):
@@ -345,14 +337,11 @@ def convert_clamp(w, node: hou.Node, role: str):
         for rs_name in rs_names:
             walker.copy_constant_parm(node, mtlx_name, rng, rs_name, w.report)
     rng.parm("clamp").set(1)
-    fed = walker.feeds(node).get("in")
-    if fed is not None:
-        _connect(w, rng, "input", fed, "data")
-    return rng
+    return _whole(rng, _inputs_across(w, node, rng, (("in", "input"),), "data"))
 
 
 def convert_remap(w, node: hou.Node, role: str):
-    """mtlxremap -> RS Change Range, float only; a colour remap is reported."""
+    """mtlxremap -> RS Change Range, clamp off; float only, a colour remap is reported."""
     signature = walker.effective_signature(node)
     if signature not in ("default", "float"):
         w.report.skip('"%s" (mtlxremap %s) has no Redshift equivalent - the input keeps '
@@ -362,33 +351,29 @@ def convert_remap(w, node: hou.Node, role: str):
     for mtlx_name, rs_name in (("inlow", "old_min"), ("inhigh", "old_max"),
                                ("outlow", "new_min"), ("outhigh", "new_max")):
         walker.copy_constant_parm(node, mtlx_name, rng, rs_name, w.report)
-    fed = walker.feeds(node).get("in")
-    if fed is not None:
-        _connect(w, rng, "input", fed, "data")
-    return rng
+    rng.parm("clamp").set(0)    # on by default; a MaterialX remap runs past its range ▸r/redshift-nodes
+    return _whole(rng, _inputs_across(w, node, rng, (("in", "input"),), "data"))
 
 
-def _splitter(w, node, role):
-    """The RS Color Splitter for `node`'s input, built once for every channel read from it."""
+def _channel(w, node, role, index: int):
+    """Channel `index` of `node`'s RS Color Splitter, built once for every channel; None for none."""
     def build():
         splitter = w.make(SPLITTER, node)
-        fed = walker.feeds(node).get("in")
-        if fed is not None:
-            _connect(w, splitter, "input", fed, "data")
-        return splitter
-    return w.shared((node.path(), role, SPLITTER), build)
+        return _whole(splitter, _inputs_across(w, node, splitter, (("in", "input"),), "data"))
+    splitter = w.shared((node.path(), role, SPLITTER), build)
+    return (splitter, max(0, min(index, 3))) if splitter is not None else None
 
 
 def convert_extract(w, node: hou.Node, role: str):
     """mtlxextract -> RS Color Splitter, the channel picked as the output by `index`."""
     index_parm = node.parm("index")
     index = int(index_parm.eval()) if index_parm is not None else 0
-    return (_splitter(w, node, role), max(0, min(index, 3)))
+    return _channel(w, node, role, index)
 
 
 def convert_separate(w, node: hou.Node, role: str, output: int):
     """A MaterialX separate node -> RS Color Splitter, each channel's output by its index."""
-    return (_splitter(w, node, role), max(0, min(output, 3)))
+    return _channel(w, node, role, output)
 
 
 def convert_dot(w, node: hou.Node, role: str):
@@ -398,7 +383,14 @@ def convert_dot(w, node: hou.Node, role: str):
 
 
 def convert_nothing(w, node: hou.Node, role: str):
-    """A constant or a geometry input has no Redshift node: `_connect` copies a constant's value."""
+    """A constant has no Redshift node: `_connect` copies its value."""
+    return None
+
+
+def convert_geometry(w, node: hou.Node, role: str):
+    """A geometry input has no Redshift node; read as a value, not as the normal, it is named."""
+    if role != "normal":
+        w.report.skip(w.UNMAPPED % (node.name(), node.type().name()))
     return None
 
 
@@ -434,14 +426,13 @@ class RedshiftWriter(walker.Walker):
         CONTROL: convert_control,
         "mtlxdisplacement": convert_displacement,
         "mtlxmix": convert_mix,
-        "mtlxmultiply": convert_multiply,
         "mtlxremap": convert_remap,
         "mtlxextract": convert_extract,
         "mtlxconstant": convert_nothing,
         "mtlxdot": convert_dot,
         "mtlxclamp": convert_clamp,
-        **{category: convert_math for category in TWO_INPUT_MATH},
-        **{category: convert_nothing for category in GEOMETRY_TYPES},
+        **{category: convert_math for category in MATH},
+        **{category: convert_geometry for category in GEOMETRY_TYPES},
     }
     OUTPUTS = {category: convert_separate for category in (
         "mtlxseparate2", "mtlxseparate3c", "mtlxseparate3v", "mtlxseparate4c", "mtlxseparate4v")}

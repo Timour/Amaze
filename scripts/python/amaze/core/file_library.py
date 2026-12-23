@@ -307,6 +307,7 @@ class FileFiles(grid_engine.GridEngine,
         self.hfs = os.environ.get("HFS", "")    # Houdini's install, for the converter; the panel sets $HFS
         self.open_scene = lambda: ""    # the scene Houdini has open; the panel sets the live function
         self.render_geo = None    # the geometry render pass; the panel sets it, a model without it renders none
+        self.geo_waiting = None    # the files a running geometry pass still renders; None while none runs
         self.render_usd = None    # Render Image on USD files, by husk: `(paths) -> the text to show`
         self.os_icon = None    # the system's file icons; the panel sets them, a model without them draws none
         self._colour_cache: dict = {}  # folder -> owning location's colour band; paint path; cleared on rescan and by colours_changed()
@@ -314,6 +315,7 @@ class FileFiles(grid_engine.GridEngine,
         thumbnails.signals.convert_attempted.connect(
             self._on_convert_attempted)
         thumbnails.signals.converted.connect(self._on_converted)
+        texture_library.signals.cleared.connect(self.refresh_current_folder)    # its rows name deleted pictures
         captures.signals.tiles_changed.connect(self._on_tiles_changed)    # from any panel or the shelf
 
     def _get_image_cache(self):
@@ -400,12 +402,12 @@ class FileFiles(grid_engine.GridEngine,
         self.cancel_conversions("folder switch")
         files, kinds, specs, converts, geo_misses = self._rows_of(found)    # the model is untouched if it raises
         self._file_key_cache = {}
-        self._pending_writes = {key: full for key, full, _size, _png in converts}
+        self._pending_writes = {key: (full, seen) for key, full, _size, _png, seen in converts}
         self._progress_keys = set(self._pending_writes)
         self._colour_cache = {}
         if converts:
             self._configure_engine_convert()  # options pushed once per batch
-        for key, full, size, png in converts:    # pending before a view reads a tile
+        for key, full, size, png, _seen in converts:    # pending before a view reads a tile
             thumbnails.engine.discard(key)
             thumbnails.engine.request_convert(key, full, size, png, self)
         self.relist("_files", {"_files": files, "_kinds": kinds, "_row_specs": specs})    # sets _key_rows
@@ -417,8 +419,8 @@ class FileFiles(grid_engine.GridEngine,
         self.progress_changed.emit(
             self._progress_done, self._progress_total)
 
-        if geo_misses and self.render_geo is not None:
-            self.render_geo(geo_misses)
+        if self.render_geo is not None and (geo_misses or self.geo_waiting is not None):
+            self.render_geo(geo_misses)    # none found, too, for a pass that is running
 
     def _rows_of(self, found: list) -> tuple:
         """(files, kinds, specs, converts, geo misses) for the files found; changes no model state."""
@@ -442,10 +444,10 @@ class FileFiles(grid_engine.GridEngine,
                 image_dirs.setdefault(dirpath, []).append(name)
             elif kind == locations.KIND_GEO:
                 geo_dirs.setdefault(dirpath, []).append(name)
-        if image_dirs:
-            image_cache.reconcile_many(image_dirs, stat=stat_of)
-        if geo_dirs:
-            geo_cache.reconcile_many(geo_dirs, stat=stat_of)
+        for cache, dirs in ((image_cache, image_dirs), (geo_cache, geo_dirs)):
+            if dirs:
+                cache.take_in()    # what another pane pictured is not made again
+                cache.reconcile_many(dirs, stat=stat_of)
 
         for dirpath, name, kind, full in entries:
             row = len(files)
@@ -462,7 +464,7 @@ class FileFiles(grid_engine.GridEngine,
                     specs.append((key, "missing", full))  # already failed every converter; Rerender Thumbnail retries
                 else:
                     specs.append((key, "convert", full))
-                    converts.append((key, full, image_cache.size, image_cache.png_path(full)))
+                    converts.append((key, full, image_cache.size, image_cache.png_path(full), stat_of(full)))
             elif kind == locations.KIND_GEO:
                 key = ("geo", full, geo_cache.cache_dir)  # same discard-first contract as the tex key above
                 cached_png = geo_cache.valid_path(full, stat=stat_of)
@@ -519,10 +521,10 @@ class FileFiles(grid_engine.GridEngine,
 
     def _on_converted(self, key, png) -> None:
         """A conversion's PNG was written: add it to this model's manifest, on the GUI thread, if ours."""
-        full_path = self._pending_writes.pop(key, None)
+        full_path, seen = self._pending_writes.pop(key, (None, None))
         if full_path is None or self._image_cache is None:
             return
-        if not self._image_cache.record_png(full_path, png):    # another cache's PNG, or the file was removed
+        if not self._image_cache.record_png(full_path, png, seen):    # another cache's PNG, or no file was seen
             debug.event("file", "converted image not cached", png=png, path=full_path)
             return
         self.picture_made(key, png)    # the engine's `ready`, which comes next, repaints its rows
@@ -532,11 +534,11 @@ class FileFiles(grid_engine.GridEngine,
         if key not in self._progress_keys:
             return
         self._progress_keys.discard(key)
-        failed_path = self._pending_writes.pop(key, None)  # no image is a failure, remembered so the next visit skips it
+        failed_path, seen = self._pending_writes.pop(key, (None, None))    # no image: remembered for the next visit
         if (failed_path is not None and self._image_cache is not None
                 and thumbnails.engine.is_missing(key)):
             self._image_cache.remember_failure(    # a converter that did not finish: this session only
-                failed_path, lasting=not thumbnails.engine.unfinished(key))
+                failed_path, seen, lasting=not thumbnails.engine.unfinished(key))
         self._progress_done += 1
         self.progress_changed.emit(
             self._progress_done, self._progress_total)
@@ -545,14 +547,18 @@ class FileFiles(grid_engine.GridEngine,
 
     def cancel_conversions(self, why: str = "cancelled") -> None:
         """Abandon this list's image batch: flush the manifest, cancel, then set the bar to complete."""
-        self._flush_image_cache(why)
-        thumbnails.engine.cancel_pending_converts(self)    # another pane's conversions go on
+        self.stop_conversions(why)
         for key in self._progress_keys:
             self._on_thumb_key_ready(key)    # a stopped tile shows its file face
         self._progress_keys = set()
         self._progress_done = self._progress_total
         self.progress_changed.emit(
             self._progress_done, self._progress_total)
+
+    def stop_conversions(self, why: str) -> None:
+        """The pictures made so far saved and this list's conversions withdrawn; nothing is repainted."""
+        self._flush_image_cache(why)
+        thumbnails.engine.cancel_pending_converts(self)    # another pane's conversions go on
 
     def _flush_image_cache(self, why: str) -> None:
         if self._image_cache is None:
@@ -581,12 +587,6 @@ class FileFiles(grid_engine.GridEngine,
     def colours_changed(self) -> None:
         """A location's colour changed: drop the paint-path cache; the caller emits the repaint."""
         self._colour_cache = {}
-
-    def clear_cache(self) -> None:
-        """Wipe the image and geometry thumbnail caches on disk; hip captures stay."""
-        self._get_image_cache().clear()
-        self._geo_cache = None  # the object too: clear() deletes the geo prefix on disk
-        self._geo_cache_key = None
 
     def capture_path(self, row: int) -> str:
         """Where this row's capture is stored in the library; `""` for a row that does not exist."""
@@ -623,8 +623,8 @@ class FileFiles(grid_engine.GridEngine,
         image_cache = self._get_image_cache()
         geo_cache = self.geo_cache()
         geo_misses = []
-        usd_asks = []    # each keeps its picture until husk's is in
-        queued = set()
+        usd_asks = []
+        queued = set()    # every kind keeps its picture until the new one is in
         for row in rows:
             full = self._full_path(row)
             if not full or not 0 <= row < len(self._kinds):
@@ -635,22 +635,21 @@ class FileFiles(grid_engine.GridEngine,
             if kind == locations.KIND_IMAGE:
                 if not queued:
                     self._configure_engine_convert()
-                image_cache.invalidate(full, flush=False)  # one manifest write after the loop, not one per row
+                image_cache.forget_failure(full)    # its picture stays until the new one is written over it
                 key = ("tex", full, image_cache.size)
                 thumbnails.engine.discard(key)
                 self._row_specs[row] = (key, "convert", full)
                 thumbnails.engine.request_convert(    # the user's ask: iconvert may make it
                     key, full, image_cache.size, image_cache.png_path(full), self, render=True)
-                self._pending_writes[key] = full
+                self._pending_writes[key] = (full, image_cache.seen(full))
                 self._progress_keys.add(key)
                 queued.add(key)
             elif kind == locations.KIND_GEO and self.render_usd is not None and geo_library.is_usd(full):
                 usd_asks.append(full)
                 continue
             elif kind == locations.KIND_GEO:
-                geo_cache.invalidate(full, flush=False)
+                geo_cache.forget_failure(full)    # its picture stays, and shows, until the render's is in
                 key = ("geo", full, geo_cache.cache_dir)
-                thumbnails.engine.discard(key)
                 self._row_specs[row] = (key, "render", full)
                 geo_misses.append((row, full))
             else:

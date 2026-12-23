@@ -511,15 +511,24 @@ class AssetSection(Section):
     SIDEBAR_MENU = (  # shared by Material, Node and Code; Rename acts on one category, the rest on the selection
         MenuEntry("Add Category", handler="menu_add_category", needs="always", opens="ask_name",
                   glyph="stack_plus"),
-        MenuEntry("Rename", handler="menu_rename_category", needs="one", opens="ask_name",
+        MenuEntry("Rename", handler="menu_rename_category", needs="on_one_category", opens="ask_name",
                   glyph="textbox"),
-        MenuEntry("Delete", handler="menu_remove_category", glyph="trash"),
+        MenuEntry("Delete", handler="menu_remove_category", needs="on_a_category", glyph="trash"),
         SEPARATOR,
         MenuEntry("Sort by name", handler="menu_sort_categories",
                   needs="always", glyph="sort_ascending"),
         SEPARATOR,
-        MenuEntry("Label", handler="menu_label_colour", children="label_colours", glyph="tag"),
+        MenuEntry("Label", handler="menu_label_colour", needs="on_a_category",
+                  children="label_colours", glyph="tag"),
     )
+
+    def on_a_category(self, indexes, current) -> bool:
+        """Whether a selected row is a real category, by its key: All is none."""
+        return any(key and not category_list.is_all(key) for key in map(self.sidebar_key, indexes))
+
+    def on_one_category(self, indexes, current) -> bool:
+        """Whether the one selected row is a real category."""
+        return len(indexes) == 1 and self.on_a_category(indexes, current)
 
     def menu_add_category(self, indexes, current, payload=None) -> None:
         st = self.stack()

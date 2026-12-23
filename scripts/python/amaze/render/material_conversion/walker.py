@@ -112,10 +112,10 @@ def read_control(w, node, role):
     return constant
 
 
-def report_uncarried(report, source, carried, target) -> None:
-    """Each input of `source` outside `carried` that is wired or off its default, named in `report`."""
+def report_uncarried(report, source, carried, target, settings=()) -> None:
+    """Each input, and each parm of `settings`, outside `carried` that is wired or set, named."""
     wired = feeds(source)
-    for name in source.inputNames():
+    for name in dict.fromkeys((*source.inputNames(), *settings)):
         if name in carried:
             continue
         held = source.parmTuple(name)

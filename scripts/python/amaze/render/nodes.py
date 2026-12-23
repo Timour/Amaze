@@ -275,11 +275,16 @@ def saved_as_own_builder(renderer, saved_type) -> bool:
     return bool(renderer.builder_mark) and saved_type == "subnet"
 
 
+def emptied(network) -> hou.Node:
+    """The new `network` without the nodes Houdini makes inside one of its type."""
+    for child in network.children():
+        child.destroy()
+    return network
+
+
 def copy_network(nodes, staging) -> hou.Node:
     """A loose surface's `nodes` and the dots on their wires, copied into a fresh subnet."""
-    holder = staging.createNode("subnet")
-    for child in holder.children():    # the subnet's own default plumbing
-        child.destroy()
+    holder = emptied(staging.createNode("subnet"))
     copy_with_dots(nodes, holder)
     return holder
 
@@ -475,12 +480,13 @@ def missing_node_type(warning) -> str:
 
 
 def load_items(node: hou.Node, file_name: str) -> str:
-    """Every load an import refuses over: the line naming a node type this session lacks, or ""."""
+    """Every load of a saved file into `node`: the node type it lacks here, or ""; a failure raises."""
     try:
         node.loadItemsFromFile(file_name)
-    except hou.LoadWarning as warning:    # before hou.Error, its base class: loaded, with warnings ▸r/node-items
-        debug.event("import", "load warning", file=file_name, node=node.path(), warning=str(warning)[:300])
-        return missing_node_type(warning)    # a stand-in of another type was made
+    except hou.LoadWarning as warning:    # before hou.Error, its base: loaded, with warnings ▸r/node-items
+        debug.event("import", "load warning", file=file_name, node=node.path(),
+                    warning=str(warning)[:300])
+        return missing_node_type(warning)    # a stand-in of another type was made, or nothing
     return ""
 
 
@@ -491,12 +497,12 @@ def load_items_strict(node: hou.Node, file_name: str) -> str:
         return problem
     try:
         missing = load_items(node, file_name)
-        if missing:
-            return missing
     except hou.Error as failure:
         return ("its material file could not be loaded (%s) - %s"
                 % (file_name, str(failure).strip()
                    or "Houdini gave no reason"))
+    if missing:
+        return missing
     clear_inherited_stamps(node)    # the file's inner nodes have stale stamps ▸r/inherited-asset-ids
     return ""
 
@@ -773,11 +779,12 @@ class NodeHandler:
         """Write `.mat`, `<id>.json`'s builder and the staged `files` as one unit ▸p/asset-write-unit"""
         record_path, builder = "", {}
         preferences = self._preferences
-        if builder_node is not None and asset_id:
+        if asset_id:
             try:
                 record_path = asset_record.path_for(
                     preferences, str(asset_id), section)
-                builder = capture_builder(builder_node)
+                if builder_node is not None:    # saved without one, the record's older builder goes
+                    builder = capture_builder(builder_node)
             except (hou.Error, hostos.PathOutsideBase, OSError) as exc:
                 debug.event("save", "builder not captured - the asset keeps its .mat",
                             asset_id=str(asset_id), error=str(exc))
@@ -1234,9 +1241,7 @@ class NodeHandler:
             saved_type = self._saved_builder(mat).get("type", "")
         saved_type = saved_type or builder_name
         known = node_type_available(saved_type)
-        builder = self._hou_parent.createNode(saved_type if known else builder_name)
-        for node in builder.children():
-            node.destroy()
+        builder = emptied(self._hou_parent.createNode(saved_type if known else builder_name))
         if known:
             apply_builder(builder, self._saved_builder(mat))
 
@@ -1312,9 +1317,10 @@ class NodeHandler:
         helpers.auto_place(self._builder_node)
 
     def load_items_file_mtlx(self, mat: material.Material) -> None:
-        """Karma's load: the wrap is kept and the terminal picked by output data type ▸r/node-items"""
+        """Karma's load: the wrap is kept; a saved collect picks the terminal, else the data type."""
         loaded = self._load_into_holder(mat)
         from amaze.helpers import helpers
+        from amaze.render.material_conversion import materialx
         if len(loaded) == 1 and loaded[0].type().name() == "subnet":
             self._place_whole_builder(mat, loaded[0])
             return
@@ -1323,7 +1329,7 @@ class NodeHandler:
         shader_node = None
         displacement_node = None
         collect_nodes = []
-        for child in loaded:
+        for child in loaded:    # the first of each kind, for a file whose collect names none
             tname = child.type().name()
             if tname == "collect":
                 collect_nodes.append(child)
@@ -1336,7 +1342,14 @@ class NodeHandler:
                 or tname == "subnet"
             ):
                 shader_node = child
-                child.setGenericFlag(hou.nodeFlag.Material, True)
+
+        def collected(role: str):    # what a saved collect gives Karma: by render mask, as it was wired
+            return next((fed[0] for fed in (terminal_feed(collect, role, materialx.RENDERS)
+                                            for collect in collect_nodes) if fed is not None), None)
+        shader_node = collected("surface") or shader_node
+        displacement_node = collected("displacement") or displacement_node
+        if shader_node is not None:
+            shader_node.setGenericFlag(hou.nodeFlag.Material, True)
         wire_builder_output(self._builder_node, shader_node, displacement_node)
         if shader_node is not None and not surface_terminal_wired(
             self._builder_node
@@ -1536,11 +1549,7 @@ class NodeHandler:
         except hou.OperationFailed:
             pass
         try:
-            copnet.loadItemsFromFile(file_name)
-        except hou.LoadWarning as warning:    # a load that SUCCEEDED: destroying it would break the references
-            debug.event("import", "cop companion load warning (non-fatal)",
-                        material=mat.name, node=copnet.path(),
-                        warning=str(warning)[:300])
+            load_items(copnet, file_name)    # kept with a warning: destroying it would break the references
         except (OSError, hou.Error) as exc:
             debug.event("import", "cop companion load failed",
                         material=mat.name, error=str(exc))
@@ -1607,9 +1616,7 @@ class NodeHandler:
                     if kind is None:
                         debug.event("save", "linked nodes left out", network=network.path())
                         continue
-                    holder = scratch.createNode(kind)
-                    for child in holder.children():    # a new network's own default nodes
-                        child.destroy()
+                    holder = emptied(scratch.createNode(kind))
                     holder.setUserData(LINKED_FROM, network.path())
                     holder.setUserData(LINKED_KINDS, json.dumps(network_kinds(network)))
                     copy_with_dots([node for node in linked if node.parent() == network], holder)
@@ -1637,7 +1644,7 @@ class NodeHandler:
         with scratch_network("subnet") as scratch:
             try:
                 missing = load_items(scratch, file_name)
-                if missing:    # before a network is made for them
+                if missing:    # refused in the scratch network, before the scene gets a node
                     return [], messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing)
                 holders = [(holder, network_at(holder.userData(LINKED_FROM) or "",
                                                linked_kinds(holder), brought))
@@ -1661,8 +1668,8 @@ class NodeHandler:
                 return [], debug.Damage('"%s": failed to load its linked nodes (%s).' % (mat.name, exc))
         return brought, ""
 
-    def _restore_links(self, mat: material.Material, moved: dict, made) -> str:
-        """Put the setup's linked nodes back and set `made`'s paths by `moved`: why not, or ""."""
+    def _restore_links(self, mat: material.Material, moved: dict, made, setup: str) -> str:
+        """Put the linked nodes of the network `setup` back, set `made`'s paths by `moved`: why not."""
         from amaze.helpers import helpers
         brought, refusal = self._linked_back(mat, moved)
         if refusal:
@@ -1673,7 +1680,7 @@ class NodeHandler:
                                    self._textures_in(mat, NODES))
             node.setSelected(False)    # a copy arrives selected
             helpers.auto_place(node)
-        node_paths.repoint(list(made) + brought, moved)
+        node_paths.repoint(list(made) + brought, moved, (setup,))    # a full path into it: its nodes' only
         debug.event("import", "linked nodes restored", count=len(brought))
         return ""
 
@@ -1753,27 +1760,32 @@ class NodeHandler:
                    + list(self._imported_cop_notes_boxes_dots)) if ok else []
         return ok, reason, created
 
-    def _import_among(self, mat, dest, file_name: str, context: str, net_type: str, setup: str):
-        """The saved nodes put among `dest`'s own, as a paste puts them: (ok, why not)."""
+    def _import_among(self, mat, dest, file_name: str, context: str, net_type: str, setup: str,
+                      new=None):
+        """The saved nodes put among `dest`'s own; `new` is the node just made for them: (ok, why not)."""
         from amaze.helpers import helpers
-        held = list(dest.allItems())    # notes, boxes and dots too
         with scratch_network("subnet") as scratch:    # loaded apart first: every name as it was saved
             try:
-                stage = cop_nodes.load_target_in(scratch.createNode(
-                    cop_nodes.container_type_in(scratch, context, net_type) or net_type), context)
+                stage = emptied(cop_nodes.load_target_in(scratch.createNode(
+                    cop_nodes.container_type_in(scratch, context, net_type) or net_type), context))
                 own = {item.path() for item in stage.allItems()}
                 missing = load_items(stage, file_name)
                 items = [item for item in stage.allItems() if item.path() not in own]
                 if missing or not any(isinstance(item, hou.Node) for item in items):
                     return (False, messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing) if missing
                             else debug.Damage(nothing_loaded(mat.name, file_name)))
+                for made in dest.children() if new is not None else ():
+                    if stage.node(made.name()) is not None:    # Houdini's own gives way to the saved
+                        made.destroy()
+                held = list(dest.allItems())    # notes, boxes and dots too
                 copies, named = copy_paired(items, dest)
             except (OSError, hou.Error) as exc:
                 return (False, debug.Damage(
                     '"%s": failed to load into %s (%s).' % (mat.name, dest.path(), exc)))
         moved = {setup: dest.path()} if setup else {}    # then each node by itself: a taken name
         moved.update({setup + "/" + name: copy.path() for name, copy in named.items()} if setup else {})
-        refusal = self._restore_links(mat, moved, list(named.values()))
+        refusal = self._restore_links(    # the new node's own paths too: they are the saved network's
+            mat, moved, list(named.values()) if new is None else [new], setup)
         if refusal:
             for copy in copies:
                 try:
@@ -1852,39 +1864,23 @@ class NodeHandler:
                     "network or /obj." % (mat.name, fallback),
                 )
         try:
-            try:
-                name_after_material(container, mat.name)
-            except hou.OperationFailed:
-                pass
-            target = cop_nodes.load_target_in(container, context)    # ▸r/hda-wrappers
-            held = set(target.children())
-            missing = load_items(target, file_name)
-            if missing:
-                container.destroy()
-                return (False, messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing))
-        except (OSError, hou.Error) as exc:
-            container.destroy()
-            return (
-                False,
-                debug.Damage(
-                    '"%s": failed to load the saved network (%s).'
-                    % (mat.name, exc)),
-            )
-        if not [child for child in target.children() if child not in held]:
-            container.destroy()    # created here and empty: never left in the scene with a stamp
-            return (False, debug.Damage(nothing_loaded(mat.name, file_name)))
-        clear_inherited_stamps(container)    # before the container's own stamp below ▸r/inherited-asset-ids
-        if builder.get("type") == container.type().name():    # the node it was saved from: its values back
+            name_after_material(container, mat.name)
+        except hou.OperationFailed:
+            pass
+        same = builder.get("type") == container.type().name()    # the node it was saved from
+        if same:    # its values back, before the load: its paths are set with the loaded nodes'
             apply_builder(container, builder)
-        refusal = self._restore_links(mat, {setup: target.path()} if setup else {}, [container])
-        if refusal:
-            container.destroy()
+        ok, refusal = self._import_among(
+            mat, cop_nodes.load_target_in(container, context), file_name,    # ▸r/hda-wrappers
+            context, net_type, setup, container if same else None)
+        if not ok:
+            container.destroy()    # created here: never left in the scene, empty or with a stamp
             return (False, refusal)
         helpers.auto_place(container)
         stamp_asset_id(container, mat.mat_id)
         apply_node_color(container, mat.node_color)
         container.setCurrent(True, True)    # current and selected, as a node from the Tab menu is
-        self._imported_cop_nodes = [container]
+        self._imported_cop_nodes, self._imported_cop_notes_boxes_dots = [container], []
         return (True, "")
 
     def save_node(self, node: hou.Node, asset_id: str, update: bool, name: str = "") -> None:
@@ -1952,7 +1948,8 @@ class NodeHandler:
                     file_name,
                     lambda path: holder.saveItemsToFile(
                         items, path, save_hda_fallbacks=hda_fallbacks_needed(items)),
-                    builder_node=root, asset_id=asset_id, files=staged)
+                    builder_node=None if loose else root,    # a loose surface's holder is no builder
+                    asset_id=asset_id, files=staged)
         finally:
             if not handed:
                 asset_record.discard(staged)
