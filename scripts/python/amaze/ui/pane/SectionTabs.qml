@@ -29,7 +29,10 @@ Item {
                 text: modelData.label
                 width: implicitWidth    // as Houdini's parameter pane sizes its tabs
                 checked: index === root.currentIndex    // the TabBar's own index follows its checked tab
-                onClicked: root.tabChosen(index)
+                onClicked: {    // Qt checked this tab itself: the bar goes back to the pane's tab
+                    root.tabChosen(index)
+                    bar.currentIndex = root.currentIndex
+                }
                 Rectangle {    // Houdini's widget tabs' hover (pluto parts.drawTabShape); its QML tab has none
                     parent: tab.background
                     anchors.fill: parent
