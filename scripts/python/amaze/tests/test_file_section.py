@@ -512,6 +512,22 @@ class IntoTheSceneTest(_Folders):
                 self.assertEqual([("file", self.pane.drop_placement.scene_path(self.at("a", "top.png")))],
                                  [(node.type().name(), node.parm(parm).rawValue())
                                   for node in network.children()])
+        with self.subTest("an image double-clicked with a node that reads images selected"):
+            matnet = hou.node("/obj").createNode("matnet")
+            self.addCleanup(test_support.drop_node, matnet)
+            matnet.createNode("mtlximage").setSelected(True, clear_all_selected=True)
+            with shown(matnet):
+                section.double_click(image)
+            self.assertEqual([("mtlximage", self.pane.drop_placement.scene_path(self.at("a", "top.png")))],
+                             [(node.type().name(), node.parm("file").rawValue()) for node in matnet.children()])
+        self.pane.files = pane_files.Files(self.pane)
+        scene, other = self.rows(self.at("a", "shot.hip"), self.at("a", "notes.txt"))
+        with mock.patch.object(hou.hipFile, "load") as load, shown(self.geo):
+            section.double_click(scene)
+            section.double_click(other)
+        self.assertEqual([self.at("a", "shot.hip")], [call.args[0] for call in load.call_args_list])
+        self.assertEqual(self.pane.drop_placement.scene_path(self.at("a", "notes.txt")),
+                         QtGui.QGuiApplication.clipboard().text())
 
     def test_fi47_a_new_image_node_is_the_networks_own(self):
         import voptoolutils
