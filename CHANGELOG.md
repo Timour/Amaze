@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.21.3
+
+- A bug hunt across all of Amaze. About 110 fixes; the ones a user meets most:
+- **Versions:** a picture captured onto a tile stays with its version. A render that finishes after another version is selected is no longer put on that version. A material saved over with no version made shows no version in use.
+- **File section:** **Undo Move** leaves the open scene where it is and is offered only in the library the move was made in. Two files pasted or converted to one name never replace each other. **Paste Folder** names a linked subfolder it leaves out. **Render Image** keeps the old picture until the new one is in, and one Esc stops it on all selected tiles.
+- **Check Library:** favorites and locations on a drive that is not connected are kept. A location set aside keeps its name and colour. An asset with two folders is no longer reported as missing its files.
+- **Saving with several computers:** a save no longer fails when another computer finished the same change, and a delete keeps the folder of an asset another session edited since.
+- **2.0 libraries:** a 2.0 library picked in Preferences is unchanged until **Convert** is chosen, and a conversion that fails leaves nothing half made.
+- **Online:** a source that cannot be reached keeps its tiles while the others show new ones. Esc stops an import before each lookup. A failed **Import to Scene** leaves no empty `tex` folder.
+- **Conversion:** Redshift Color Mix, Color Splitter and math nodes convert to MaterialX. A Redshift texture's tint, offset, Raw choice and a Bump Map's Flip Y cross to Karma.
+- **Panel:** arrow keys move from the selected tile after a sort or a drag on the size slider. A name that holds a tag is shown as typed. Tooltip settings reach windows already open.
+- On Linux, **Check Library** keeps an unplugged drive and Linux's own files.
+
+## 2.21.2
+
+- An online source that gives no answer reads `GPUOpen cannot be reached at the moment.`, with its own name, in the status line and in the import's message. Before, an import showed the error of its request.
+
 ## 2.21.1
 
 - On Linux in Houdini 22.0.541 the Amaze panel was a white field. Amaze now draws its own progress bar, so the panel loads.
