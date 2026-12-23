@@ -496,9 +496,19 @@ class LibraryFilesTest(_Library):
         self.clock.forward(hours=1)
         self.save(MATERIALS, assets(2))
         self.assertEqual((2, 12), self.guard.read(MATERIALS).shrunk)
-        self.clock.forward(hours=1)
-        self.save(MATERIALS, assets(11))
-        self.assertIsNone(self.guard.read(MATERIALS).shrunk)
+        prefs = types.SimpleNamespace(dir=self.dir, library_user="u1")
+        self.addCleanup(library_db.release, prefs)
+        told = messages.DATABASE_SHRUNK % ("Materials", 2, "materials", 12, "materials")
+        with mock.patch.object(library_db.debug, "alert") as alert:
+            library_db.document(prefs, MATERIALS)    # the library in use: its user is told, once
+            library_db.refresh(prefs)
+            self.assertEqual([told], [one.args[0] for one in alert.call_args_list])
+            self.clock.forward(hours=1)
+            self.save(MATERIALS, assets(11))
+            self.assertIsNone(self.guard.read(MATERIALS).shrunk)
+            library_db.refresh(prefs)
+            self.assertIsNone(library_db.document(prefs, MATERIALS).shrunk)
+        self.assertEqual(1, alert.call_count, "told again after the database grew back")
 
     def test_ls10_a_restore_keeps_the_file_it_replaces_as_an_undo_copy(self):
         old = self.bytes_of(MATERIALS)
