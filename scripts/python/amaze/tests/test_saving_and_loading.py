@@ -641,6 +641,22 @@ class SavingTest(unittest.TestCase):
                 ok, reason, created = node_actions.import_asset_to_scene(networks, row, context_node=where)
                 self.assertEqual((False, [], before), (ok, created, scene()), where.path())
                 self.assertIn("xforQ", str(reason))
+        with self.subTest("a Node setup whose linked material holds a node type this session lacks"):
+            vase = self.vase()
+            node_actions.add_asset(networks, vase, "", "")
+            links = networks.asset_files(vase.userData("assetlib_id"))["links"]
+            with open(links, "rb") as handle:    # as a session without the plugin reads it
+                held = handle.read()
+            self.assertIn(b"type = mtlxstandard_surface", held)
+            with open(links, "wb") as handle:
+                handle.write(held.replace(b"type = mtlxstandard_surface", b"type = mtlxstandard_surfacQ"))
+            row = networks.index(networks.find_asset_row_by_id(vase.userData("assetlib_id")), 0)
+            before = scene()
+            ok, reason, created = node_actions.import_asset_to_scene(networks, row, context_node=hou.node("/obj"))
+            self.assertEqual((False, [], before), (ok, created, scene()))
+            self.assertEqual(messages.NODE_TYPE_NOT_AVAILABLE.split(":")[0] % "sl_vase",
+                             str(reason).split(":")[0])
+            self.assertIn("mtlxstandard_surfacQ", str(reason))
 
     def test_sl27_an_import_goes_into_the_network_the_editor_shows_one_reused_each_time(self):
         self.add()

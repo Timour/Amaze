@@ -474,19 +474,25 @@ def missing_node_type(warning) -> str:
     return next((line.strip() for line in str(warning).splitlines() if "Bad node type" in line), "")
 
 
+def load_items(node: hou.Node, file_name: str) -> str:
+    """Every load an import refuses over: the line naming a node type this session lacks, or ""."""
+    try:
+        node.loadItemsFromFile(file_name)
+    except hou.LoadWarning as warning:    # before hou.Error, its base class: loaded, with warnings ▸r/node-items
+        debug.event("import", "load warning", file=file_name, node=node.path(), warning=str(warning)[:300])
+        return missing_node_type(warning)    # a stand-in of another type was made
+    return ""
+
+
 def load_items_strict(node: hou.Node, file_name: str) -> str:
     """Strict load: "" or the fatal reason. ▸r/node-items"""
     problem = empty_file_reason(file_name)
     if problem:
         return problem
     try:
-        node.loadItemsFromFile(file_name)
-    except hou.LoadWarning as warning:    # before hou.Error, its base class
-        missing = missing_node_type(warning)
+        missing = load_items(node, file_name)
         if missing:
             return missing
-        debug.event("import", "load warning (non-fatal)",
-                    file=file_name, warning=str(warning)[:300])
     except hou.Error as failure:
         return ("its material file could not be loaded (%s) - %s"
                 % (file_name, str(failure).strip()
@@ -1630,11 +1636,9 @@ class NodeHandler:
             return brought, ""
         with scratch_network("subnet") as scratch:
             try:
-                try:
-                    scratch.loadItemsFromFile(file_name)
-                except hou.LoadWarning as warning:    # before hou.Error: loaded, with warnings ▸r/node-items
-                    debug.event("import", "linked nodes load warning", file=file_name,
-                                warning=str(warning)[:300])
+                missing = load_items(scratch, file_name)
+                if missing:    # before a network is made for them
+                    return [], messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing)
                 holders = [(holder, network_at(holder.userData(LINKED_FROM) or "",
                                                linked_kinds(holder), brought))
                            for holder in scratch.children()]    # a missing network is made as it was
@@ -1757,13 +1761,8 @@ class NodeHandler:
             try:
                 stage = cop_nodes.load_target_in(scratch.createNode(
                     cop_nodes.container_type_in(scratch, context, net_type) or net_type), context)
-                own, missing = {item.path() for item in stage.allItems()}, ""
-                try:
-                    stage.loadItemsFromFile(file_name)
-                except hou.LoadWarning as warning:    # before hou.Error: loaded, with warnings ▸r/node-items
-                    missing = missing_node_type(warning)    # a stand-in of another type was made
-                    debug.event("import", "network load warning", file=file_name, node=dest.path(),
-                                warning=str(warning)[:300])
+                own = {item.path() for item in stage.allItems()}
+                missing = load_items(stage, file_name)
                 items = [item for item in stage.allItems() if item.path() not in own]
                 if missing or not any(isinstance(item, hou.Node) for item in items):
                     return (False, messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing) if missing
@@ -1859,12 +1858,7 @@ class NodeHandler:
                 pass
             target = cop_nodes.load_target_in(container, context)    # ▸r/hda-wrappers
             held = set(target.children())
-            target.loadItemsFromFile(file_name)
-        except hou.LoadWarning as warning:    # before hou.Error: the load succeeded
-            debug.event("import", "network load warning",
-                        file=file_name, node=container.path(),
-                        warning=str(warning)[:300])
-            missing = missing_node_type(warning)    # a stand-in of another type was made
+            missing = load_items(target, file_name)
             if missing:
                 container.destroy()
                 return (False, messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing))
