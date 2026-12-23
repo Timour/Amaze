@@ -196,7 +196,7 @@ class NothingIsLostTest(_Library):
         with self.assertRaises(check_library.Refused):
             check_library.trash(self.dir, shown, keys, USER)
         with self.assertRaises(check_library.Refused):
-            check_library.remove_rows(self.dir, keys, USER)
+            list(check_library.remove_rows(self.dir, keys, USER))
         self.assertTrue(os.path.exists(self.at("materials", "notes.txt")))
         self.assertIn("A2", self.rows())
 
@@ -454,7 +454,7 @@ class WhatTheReportSaysTest(_Library):
         self.assertEqual(found["orphans"], check_library.survey(self.dir)["orphans"])
 
     def test_cl25_uncategorized_fills_rows_without_a_category_and_their_records(self):
-        self.assertEqual(1, check_library.uncategorized(self.dir, USER))
+        self.assertEqual([1], list(check_library.uncategorized(self.dir, USER)))
         key, = self.rows()["A3"]["categories"]
         found = asset_record.read(self.at("materials", "Loose__A3", "A3.json"))
         self.assertEqual((["Uncategorized"], [key], {key: "Uncategorized"}), (
@@ -613,6 +613,19 @@ class InThePaneTest(unittest.TestCase):
             shown.checkOrRepair()
         self.assertEqual(-1, model.find_asset_row_by_id("-1"), "the pane shows a removed row")
         self.assertEqual([], [asset.name for asset in model.assets if not asset.categories])
+        other = tempfile.mkdtemp(prefix="amaze_check_")
+        self.addCleanup(shutil.rmtree, other, True)
+        lay_out(other)
+        put(other, NODES, b"{ not a database")    # Fix Safe lists Materials, then Nodes refuses
+        houdini, changed = Houdini(1), mock.Mock()    # Fix Safe
+        with mock.patch.object(check_dialog, "hou", houdini):
+            fixed = check_dialog.show(other, Prefs(dir=other, library_user=USER), changed)
+        closing = houdini.asked[-1][0].split("\n")
+        self.assertIn("U1", guard.Guard(other).read(MATERIALS).document["assets"], "premise")
+        self.assertEqual((True, messages.FIXED_RECOVERED % "2 assets", messages.FIX_REST_REFUSED
+                          % (messages.CHECK_DATABASE_CORRUPT % "Nodes").rstrip(".")),
+                         (fixed, closing[0], closing[-1]), "a section written before a refusal")
+        changed.assert_called_once_with()
 
 if __name__ == "__main__":
     unittest.main()

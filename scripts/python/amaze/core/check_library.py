@@ -506,8 +506,8 @@ def _records_of(library_dir: str, section: str) -> dict:
     return found
 
 
-def recover(library_dir: str, user: str = "", walked=None) -> int:
-    """Each unlisted asset folder listed in its section's database from its record; how many."""
+def recover(library_dir: str, user: str = "", walked=None):
+    """Each unlisted asset folder listed in its section's database from its record; `_counted`."""
     held, added = _guard(library_dir), 0
     for section in ASSET_SECTIONS:    # surveyed per section: the next one reads the rows this adds
         fresh = survey(library_dir, walked=walked)
@@ -523,7 +523,7 @@ def recover(library_dir: str, user: str = "", walked=None) -> int:
         change = held.change(user)
         change.put(reading.ticket, _with_rows(reading, rows, wanted))
         change.commit()
-    return added
+        yield added
 
 
 def restore(library_dir: str, name: str, backup: str, user: str = "") -> int:
@@ -579,8 +579,8 @@ def start_empty(library_dir: str, name: str, user: str = "") -> None:
     change.commit()
 
 
-def remove_rows(library_dir: str, keys: list, user: str = "", walked=None) -> int:
-    """The named rows whose files are still missing, removed, and their folders trashed."""
+def remove_rows(library_dir: str, keys: list, user: str = "", walked=None):
+    """The named rows whose files are still missing, removed, their folders trashed; `_counted`."""
     fresh = survey(library_dir, walked=walked)
     if fresh["holding_back"]:
         raise Refused(fresh["holding_back"])
@@ -604,7 +604,7 @@ def remove_rows(library_dir: str, keys: list, user: str = "", walked=None) -> in
         removed += len(going)
         if walked is not None:
             _forget(walked, trashed)
-    return removed
+        yield removed
 
 
 def trash(library_dir: str, shown: dict, keys: list, user: str = "", walked=None) -> tuple:
@@ -630,8 +630,8 @@ def trash(library_dir: str, shown: dict, keys: list, user: str = "", walked=None
     return len(going) - folders, folders
 
 
-def uncategorized(library_dir: str, user: str = "", walked=None) -> int:
-    """Every row with no listed category put in Uncategorized, in its database and its record."""
+def uncategorized(library_dir: str, user: str = "", walked=None):
+    """Every row with no listed category put in Uncategorized, row and record; `_counted`."""
     held, done = _guard(library_dir), 0
     fresh = survey(library_dir, walked=walked)
     for section in ASSET_SECTIONS:
@@ -655,11 +655,11 @@ def uncategorized(library_dir: str, user: str = "", walked=None) -> int:
         change.put(reading.ticket, document)
         change.commit()
         done += len(loose)
-    return done
+        yield done
 
 
-def rewrite_records(library_dir: str, user: str = "", walked=None) -> int:
-    """Each row whose network is there and record is not: its record written from the row."""
+def rewrite_records(library_dir: str, user: str = "", walked=None):
+    """Each row whose network is there and record is not, its record written; `_counted`."""
     held, done = _guard(library_dir), 0
     fresh = survey(library_dir, walked=walked)
     for section in ASSET_SECTIONS:
@@ -679,7 +679,7 @@ def rewrite_records(library_dir: str, user: str = "", walked=None) -> int:
                 document.get("categories") or {}, rows[asset_id]))
         change.commit()    # a record that appeared since is refused: put_sections read it absent
         done += len(lacking)
-    return done
+        yield done
 
 
 def set_aside(preferences, shown: dict) -> int:
@@ -701,7 +701,7 @@ def drop_favorites(preferences, shown: dict) -> int:
 
 def fix_light(library_dir: str, user: str = "", walked=None) -> dict:
     """The light fixes alone, Preferences' Fix: each row with no category put in Uncategorized."""
-    return {"uncategorized": uncategorized(library_dir, user, walked)}
+    return dict(_counted("uncategorized", uncategorized(library_dir, user, walked)))
 
 
 def relist(library_dir: str, shown: dict, user: str = "") -> int:
@@ -729,14 +729,20 @@ def fix_safe(library_dir: str, preferences, shown: dict, user: str = "") -> dict
 def _safe_fixes(library_dir: str, preferences, shown: dict, user: str, walked: tuple):
     """Fix Safe's fixes in turn as (key, what it did), over one walk of the library."""
     yield "left", _missing(_databases(guard.Guard(library_dir)))
-    yield "recovered", recover(library_dir, user, walked)
+    yield from _counted("recovered", recover(library_dir, user, walked))
     yield "relisted", relist(library_dir, shown, user)
-    yield "records", rewrite_records(library_dir, user, walked)
-    yield "uncategorized", uncategorized(library_dir, user, walked)
+    yield from _counted("records", rewrite_records(library_dir, user, walked))
+    yield from _counted("uncategorized", uncategorized(library_dir, user, walked))
     if preferences is not None and library_db.key_of(preferences) \
             == library_db.folder_key(library_dir):    # the Files section is the open library's
         yield "folders", set_aside(preferences, shown)
         yield "favorites", drop_favorites(preferences, shown)
+
+
+def _counted(key: str, counts):
+    """(key, how many so far) as a fix yields its count after each section it wrote; 0 before."""
+    yield key, 0
+    yield from ((key, count) for count in counts)
 
 
 def _run(fixes) -> dict:
@@ -788,7 +794,7 @@ def _all_fixes(library_dir: str, preferences, shown: dict, keys: list, user: str
     _mend(library_dir, user, write_missing, mended)
     walked = _walk(library_dir)    # after the mend, once: remove_rows takes out what it trashes
     yield from _safe_fixes(library_dir, preferences, shown, user, walked)
-    yield "removed", remove_rows(library_dir, keys, user, walked)
+    yield from _counted("removed", remove_rows(library_dir, keys, user, walked))
     yield "trashed", trash(library_dir, shown, keys, user, walked)
 
 
