@@ -244,7 +244,7 @@ class DropPlacement:
             return None
         pressed_vop = self.pane.loading.import_material_into_container(ids[0], liblop)
         if pressed_vop is None:    # its reason is shown; a library made for it goes too
-            _destroy_new(lopnet, before)
+            destroy_new(lopnet, before)
             return None
         for aid in ids[1:]:
             self.pane.loading.import_material_into_container(aid, liblop)
@@ -369,7 +369,7 @@ class DropPlacement:
                 lop_assign.rebind(stock, lopnet, shown, targets, prim)
         except Exception as exc:    # noqa: BLE001 - as the assign of a copy
             debug.event("drag", "lop assign failed", error=str(exc), swap=targets is not None)
-            _destroy_new(lopnet, before)
+            destroy_new(lopnet, before)
             debug.refuse((messages.MATERIAL_ASSIGN_FAILED if targets is None else messages.SWAP_NOT_BOUND) % exc)
         return True
 
@@ -378,7 +378,7 @@ class DropPlacement:
         """What a refused swap made goes: the nodes it added, then its material in a library kept."""
         from amaze.core import lop_assign
         matpath = str(stock.getMaterialPrimPathForNode(liblop, vop)) if liblop in before else ""
-        _destroy_new(lopnet, before)    # a library made for the import takes its material with it
+        destroy_new(lopnet, before)    # a library made for the import takes its material with it
         if matpath:
             lop_assign.remove_unreferenced_material(lopnet, liblop, matpath)
 
@@ -466,7 +466,7 @@ class DropPlacement:
         return True
 
 
-def _destroy_new(network, before) -> None:
+def destroy_new(network, before) -> None:
     """Every child of `network` not in `before` destroyed: what a failed import or swap made."""
     from amaze.helpers import helpers
     for made in set(network.children()) - before:

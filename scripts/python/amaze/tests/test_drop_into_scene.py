@@ -326,6 +326,19 @@ class ADropIsWholeOrNothingTest(_Drops):
                 self.drag(_Viewer(self.lopnet, "/world/ball"), _MenuHost("Set as Material on ball"))
             self.assertEqual(before, self.names(self.lopnet), "the failed assign left its nodes")
             self.assertIn("not assigned", self.refused[-1])
+        with self.subTest("an object whose Material parameter is locked keeps no imported material"):
+            loads = self.pane.loading = loading.Loading(self.pane)
+            loads._import_material_builder = lambda aid, target: hou.node("/mat").createNode("subnet", aid)
+            loads.selected_material_ids = lambda index: ["dd02_a", "dd02_b"]
+            self.addCleanup(lambda: [test_support.drop_node(made) for made in hou.node("/mat").children()
+                                     if made.name().startswith("dd02_")])
+            self.geo.parm("shop_materialpath").lock(True)
+            in_mat, said = self.names(hou.node("/mat")), len(self.refused)
+            self.assertEqual(1, self.drag(_Viewer(hou.node("/obj"), self.geo)), "no miss mark")
+            self.assertEqual(in_mat, self.names(hou.node("/mat")), "the refused drop left its materials")
+            self.assertEqual(said + 1, len(self.refused), "the refusal was not said once")
+            self.placement.swap_material(None, ["dd02_a"], self.geo, "")
+            self.assertEqual(in_mat, self.names(hou.node("/mat")), "the refused swap left its material")
 
 
 class _Library:

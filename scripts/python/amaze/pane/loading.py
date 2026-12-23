@@ -6,6 +6,7 @@ from amaze import messages
 from amaze.actions import materials as material_actions
 from amaze.actions import nodes as node_actions
 from amaze.core import debug, grid_columns
+from amaze.pane import drop_placement
 from amaze.sections import base as section_base
 from amaze.render import nodes
 from amaze.utils import rc_calls
@@ -174,12 +175,18 @@ class Loading:
         if parm is None:    # checked first: an object that takes no material gets no import either
             debug.refuse(messages.OBJECT_HAS_NO_MATERIAL_PARM % obj_node.name())
             return False
-        builder = self._import_material_builder(asset_ids[0], "mat")
-        if builder is None:    # the pressed one failed, its reason shown: the rest are not imported
-            return False
-        for aid in asset_ids[1:]:
-            self._import_material_builder(aid, "mat")
-        parm.set(builder.path())
+        mat = hou.node("/mat")
+        before = set(mat.children())
+        try:
+            builder = self._import_material_builder(asset_ids[0], "mat")
+            if builder is None:    # the pressed one failed, its reason shown: the rest are not imported
+                return False
+            for aid in asset_ids[1:]:
+                self._import_material_builder(aid, "mat")
+            parm.set(builder.path())
+        except hou.Error:    # a locked parameter: what this drop imported goes, the caller says why
+            drop_placement.destroy_new(mat, before)
+            raise
         return True
 
     def selected_material_ids(self, index) -> list:
