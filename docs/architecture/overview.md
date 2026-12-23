@@ -418,7 +418,16 @@ change of several files is being applied.
   again and makes its change again (`guard.retried`, which `Document.save` uses too).
   Its requirements and their tests: `docs/requirements/library-storage.md`.
 - **`core/documents.py`** holds each database as keyed sections and
-  merges two users' changes per entry and per field.
+  merges two users' changes per entry and per field. Each save also writes
+  its id into the database's record of saves, `icons` ▸ `amaze:saves` (`marks` in
+  `DataBase.json`): computer (`hostos.computer_id`, a random id) → `{at, saves}`, the ids of its
+  last 10 saves, for at most 50 computers. Two computers that save in the same moment
+  replace each other's file, as the lock is per computer. The one whose last save is
+  not in the record merges against the file as it was before that save, so its changes
+  go back in; with its save recorded, what is missing was removed. A save found in a
+  restore's undo copy was removed too (`Guard.restored_over`). The record is in a
+  section every Amaze that opens this format merges, so an older one keeps it right; `Document` never
+  shows it as an entry.
 - **`core/library_db.py`** keeps one `Library` per open library and
   keeps a pending save until the panel's timer writes it.
 - **No code knows format 3's files**: a format 3 file left in a library is an
