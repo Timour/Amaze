@@ -358,6 +358,17 @@ class ConvertImageTest(_Folders):
         with open(source, "rb") as handle:
             self.assertEqual(before, handle.read())
         self.assertEqual(["plate.exr", "wood.exr", "wood.png", "wood.tx"], sorted(os.listdir(self.a)))
+        tif = _picture(os.path.join(self.a, "wood.tif"), 0.6, "uint8")
+        for key, kept, grey in (("png", source, 124), ("tif", tif, 153)):    # two pictures, one new name
+            fmt = image_convert.by_key(key)
+            dest = image_convert.destination(source, fmt)
+            other = tif if kept == source else source
+            result = file_moves.make([(other, dest), (kept, dest)][::-1 if key == "png" else 1],
+                                     image_convert.writer(fmt), replace=True)
+            self.assertEqual(([(kept, dest)], [(other, dest)], grey),
+                             (result.moved, result.skipped, _grey(dest)),
+                             "(converted, name in use, the picture's grey) for two pictures made into one "
+                             "%s with Overwrite answered" % fmt.label)
 
     def test_fm28_a_float_picture_becomes_srgb_in_png_and_others_keep_their_values(self):
         linear = _picture(os.path.join(self.a, "linear.exr"), 0.2, "half")

@@ -238,8 +238,16 @@ def copy(pairs, tick=None, stopped=lambda: False, replace=False, sized=None) -> 
 
 def make(pairs, write, tick=None, stopped=lambda: False, replace=False, sized=None) -> Result:
     """Each pair's destination made from its source by `write_made`; one tick a pair."""
-    return _each_counted(pairs, lambda source, dest: write_made(source, dest, write, stopped, replace),
-                         tick, stopped, sized)
+    theirs = {hostos.comparable_path(source) for source, _dest in pairs}    # never replaced
+
+    def one(source, dest):
+        name = hostos.comparable_path(dest)
+        mine = name not in theirs or name == hostos.comparable_path(source)
+        done = write_made(source, dest, write, stopped, replace and mine)
+        if done:
+            theirs.add(name)
+        return done
+    return _each_counted(pairs, one, tick, stopped, sized)
 
 
 def trash(pairs, tick=None, sized=None, moved=None) -> Result:
