@@ -176,6 +176,12 @@ class ConvertTest(_Menu):
         self.addCleanup(test_support.drop_node, holder)
         self.material("nm20_inside", holder.createNode("matnet"))
         self.assertFalse(_offered("amazeConvertToRedshift", holder), "an object subnet read as a material")
+        shader = next(child for child in source.children() if "standard_surface" in child.type().name())
+        self.assertFalse(_offered("amazeConvertToRedshift", shader), "a shader inside a material offered")
+        self.converter()
+        rc_calls.convert(shader, "Redshift", swap=True)    # as one of a selection: skipped, nothing built
+        self.assertEqual([(messages.NODE_NOT_A_MATERIAL % shader.name(), "")], self.said)
+        self.assertIsNone(source.node(shader.name() + "_redshift"), "a material built inside a material")
 
     def test_nm21_convert_builds_the_copy_beside_the_source(self):
         source = self.material("nm21")

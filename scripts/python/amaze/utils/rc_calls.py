@@ -173,11 +173,18 @@ def node_renderer(node) -> str:
     return nodes.renderer_of(node)
 
 
+def _source_renderer(node) -> str:
+    """The renderer Convert reads `node` as: `""` where its copy, a material, cannot be made beside it."""
+    from amaze.render import nodes
+    renderer = node_renderer(node)    # a shader inside a material has a renderer and is no material
+    return renderer if renderer and nodes.material_destination(node.parent()) is not None else ""
+
+
 def convertible(node, target) -> bool:
     """Whether the right-click offers `Convert to <target>`: no dialog, no panel, as context code must."""
     from amaze.core import renderers
     from amaze.render.material_conversion import engine
-    renderer = node_renderer(node)
+    renderer = _source_renderer(node)
     return bool(renderer) and renderers.normalized(renderer) != target \
         and engine.can_convert(renderer, target)    # a target whose plugin is not loaded is not offered
 
@@ -247,7 +254,7 @@ def convert(node, target, swap=None) -> None:
     skipped, reports, sources, twins = [], [], set(), []
     with hou.undos.group("Convert to %s" % word):    # one undo step per menu command; it covers the destroys
         for each in chosen:
-            renderer = node_renderer(each)
+            renderer = _source_renderer(each)
             reason = _refusal(each, renderer, target)    # before the build: a missing plugin makes it raise
             if reason:
                 skipped.append(reason if not renderer
@@ -265,7 +272,7 @@ def convert(node, target, swap=None) -> None:
         return
     made_count = sum(1 for made, _report in reports if made.shader is not None)
     if len(chosen) == 1 and skipped:    # one node refused: its reason is the only message
-        warn(_refusal(node, node_renderer(node), target))
+        warn(_refusal(node, _source_renderer(node), target))
     elif not skipped and made_count == len(chosen) \
             and all(report.is_clean() for _made, report in reports):    # summary_lines always holds the name line
         if len(chosen) > 1:
