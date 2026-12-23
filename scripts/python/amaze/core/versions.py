@@ -248,6 +248,13 @@ def _base_is_archived(preferences, mat_id: str, ledger: dict, base: dict = None)
     return True
 
 
+def base_holds(preferences, mat_id: str, number: int) -> bool:
+    """Whether version `number` is the active one and the base is still it, not saved over since."""
+    ledger = read_ledger(preferences, mat_id)
+    return (int(ledger.get("active", 0) or 0) == int(number)
+            and _base_is_archived(preferences, mat_id, ledger))
+
+
 def keep_base(preferences, mat_id: str, base_paths: dict = None, name: str = "") -> bool:
     """Archive the base as a version unless the active one holds it; False when it could not be."""
     ledger = read_ledger(preferences, mat_id)

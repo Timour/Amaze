@@ -273,6 +273,20 @@ class StoreTest(unittest.TestCase):
         told.assert_any_call(library_db.key_of(self.prefs), MATERIALS)
         self.assertEqual(library_files.VERSION, library_files.classify(os.path.relpath(
             self.archive(3, library_files.COMPANION_TAIL + ".mat"), self.prefs.dir))[0])
+        self.network(b"saved over with Versions off", "off")    # the list still says 2 is in use
+        model, opened = library.MaterialLibrary(preferences=self.prefs), []
+        pane = types.SimpleNamespace(ui=types.SimpleNamespace(
+            open_versions=lambda *asked: opened.append(asked[-1])))
+        assets.Assets(pane).open_versions(
+            model.index(model.find_asset_row_by_id(GOLD), 0),
+            types.SimpleNamespace(mapToSource=lambda index: index), model)
+        opened[0](2)
+        self.assertEqual((b"network 2", "builder 2"),
+                         (read(self.files["mat"]), self.builder(self.files["json"])),
+                         "Select on the version marked in use left the saved-over network")
+        with mock.patch.object(versions, "switch_active") as switched:
+            opened[0](2)    # the material holds it now: nothing to put on it
+        switched.assert_not_called()
 
     def test_vs21_a_metadata_change_makes_no_version(self):
         library_db.document(self.prefs, MATERIALS).edit(

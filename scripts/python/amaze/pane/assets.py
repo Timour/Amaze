@@ -123,7 +123,7 @@ class Assets:
                 return None
             if isinstance(picked, dict):    # Delete in the QML window: the question to show next
                 return self.delete_version(model, row, int(picked["delete"]))
-            if picked is not None and picked != model.version_list(row)[1]:
+            if picked is not None:    # the model skips a version the material holds already
                 self.select_version(model, row, picked)
             return None
 

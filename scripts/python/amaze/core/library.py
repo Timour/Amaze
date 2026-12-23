@@ -923,6 +923,8 @@ class AssetLibrary(grid_engine.GridEngine,
         if not (self.KEEPS_VERSIONS and 0 <= row < len(self._assets)):
             return False
         mat = self._assets[row]
+        if versions.base_holds(self.preferences, mat.mat_id, number):
+            return True    # the material holds this version already: nothing to put on it
         usd = usd_for(self.preferences, mat, number)
         if not versions.switch_active(self.preferences, mat.mat_id, number, staged=usd):
             asset_record.discard(usd)
