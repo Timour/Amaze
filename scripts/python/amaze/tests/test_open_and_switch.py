@@ -561,6 +561,42 @@ class OpenTest(_Pane):
                                 library_settings.allow_overwrite(other)),
                          "(the library left, the library opened): Apply changed Enable Asset Versions")
 
+    def test_sw33_a_new_user_of_a_library_that_did_not_open_is_that_user_at_the_next_apply(self):
+        prefs, asked = self.pane.prefs, []
+        real_save = mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save)
+
+        def answer(text, buttons=(), **how):
+            asked.append(text)
+            return 0    # Convert
+
+        def listed(shown) -> list:
+            return [row["text"] for row in shown.userOptions][:-1]    # without the create row
+
+        other, _made = self.library("Sage")
+        picked = prefs_window.AmazePrefsState(prefs, pane=self.pane)
+        with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=answer), create=True), real_save:
+            with mock.patch.object(self.pane.library, "switch_to", return_value=False):
+                self.assertFalse(self.apply(other, "Fern", state_=picked),
+                                 "premise: the library did not open after its new user was made")
+            self.assertEqual(["Fern", "Fixture", "Sage"], listed(picked), "the user made is listed twice")
+            picked.accept()
+            self.assertEqual(([], 0), (asked, picked.changeCount),
+                             "(warnings, picks left pending) at the Accept after the user was made")
+            self.assertTrue(self.pane.library.serves(other))
+            self.assertEqual("Fern", users.name_for(prefs, prefs.library_user))
+            old = self.old_library()
+            picked = prefs_window.AmazePrefsState(prefs, pane=self.pane)
+            self.assertFalse(self.apply(old, "Fern", state_=picked),
+                             "premise: a 2.0 library opens once converted")
+            self.assertTrue(test_support.pump_until(lambda: self.pane.library.serves(old), 5),
+                            "premise: Convert opens it as the user named")
+            self.assertEqual(["Anna", "Fern"], listed(picked), "the user Convert made is listed twice")
+            picked.accept()
+        self.assertEqual(([messages.LIBRARY_NEEDS_CONVERSION], 0), (asked, picked.changeCount),
+                         "(dialogs, picks left pending) at the Accept after Convert opened it")
+        self.assertEqual(["Anna", "Fern"], sorted(users.all_users(prefs).values()))
+        self.assertEqual("Fern", users.name_for(prefs, prefs.library_user))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

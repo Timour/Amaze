@@ -282,6 +282,9 @@ class AmazePrefsState(mainprefs.PrefsState):
         self.prefsUpdated.connect(self._follow_renderer_switches)
         self.prefsUpdated.connect(self._show_library)
         self.prefsUpdated.connect(self._follow_addon_switches)
+        if pane is not None:    # a library the pane opens after Apply, as Convert does
+            pane.library_shown.connect(self._follow_opened_library)
+            pane.library_switched.connect(self._follow_opened_library)
         self._follow_renderer_switches()
         self._fill_addon_rows()
         self._show_library()
@@ -370,8 +373,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         if LIBRARY in pending or USER in pending:
             folder = pending.get(LIBRARY, self.getPref(LIBRARY))
             uid = pending.get(USER, self.getPref(USER))
-            if not self._apply_library(folder, uid):
-                self._refused = {(LIBRARY, ""): folder, (USER, ""): uid}
+            self._refused = self._apply_library(folder, uid)
         if self._prefs.icon_line_weight != drawn_weight:
             self._recompose_tile_icons()
 
@@ -498,17 +500,18 @@ class AmazePrefsState(mainprefs.PrefsState):
         """Re-read the picked library's format: an update can be installed while this is open."""
         self._show_library()
 
-    def _apply_library(self, folder: str, uid: str) -> bool:
-        """Open the library and the user picked; False when that could not be done."""
+    def _apply_library(self, folder: str, uid: str) -> dict:
+        """Open the library and the user picked; the pick left pending when that could not be done."""
+        refused = {(LIBRARY, ""): folder, (USER, ""): uid}
         if not uid or uid == CREATE or not self._library_note(folder)[2]:
-            return False
+            return refused
         switching = not self._is_open(folder)
         if not switching and uid == self._prefs.library_user:
-            return True
+            return {}
         self._prefs.save()    # before the switch: unsaved edits belong to the library they were made in
         if switching and self._pane is not None and not self._pane.library.takes_library(
                 folder, "" if uid.startswith(NEW_USER) else uid):    # a repair is written as its user
-            return False    # checked before anything is written to it
+            return refused    # checked before anything is written to it
         closed = switching and library_actions.stays_closed(folder)    # the open says why, or offers
         new, name = uid.startswith(NEW_USER), uid[len(NEW_USER):]
         if new and not closed:    # made first: no library opens without its user
@@ -516,16 +519,25 @@ class AmazePrefsState(mainprefs.PrefsState):
             if not uid:
                 if users.name_taken(self._prefs, name, library=folder if switching else ""):
                     self._show_name_taken(name)
-                return False
+                return refused
+            refused[(USER, "")] = uid    # made now: a pick left pending names them, not a new user
         made = not uid.startswith(NEW_USER)    # one not made yet: none set, its name passed on
         if switching and (self._pane is None or not self._pane.library.switch_to(
                 folder, uid if made else "", "" if made else name)):
-            return False
+            return refused
         library_db.flush()    # pending changes are saved as the user who made them
         users.set_current_user(self._prefs, uid)
         debug.event("prefs", "library and user applied", library=self._prefs.dir, user=uid)
         self._added = [known for known in self._added if not _same_folder(known, folder)]
-        return True
+        return {}
+
+    def _follow_opened_library(self) -> None:
+        """The pane opened a library: a pending pick of it and its user is done, as after Convert."""
+        opened_as = str(self._prefs.library_user or "")
+        if (_same_folder(self.getPref(LIBRARY), self._prefs.dir) and self.getPref(USER) in (
+                opened_as, NEW_USER + users.name_for(self._prefs, opened_as))):
+            self._drop_library_pick()
+            self.prefsUpdated.emit()    # the rows show the library and user now open
 
     def _drop_library_pick(self) -> None:
         """The Active Library and Active User rows back to the open library, outside the undo steps."""
