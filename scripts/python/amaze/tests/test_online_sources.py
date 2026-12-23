@@ -27,6 +27,7 @@ from amaze.helpers import hostos  # noqa: E402
 from amaze.render import nodes, thumbs  # noqa: E402
 from amaze.sections import online  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
+from amaze.utils import rc_calls  # noqa: E402
 
 SIMREADY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "simready")
 URL = "https://example.invalid/v9/Stone.zip"
@@ -378,13 +379,6 @@ class OnlineSourceTest(unittest.TestCase):
         self.assertEqual((False, 0), (drawn.isNull(), drawn.pixelColor(0, 0).alpha()),
                          "the icon drawn from a record's values has a ground of its own")
 
-    def test_on21_the_resolution_asked_for_or_the_nearest_is_fetched(self):
-        offered = ["1k", "2k", "8k"]
-        self.assertEqual("2k", matx_sources.pick_resolution(offered, "2k"))
-        self.assertEqual("8k", matx_sources.pick_resolution(offered, "4k"))
-        self.assertEqual("8k", matx_sources.pick_resolution(offered, "16k"))
-        self.assertIsNone(matx_sources.pick_resolution([], "2k"))
-
     def test_on22_a_scene_download_is_reused_only_at_the_same_resolution(self):
         hip = test_support.hip_in_scratch(self)
         record, fetcher = self.record(), _Fetch()
@@ -504,15 +498,50 @@ class InThePaneTest(unittest.TestCase):
         sources, source = self.pane.matx_online_model._sources, _Measured()
         sources.append(source)
         self.addCleanup(sources.remove, source)
-        self.model, self.said, self.rendered = self.pane.material_model, [], []
+        self.model, self.said, self.rendered, self.bar = self.pane.material_model, [], [], []
         ui = types.SimpleNamespace(displayMessage=lambda text, details="", **how: self.said.append(
-            (text, details)), setStatusMessage=lambda *a, **k: None,
+            (text, details)), setStatusMessage=lambda text, *a, **k: self.bar.append(text),
             paneTabs=lambda: (test_support.network_editor(hou.node("/mat")),))    # the editor shows /mat
         for patcher in (mock.patch.object(hou, "ui", ui, create=True), mock.patch.object(
                 thumbs.ThumbNailRenderer, "render_assets", lambda prefs, made: self.rendered.extend(
                     str(each.mat_id) for each in made))):
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def test_on21_the_resolution_asked_for_or_the_nearest_is_fetched(self):
+        offered = ["1k", "2k", "8k"]
+        self.assertEqual("2k", matx_sources.pick_resolution(offered, "2k"))
+        self.assertEqual("8k", matx_sources.pick_resolution(offered, "4k"))
+        self.assertEqual("8k", matx_sources.pick_resolution(offered, "16k"))
+        self.assertIsNone(matx_sources.pick_resolution([], "2k"))
+        fetched = []
+
+        class Sized(matx_sources.MatxSource):    # a material downloaded at one of `offers`
+            name, offers = "Sized", offered
+
+            def resolutions(self, record):
+                return self.offers
+
+            def fetch(self, record, resolution, dest, progress=None):
+                fetched.append(resolution)
+                return {"mtlx": test_support.put(dest, "m.mtlx", PARTS)}
+
+        source, tiles = Sized(), matx_sources.MatxRecord(source="Sized", uid="tiles", title="Tiles")
+        self.pane.matx_online_model._sources.append(source)
+        self.addCleanup(self.pane.matx_online_model._sources.remove, source)
+        self.addCleanup(debug.set_ui, debug._ui)
+        rc_calls.start()    # as the panel does on opening: the status line is Houdini's
+        for wanted, source.offers, got, told, refusal in (
+                ("2k", offered, ["2k"], [], ""),
+                ("4k", offered, ["8k"], [messages.MATX_RESOLUTION_SUBSTITUTED % ("4k", "Tiles", "8k")], ""),
+                ("2k", [], [], [], messages.NO_DOWNLOADABLE_PACKAGE % "Tiles"),
+                ("2k", ["preview"], [], [messages.MATX_NO_RESOLUTION_OFFERED % "Tiles"],
+                 messages.MATX_NO_RESOLUTION_OFFERED % "Tiles")):
+            with self.subTest(wanted=wanted, offers=source.offers):
+                self.pane.prefs.matx_resolution, fetched[:], self.bar[:] = wanted, [], []
+                ok, why = self.pane.online_import.import_material(tiles, render=False)
+                self.assertEqual((not refusal, refusal, got, [messages.STATUS_LINE % text for text in told]),
+                                 (ok, why if refusal else "", fetched, self.bar))
 
     def test_on23_the_new_material_has_its_renderer_fields_and_a_credit_comment(self):
         folder = test_support.scratch_dir("amaze_on23_")
