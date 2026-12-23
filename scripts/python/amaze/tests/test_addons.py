@@ -195,20 +195,32 @@ class AddOnTest(_AddOns):
             self.install(self.package("1.10.0"))
             self.assertEqual(([], messages.ADDONS_UP_TO_DATE), addon_actions.check(False))
 
-    def test_ao21_update_names_each_one_installed_when_esc_stops_the_rest(self):
-        installed = []
-
-        def fetch(url, root, running, **how):
-            if installed:
-                raise OSError(messages.DOWNLOAD_STOPPED)
-            installed.append(url)
-
-        found = [("Example", "1.3.0", "first"), ("Other", "2.0.0", "second")]
-        with mock.patch.object(addons, "fetch_and_install", fetch):
-            said = addon_actions.install(found, self.amaze)
-        self.assertEqual(["first"], installed)
-        self.assertEqual("%s %s" % (messages.ADDONS_INSTALLED % "Example 1.3.0",
-                                    messages.ADDONS_REST_STOPPED), said)
+    def test_ao21_update_names_each_one_installed_when_an_error_or_esc_stops_the_rest(self):
+        import hou
+        old = self.package()
+        later = self.rewritten(self.package("9.0.0", name="Later"),
+                               lambda m: m.update(folder="later", houdini_min="99.0"))
+        refused = "Later 9.0.0 needs Houdini 99.0 or newer"
+        store = {}
+        for url, path in (("store/Example.amazepkg", self.package("1.3.0")),
+                          ("store/Later.amazepkg", later)):
+            with open(path, "rb") as handle:
+                store[url] = handle.read()
+        test_support.serve(self, lambda url, headers: store[url])
+        found = [("Example", "1.3.0", "store/Example.amazepkg"),
+                 ("Later", "9.0.0", "store/Later.amazepkg")]
+        stops = {"an error": (store["store/Later.amazepkg"], refused),
+                 "Esc": (hou.OperationInterrupted(), messages.ADDONS_REST_STOPPED)}
+        for stopped_by, (answer, rest) in stops.items():
+            with self.subTest(stopped_by=stopped_by):
+                self.install(old)
+                store["store/Later.amazepkg"] = answer
+                self.assertEqual("%s %s" % (messages.ADDONS_INSTALLED % "Example 1.3.0", rest),
+                                 addon_actions.install(found, self.amaze))
+                self.assertEqual("1.3.0", addons.installed(self.amaze, "example")["version"])
+                self.assertIsNone(addons.installed(self.amaze, "later"))
+        store["store/Later.amazepkg"] = stops["an error"][0]
+        self.assertEqual(refused, addon_actions.install(found[1:], self.amaze))
 
     def test_ao22_off_moves_a_rows_files_and_an_update_keeps_it_off(self):
         pair = addons.rows(self.install(self.package()))[0]
