@@ -130,6 +130,20 @@ class CommentsTest(unittest.TestCase):
         self.assertEqual([text("one, elsewhere"), text("three, here"),
                           {"t": "todo", "label": "theirs", "done": False}, text("mine")],
                          bare(notes.note_for(self.prefs, self.key)["items"]))
+        from amaze.pane import comment_document
+        self.assertTrue(self.page(self.key, text("one"), coming))    # the same, through the editor
+        loaded = notes.note_for(self.prefs, self.key)["items"]
+        shown = comment_document.CommentDocument(QtGui.QTextDocument())
+        shown.load(self.prefs.dir, self.key, notes.normalise_items(loaded))
+        self.assertFalse(shown.document.isUndoAvailable(), "undo would take away what was loaded")
+        shown.insert_text(0, -1, "typed ")
+        self.assertTrue(notes.set_notes(self.prefs, {self.key: shown.serialize()}, {self.key: loaded}))
+        self.assertEqual([dict(loaded[0], text="typed one"), loaded[1]],
+                         notes.note_for(self.prefs, self.key)["items"])
+        while shown.document.isUndoAvailable():
+            shown.document.undo()
+        self.assertTrue(self.page(self.key, *shown.serialize()))
+        self.assertEqual(loaded, notes.note_for(self.prefs, self.key)["items"])
 
     def test_cm20_a_comment_reads_back_in_the_order_written(self):
         written = [text("first"), {"t": "todo", "label": "second", "done": True},
