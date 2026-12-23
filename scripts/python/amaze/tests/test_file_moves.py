@@ -315,16 +315,26 @@ class WhatAMoveDoesTest(_Folders):
                                     "the capture of %s is gone after a failed move" % old)
                     self.assertEqual("capture " + old, _read(captures.file_path(prefs, where)))
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fm21_a_move_tells_what_moved_what_was_skipped_and_what_failed_and_why(self):
         taken, gone = os.path.join(self.a, "taken.exr"), os.path.join(self.a, "gone.exr")
         test_support.write_text(taken, "mine")
+        test_support.write_text(gone, "gone")
         test_support.write_text(os.path.join(self.b, "taken.exr"), "theirs")
-        pairs, _kept = file_moves.targets([self.plate, taken, gone], self.b)
-        result = file_moves.move(pairs)
-        self.assertEqual(([(self.plate, self.moved_to)], [(taken, os.path.join(self.b, "taken.exr"))]),
-                         (result.moved, result.skipped))
-        self.assertEqual([gone], [source for source, _why in result.failed])
-        self.assertTrue(result.failed[0][1], "a failure without its reason")
+        section = self.section_on(self.a)
+        self.select("plate.exr", "taken.exr", "gone.exr")
+        os.remove(gone)    # deleted by another program after it was selected
+        with test_support.captured_log() as log:
+            self.assertTrue(section.move_files_to(self.b))
+            test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual(("plate", "mine", "theirs"),
+                         (_read(self.moved_to), _read(taken), _read(os.path.join(self.b, "taken.exr"))))
+        told, = log.messages("refuse")
+        moved_and_skipped, failed, why = told.partition("gone.exr" + messages.MOVE_FAILED.split("%s")[1])
+        self.assertEqual((messages.MOVE_DONE % (messages.MOVE_ONE_FILE, "b") + " "
+                          + messages.MOVE_TAKEN % ("taken.exr", "b") + " ", True, True),
+                         (moved_and_skipped, bool(failed), bool(why.strip("."))),
+                         "(the moved and the skipped file as told, the failed file told, with its reason)")
 
     def test_fm22_undo_moves_the_last_moves_files_back(self):
         moved = file_moves.move([(self.plate, self.moved_to)]).moved
