@@ -1019,7 +1019,9 @@ contracts other code and the docs rely on:
   folders from their own records, puts versions their list does not name back
   in it (`check_library.relist`), puts rows with no category in
   Uncategorized, and sets aside locations that are not there with their
-  favorites. **Fix All** also mends the databases that cannot be read,
+  favorites. It removes no favorite: a file missing here may be on another
+  computer that uses the library. `fix_all` removes only the favorites its
+  `keys` name (`check_library.drop_favorites`). **Fix All** also mends the databases that cannot be read,
   removes the named rows whose files are gone, and trashes Amaze's own
   leftovers (scratch past an hour, `check_library.SCRATCH_MIN_AGE`, and a sync
   copy whose bytes equal the original's) and the named unknown files and

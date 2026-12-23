@@ -34,8 +34,7 @@ def show(library_dir: str, preferences=None, changed=None, report_only: bool = F
              details=trash)
         return False
     safe = bool(check_library.recoverable(findings) or findings["unlisted_versions"] or
-                findings["locations_gone"] or findings["favorites_gone"]
-                or any(findings["no_record"].values()))
+                findings["locations_gone"] or any(findings["no_record"].values()))
     buttons = ((messages.BUTTON_FIX_ALL,) + ((messages.BUTTON_FIX_SAFE,) if safe else ())
                + (messages.BUTTON_FIX_CANCEL,))
     picked = buttons[_ask("\n".join([messages.CHECK_FOUND_HEAD, ""] + lines), buttons, trash)]

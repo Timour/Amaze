@@ -429,7 +429,7 @@ def trash_line(library_dir: str) -> str:
 def summary(findings: dict) -> dict:
     """For Preferences: the light's state, the button's job, the line shown, every line."""
     lists_ok = not any(entry["state"] == "held" for entry in findings["databases"])
-    refs = len(findings["locations_gone"]) + len(findings["favorites_gone"])
+    refs = len(findings["locations_gone"])    # a gone favorite is reported, and Repair keeps it
     parts = (    # (what Repair can fix, whether that part could be checked)
         (sum(1 for entry in findings["databases"] if entry["state"] in MENDS), True),
         (sum(len(rows) for rows in findings["missing_files"].values())
@@ -708,9 +708,9 @@ def set_aside(preferences, shown: dict) -> int:
     return len(going)
 
 
-def drop_favorites(preferences, shown: dict) -> int:
-    """This user's favorites of files still gone, removed; no other section's favorite."""
-    going = [path for path in shown["favorites_gone"] if _gone(path)]
+def drop_favorites(preferences, shown: dict, keys: list) -> int:
+    """This user's named favorites of files still gone, removed; no other section's favorite."""
+    going = [path for path in shown["favorites_gone"] if ("favorite", path) in keys and _gone(path)]
     if going and not locations.set_favourites(preferences, {path: False for path in going}):
         raise Refused(messages.CHECK_FAVORITES_NOT_SAVED)
     return len(going)
@@ -739,7 +739,7 @@ def relist(library_dir: str, shown: dict, user: str = "") -> int:
 
 
 def fix_safe(library_dir: str, preferences, shown: dict, user: str = "") -> dict:
-    """What loses nothing: recover, relist versions, the light fixes, set aside, gone favorites."""
+    """What loses nothing: recover, relist versions, the light fixes, set aside; favorites stay."""
     return _run(_safe_fixes(library_dir, preferences, shown, user, _walk(library_dir)))
 
 
@@ -750,10 +750,14 @@ def _safe_fixes(library_dir: str, preferences, shown: dict, user: str, walked: t
     yield "relisted", relist(library_dir, shown, user)
     yield from _counted("records", rewrite_records(library_dir, user, walked))
     yield from _counted("uncategorized", uncategorized(library_dir, user, walked))
-    if preferences is not None and library_db.key_of(preferences) \
-            == library_db.folder_key(library_dir):    # the Files section is the open library's
+    if _names_library(preferences, library_dir):
         yield "folders", set_aside(preferences, shown)
-        yield "favorites", drop_favorites(preferences, shown)
+
+
+def _names_library(preferences, library_dir: str) -> bool:
+    """Whether the settings name this library: the Files section they reach is then its own."""
+    return preferences is not None and library_db.key_of(preferences) \
+        == library_db.folder_key(library_dir)
 
 
 def _counted(key: str, counts):
@@ -811,6 +815,8 @@ def _all_fixes(library_dir: str, preferences, shown: dict, keys: list, user: str
     _mend(library_dir, user, write_missing, mended)
     walked = _walk(library_dir)    # after the mend, once: remove_rows takes out what it trashes
     yield from _safe_fixes(library_dir, preferences, shown, user, walked)
+    if _names_library(preferences, library_dir):
+        yield "favorites", drop_favorites(preferences, shown, keys)
     yield from _counted("removed", remove_rows(library_dir, keys, user, walked))
     yield "trashed", trash(library_dir, shown, keys, user, walked)
 
