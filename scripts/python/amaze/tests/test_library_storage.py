@@ -885,6 +885,36 @@ class ThroughThePreferencesTest(_Settings):
         self.assertFalse(library_settings.policy_readable(self.prefs))
         self.assertFalse(library_settings.allow_overwrite(self.prefs))
         self.assertFalse(library_settings.set_allow_overwrite(self.prefs, True))
+        import hou
+        from amaze.actions import materials as material_actions
+        from amaze.core import library
+        from amaze.pane import saving
+        test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it; nothing renders
+        prefs = test_support.fixture_prefs(self)
+        prefs.render_on_import = 0
+        model = library.MaterialLibrary(preferences=prefs)
+        row = next(row for row, asset in enumerate(model.assets) if asset.name == "gold")
+        ok, reason, created = material_actions.import_asset_to_scene(
+            model, model.index(row, 0), target="mat")
+        self.assertTrue(ok, reason)
+        for node in created:
+            self.addCleanup(test_support.drop_node, node)
+        node = next(node for node in created if node.userData("assetlib_id"))
+        put(prefs.dir, library_files.MASTER, "{ ruined")    # while the library is open
+        asked = []
+        ui = types.SimpleNamespace(displayMessage=lambda text, **how: asked.append(
+            (text, how["buttons"])) or how["close_choice"])
+        with mock.patch.object(library_db.debug, "alert"), \
+                mock.patch.object(hou, "ui", ui, create=True):
+            library_db.refresh(prefs)
+            before = state(prefs.dir)
+            saving.Saving(types.SimpleNamespace(material_model=model)).save_asset([node])
+            with self.assertRaises(material_actions.UpdateRefused) as refused:
+                material_actions.update_asset_content(model, row, node)
+        self.assertEqual(messages.UPDATE_REFUSED_LIBRARY_UNREADABLE, str(refused.exception))
+        self.assertEqual([(messages.MATERIAL_ALREADY_IN_LIBRARY % "gold"
+                           + messages.LIBRARY_UNREADABLE_SAVES_NEW, messages.BUTTONS_SAVE_NEW)], asked)
+        self.assertEqual(before, state(prefs.dir), "a save over wrote without the policy")
 
     def test_ls34_the_library_records_this_amazes_format_and_shows_it_as_3_x(self):
         self.assertEqual((library_policy.LIBRARY_VERSION, branding.LIBRARY_FORMAT,
