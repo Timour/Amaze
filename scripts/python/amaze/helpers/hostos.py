@@ -56,6 +56,9 @@ def foreign_path(path: str) -> bool:
     return windows_spelled
 
 
+_DRIVE_ROOTS = ("/run/media", "/media", "/mnt")    # the folders Linux mounts drives under
+
+
 def volume_unreachable(path: str) -> bool:
     """The path's volume is not mounted, which `os.path.isdir` cannot tell from a deleted folder."""
     if foreign_path(path):
@@ -64,16 +67,16 @@ def volume_unreachable(path: str) -> bool:
     if is_windows():
         drive = os.path.splitdrive(path)[0]
         return bool(drive) and not os.path.exists(drive + os.sep)
-    parts = path.split("/")
     if path.startswith("/Volumes/"):
-        return not os.path.exists("/".join(parts[:3]))      # /Volumes/<name>
-    if path.startswith("/run/media/"):
-        return not os.path.ismount("/".join(parts[:5]))     # /run/media/<user>/<name>, as Linux desktops mount
-    if path.startswith("/mnt/"):
-        return not os.path.ismount("/".join(parts[:3]))     # its folder stays when the drive is not mounted
-    if path.startswith("/media/"):      # /media/<name>, or /media/<user>/<name> as older systems mount
-        return not any(os.path.ismount("/".join(parts[:depth])) for depth in (3, 4))
-    return False
+        return not os.path.exists("/".join(path.split("/")[:3]))      # /Volumes/<name>
+    root = next((root for root in _DRIVE_ROOTS if path.startswith(root + "/")), "")
+    if not root:
+        return False
+    while len(path) >= len(root):       # a mount point at any depth, the root included: connected
+        if os.path.ismount(path):
+            return False
+        path = os.path.dirname(path)
+    return True     # a mount point's folder stays when its drive is not mounted
 
 
 def rehome(path: str) -> str:

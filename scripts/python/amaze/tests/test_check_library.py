@@ -429,6 +429,17 @@ class NothingIsLostTest(_Library):
                              "connected: /run/media, /media, /mnt, /Volumes; a Windows path cannot be checked "
                              "here, so it is never deleted; a folder anywhere else is deleted)")
 
+    def test_cl36_a_deleted_location_on_a_drive_mounted_at_any_depth_is_gone(self):
+        if hostos.is_windows():    # where Linux mounts a drive; Windows has drive letters
+            return
+        mounted = {"/mnt/nas/projects", "/media/ann/box/data", "/mnt"}
+        paths = ["/mnt/nas/projects/refs", "/media/ann/gone/refs", "/media/ann/box/data/a/b", "/mnt/refs"]
+        with mock.patch.object(os.path, "ismount", lambda path: path in mounted), \
+                mock.patch.object(os.path, "isdir", lambda path: False):
+            self.assertEqual([False, True, False, False], [hostos.volume_unreachable(path) for path in paths],
+                             "(a mount point anywhere between the folder and the root that holds drives "
+                             "means the drive is connected, so the missing folder is deleted)")
+
     def test_cl15_the_users_and_amazes_own_kept_files_are_never_leftovers_or_unknown(self):
         usd = ["materials/Brick__A1/A1.usd", "materials/Brick__A1/A1.usd.textures/obj/c/p.1.exr"]
         linux = [".directory", "materials/.nfs00000001", "materials/.fuse_hidden0001",    # Linux's own

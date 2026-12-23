@@ -41,3 +41,4 @@ own folder. The levels and the rules for tests are in the [README](README.md).
 - CL-33 Wrong output: A favorite of a file on a drive that is not connected is kept: it is not reported as a favorite of a missing file, and no fix removes it.
 - CL-34 Wrong output: A File location that is set aside keeps the name and colour the user gave it, which come back when the folder is added again.
 - CL-35 Wrong output: An asset's folder is read as its folder whatever its name holds: an asset named like a scratch file or a system file keeps its files in the report, and no fix trashes its folder as a leftover.
+- CL-36 Wrong output: On Linux a deleted File location on a drive mounted at any depth under `/run/media`, `/media` or `/mnt` is listed as gone and a fix sets it aside; it is not reported as on a drive that is not connected.
