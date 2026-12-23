@@ -193,7 +193,7 @@ class OnlineSourceTest(unittest.TestCase):
                 except hou.OperationInterrupted:
                     produce, error = None, "stopped"
                 self.assertTrue(error and produce is None)
-                self.assertEqual([], os.listdir(os.path.dirname(dest)), "a folder stayed")
+                self.assertEqual([], os.listdir(self.dir), "a folder stayed")
         archive, picture = io.BytesIO(), b"\xff\xd8 a tile's picture"
         with zipfile.ZipFile(archive, "w") as bundle:
             bundle.writestr("brick.jpg", picture)
@@ -517,6 +517,20 @@ class OnlineSourceTest(unittest.TestCase):
             "/materials") else urllib.error.URLError("no previews"))
         listed = source.list_materials(limit=1000)
         self.assertEqual([m["name"] for m in named], [record.uid for record in listed])
+
+    def test_on34_a_scene_download_that_stops_leaves_no_tex_folder_it_made(self):
+        hip = test_support.hip_in_scratch(self)
+        dest = matx_import._scene_download(self.record(), "1k")
+        for was_there in ([], [matx_import.SCENE_DOWNLOADS]):    # then with a `tex` folder of the artist's
+            for fail in (OSError("cut off"), hou.OperationInterrupted()):
+                with self.subTest(type(fail).__name__, was_there=was_there):
+                    try:
+                        error = matx_import._producer_for(self.record(), _Fetch(fail), "1k", dest)[2]
+                    except hou.OperationInterrupted:
+                        error = "stopped"
+                    self.assertTrue(error)
+                    self.assertEqual(was_there, os.listdir(hip), "a tex folder it made stayed, or one went")
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
 
     def test_on26_import_to_scene_keeps_its_download_in_hip_tex_as_write_paths_as_says(self):
         test_support.pin_env(self, "OCIO", "/dev/null")

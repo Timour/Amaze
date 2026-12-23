@@ -35,3 +35,4 @@ import's report is MC-26. The levels and the rules for tests are in the [README]
 - ON-31 Wrong output: A material's download sizes are known whole or not at all: when one of them could not be looked up, nothing is fetched in its place, the source is named as not reached, and the next import looks again. A package the site answers it no longer has is left out.
 - ON-32 Wrong output: An entry a source lists without a name is left out, and the rest of that source still lists.
 - ON-33 Wrong output: A tile whose hosted picture did not come while the store could not be reached asks for it again when Online is opened again or refreshed, as every other failed picture does.
+- ON-34 Wrong output: An Import to Scene whose download is stopped or fails leaves no `tex` folder it made beside the scene; a `tex` folder that was already there stays.
