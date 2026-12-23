@@ -316,6 +316,42 @@ def install_root() -> str:
     return hou.getenv("AMAZE") or ""    # from hou only, never the environment
 
 
+MAX_SESSIONS = 32    # how many Houdinis with one Amaze open are recorded at a time
+_session = globals().get("_session")    # (name, open file) of this Houdini's own lock; kept across a reload
+
+
+def _session_names(install: str) -> list:
+    """The names a Houdini with the Amaze at `install` open can lock, one Houdini each."""
+    return ["%s.session.%d" % (install.rstrip("/\\"), number) for number in range(MAX_SESSIONS)]
+
+
+def hold_session_lock() -> None:
+    """Lock the first free session name of this install until this Houdini ends; once per Houdini."""
+    global _session
+    from amaze.helpers import hostos
+    root = install_root()
+    names = _session_names(root) if root else []
+    if _session and _session[0] in names:
+        return
+    for name in names:
+        handle = hostos.held_lock(name, wait=False)    # a taken name is another Houdini's: the next one
+        if handle is not None:
+            _session = (name, handle)
+            return
+
+
+def _refuse_while_open_elsewhere(install: str) -> None:
+    """OSError when another Houdini on this computer has the Amaze at `install` open."""
+    from amaze import messages
+    from amaze.helpers import hostos
+    for name in _session_names(install):
+        if (_session and name == _session[0]) or not os.path.isfile(hostos.lock_path(name)):
+            continue
+        with hostos.file_lock(name, wait=False) as free:    # a file whose Houdini ended is free
+            if not free:
+                raise OSError(messages.UPDATE_AMAZE_OPEN_ELSEWHERE)
+
+
 WORKSPACE = ".update."    # between an install's name and a random one: the folder one update works in
 
 
@@ -334,6 +370,7 @@ def install(found, into: str = "") -> None:
     with addons.install_lock(into) as held:    # one update of an install at a time on this computer
         if not held:
             raise OSError(messages.UPDATE_ALREADY_RUNNING)
+        _refuse_while_open_elsewhere(into)
         beside, prefix = os.path.dirname(into), os.path.basename(into) + WORKSPACE
         for name in guard.Disk().names(beside):    # under the lock each is a cut-off update's
             if name.startswith(prefix):
@@ -373,6 +410,7 @@ def apply_update(staged: str, install: str, disk=None) -> None:
         _copy_missing(install + guard.ASIDE, install)    # an older build left the only copy there
     _copy_missing(install, staged)    # before the swap: if this copy fails, nothing is installed
     _load_running_release()
+    _refuse_while_open_elsewhere(install)    # a Houdini that opened Amaze during the download
     guard.swap_folder(staged, install, disk)
     debug.event("updater", "update applied", install=install)
 

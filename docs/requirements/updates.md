@@ -23,6 +23,7 @@ must do. The engine is `core/updater.py`, `dialogs/update_dialog.py`, the versio
 
 - UP-10 Severe: After an update is installed, the running Houdini keeps working until it restarts, and the user is told to restart.
 - UP-27 Severe: An update is installed when another program holds one of its new files for a moment, as a virus scanner does.
+- UP-98 Severe: An update is refused, with nothing changed, while another Houdini on this computer has this Amaze open, one that opens it during the download too; the Houdini that updates never refuses because of itself, and one that ended or crashed blocks nothing.
 
 ## Wrong output
 

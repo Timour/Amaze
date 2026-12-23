@@ -1366,7 +1366,10 @@ core/updater.py           is a newer Amaze released, and can this one
                           install holds the test suite (`NOT_INSTALLED`):
                           the updater and `tools/sync-install.sh` leave
                           `tests/` out, and `.gitattributes` keeps it out of
-                          the release archive
+                          the release archive. Each Houdini locks a name of
+                          its own in the settings folder's `locks` when it
+                          loads Amaze (`hold_session_lock`); an update is
+                          refused while another Houdini holds one
 core/asset_files.py       the files one asset owns, by kind - the one
                           module that names them, used by both the library
                           model and the version store
