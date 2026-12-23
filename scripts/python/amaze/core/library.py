@@ -65,6 +65,7 @@ class AssetLibrary(grid_engine.GridEngine,
     GRID_ROWS = ("_assets", "_mat_paths")
     TILE_FIELDS = ("name", "tags", "category")
     KEEPS_VERSIONS = False    # only Materials keep versions ▸r/version-store
+    versionSwitched = QtCore.Signal(str)    # the id whose files another version just replaced
     TILE_MARKS = (grid_engine.MarkRule("comment", "NotesRole"),)
     TILE_FACE = ""      # the section's generic face, `ui/<TILE_FACE>.svg` from its T frame ▸r/tile-faces
     NOTES_SECTION = "" # this model's notes-store key prefix; every subclass names its own
@@ -908,6 +909,7 @@ class AssetLibrary(grid_engine.GridEngine,
         if not versions.switch_active(self.preferences, mat.mat_id, number, staged=usd):
             asset_record.discard(usd)
             return False
+        self.versionSwitched.emit(str(mat.mat_id))    # a render still running is of the files before
         self.apply_refresh()    # the row's fields a version keeps, saved with its files
         self.rebase_content(mat.mat_id)
         self.content_updated(row, base_changed=False)    # the archive's own picture, no fresh render

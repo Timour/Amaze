@@ -69,6 +69,7 @@ class HuskJob(QtCore.QObject):
         self.renderer = batch["renderer"]
         self.job_dir = job_dir
         self.frames = list(frames)
+        self.stale = set()    # the asset ids that no longer hold what this job renders: no picture
         self.status = ""
         self._proc = None
         self._lines = queue.Queue()    # husk's output lines from the reader, then None at husk's exit
@@ -327,6 +328,12 @@ class Jobs(QtCore.QObject):
         if self._running is not None:
             self._running.cancel()
 
+    def forget(self, asset_id: str) -> None:
+        """`asset_id` holds other content now: the jobs submitted so far write no picture for it."""
+        for job in self._waiting + [self._running]:
+            if job is not None:
+                job.stale.add(str(asset_id))
+
     def _next(self) -> None:
         if not self._waiting:
             self._running = None
@@ -350,12 +357,13 @@ class Jobs(QtCore.QObject):
         from amaze import preview
         put = job.batch.get("put") or (    # a picture outside a library has its own way in
             lambda target, write: guard.put_rendered(target, write, job.batch.get("user", "")))
-        if os.path.exists(exr) and put(
+        stale = asset_id in job.stale
+        if not stale and os.path.exists(exr) and put(
                 png, lambda scratch: preview.exr_to_png(exr, scratch, job.batch["ocio"], asset_id)):
             self.thumbnailWritten.emit(asset_id)
         else:    # the tile keeps its old image: this log record is the only one
-            debug.event("thumb", "frame done without a picture", asset_id=asset_id,
-                        frame=frame, exr_found=os.path.exists(exr), renderer=job.renderer)
+            debug.event("thumb", "frame done without a picture", asset_id=asset_id, frame=frame,
+                        exr_found=os.path.exists(exr), renderer=job.renderer, stale=stale)
         try:
             os.remove(exr)
         except OSError:

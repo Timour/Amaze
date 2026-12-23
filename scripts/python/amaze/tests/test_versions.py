@@ -10,13 +10,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")    # the first app picks t
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 import hou  # noqa: E402
 
-from amaze import messages
+from amaze import messages, preview
 from amaze.actions import materials as material_actions
 from amaze.core import asset_files, asset_record, captures, documents, guard, library, library_db
 from amaze.core import library_files, library_settings, notes, versions
 from amaze.dialogs import versions_window
 from amaze.pane import assets
-from amaze.render import material_usd
+from amaze.render import husk_job, material_usd
 from amaze.tests import faults, test_support
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -294,8 +294,20 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(2, versions.version_count(self.prefs, GOLD))
 
     def test_vs22_a_render_goes_into_the_active_version_while_it_holds_the_material(self):
-        self.assertTrue(versions.switch_active(self.prefs, GOLD, 1))
+        model, jobs = library.MaterialLibrary(preferences=self.prefs), husk_job.Jobs()
+        job = husk_job.HuskJob({"renderer": "Karma", "ocio": None}, test_support.scratch_dir(
+            "amaze_job_"), [(GOLD, self.files["thumbnail"])])    # version 2's render, still waiting
+        self.addCleanup(shutil.rmtree, job.job_dir, True)
+        jobs._waiting.append(job)
+        with mock.patch.object(husk_job, "jobs", jobs):
+            material_actions.connect(model)
+        self.assertTrue(model.switch_version(model.find_asset_row_by_id(GOLD), 1, USD))
+        test_support.put(job.job_dir, "f1.exr", b"exr")
         other = read(self.archive(2, ".png"))
+        with mock.patch.object(preview, "exr_to_png") as made:
+            jobs._frame_done(job, 1)
+        made.assert_not_called()
+        self.assertEqual((other, other), (read(self.files["thumbnail"]), read(self.archive(1, ".png"))))
         with open(self.files["thumbnail"], "wb") as handle:
             handle.write(b"a fresh render")
         self.assertTrue(versions.record_render(self.prefs, GOLD))

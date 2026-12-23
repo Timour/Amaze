@@ -16,9 +16,10 @@ from amaze.render.material_conversion import report as conversion_report
 
 
 def connect(model) -> None:
-    """Repaint `model`'s tile when a background render is done: once per model, for every panel."""
+    """`model`'s tile repainted at a render's end, its renders dropped at a version switch: once."""
     if not model.renders_connected:
         husk_job.jobs.thumbnailWritten.connect(model.thumbnail_written)    # a bound method
+        model.versionSwitched.connect(husk_job.jobs.forget)    # they are of the version before
         model.renders_connected = True
 
 
