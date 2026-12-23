@@ -431,6 +431,8 @@ class PictureTest(_Info):    # the image view's picture reader, the File section
         self.assertEqual((200, 100, 6), (stored.width(), stored.height(), image_preview.turn_of(stored)))
         alpha = image_preview.read(picture(self.at("cut.png"), 8, 8, 4), 8)
         self.assertTrue(alpha.hasAlphaChannel())
+        mask = picture(self.at("mask.png"), 8, 8, 2, names=["Y", "A"])    # grey with alpha
+        self.assertEqual([True, True], [image_preview.read(mask, width).hasAlphaChannel() for width in (8, 4)])
         grey = image_preview.read(picture(self.at("y.exr"), 8, 8, 1, oiio.HALF, names=["Y"]), 8)
         self.assertEqual(QtGui.QImage.Format.Format_Grayscale8, grey.format())
         scene = image_preview.read(picture(self.at("s.exr"), 8, 8, kind=oiio.HALF, value=0.18), 8)
