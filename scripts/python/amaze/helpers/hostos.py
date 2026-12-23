@@ -1022,10 +1022,12 @@ _WIN_RESERVED_NAMES = re.compile(
     r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$", re.IGNORECASE
 )
 
+WINDOWS_FORBIDS = '<>:"/\\|?*'    # the printable characters no Windows file or folder name can hold
+
 
 def safe_filename(name: str, fallback: str = "unnamed") -> str:
     """A string made safe as a file or directory name on every OS, else `fallback`."""
-    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name))  # the characters Windows forbids
+    cleaned = re.sub(r"[%s\x00-\x1f]" % re.escape(WINDOWS_FORBIDS), "_", str(name))
     cleaned = cleaned.rstrip(". ")  # Windows silently DROPS a trailing dot or space, which changes the name without telling the caller
     if not cleaned:
         return fallback
