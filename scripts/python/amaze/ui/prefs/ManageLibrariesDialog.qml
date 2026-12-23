@@ -58,6 +58,7 @@ Dialog {
                 Text {
                     anchors.fill: parent
                     text: cell.display
+                    textFormat: Text.PlainText    // a library's name or folder, not markup
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideMiddle
                     leftPadding: 4

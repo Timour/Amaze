@@ -241,6 +241,7 @@ Item {
                     elide: cell.whole ? Text.ElideMiddle : Text.ElideRight    // a long path keeps both its ends
                     color: cell.highlighted || !cell.model.foreground ? cell.fg : root.ink(cell.model.foreground)
                     text: cell.model.display ?? ""
+                    textFormat: Text.PlainText    // a value from the library or the disk, not markup
 
                     AmazeToolTip {    // a cut value whole, as Houdini's theme list tips a cut name
                         text: parent.text    // `parent` is the cell's text: the tip's own `text` is not it

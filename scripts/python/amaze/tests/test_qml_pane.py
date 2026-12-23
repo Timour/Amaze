@@ -749,6 +749,28 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertEqual((dragged_to, 1), (state.tileSize, state.gridSelection.currentIndex().row()),
                          "(the tile size the drag left, the chosen tile after Right)")
 
+    def test_qm31_a_name_holding_a_tag_is_drawn_as_typed(self):
+        name = "<b>Wood</b>"
+        panel = test_support.fixture_qml_pane(self)
+        show_as_a_window(panel)
+        root, model = panel.view.rootObject(), panel.pane.material_model
+        model.edit_tiles([model.tile_key(0)], name=name)
+
+        def whole(below, owner) -> set:
+            """Whether each text showing the name inside an `owner` item is as wide as every character typed."""
+            def owned(item) -> bool:
+                while item is not None and not item.metaObject().className().startswith(owner):
+                    item = item.parentItem()
+                return item is not None
+            return {item.property("implicitWidth") >= QtGui.QFontMetricsF(item.property("font")).horizontalAdvance(name) - 1
+                    for item in drawn_below(below) if item.property("text") == name
+                    and item.metaObject().indexOfProperty("textFormat") >= 0 and owned(item)}
+        panel.view.grabFramebuffer()    # a frame builds the tiles
+        tile = whole(root, "Tile_")
+        cell = whole(list_in_a_window(panel)[1], "QQuickTableView")
+        self.assertEqual(({True}, {True}), (tile, cell),
+                         "(the tile's name, the list's cell): narrower than the name typed, its tag is gone")
+
 
 class FavouriteIconsOverATile(unittest.TestCase):
     """The favourite icons a right-click on a tile's heart opens, drawn as QML T28."""
