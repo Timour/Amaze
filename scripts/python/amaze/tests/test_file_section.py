@@ -1389,6 +1389,18 @@ class FolderTilesTest(_Folders):
                          "(Undo Move offered after the refused move, the first move's file back in `a`)")
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi62_render_image_is_shown_only_where_a_selected_file_can_be_rendered(self):
+        caches = ("sim.bgeo.sc", "sim.bgeo.gz", "smoke.vdb")
+        for name in caches:
+            test_support.write_text(self.at("a", name), "cache")
+        _panel, state, section = self.pane_on(self.a)
+        tiles = {name: self.tile(state, name) for name in caches + ("cube.bgeo", "top.png")}
+        self.assertEqual([False] * 4 + [True] * 3, [section.menu_offers_preview(indexes, indexes[0]) for indexes in (
+            [tiles[caches[0]]], [tiles[caches[1]]], [tiles[caches[2]]], [tiles[name] for name in caches],
+            [tiles["cube.bgeo"]], [tiles["top.png"]], [tiles[caches[0]], tiles["cube.bgeo"]])],
+                         "(each cache file, the three together, a .bgeo, a picture, a cache file with a .bgeo)")
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fi60_locate_points_the_right_clicked_location_of_several_selected_at_the_folder(self):
         panel, state, section = self.pane_on(self.a)
         rows = panel.pane.file_folders_model
