@@ -26,6 +26,7 @@ from amaze import messages
 
 USER_AGENT = "Amaze/1.0 (Houdini material library)"
 TIMEOUT = 30
+NO_ANSWER = (urllib.error.URLError, TimeoutError, ConnectionError)    #: a request its service did not answer
 
 
 

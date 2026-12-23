@@ -168,6 +168,11 @@ def _downloaded_sources(folder: str, builder) -> list:
     return sorted(found)
 
 
+def _unreached(source, exc) -> str:
+    """The message naming `source` when `exc` is a request it did not answer, else ""."""
+    return messages.ONLINE_SOURCES_NOT_REACHED % source.name if isinstance(exc, matx_sources.NO_ANSWER) else ""
+
+
 def _producer_for(record, source, resolution, dest, progress=None):
     """Download a record into `dest`, resolved to a Karma `produce` callback: (produce, note, error)."""
     name = record_name(record)
@@ -178,7 +183,7 @@ def _producer_for(record, source, resolution, dest, progress=None):
             raise    # Esc is handled by the batch loop, not per record
         except Exception as exc:                        # noqa: BLE001
             debug.exception("measurement download", exc, uid=record.uid)
-            return (None, "", "Could not read the measurement for %s: %s"
+            return (None, "", _unreached(source, exc) or "Could not read the measurement for %s: %s"
                     % (record.title, exc))
         values = fetched_values.get("values", {})
         if not values.get("color"):
@@ -211,7 +216,7 @@ def _producer_for(record, source, resolution, dest, progress=None):
                 raise    # Esc is handled by the batch loop, not per record
             except Exception as exc:                        # noqa: BLE001
                 debug.exception("download", exc, url=record.payload, dest=dest)
-                return (None, "", "Download failed: %s" % exc)
+                return (None, "", _unreached(source, exc) or "Download failed: %s" % exc)
             scratch_mtlx = (fetched or {}).get("mtlx")   # checked before the move, so a failure leaves dest unchanged
             if not scratch_mtlx or not os.path.exists(scratch_mtlx):
                 debug.event("import", "download held no .mtlx - scratch "

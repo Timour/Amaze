@@ -315,7 +315,7 @@ ONLINE_SOURCE_UNKNOWN = 'Unknown source'
 
 ONLINE_SOURCE_UNKNOWN_NAMED = 'Unknown source %s'
 
-ONLINE_SOURCES_NOT_REACHED = "Could not connect to %s. Reopen Online Materials to try again."
+ONLINE_SOURCES_NOT_REACHED = "%s cannot be reached at the moment."
 
 ONLINE_IMPORT_FAILED = 'Import failed.'
 
