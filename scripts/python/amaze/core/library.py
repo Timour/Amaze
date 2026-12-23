@@ -157,13 +157,13 @@ class AssetLibrary(grid_engine.GridEngine,
         return tile_icons.thumbnail_path(self.preferences, mat_id, self.DB_FILENAME, asset.name)
 
     def _on_tiles_changed(self, keys, roles) -> None:
-        """A capture was saved for one of `keys`: refresh its tile's paths, drop its picture, repaint."""
+        """A capture was saved for one of `keys`: its tile repainted as for any new base picture."""
         if QtCore.Qt.ItemDataRole.DecorationRole not in roles:
             return    # a file's heart or comment; this model's own changes repaint its rows directly
         wanted = set(keys)
         for row in range(self.rowCount()):
             if self.tile_key(row) in wanted:
-                self.repaint_tile(row, base_changed=False)
+                self.repaint_tile(row)
 
     def switch_model_data(self):
         """Point this model at the library Preferences names, its rows read afresh."""

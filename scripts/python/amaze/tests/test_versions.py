@@ -12,8 +12,8 @@ import hou  # noqa: E402
 
 from amaze import messages
 from amaze.actions import materials as material_actions
-from amaze.core import asset_files, asset_record, documents, guard, library, library_db, library_files
-from amaze.core import library_settings, notes, versions
+from amaze.core import asset_files, asset_record, captures, documents, guard, library, library_db
+from amaze.core import library_files, library_settings, notes, versions
 from amaze.dialogs import versions_window
 from amaze.pane import assets
 from amaze.render import material_usd
@@ -82,6 +82,14 @@ class StoreTest(unittest.TestCase):
         self.assertEqual((b"network 1", b"edited", "edited"), (
             read(self.files["mat"]), read(self.archive(3, ".mat")),
             self.builder(self.archive(3, ".json"))))
+        model = library.MaterialLibrary(preferences=self.prefs)
+        row = model.find_asset_row_by_id(GOLD)
+        with open(self.files["thumbnail"], "wb") as handle:
+            handle.write(b"a capture")
+        captures.signal_capture_saved(GOLD)    # what a capture onto the tile ends with
+        for number in (3, 1):
+            self.assertTrue(model.switch_version(row, number, USD))
+        self.assertEqual(b"a capture", read(self.files["thumbnail"]))
 
     def cut(self, act, disk) -> dict:
         """A new library's state after `act` ran on `disk` and the library was opened again."""
