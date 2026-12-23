@@ -504,6 +504,22 @@ class LocationsTest(_Folders):
         texture_library.save_live_caches()    # what Houdini's quit runs
         self.assertTrue(recorded(quit_on), "a picture made before the quit was not recorded")
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi55_a_folder_listed_again_during_its_geometry_pass_renders_each_file_once(self):
+        names = ["one.bgeo", "three.bgeo", "two.bgeo"]
+        for name in names:
+            shutil.copy(CUBE, self.at("c", name))
+        grid, again = file_library.FileFiles(self.prefs), []
+
+        def listed_again(path) -> None:    # as a move ending while the first file renders
+            if not again:
+                again.append(grid.refresh_current_folder())
+                grid._listing.wait(5000)    # its answer waits for the pass's next look at the events
+        made = self.pictures_made(listed_again)
+        pictured = self.shown(grid, self.c)
+        self.assertEqual((names, dict.fromkeys(names, (True, False)), [None]), (sorted(made), pictured, again),
+                         "(every render started, (has a picture, marked unreadable) per file, listed again once)")
+
     def test_fi21_one_id_for_every_user_and_each_users_own_name_colour_and_place(self):
         second = prefs_mod.Prefs()
         second.dir, second.path = self.prefs.dir, test_support.scratch_dir("amaze_fi_second_")

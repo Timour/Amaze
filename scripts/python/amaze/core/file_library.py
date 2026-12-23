@@ -307,6 +307,7 @@ class FileFiles(grid_engine.GridEngine,
         self.hfs = os.environ.get("HFS", "")    # Houdini's install, for the converter; the panel sets $HFS
         self.open_scene = lambda: ""    # the scene Houdini has open; the panel sets the live function
         self.render_geo = None    # the geometry render pass; the panel sets it, a model without it renders none
+        self.geo_waiting = None    # the files a running geometry pass still renders; None while none runs
         self.render_usd = None    # Render Image on USD files, by husk: `(paths) -> the text to show`
         self.os_icon = None    # the system's file icons; the panel sets them, a model without them draws none
         self._colour_cache: dict = {}  # folder -> owning location's colour band; paint path; cleared on rescan and by colours_changed()
@@ -418,8 +419,8 @@ class FileFiles(grid_engine.GridEngine,
         self.progress_changed.emit(
             self._progress_done, self._progress_total)
 
-        if geo_misses and self.render_geo is not None:
-            self.render_geo(geo_misses)
+        if self.render_geo is not None and (geo_misses or self.geo_waiting is not None):
+            self.render_geo(geo_misses)    # none found, too, for a pass that is running
 
     def _rows_of(self, found: list) -> tuple:
         """(files, kinds, specs, converts, geo misses) for the files found; changes no model state."""

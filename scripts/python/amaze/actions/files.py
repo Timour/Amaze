@@ -121,29 +121,35 @@ def render_usd_files(model, paths: list) -> str:
 
 def render_geo_misses(model, misses: list) -> None:
     """Render `model`'s missing geometry thumbnails: blocking, Esc stops it, each shown at once."""
-    misses = [pair for pair in misses  # a CACHE file gets no thumbnail unless requested
-              if not geo_library.is_cache(pair[1])]
-    if not misses:
+    waiting = [full for _row, full in misses  # a CACHE file gets no thumbnail unless requested
+               if not geo_library.is_cache(full)]
+    if model.geo_waiting is not None:    # asked for from inside its running pass, which goes on with this list
+        model.geo_waiting = waiting
+        return
+    if not waiting:
         return
     cache = model.geo_cache()
     size = model.preferences.rendersize
     thumber = thumbs.ThumbNailRenderer(model.preferences)
     cache.ensure_dir()
     scratch_seed = os.path.join(cache.cache_dir, "geo_render.png")  # one unique scratch per item
-    total = len(misses)
+    total = len(waiting)
     done = 0
     failed = []
     debug.begin_pass(GEO_PASS_LOG)  # reset the limit on per-item records for this pass
     debug.begin_pass(GEO_PASS_FAIL_LOG)
     model.progress_changed.emit(0, total)
     tmp_path = ""    # bound before the try: an interrupt on the first tick reaches the finally
+    model.geo_waiting = waiting    # the pass runs from here to the finally
     try:
         with hou.InterruptableOperation(
             "Rendering geometry thumbnails",
             "Rendering geometry thumbnails",
             open_interrupt_dialog=True,
         ) as operation:
-            for row, full in misses:
+            while model.geo_waiting:
+                full = model.geo_waiting.pop(0)
+                total = done + 1 + len(model.geo_waiting)    # a listing during the pass replaced the list
                 operation.updateProgress(done / total)
                 if debug.pass_budget(GEO_PASS_LOG, GEO_PASS_LOG_BUDGET):
                     debug.event("file", "geo thumbnail",
@@ -176,6 +182,7 @@ def render_geo_misses(model, misses: list) -> None:
         debug.event("file", "geo pass interrupted",
                     done=done, total=total)
     finally:
+        model.geo_waiting = None
         debug.event("file", "geo pass done", done=done, total=total,  # one record per pass, always
                     failed=len(failed), files=failed)
         if not model.converting():
