@@ -34,6 +34,7 @@ in `core/material.py`, `core/texstore.py` and the comment pictures in `core/note
 ## Severe
 
 - LS-20 Severe: When the library's policy cannot be read, saving over an existing asset is not allowed.
+- LS-24 Severe: A file name that cannot be written as text is not stored with a favorite, an icon or a comment, so it never stops the user's other changes from being saved.
 
 ## Wrong output
 

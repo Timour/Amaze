@@ -875,6 +875,17 @@ class TwoSessionsTest(_TwoUsers):
         stars = self.on_disk()[STARS]
         self.assertEqual(({"A1": True, "new": True}, {"new": True}), (stars[ANNA], stars[ERIK]))
 
+    def test_ls24_a_name_that_cannot_be_written_is_not_stored_and_later_saves_work(self):
+        unnamed = "loc:photos/caf\udce9.png"    # a Linux file name that is not UTF-8, as scandir gives it
+        self.assertFalse(self.erik.put_mine(STARS, unnamed, True))
+        self.assertFalse(self.erik.put(ASSETS, "A7", {"name": unnamed}))
+        self.assertEqual(0, self.erik.put_everyones(STARS, unnamed, {ERIK: True}))
+        self.assertFalse(self.erik.put_mine(STARS, unnamed, None), "nothing was stored to remove")
+        self.assertTrue(self.erik.put_mine(STARS, "A1", True))
+        self.assertTrue(self.erik.save(), "one name that cannot be written stopped a later save")
+        self.assertEqual({"A1": True}, self.on_disk()[STARS][ERIK])
+        self.assertNotIn("A7", self.on_disk()[ASSETS])
+
     def test_ls32_every_shared_entry_records_who_changed_it_last_and_when(self):
         entry = self.on_disk()[ASSETS]["A1"]
         self.assertEqual((ANNA, "2026-11-16_100000"), (entry[documents.BY], entry[documents.AT]))

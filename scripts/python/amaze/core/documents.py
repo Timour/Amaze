@@ -60,6 +60,16 @@ def _identified(value) -> bool:
         isinstance(item, dict) and "id" in item for item in value)
 
 
+def _writes(key, value) -> bool:
+    """Whether an entry can be written to its file; a file name that is not UTF-8 cannot."""
+    try:
+        guard.encode({str(key): value})
+    except ValueError as exc:    # held in memory, it would fail every later save of its database
+        debug.event("documents", "entry refused - it cannot be written", error=str(exc))
+        return False
+    return True
+
+
 def _merge_items(ours: list, theirs: list, base, collide) -> list:
     """Two lists of identified items against their base; a field both changed keeps ours, reported."""
     by_id = [{str(item["id"]): item for item in side}
@@ -209,7 +219,8 @@ class Document:
         user = self._may_change(section, guard.SHARED)
         if not isinstance(entry, dict):
             raise TypeError("a shared entry is a table, not %s" % type(entry).__name__)
-        if not user or _same(self._data[section].get(key, _GONE), entry):
+        if (not user or _same(self._data[section].get(key, _GONE), entry)
+                or not _writes(key, entry)):
             return False
         stamped = copy.deepcopy(_bare(entry))
         stamped[BY], stamped[AT] = user, self.guard.stamp()
@@ -241,7 +252,7 @@ class Document:
         """Store one of this user's own entries; `None` removes it."""
         user = self._may_change(section, guard.PER_USER)
         own = self._data[section].get(user, {})
-        if not user or own.get(key, None) == value:
+        if not user or own.get(key, None) == value or not (value is None or _writes(key, value)):
             return False
         if value is None:
             del self._data[section][user][key]
@@ -282,7 +293,8 @@ class Document:
 
     def put_everyones(self, section: str, key: str, by_user: dict) -> int:
         """Each user's entry in `by_user` put at `key`, one already there keeping its fields; how many."""
-        if not by_user or not self._may_change(section, guard.PER_USER):
+        if (not by_user or not self._may_change(section, guard.PER_USER)
+                or not _writes(key, by_user)):
             return 0
         for user, was in by_user.items():
             own = self._data[section].setdefault(user, {})
