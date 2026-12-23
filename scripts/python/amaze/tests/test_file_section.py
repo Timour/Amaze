@@ -632,17 +632,22 @@ class IntoTheSceneTest(_Folders):
 
     def test_fi26_the_hip_row_follows_save_open_and_new(self):
         self.addCleanup(hou.hipFile.clear, suppress_save_prompt=True)
-        shown = []
-        watch = files_actions.watch_scene(types.SimpleNamespace(set_scene_folder=shown.append),
-                                          lambda: None)
+        sidebar = file_library.FileFolders(self.prefs)
+        sidebar.add_folder(self.key(self.a))
+        hou.hipFile.clear(suppress_save_prompt=True)    # a scene not yet saved
+        watch = files_actions.watch_scene(sidebar, lambda: None)
         self.addCleanup(files_actions.unwatch_scene, watch)
         path = os.path.join(self.c, "shot.hip")
-        for step, folder in ((lambda: hou.hipFile.save(path, save_to_recent_files=False), lambda: self.c),
+        for step, folder in ((lambda: None, lambda: hou.getenv("HIP")),
+                             (lambda: hou.hipFile.save(path, save_to_recent_files=False), lambda: self.c),
                              (lambda: hou.hipFile.clear(suppress_save_prompt=True), lambda: hou.getenv("HIP")),
                              (lambda: hou.hipFile.load(path, suppress_save_prompt=True), lambda: self.c)):
             step()
             self.assertTrue(folder(), "premise: Houdini named no folder")
-            self.assertEqual(self.key(folder()), shown[-1])    # an unsaved scene's row stays, at its $HIP
+            self.assertEqual(    # an unsaved scene's row stays, at its $HIP; the location is under it
+                [("$HIP", self.key(folder())), ("a", self.key(self.a))],
+                [(sidebar.index(row, 0).data(QtCore.Qt.ItemDataRole.DisplayRole),
+                  sidebar.index(row, 0).data(sidebar.BrowseRole)) for row in range(sidebar.rowCount())])
 
     def test_fi27_new_folder_and_save_scene_act_on_the_folder_shown_and_are_off_without_one(self):
         grid = file_library.FileFiles(self.prefs)
