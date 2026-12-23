@@ -21,6 +21,7 @@ for tests are in the [README](README.md).
 - VS-10 Severe: Saving over a material keeps it as it was as a version when no version holds it, for a change of values or of nodes alike, and the new state becomes the active version: the first time, the old one becomes Version 1 and the new one Version 2. When that copy cannot be written, the save-over is refused with a message and the material stays as it was.
 - VS-11 Severe: Switching versions keeps the material's current name, category, tags and comments.
 - VS-12 Severe: Deleting the version in use first puts the first version left in the list on the material, exactly as Select does; when that cannot be done, nothing is deleted.
+- VS-13 Severe: A picture captured onto a material's tile becomes the picture of the version in use: after switching to another version and back, the tile shows the capture again.
 
 ## Wrong output
 

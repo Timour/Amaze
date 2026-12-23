@@ -163,7 +163,7 @@ class AssetLibrary(grid_engine.GridEngine,
         wanted = set(keys)
         for row in range(self.rowCount()):
             if self.tile_key(row) in wanted:
-                self.repaint_tile(row, base_changed=False)
+                self.repaint_tile(row)    # a capture is the base's new picture, as a render is
 
     def switch_model_data(self):
         """Point this model at the library Preferences names, its rows read afresh."""

@@ -13,7 +13,7 @@ import hou  # noqa: E402
 from amaze import messages
 from amaze.actions import materials as material_actions
 from amaze.core import asset_files, asset_record, documents, guard, library, library_db, library_files
-from amaze.core import library_settings, notes, versions
+from amaze.core import captures, library_settings, notes, versions
 from amaze.dialogs import versions_window
 from amaze.pane import assets
 from amaze.render import material_usd
@@ -245,6 +245,16 @@ class StoreTest(unittest.TestCase):
         self.assertEqual((b"network 1", [1], 1), (
             read(self.files["mat"]), [entry["n"] for entry in versions.list_versions(self.prefs, GOLD)],
             versions.active_version(self.prefs, GOLD)))
+
+    def test_vs13_a_capture_on_the_tile_is_the_picture_of_the_version_in_use(self):
+        model = library.MaterialLibrary(preferences=self.prefs)
+        row = model.find_asset_row_by_id(GOLD)
+        with open(model.capture_path(row), "wb") as handle:
+            handle.write(b"a capture")
+        captures.signal_capture_saved(model.tile_key(row))    # what a capture tells every model
+        self.assertTrue(model.switch_version(row, 1, USD))
+        self.assertTrue(model.switch_version(row, 2, USD))
+        self.assertEqual(b"a capture", read(model.capture_path(row)))
 
     def test_vs20_select_puts_the_whole_version_on_the_material(self):
         os.remove(self.files["thumbnail"])
