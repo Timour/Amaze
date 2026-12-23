@@ -71,9 +71,10 @@ def redshift_material(parent, shader_type: str = "redshift::StandardMaterial"):
 class _RedshiftNode:
     """A Redshift node as the reader sees it, for a Houdini without Redshift: type, values, wires."""
 
-    def __init__(self, kind: str, name: str, values=None, wired=None):
+    def __init__(self, kind: str, name: str, values=None, wired=None, settings=None):
         self.kind, self._name = kind, name
         self.values, self.wired = values or {}, wired or {}    # {input: tuple}, {input: (node, output)}
+        self.settings = settings or {}    # {a parm that is no input: tuple}, each off its default
 
     def type(self):
         return mock.Mock(**{"name.return_value": self.kind})
@@ -96,7 +97,20 @@ class _RedshiftNode:
                 for name, (node, output) in self.wired.items()]
 
     def parmTuple(self, name: str):
-        return mock.Mock(**{"eval.return_value": self.values[name]}) if name in self.values else None
+        held = {**self.settings, **self.values}
+        if name not in held:
+            return None
+        found = mock.MagicMock(**{"eval.return_value": held[name]})
+        found.__iter__.side_effect = lambda: iter([mock.Mock(**{"isAtDefault.return_value": False})])
+        return found
+
+    def parm(self, name: str):
+        held = {**self.settings, **self.values}
+        if name not in held:
+            return None
+        value = held[name][0]
+        return mock.Mock(**{"eval.return_value": value, "evalAsString.return_value": str(value),
+                            "unexpandedString.return_value": str(value)})
 
 
 class _RedshiftBuilt:
@@ -853,6 +867,57 @@ class RedshiftWriterTest(unittest.TestCase):
         self.assertEqual([("redshift::RSMathRange", 0), ("redshift::RSMathRange", 1)],
                          [made and (made[0].kind, made[0].values.get("clamp")) for made in ranges],
                          self.report.summary_lines())
+
+
+class RedshiftReaderTest(unittest.TestCase):
+    """Redshift stand-ins read through the Redshift reader into a Karma builder: no plugin needed."""
+
+    def setUp(self):
+        from amaze.render import material_converter
+        scratch = hou.node("/obj").createNode("matnet")
+        self.addCleanup(test_support.drop_node, scratch)
+        self.report = ConversionReport("read")
+        self.reader = material_converter.RedshiftReader(nodes.make_karma_builder(scratch, "read"), self.report)
+
+    def upstream(self, node, *names) -> list:
+        """The node on each input of `names` in turn, walking up from `node`; ends at an unwired one."""
+        found = []
+        for name in names:
+            node = wires(node).get(name, (None,))[0]
+            if node is None:
+                break
+            found.append(node)
+        return found
+
+    def kinds(self, found) -> list:
+        return [node.type().name().split("::")[0] for node in found]
+
+    def held(self, node, name: str) -> tuple:
+        from amaze.render.material_conversion import walker
+        return tuple(round(value, 4) for value in walker.input_parm(
+            node, name, walker.effective_signature(node)).eval())
+
+    def named(self, word: str) -> list:
+        return [line for line in self.report.skipped + self.report.approximated if word in line]
+
+    def test_mc31_a_directx_normal_map_is_flipped_and_unread_bump_settings_are_named(self):
+        relief = _RedshiftNode("redshift::TextureSampler", "relief", settings={"tex0": ("relief_dx.png",)})
+        bump = _RedshiftNode("redshift::BumpMap", "directx", wired={"input": (relief, 0)}, settings={
+            "inputType": ("1",), "flipY": (1,), "unbiasedNormalMap": (1,)})
+        normal = self.reader.read(bump, "bump")[0]
+        chain = self.upstream(normal, "in", "in1", "in1")
+        self.assertEqual(["mtlxnormalmap", "mtlxadd", "mtlxmultiply", "mtlximage"],
+                         self.kinds([normal] + chain), self.report.summary_lines())
+        self.assertEqual(((0.0, 1.0, 0.0), (1.0, -1.0, 1.0)),
+                         (self.held(chain[0], "in2"), self.held(chain[1], "in2")))
+        self.assertTrue(self.named("unbiasedNormalMap"), self.report.summary_lines())
+        self.assertEqual([], self.named("flipY"))
+        with self.subTest("a map with Flip Y off goes straight in"):
+            plain = _RedshiftNode("redshift::BumpMap", "opengl", wired={"input": (relief, 0)},
+                                  settings={"inputType": ("1",)})
+            made = self.reader.read(plain, "bump")[0]
+            self.assertEqual(["mtlximage"], self.kinds(self.upstream(made, "in")))
+            self.assertEqual([], self.named("opengl"))
 
 
 if __name__ == "__main__":

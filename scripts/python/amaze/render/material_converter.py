@@ -114,6 +114,7 @@ _CLASSIC_REPORT_ONLY = (    # classic parms with no Standard Surface target, rep
 HEIGHT_FIELD = "0"    # redshift::BumpMap `inputType` is a STRING menu: this is its default
 TANGENT_SPACE_NORMAL = "1"    # `2` is an object-space normal
 BUMP_MAP = "redshift::BumpMap"
+BUMP_SETTINGS = ("flipY", "unbiasedNormalMap", "factorInObjScale")    # its parms that are no input
 DISPLACEMENT = "redshift::Displacement"
 CONTROL = "parameter"    # Houdini's Promote Parameter node, in every renderer's builder
 RENDERS = "Redshift"    # a Redshift shader's render mask ▸r/collect-render-mask
@@ -219,6 +220,18 @@ def _uv_chain(w, scale: tuple):
     return w.shared(("uv", "%.6g,%.6g" % scale), build)
 
 
+def _multiply_add(w, made, factor, offset, named: str):
+    """`made` times `factor` plus `offset`, at the width `made` has; a neutral one adds no node."""
+    for category, values, neutral in (("mtlxmultiply", factor, 1.0), ("mtlxadd", offset, 0.0)):
+        if made is not None and any(abs(value - neutral) > 1e-6 for value in values):
+            node = w.make(category)
+            w.wire(node, "in1", made)    # first: the wire sets the signature the values go on
+            walker.set_values(walker.input_parm(node, "in2", walker.effective_signature(node)),
+                              values, w.report, named)
+            made = (node, 0)
+    return made
+
+
 def _apply_image_colorspace(image_node, role: str, report, label: str) -> None:
     """Set the image's signature by role: colour as sRGB, float and vector3 untransformed."""
     signature, colorspace = {
@@ -283,17 +296,26 @@ def read_bump_map(w, rs_node, role):
     fed = walker.feeds(rs_node).get("input")
     if fed is None:
         w.report.skip(f'"{rs_node.name()}": bump map has no texture input to convert')
+    carried = {"input", "scale"}
     if kind == HEIGHT_FIELD:    # a height is one float; read as a normal it gives no relief
         scale = rs_node.parm("scale")
-        return walker.bump_from_height(
+        made = walker.bump_from_height(
             w, w.read(fed[0], "data", fed[1]) if fed is not None else None,
             scale.eval() if scale is not None else 1.0, rs_node.name(), rs_node)
-    normal = w.make("mtlxnormalmap")
-    if kind == TANGENT_SPACE_NORMAL:    # a height scale like 0.001 flattens a normal map
-        walker.copy_constant_parm(rs_node, "scale", normal, "scale", w.report)
-    if fed is not None:    # a normal map is data: Vector3, Raw
-        w.wire(normal, "in", w.read(fed[0], "normal", fed[1]))
-    return normal
+    else:
+        made = w.make("mtlxnormalmap")
+        carried.add("flipY")
+        if kind == TANGENT_SPACE_NORMAL:    # a height scale like 0.001 flattens a normal map
+            walker.copy_constant_parm(rs_node, "scale", made, "scale", w.report)
+        if fed is not None:    # a normal map is data: Vector3, Raw
+            texture, flip = w.read(fed[0], "normal", fed[1]), rs_node.parm("flipY")
+            if flip is not None and flip.eval():    # a DirectX map: green is 1 - green
+                texture = _multiply_add(w, texture, (1.0, -1.0, 1.0), (0.0, 1.0, 0.0),
+                                        rs_node.name() + ".flipY")
+            w.wire(made, "in", texture)
+    if made is not None:
+        walker.report_uncarried(w.report, rs_node, carried, made, BUMP_SETTINGS)
+    return made
 
 
 def _normal_map(w, source, output=0):
