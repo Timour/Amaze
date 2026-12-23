@@ -767,11 +767,12 @@ class NodeHandler:
         """Write `.mat`, `<id>.json`'s builder and the staged `files` as one unit ▸p/asset-write-unit"""
         record_path, builder = "", {}
         preferences = self._preferences
-        if builder_node is not None and asset_id:
+        if asset_id:
             try:
                 record_path = asset_record.path_for(
                     preferences, str(asset_id), section)
-                builder = capture_builder(builder_node)
+                if builder_node is not None:    # saved without one, the record's older builder goes
+                    builder = capture_builder(builder_node)
             except (hou.Error, hostos.PathOutsideBase, OSError) as exc:
                 debug.event("save", "builder not captured - the asset keeps its .mat",
                             asset_id=str(asset_id), error=str(exc))
@@ -1958,7 +1959,8 @@ class NodeHandler:
                     file_name,
                     lambda path: holder.saveItemsToFile(
                         items, path, save_hda_fallbacks=hda_fallbacks_needed(items)),
-                    builder_node=root, asset_id=asset_id, files=staged)
+                    builder_node=None if loose else root,    # a loose surface's holder is no builder
+                    asset_id=asset_id, files=staged)
         finally:
             if not handed:
                 asset_record.discard(staged)

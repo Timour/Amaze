@@ -401,6 +401,26 @@ class SavingTest(unittest.TestCase):
             self.assertEqual([(24.0, 0.7)], [(round(each.frame(), 3), round(each.value(), 3))
                                              for each in builder.parm("keyed_once").keyframes()])
 
+    def test_sl38_a_surface_saved_without_a_builder_loads_into_a_whole_materialx_builder(self):
+        with hou.undos.disabler():
+            loose = hou.node("/mat").createNode("mtlxstandard_surface", "sl38_loose")
+            new = nodes.make_karma_builder(hou.node("/mat"), "sl38_new")
+        for made in (loose, new):
+            self.addCleanup(test_support.drop_node, made)
+        made_with = [parm.name() for parm in new.parms()]
+        self.assertIn("tabmenumask", made_with, "premise: a new builder has no Tab menu mask")
+        self.change()
+        self.add()    # from a builder, with a control of its own
+        row, own = self.saved()[1:]
+        self.assertIn("control1", asset_record.read(own["json"])[asset_record.BUILDER]["interface"])
+        material_actions.update_asset_content(self.model, row, loose)
+        loaded = self.imported(target="mat")
+        self.assertEqual(made_with, [parm.name() for parm in loaded.parms()])
+        self.assertEqual((new.evalParm("tabmenumask"), "mtlx"), (
+            loaded.evalParm("tabmenumask"), loaded.evalParm("shader_rendercontextname")))
+        self.assertEqual({}, asset_record.read(own["json"])[asset_record.BUILDER],
+                         "the record keeps a builder the saved surface does not have")
+
     def test_sl32_a_lop_setup_saves_what_its_nodes_produce_as_one_usd_file(self):
         from pxr import Usd
         model = cop_library.CopLibrary(preferences=self.prefs)
