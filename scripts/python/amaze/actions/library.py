@@ -34,6 +34,12 @@ def index_unopenable(lib_dir: str) -> str:
     return messages.LIBRARY_OLDER_THAN_2_0 if older_than_2_0(lib_dir) else ""
 
 
+def stays_closed(lib_dir: str) -> bool:
+    """Whether the open leaves this library closed as it is, so nothing is written to it before."""
+    return bool(index_unopenable(lib_dir)) or not library_settings.opened_as_is(
+        library_settings.library_formats(lib_dir))
+
+
 def older_than_2_0(lib_dir: str) -> int:
     """The version of a library older than format 2.0, which this Amaze neither opens nor marks."""
     found = library_settings.library_version(lib_dir) if lib_dir else 0

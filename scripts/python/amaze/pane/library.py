@@ -56,7 +56,7 @@ class Library(QtCore.QObject):
         self.shared = None    # the set of source models this pane shows, from `model_registry`
         self.models_dir = None    # the library the models use, for closing Preferences and for a Cancel
         self.models_user = ""    # the user they show the stars and locations of
-        self._conversion_for = ("", "")    # the folder and user the waiting conversion offer is for
+        self._conversion_for = ("", "", "")    # the waiting conversion offer's folder, user, new user's name
         self._update_for = ""    # the folder the waiting Update Amaze offer is for
         self._save_timer = None
         self._idle_timers = {}    # {slot name: its zero-interval timer}, by `_when_idle`
@@ -153,9 +153,11 @@ class Library(QtCore.QObject):
             return False
         return not library_actions.index_unreadable(folder) or self._repaired(folder)
 
-    def switch_to(self, folder: str, user: str = "") -> bool:
+    def switch_to(self, folder: str, user: str = "", new_user: str = "") -> bool:
         """Open `folder` as `user`, "" for this computer's; both are put back when it does not open."""
         prefs = self.pane.prefs
+        if (user or new_user) and self._library_to_convert(folder, user, new_user):
+            return False    # asked before anything is written; Convert makes the user `new_user` names
         before = (prefs.dir, str(prefs.library_user or ""))
         library_db.flush()    # the open library's pending changes, saved as the user who made them
         if user:
@@ -179,7 +181,7 @@ class Library(QtCore.QObject):
         if users.current(prefs) is None:    # no library opens, converts or is set up without one
             debug.event("session", "library not opened - no user picked", dir=prefs.dir)
             return self._stay_closed()    # it is opened from Preferences, where its user is picked
-        if self._library_to_convert():
+        if self._library_to_convert(str(prefs.dir or ""), str(prefs.library_user or "")):
             return self._stay_closed()    # the conversion is offered once Qt is idle
         if (library_actions.index_unreadable(prefs.dir)
                 and not self._repaired(prefs.dir)):
@@ -356,21 +358,20 @@ class Library(QtCore.QObject):
         self._when_idle(self._offer_amaze_update)
         return True
 
-    def _library_to_convert(self) -> bool:
+    def _library_to_convert(self, folder: str, user: str, new_user: str = "") -> bool:
         """A 2.0 library is not opened; converting it to 3.0 is offered once Qt is idle."""
         from amaze.core import layout_conversion
-        prefs = self.pane.prefs
-        if not layout_conversion.needs_conversion(str(prefs.dir or "")):
+        if not layout_conversion.needs_conversion(folder):
             return False
-        debug.event("session", "library is 2.0 - not opened until converted", dir=prefs.dir)
-        self._conversion_for = (str(prefs.dir), str(prefs.library_user or ""))    # `_stay_closed` resets prefs
+        debug.event("session", "library is 2.0 - not opened until converted", dir=folder)
+        self._conversion_for = (folder, user, new_user)    # `_stay_closed` resets prefs
         self._when_idle(self._offer_conversion)
         return True
 
     def _offer_conversion(self) -> None:
         """Convert or Cancel, for the 2.0 library left closed: that one converted and opened."""
         from amaze.core import layout_conversion, library_settings
-        folder, user = self._conversion_for
+        folder, user, new_user = self._conversion_for
         ui = getattr(hou, "ui", None)
         if ui is None or ui.displayMessage(
                 messages.LIBRARY_NEEDS_CONVERSION, buttons=messages.BUTTONS_CONVERT_LIBRARY,
@@ -378,6 +379,11 @@ class Library(QtCore.QObject):
                 title=messages.TITLE_AMAZE) != 0:
             return
         offered = types.SimpleNamespace(dir=folder, library_user=user)
+        if new_user:    # made only now: Convert is the first thing that writes to a 2.0 library
+            user = offered.library_user = users.create(offered, new_user, library=folder)
+            if not user:
+                debug.event("library", "not converted - its new user was not made", dir=folder)
+                return
         try:
             layout_conversion.convert(library_db.guard_of(offered), library_db.user(offered))
         except OSError as exc:

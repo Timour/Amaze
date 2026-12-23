@@ -503,16 +503,17 @@ class AmazePrefsState(mainprefs.PrefsState):
         self._prefs.save()    # before the switch: unsaved edits belong to the library they were made in
         if switching and self._pane is not None and not self._pane.library.takes_library(folder):
             return False    # checked before anything is written to it
-        unopenable = switching and library_actions.index_unopenable(folder)    # the open says why
-        if uid.startswith(NEW_USER) and not unopenable:    # made first: no library opens without its user
-            name = uid[len(NEW_USER):]
+        closed = switching and library_actions.stays_closed(folder)    # the open says why, or offers
+        new, name = uid.startswith(NEW_USER), uid[len(NEW_USER):]
+        if new and not closed:    # made first: no library opens without its user
             uid = users.create(self._prefs, name, library=folder if switching else "")
             if not uid:
                 if users.name_taken(self._prefs, name, library=folder if switching else ""):
                     self._show_name_taken(name)
                 return False
+        made = not uid.startswith(NEW_USER)    # one not made yet: none set, its name passed on
         if switching and (self._pane is None or not self._pane.library.switch_to(
-                folder, "" if uid.startswith(NEW_USER) else uid)):    # a user not made yet: none set
+                folder, uid if made else "", "" if made else name)):
             return False
         library_db.flush()    # pending changes are saved as the user who made them
         users.set_current_user(self._prefs, uid)
