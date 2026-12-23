@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.21.5
+
+- An online source that cannot be reached has no tab and shows no materials until it answers again. The other sources show what they list now. Before, its tiles stayed as last listed and could not be imported.
+
 ## 2.21.4
 
 - **Install Update** keeps your own files and folders in the install folder. It is refused while another Houdini on the computer has Amaze open.
