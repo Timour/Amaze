@@ -60,11 +60,11 @@ def _identified(value) -> bool:
         isinstance(item, dict) and "id" in item for item in value)
 
 
-def _merge_items(ours: list, theirs: list, base) -> list:
-    """Two lists of identified items against their base; an item both sides changed keeps ours."""
+def _merge_items(ours: list, theirs: list, base, collide) -> list:
+    """Two lists of identified items against their base; a field both changed keeps ours, reported."""
     by_id = [{str(item["id"]): item for item in side}
              for side in (ours, theirs, base if _identified(base) else [])]
-    merged = merge_table(by_id[0], by_id[1], by_id[2], None)
+    merged = merge_table(by_id[0], by_id[1], by_id[2], collide)
     return list(merged.values())
 
 
@@ -82,8 +82,9 @@ def _merge_fields(ours: dict, theirs: dict, base, key, collide) -> dict:
             value, took = _copy(other), True
         elif _same(mine, other):
             value = mine
-        elif _identified(mine) and _identified(other):
-            value, took, kept = _merge_items(mine, other, was), True, True
+        elif _identified(mine) and _identified(other):    # an item's collision is this field's
+            within = collide and (lambda *lost: collide(key, field, theirs.get(BY, ""), lost[-1]))
+            value, took, kept = _merge_items(mine, other, was, within), True, True
         else:
             value, kept = mine, True
             if collide is not None:

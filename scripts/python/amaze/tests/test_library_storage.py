@@ -725,6 +725,15 @@ class TwoSessionsTest(_TwoUsers):
         self.assertEqual("Erik's name", self.both_save()[ASSETS]["A1"]["name"])
         self.assertEqual([documents.Collision(MATERIALS, ASSETS, "A1", "name", ANNA, "Anna's name")],
                          self.erik.take_collisions())
+        self.anna.put("comments", "A1", {"items": [{"t": "text", "text": "one", "id": "t1"}]})
+        self.assertTrue(self.anna.save())
+        self.erik.refresh()
+        for held, text in ((self.anna, "Anna's text"), (self.erik, "Erik's text")):
+            held.put("comments", "A1", {"items": [{"t": "text", "text": text, "id": "t1"}]})
+        self.assertEqual("Erik's text", self.both_save()["comments"]["A1"]["items"][0]["text"])
+        self.assertEqual(
+            [documents.Collision(MATERIALS, "comments", "A1", "items", ANNA, "Anna's text")],
+            self.erik.take_collisions(), "one field of one comment item lost a text without a word")
 
     def test_ls30_with_no_user_selected_the_library_takes_no_change(self):
         nobody = self.open("").document(MATERIALS)
