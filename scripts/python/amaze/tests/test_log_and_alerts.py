@@ -173,6 +173,23 @@ class AlertTest(_Log):
         for reason, data in held:    # the action failed after all: it is said now
             debug.refuse(reason, **data)
         self.assertEqual("The node has no code parameter.", self.shown["status"][-1])
+        from amaze import messages    # a delete the database refuses is said at every press
+        from amaze.core import gradient_library, library, library_db
+        from amaze.tests import faults
+        test_support.reset_database_singletons()
+        self.addCleanup(test_support.reset_database_singletons)
+        prefs = test_support.fixture_prefs(self)
+        palettes = gradient_library.GradientLibrary(prefs)
+        palettes.add_user_gradient("Dusk", "", {"keys": [0.0, 1.0], "values": [[1, 0, 0], [0, 0, 1]]})
+        library_db.guard_of(prefs).disk = faults.FaultDisk(full_from=1)
+        for model, sentence in (
+                (library.MaterialLibrary(prefs), messages.ASSET_NOT_DELETED_LIST_NOT_UPDATED),
+                (palettes, messages.PALETTE_NOT_DELETED)):
+            asset = model.assets[0]
+            for _ in range(2):
+                self.assertEqual(0, model.remove_rows(
+                    [model.find_asset_row_by_id(asset.mat_id)]))
+            self.assertEqual(2, self.shown["dialog"].count(sentence % asset.name), sentence)
 
     def test_lg24_export_copies_the_whole_log_under_a_telling_name_or_says_why(self):
         debug.event("test", "something to export")

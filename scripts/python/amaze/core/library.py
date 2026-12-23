@@ -841,13 +841,15 @@ class AssetLibrary(grid_engine.GridEngine,
         return list(self.asset_directories(mat_id).values())
 
     def _report_refused_delete(self, asset) -> None:
-        """Tell the user a delete did not happen because the list could not be written."""
+        """Tell the user, at every try, a delete did not happen: the list could not be written."""
         debug.event("library", "delete refused - the library list "
                     "could not be written", name=asset.name,
                     mat_id=str(asset.mat_id))
-        debug.alert(
-            messages.ASSET_NOT_DELETED_LIST_NOT_UPDATED % asset.name,
-            key="delete-refused-index-write")
+        debug.refuse(debug.Damage(self._delete_refused_text(asset)))
+
+    def _delete_refused_text(self, asset) -> str:
+        """The sentence for a delete the database refused; a section overrides it with its own."""
+        return messages.ASSET_NOT_DELETED_LIST_NOT_UPDATED % asset.name
 
     def _unlist_what_belongs(self, going) -> dict:
         """Drop each deleted asset's comments, icon and every user's favorite; {id: what they were}."""

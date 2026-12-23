@@ -212,11 +212,9 @@ class GradientLibrary(library.AssetLibrary):
         if not self.add_saved(mat):    # nothing was saved: no row is shown
             debug.refuse(messages.ASSET_NOT_SAVED_DATABASE_REFUSED % mat.name)
 
-    def _report_refused_delete(self, asset) -> None:
-        """A palette's failed delete, reported with the Colors section's message."""
-        debug.alert(
-            messages.PALETTE_NOT_DELETED % (asset.name or "That palette"),
-            key="colors-delete-refused")
+    def _delete_refused_text(self, asset) -> str:
+        """A palette's failed delete, said with the Colors section's message."""
+        return messages.PALETTE_NOT_DELETED % (asset.name or "That palette")
 
     @staticmethod
     def _is_banded(colors: list, ramp: dict) -> bool:
