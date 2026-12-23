@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Refuses code that breaks a rule no test run would show; check-requirements.py runs it."""
 import ast
+import importlib.util
 import os
 import re
 import sys
@@ -8,7 +9,10 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGE = os.path.join(ROOT, "scripts", "python", "amaze")
 TESTS = os.path.join(PACKAGE, "tests")
-NOT_SHIPPED = {"tests", "res", "ui", "__pycache__"}
+_spec = importlib.util.spec_from_file_location("impact_map", os.path.join(TESTS, "impact_map.py"))
+impact_map = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(impact_map)
+NOT_SHIPPED = {"tests", "res", "ui"}
 OFFSCREEN = 'os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")'
 
 ALLOWED = {    # the layers each layer may use: all below it, but models and houdini not each other
@@ -80,17 +84,23 @@ LONG = re.compile(r"(?m)^[ \t]*(?:#|//).{100,}|[ \t](?:#|(?<![:\w])//).{100,}"
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 
 
+def files(folder, *endings) -> list:
+    """The files git tracks or would add under a folder, as `/` paths from that folder."""
+    inside = "" if folder == ROOT else os.path.relpath(folder, ROOT).replace(os.sep, "/") + "/"
+    return [path[len(inside):] for path in impact_map.repository_files(ROOT)
+            if path.startswith(inside) and path.endswith(endings)
+            and os.path.isfile(os.path.join(ROOT, path))]    # git lists a deleted file until its commit
+
+
 def shipped() -> dict:
     """{module name, `amaze` for the package: (path under the package, tree, its nodes)}."""
     found = {}
-    for folder, dirs, files in os.walk(PACKAGE):
-        dirs[:] = sorted(d for d in dirs if d not in NOT_SHIPPED)
-        for name in sorted(f for f in files if f.endswith(".py")):
-            path = os.path.relpath(os.path.join(folder, name), PACKAGE).replace(os.sep, "/")
-            dotted = path[:-3].replace("/", ".").replace(".__init__", "")
-            with open(os.path.join(folder, name), encoding="utf-8") as handle:
-                tree = ast.parse(handle.read())
-            found["amaze" if dotted == "__init__" else dotted] = (path, tree, list(ast.walk(tree)))
+    for path in files(PACKAGE, ".py"):
+        if NOT_SHIPPED.intersection(path.split("/")[:-1]):
+            continue
+        dotted = path[:-3].replace("/", ".").replace(".__init__", "")
+        tree = ast.parse(_text(PACKAGE, path))
+        found["amaze" if dotted == "__init__" else dotted] = (path, tree, list(ast.walk(tree)))
     return found
 
 
@@ -393,15 +403,10 @@ def text_literals(code) -> list:
 def comment_length() -> list:
     """No comment or docstring line is over 100 characters, in any file of the repository."""
     found = []
-    for folder, dirs, files in os.walk(ROOT):
-        dirs[:] = sorted(d for d in dirs if d not in (".git", "__pycache__"))
-        for name in sorted(f for f in files if f.endswith((".py", ".sh", ".shelf", ".xml"))):
-            path = os.path.join(folder, name)
-            with open(path, encoding="utf-8") as handle:
-                source = handle.read()
-            found += ["%s:%d has a comment over 100 characters" % (
-                os.path.relpath(path, ROOT).replace(os.sep, "/"),
-                source.count("\n", 0, match.start()) + 1) for match in LONG.finditer(source)]
+    for path in files(ROOT, ".py", ".sh", ".shelf", ".xml"):
+        source = _text(path)
+        found += ["%s:%d has a comment over 100 characters" % (
+            path, source.count("\n", 0, match.start()) + 1) for match in LONG.finditer(source)]
     return found
 
 
@@ -420,13 +425,10 @@ def doc_pictures() -> list:
 
 def qml_lines():
     """Every line of the package's QML: its file from the repository's root, its number, its text."""
-    for folder, dirs, files in os.walk(os.path.join(PACKAGE, "ui")):
-        dirs.sort()
-        for name in sorted(f for f in files if f.endswith(".qml")):
-            path = os.path.join(folder, name)
-            with open(path, encoding="utf-8") as handle:
-                for number, line in enumerate(handle, 1):
-                    yield os.path.relpath(path, ROOT).replace(os.sep, "/"), number, line
+    for path in files(ROOT, ".qml"):
+        if path.startswith("scripts/python/amaze/ui/"):
+            for number, line in enumerate(_text(path).splitlines(), 1):
+                yield path, number, line
 
 
 def tips_are_amaze_tooltips() -> list:
@@ -467,8 +469,8 @@ def suite_lists() -> list:
         lists[name] = set(match.group(1).replace("\\\n", " ").split()) if match else None
     found = ["start_test.sh has no %s list" % name for name, held in lists.items() if held is None]
     modules, gate = lists["MODULES"] or set(), lists["GATE_MODULES"] or set()
-    on_disk = {name[:-3] for name in os.listdir(TESTS)
-               if name.startswith("test_") and name.endswith(".py")} - {"test_support"}
+    on_disk = {name[:-3] for name in files(TESTS, ".py")
+               if name.startswith("test_")} - {"test_support"}
     found += ["tests/%s.py is in no list of start_test.sh, so no push runs it" % name
               for name in sorted(on_disk - modules - gate)]
     found += ["start_test.sh lists %s, which is gone" % name
@@ -505,7 +507,7 @@ def test_runner() -> list:
 
 def tool_scripts() -> list:
     """The tools find Houdini through the one resolver, and run on every system."""
-    shells = sorted(name for name in os.listdir(os.path.join(ROOT, "tools")) if name.endswith(".sh"))
+    shells = files(os.path.join(ROOT, "tools"), ".sh")
     found = []
     for name in shells:
         text = _text("tools", name)
@@ -576,7 +578,7 @@ def _starts_left_running(tree) -> list:
 def test_modules() -> list:
     """Each test module arms the sandbox, builds the app offscreen and no panel, stops its patches."""
     found = []
-    for name in sorted(n for n in os.listdir(TESTS) if n.startswith("test_") and n.endswith(".py")):
+    for name in (n for n in files(TESTS, ".py") if n.startswith("test_")):
         source = _text(TESTS, name)
         tree = ast.parse(source, name)
         panel = re.search(r"QmlPanel\s*\(", source)

@@ -1,9 +1,11 @@
 """The gate scripts' slower cases, each a hook in a throwaway git repo. ▸p/gate-fixture-safety"""
 
+import importlib.util
 import json
 import os
 import subprocess
 import unittest
+from unittest import mock
 
 from amaze.tests import impact_map
 from amaze.tests import test_support  # importing it arms the sandbox
@@ -12,6 +14,7 @@ from amaze.tests.test_shell_gates import (
     PUSH_END,
     PUSH_GREEN_MSG,
     PUSH_RED_END,
+    REPO,
     SYNC_END,
     SYNC_SHIPPED_MSG,
     _write)
@@ -309,6 +312,28 @@ class PrePushSelectionTest(GateFixture):
         self._git("rm", "-q", os.path.join("tools", "select-tests.py"))
         self._git("commit", "-q", "-m", "no selector")
         self.assertWhole(self.push("green"), "the selection failed")
+
+
+class CheckCodeFilesTest(GateFixture):
+    """`check-code.py` on the fixture's repository."""
+
+    def test_gt91_the_code_rules_read_what_git_tracks_and_new_files_never_ignored_ones(self):
+        spec = importlib.util.spec_from_file_location(
+            "check_code", os.path.join(REPO, "tools", "check-code.py"))
+        check_code = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(check_code)
+        long = "# %s\n" % ("x" * 120)
+        _write(os.path.join(self.repo, ".gitignore"), "__pycache__/\nother/\n")
+        for path in ("tracked.py", "deleted.py"):
+            _write(os.path.join(self.repo, path), long)
+        self._git("add", "-A")
+        self._git("commit", "-q", "-m", "long comments")
+        os.remove(os.path.join(self.repo, "deleted.py"))
+        for path in (("new.py",), ("other", "ignored.py")):
+            _write(os.path.join(self.repo, *path), long)
+        with mock.patch.object(check_code, "ROOT", self.repo):
+            self.assertEqual(["new.py", "tracked.py"],
+                             [line.split(":")[0] for line in check_code.comment_length()])
 
 
 class RunTestsWrapperTest(GateFixture):

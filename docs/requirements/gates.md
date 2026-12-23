@@ -80,6 +80,7 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-79 Wrong output: A change the map cannot place runs the whole suite: code run on import, a file no test reads, code that does not parse, new code, the runner, or no map.
 - GT-80 Wrong output: The selection reads the suite's modules from `start_test.sh`, each once.
 - GT-81 Wrong output: The map covers the files git tracks, and no bytecode cache.
+- GT-91 Wrong output: The code rules read the files git tracks and new ones, never a file git ignores.
 - GT-82 Wrong output: A def run by two test modules is charged to both.
 - GT-83 Wrong output: A file a test reads is charged to it; a read by an import or a traceback, or after the recorder stops, is not.
 - GT-84 Wrong output: A def run while the suite loads is charged to the statement that ran it.
