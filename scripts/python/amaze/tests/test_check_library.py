@@ -414,17 +414,23 @@ class NothingIsLostTest(_Library):
         self.assertTrue(locations.register(prefs, folder))
         self.assertTrue(locations.is_favourite(prefs, os.path.join(folder, "a.png")))
 
-        if hostos.is_windows():    # where Linux mounts a drive; Windows has drive letters
-            return
         mounted = {"/run/media/ann/STICK", "/media/NAS", "/mnt/render"}
+        there = {"/Volumes/HERE", "D:\\"}    # a macOS volume and a Windows drive that are connected
         paths = ["/run/media/ann/STICK/lib", "/run/media/ann/GONE/lib", "/media/NAS/lib", "/media/GONE/lib",
-                 "/mnt/render/lib", "/mnt/gone/lib", "/home/ann/deleted"]
+                 "/mnt/render/lib", "/mnt/gone/lib", "/home/ann/deleted",
+                 "/Volumes/HERE/lib", "/Volumes/GONE/lib", "E:\\lib"]
         with mock.patch.object(os.path, "ismount", lambda path: path in mounted), \
-                mock.patch.object(os.path, "isdir", lambda path: False):
-            self.assertEqual([False, True, False, True, False, True, False],
+                mock.patch.object(os.path, "isdir", lambda path: False), \
+                mock.patch.object(os.path, "exists", lambda path: path in there):
+            if hostos.is_windows():    # drive letters; a path in another system's form is never deleted
+                self.assertEqual([False, True, True], [hostos.volume_unreachable(path) for path in (
+                    "D:\\lib", "E:\\lib", "/Volumes/GONE/lib")])
+                return
+            self.assertEqual([False, True, False, True, False, True, False, False, True, True],
                              [hostos.volume_unreachable(path) for path in paths],
                              "(a missing folder on a mounted drive is deleted, on a drive not mounted it is not "
-                             "connected: /run/media, /media, /mnt; a folder anywhere else is deleted)")
+                             "connected: /run/media, /media, /mnt, /Volumes; a Windows path cannot be checked "
+                             "here, so it is never deleted; a folder anywhere else is deleted)")
 
     def test_cl15_the_users_and_amazes_own_kept_files_are_never_leftovers_or_unknown(self):
         usd = ["materials/Brick__A1/A1.usd", "materials/Brick__A1/A1.usd.textures/obj/c/p.1.exr"]
