@@ -508,6 +508,13 @@ class LibraryFilesTest(_Library):
         self.save(MATERIALS, assets(11))
         self.assertIsNone(self.guard.read(MATERIALS).shrunk)
 
+        def locations(count):    # a per-user section: one user's table holds the locations
+            return {"locations": {"u1": {"L%02d" % n: {"path": "/p%d" % n} for n in range(count)}}}
+        self.save("files.json", locations(40))
+        self.clock.forward(hours=1)
+        self.save("files.json", locations(2))
+        self.assertEqual((2, 40), self.guard.read("files.json").shrunk)
+
     def test_ls10_a_restore_keeps_the_file_it_replaces_as_an_undo_copy(self):
         old = self.bytes_of(MATERIALS)
         self.save(MATERIALS, assets(2, "mistake"))

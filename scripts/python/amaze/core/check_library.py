@@ -66,8 +66,7 @@ def _databases(held) -> list:
 def _database(held, reading) -> dict:
     kind = guard.DATABASES[reading.name]
     document = reading.document if isinstance(reading.document, dict) else None
-    count = (len(document.get(kind.counted) or {})
-             if document is not None and kind.counted else None)
+    count = kind.rows(document) if document is not None and kind.counted else None
     state = _STATES.get(reading.verdict, "unreadable")
     if state == "ok" and reading.name in LISTS and not count:
         state = "empty"

@@ -46,6 +46,13 @@ class Kind:
         self.counted = counted
         self.upgrade = upgrade    # `upgrade(document)`: an older shape read as this Amaze's
 
+    def rows(self, document) -> int:
+        """How many entries the counted section holds; a per-user one sums every user's table."""
+        held = (document or {}).get(self.counted) or {}
+        if self.sections.get(self.counted) != PER_USER:
+            return len(held)
+        return sum(len(table) for table in held.values() if isinstance(table, dict))
+
 
 def _categories_by_id(document: dict) -> dict:
     """A section database that names its categories, read with their ids."""
@@ -455,9 +462,9 @@ class Guard:
                 backed, _why = _parse(self.disk.read(path), kind)
             except OSError:
                 return None
-            there = len((backed or {}).get(kind.counted) or {})
+            there = kind.rows(backed)
             _backup_counts[self.path(name)] = (seen, there)
-        here = len(document.get(kind.counted) or {})
+        here = kind.rows(document)
         return (here, there) if there > SHRUNK_FLOOR and here * 2 < there else None
 
     def _backup_steps(self, name: str, raw: bytes, tail: str = BACKUP_TAIL, spaced=True,
