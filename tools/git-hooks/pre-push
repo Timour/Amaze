@@ -95,8 +95,14 @@ leak="$(printf '%s\n' "$output" | grep -c 'LOG LEAK' || true)"
 if [ "$status" -ne 0 ] || [ "$failed" -ne 0 ] || [ "$leak" -ne 0 ] \
    || [ "$tests_ran" -eq 0 ]; then
     echo >&2
-    echo "PUSH REFUSED - the suite is not green." >&2
-    printf '%s\n' "$output" | grep -E '^(FAIL|ERROR):|^FAILED|LOG LEAK|^DEAD|^Testing |^run-tests: ' | tail -25 >&2 || true
+    if [ "$failed" -ne 0 ] || [ "$leak" -ne 0 ]; then
+        echo "PUSH REFUSED - the suite is not green." >&2
+        printf '%s\n' "$output" | grep -E '^(FAIL|ERROR):|^FAILED|LOG LEAK' | tail -25 >&2
+    else    # no test failed, so the reason is in what the run itself printed last
+        if [ "$tests_ran" -eq 0 ]; then echo "PUSH REFUSED - no test ran. The run ended with:" >&2
+        else echo "PUSH REFUSED - the tests passed and the run failed. It ended with:" >&2; fi
+        printf '%s\n' "$output" | tail -25 >&2
+    fi
     echo >&2
     echo "  $tests_ran test(s) ran, $failed suite(s) failed. Fix, or push --no-verify." >&2
     exit 1

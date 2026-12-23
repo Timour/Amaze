@@ -34,7 +34,8 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-34 Wrong output: `AMAZE_SKIP_TESTS` set to the commit being pushed skips the tests.
 - GT-35 Wrong output: `AMAZE_SKIP_TESTS` set to any other commit skips nothing.
 - GT-36 Wrong output: A push whose tests pass goes through, says how many ran, and prints its last line.
-- GT-37 Wrong output: A push is refused when its test run crashes, runs no test, prints nothing, or writes to the real debug log.
+- GT-37 Wrong output: A push is refused when its test run crashes, runs no test, prints nothing, or writes to the real debug log, and the refusal says which.
+- GT-90 Wrong output: A push whose tests pass and whose copy to the install fails is refused, and the refusal prints the copy's own reason.
 - GT-38 Wrong output: A push runs only the tests its change reaches, and that run leaves the install as it is.
 - GT-39 Wrong output: A push whose selected tests fail is refused.
 - GT-40 Wrong output: A push that reaches no test runs none and goes through.

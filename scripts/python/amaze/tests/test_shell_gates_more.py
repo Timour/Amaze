@@ -114,15 +114,26 @@ class PrePushGateTest(GateFixture):
 
     def test_gt37_a_suite_that_cannot_run_blocks_the_push(self):
         self._commit(os.path.join("scripts", "python", "amaze", "widget.py"))
-        for mode in ("crash", "no_tests", "silent", "leak"):    # crashes, runs no test, prints nothing, or leaks
+        for mode, reason in (("crash", "unable to obtain a licence"), ("no_tests", "Ran 0 tests"),
+                             ("silent", "no test ran"), ("leak", "LOG LEAK")):
             with self.subTest(mode=mode):
                 result = self.push(mode)
+                self.assertIn(reason, result.stderr, "the refusal does not say why")
                 self.assertNotEqual(result.returncode, 0,
                                     "the push gate passed a %s suite:\n%s"
                                     % (mode, self.both(result)))
                 self.assertNotIn(PUSH_END, result.stdout)
                 self.assertIn("PUSH REFUSED", result.stderr)
                 self.assertReachedEnd(result, PUSH_RED_END)
+
+    def test_gt90_a_whole_run_whose_copy_to_the_install_fails_says_why(self):
+        """The tests pass, so no failing test names the reason: it is what the sync printed."""
+        self._commit(os.path.join("scripts", "python", "amaze", "widget.py"))
+        result = self.push("green", AMAZE=self.repo)
+        self.assertEqual(result.returncode, 1, self.both(result))
+        self.assertIn("the tests passed and the run failed", result.stderr)
+        self.assertIn("the install is this checkout", result.stderr)
+        self.assertReachedEnd(result, PUSH_RED_END)
 
     def test_gt35_a_stale_amaze_skip_tests_does_not_skip_the_suite(self):
         """Exported and forgotten - set, but to a sha that is no longer HEAD, so the suite still runs."""
