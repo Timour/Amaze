@@ -87,6 +87,19 @@ class _Menu(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def writer(self) -> None:
+        """The engine itself converts, its middle copy and all: only Redshift's writer is a stand-in."""
+        class Writer(engine.RendererAPI):
+            name = "Redshift"
+            available = staticmethod(lambda: True)
+
+            def from_materialx(self, container, parent, name, report):
+                copy = parent.createNode("subnet", name)
+                return engine.Converted(copy, copy, True, report)
+        patcher = mock.patch.dict(engine._registry, {"Redshift": Writer()})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def opened(self, panel) -> None:
         """`panel` found as the open Amaze pane, under a tab the user renamed."""
         tab = types.SimpleNamespace(
@@ -141,9 +154,11 @@ class SwapTest(_Menu):
                 after.setInput(0, source)
                 path, before = source.path(), self.children()
                 inside = self.inside(path)
-                self.converter()
+                self.writer()
                 hou.undos.clear()
-                rc_calls.convert(source, "Redshift", swap=swap)
+                with mock.patch.object(hou, "copyNodesTo", wraps=hou.copyNodesTo) as middle:
+                    rc_calls.convert(source, "Redshift", swap=swap)
+                self.assertEqual(1, middle.call_count, "premise: the engine made no middle copy")
                 self.assertNotEqual((before, inside), (self.children(), self.inside(path)),
                                     "premise: nothing was made")
                 hou.undos.performUndo()
