@@ -912,10 +912,27 @@ class TwoSessionsTest(_TwoUsers):
         self.anna.refresh()
         self.assertEqual((None, False), (self.anna.get(ASSETS, "A3"), self.anna.dirty))
 
+    def test_ls97_the_record_names_a_computer_by_a_random_id_kept_in_its_settings(self):
+        self.anna.edit(ASSETS, "A1", name="Brick 2")
+        self.assertTrue(self.anna.save())
+        kept = os.path.join(hostos.config_root(), hostos.COMPUTER_ID)
+        with open(kept, encoding="ascii") as handle:
+            ident = handle.read()
+        self.assertRegex(ident, "^[0-9a-f]{12}$")
+        self.assertEqual([ident], list(self.on_disk()["icons"][guard.SAVES]))
+        self.assertNotIn(hostos.machine_name(), json.dumps(self.on_disk()))
+        self.addCleanup(test_support.put, os.path.dirname(kept), hostos.COMPUTER_ID, ident.encode())
+        test_support.put(os.path.dirname(kept), hostos.COMPUTER_ID, b"0123456789ab")
+        self.assertEqual("0123456789ab", hostos.computer_id(), "the id is the one kept, not derived")
+        os.remove(kept)
+        made = hostos.computer_id()    # none kept: one is made and kept
+        self.assertRegex(made, "^[0-9a-f]{12}$")
+        self.assertEqual((made, True), (hostos.computer_id(), os.path.isfile(kept)))
+
     def test_ls96_the_record_of_saves_stays_small(self):
         for number in range(guard.COMPUTERS_KEPT + 5):
             self.now += datetime.timedelta(minutes=1)
-            with mock.patch.object(hostos, "machine_name", lambda: "computer-%d" % number):
+            with mock.patch.object(hostos, "computer_id", lambda: "computer-%d" % number):
                 self.anna.edit(ASSETS, "A1", name="Brick %d" % number)
                 self.assertTrue(self.anna.save())
         for number in range(guard.SAVES_KEPT + 5):
@@ -924,7 +941,7 @@ class TwoSessionsTest(_TwoUsers):
             self.assertTrue(self.anna.save())
         record = self.on_disk()[guard.DATABASES[MATERIALS].saves][guard.SAVES]
         self.assertEqual((guard.COMPUTERS_KEPT, guard.SAVES_KEPT),
-                         (len(record), len(record[hostos.machine_name()]["saves"])))
+                         (len(record), len(record[hostos.computer_id()]["saves"])))
         self.assertNotIn("computer-0", record, "the computer that saved longest ago goes first")
         self.assertEqual([], self.anna.changed("icons") + list(self.anna.table("icons")),
                          "the record showed as an icon")

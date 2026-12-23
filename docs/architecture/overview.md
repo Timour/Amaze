@@ -420,7 +420,7 @@ change of several files is being applied.
 - **`core/documents.py`** holds each database as keyed sections and
   merges two users' changes per entry and per field. Each save also writes
   its id into the database's record of saves, `icons` ▸ `amaze:saves` (`marks` in
-  `DataBase.json`): computer (`hostos.machine_name`) → `{at, saves}`, the ids of its
+  `DataBase.json`): computer (`hostos.computer_id`, a random id) → `{at, saves}`, the ids of its
   last 10 saves, for at most 50 computers. Two computers that save in the same moment
   replace each other's file, as the lock is per computer. The one whose last save is
   not in the record merges against the file as it was before that save, so its changes

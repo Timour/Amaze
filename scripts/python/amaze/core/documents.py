@@ -169,7 +169,7 @@ class Document:
 
     def _save_ids(self, saves: dict) -> list:
         """This computer's saves in a record, oldest first; "" is the file before its first."""
-        own = saves.get(hostos.machine_name()) or {}
+        own = saves.get(hostos.computer_id()) or {}
         return ([""] + [str(one) for one in own.get("saves", ())])[-guard.SAVES_KEPT:]
 
     def _contains(self, saves: dict) -> None:
@@ -198,7 +198,7 @@ class Document:
     def _record_with(self, save_id: str) -> dict:
         """The record with this save of this computer added, cut to what is kept of it."""
         ids = [one for one in self._save_ids(self._saves) if one][1 - guard.SAVES_KEPT:]
-        saves = dict(self._saves, **{hostos.machine_name(): {
+        saves = dict(self._saves, **{hostos.computer_id(): {
             "at": self.guard.stamp(), "saves": ids + [save_id]}})
         newest = sorted(saves, key=lambda one: str(saves[one].get("at")))[-guard.COMPUTERS_KEPT:]
         return {computer: saves[computer] for computer in newest}

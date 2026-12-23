@@ -55,4 +55,5 @@ in `core/material.py`, `core/texstore.py` and the comment pictures in `core/note
 - LS-44 Wrong output: A conversion from 2.0 that fails, on a full disk included, leaves no half-made copies and no empty asset folders in the library, so it can be tried again.
 - LS-94 Wrong output: What another computer removed, or a restored backup no longer holds, is not put back by the computer that had saved it.
 - LS-95 Wrong output: An Amaze that does not know the record of each computer's last saves keeps it as it is on disk when it saves.
+- LS-97 Wrong output: The record of each computer's last saves names a computer by a random id kept in that computer's settings folder, never by the computer's name.
 - LS-96 Wrong output: The record of each computer's last saves stays small: 10 saves for a computer, 50 computers, the one that saved longest ago dropped first.

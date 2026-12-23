@@ -17,6 +17,7 @@ import tempfile
 import time
 import typing
 import urllib.parse
+import uuid
 
 APP_DIR = "Amaze"
 
@@ -201,7 +202,7 @@ def os_tag() -> str:
 
 
 def machine_name() -> str:
-    """This computer's name, filename-safe, at most 32 characters: in log names and save records."""
+    """This computer's name, filename-safe and capped at 32 characters, for naming exported logs."""
     raw = ""
     for source in (lambda: platform.node(),
                    lambda: os.environ.get("COMPUTERNAME", ""),
@@ -215,6 +216,27 @@ def machine_name() -> str:
     raw = raw.split(".")[0]
     cleaned = re.sub(r"[^A-Za-z0-9_-]+", "-", raw).strip("-")
     return cleaned[:32] or os_tag()  # the OS tag when no character is left
+
+
+COMPUTER_ID = "computer-id"    # the file in the settings folder that holds this computer's random id
+_UNKEPT_ID = uuid.uuid4().hex[:12]    # this Houdini's id where the settings folder takes no file
+
+
+def computer_id() -> str:
+    """This computer's random id, made at the first call and kept in the settings folder."""
+    path = os.path.join(config_root(), COMPUTER_ID)
+    for write in (False, True):
+        try:
+            if write:    # two Houdinis starting at once both write: the next read gives both one id
+                with scratch_beside(path) as scratch, open(scratch, "w", encoding="ascii") as made:
+                    made.write(_UNKEPT_ID)
+            with open(path, encoding="ascii") as kept:
+                found = kept.read().strip()
+        except (OSError, ValueError):
+            found = ""
+        if re.fullmatch(r"[0-9a-f]{12}", found):
+            return found
+    return _UNKEPT_ID
 
 
 def open_path(path: str) -> None:
