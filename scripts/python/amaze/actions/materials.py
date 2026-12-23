@@ -27,6 +27,7 @@ class Saved(str):
     """A save's renderer, "" when nothing was saved; `sequence`: its sentence on an image sequence."""
 
     sequence = ""    # told by whoever started the save, once for one save or a batch of them
+    no_version = ""    # a save-over's sentence when its new version was not written, told the same way
 
 
 def _saved(renderer: str, name: str, paths) -> Saved:
@@ -135,11 +136,14 @@ def update_asset_content(model, row: int, node: hou.Node) -> Saved:
                 )
     model.content_updated(row)  # its labels are read again, the repaint fetches the new PNG
     model.save()    # the gate passed above: the row's change waits for the timer with the rest
+    saved = _saved(renderer, mat.name, handler.sequence_paths)
     if keeps_versions:    # after the row and its companion are settled: the version keeps both
-        versions.create_version(model.preferences, mat.mat_id)  # the new state, active
+        made = versions.create_version(model.preferences, mat.mat_id)  # the new state, active
         model.versions_changed(mat)
+        if not made:
+            saved.no_version = messages.NEW_VERSION_NOT_WRITTEN % (mat.name, made.why.rstrip("."))
     nodes.stamp_asset_id(node, mat.mat_id)
-    return _saved(renderer, mat.name, handler.sequence_paths)
+    return saved
 
 
 def render_thumbnails(model, rows) -> str:

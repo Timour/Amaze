@@ -15,7 +15,7 @@ from amaze.actions import materials as material_actions
 from amaze.core import asset_files, asset_record, captures, documents, guard, library, library_db
 from amaze.core import library_files, library_settings, notes, versions
 from amaze.dialogs import versions_window
-from amaze.pane import assets
+from amaze.pane import assets, saving
 from amaze.render import husk_job, material_usd
 from amaze.tests import faults, test_support
 
@@ -572,6 +572,24 @@ class SavedOverTest(unittest.TestCase):
         self.assertNotEqual(old, read(self.mat))
         self.assertEqual(kept, {path: data for path, data in test_support.library_state(
             self.prefs.dir).items() if "/versions/" in path})
+
+    def test_vs55_a_save_over_whose_new_version_is_not_written_says_so_every_time(self):
+        self.change()
+        self.assertTrue(self.save_over())
+        said, name = [], self.model.assets[self.row].name
+        ui = types.SimpleNamespace(displayMessage=lambda text, **how: said.append((text, how.get("details"))))
+        pane = types.SimpleNamespace(material_model=self.model, prefs=self.prefs, refresh_filter=lambda: None)
+        told = '"%s" was saved, but its new version could not be written: the disk is full.' % name
+        for number in (3, 4):    # the second time, the state no version holds becomes version 3 first
+            old = self.change()
+            with mock.patch.object(hou, "ui", ui, create=True), test_support.full_disk_for(os.path.join(
+                    versions.versions_dir(self.prefs, GOLD),
+                    versions.file_stem(GOLD, number) + library_files.NETWORK_SUFFIX)):
+                saving.Saving(pane)._update_existing_assets([(GOLD, self.node)])
+            self.assertNotEqual(old, read(self.mat), "the material was not saved")
+            self.assertEqual((number - 1, 0), self.count(), "premise: the new version was written")
+            self.assertEqual([(told, None)], said)
+            said.clear()
 
     def saved_over_with_versions_off(self) -> bytes:
         """The material saved over with Preferences > Versions off: the network it now holds."""
