@@ -674,6 +674,18 @@ def file_row(files, path: str) -> int:
     return next((row for row in range(files.rowCount()) if files.info_paths(row) == wanted), -1)
 
 
+def file_section_on(pane, folder: str):
+    """`pane` on File showing `folder`, added as a location and listed; its File section."""
+    key = hostos.canonical_path_key(folder).rstrip("/") + "/"
+    if not pane.file_folders_model.add_folder(key):
+        raise AssertionError("%s was not added as a File location" % folder)
+    pane.choose_tab("file")
+    section = pane.sections["file"]
+    section.select_sidebar_key(key)
+    listed(pane.file_files_model)
+    return section
+
+
 def with_fixture_location(library, folder) -> None:
     """`folder` registered as the fixture user's one File location in `library`."""
     import types

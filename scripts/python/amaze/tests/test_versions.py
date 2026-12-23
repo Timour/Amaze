@@ -74,14 +74,17 @@ class StoreTest(unittest.TestCase):
 
     def test_vs01_a_switch_keeps_what_no_version_holds_or_does_not_switch(self):
         self.network(b"edited", "edited")
+        with open(self.files["thumbnail"], "wb") as handle:    # the edited material's own picture
+            handle.write(b"its picture")
         before = test_support.library_state(self.prefs.dir)
         with test_support.full_disk_for(self.ledger()):
             self.assertFalse(versions.switch_active(self.prefs, GOLD, 1))
         self.assertEqual(before, test_support.library_state(self.prefs.dir))
         self.assertTrue(versions.switch_active(self.prefs, GOLD, 1))
-        self.assertEqual((b"network 1", b"edited", "edited"), (
+        self.assertEqual((b"network 1", b"edited", "edited", b"its picture"), (
             read(self.files["mat"]), read(self.archive(3, ".mat")),
-            self.builder(self.archive(3, ".json"))))
+            self.builder(self.archive(3, ".json")), read(self.archive(3, ".png"))))
+        self.assertEqual(read(self.archive(1, ".png")), read(self.files["thumbnail"]))
         model = library.MaterialLibrary(preferences=self.prefs)
         row = model.find_asset_row_by_id(GOLD)
         with open(self.files["thumbnail"], "wb") as handle:
@@ -262,13 +265,21 @@ class StoreTest(unittest.TestCase):
         library_db.document(self.prefs, MATERIALS).edit("assets", GOLD, cop_net=net)
         self.assertTrue(library_db.save(self.prefs, MATERIALS))
         self.assertEqual(3, versions.create_version(self.prefs, GOLD))
-        model = library.MaterialLibrary(preferences=self.prefs)
+        model, grid, shown = library.MaterialLibrary(preferences=self.prefs), QtCore.QSortFilterProxyModel(), []
         row = model.find_asset_row_by_id(GOLD)
-        self.assertTrue(model.switch_version(row, 2, USD))
+        grid.setSourceModel(model)
+        assets.Assets(types.SimpleNamespace(ui=types.SimpleNamespace(    # the window's host records it
+            open_versions=lambda *opened: shown.append(opened)))).open_versions(
+                grid.mapFromSource(model.index(row, 0)), grid, model)
+        answer, before = shown[0][3], test_support.library_state(self.prefs.dir)
+        with mock.patch.object(model, "switch_version", wraps=model.switch_version) as select:
+            answer(None)    # Cancel
+        self.assertEqual(([], before), (select.call_args_list, test_support.library_state(self.prefs.dir)))
+        answer(2)    # Select on version 2
         self.assertEqual((b"network 2", "builder 2", read(self.archive(2, ".png")), False, {}), (
             read(self.files["mat"]), self.builder(self.files["json"]),
             read(self.files["thumbnail"]), os.path.exists(companion), model._assets[row].cop_net))
-        self.assertTrue(model.switch_version(row, 3, USD))
+        answer(3)
         self.assertEqual((b"network 3", "builder 3", False, b"cops of 3", net, net), (
             read(self.files["mat"]), self.builder(self.files["json"]),
             os.path.exists(self.files["thumbnail"]), read(companion), model._assets[row].cop_net,
@@ -314,7 +325,7 @@ class StoreTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, job.job_dir, True)
         jobs._waiting.append(job)
         with mock.patch.object(husk_job, "jobs", jobs):
-            material_actions.connect(model)
+            material_actions.connect(model)    # a finished render reaches the model, as in a panel
         self.assertTrue(model.switch_version(model.find_asset_row_by_id(GOLD), 1, USD))
         test_support.put(job.job_dir, "f1.exr", b"exr")
         other = read(self.archive(2, ".png"))
@@ -324,13 +335,13 @@ class StoreTest(unittest.TestCase):
         self.assertEqual((other, other), (read(self.files["thumbnail"]), read(self.archive(1, ".png"))))
         with open(self.files["thumbnail"], "wb") as handle:
             handle.write(b"a fresh render")
-        self.assertTrue(versions.record_render(self.prefs, GOLD))
+        jobs.thumbnailWritten.emit(GOLD)    # what the render queue tells of a picture it wrote
         self.assertEqual((b"a fresh render", other),
                          (read(self.archive(1, ".png")), read(self.archive(2, ".png"))))
         self.network(b"saved over with Versions off", "off")
         with open(self.files["thumbnail"], "wb") as handle:
             handle.write(b"its render")
-        self.assertFalse(versions.record_render(self.prefs, GOLD))
+        jobs.thumbnailWritten.emit(GOLD)
         self.assertEqual(b"a fresh render", read(self.archive(1, ".png")))
 
     def delete_answered(self, model, number: int, answer: int) -> tuple:
@@ -541,12 +552,17 @@ class WindowTest(unittest.TestCase):
 
     def test_vs27_a_row_that_is_gone_opens_no_versions_window(self):
         pane = test_support.fixture_pane(self)
-        model, opened = pane.material_model, []
-        self.assertTrue(model.assets, "premise: the fixture library holds materials")
-        with mock.patch.object(pane.ui, "open_versions", lambda name, *_args: opened.append(name)), \
+        model, grid, opened = pane.material_model, pane.material_sorted_model, []
+        last = model.assets[-1].name
+        self.assertNotEqual(last, model.assets[0].name, "premise: the fixture library holds materials")
+        grid.setFilter(0, last)    # a search: the grid's first row is the model's last
+        picked = grid.index(0, 0)
+        with mock.patch.object(pane.ui, "open_versions", lambda *shown: opened.append(shown[:3])), \
                 mock.patch.object(model, "version_list", lambda row: (["v1", "v2"], "v1")):
-            pane.assets.open_versions(QtCore.QModelIndex(), pane.material_sorted_model, model)
-        self.assertEqual([], opened, "a row that is gone opened another material's versions")
+            pane.assets.open_versions(QtCore.QModelIndex(), grid, model)
+            self.assertEqual([], opened, "a row that is gone opened another material's versions")
+            pane.assets.open_versions(picked, grid, model)
+        self.assertEqual([(last, ["v1", "v2"], "v1")], opened)
 
 
 if __name__ == "__main__":

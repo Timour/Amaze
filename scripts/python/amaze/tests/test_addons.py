@@ -10,7 +10,8 @@ import zipfile
 from unittest import mock
 
 from amaze import messages
-from amaze.core import addons, packages
+from amaze.actions import addons as addon_actions
+from amaze.core import addons, packages, updater
 from amaze.tests import faults, test_support
 
 HOUDINI = (22, 0, 466)
@@ -182,33 +183,61 @@ class AddOnTest(_AddOns):
         self.assertTrue(addons.wanted("1.9.0", "1.10.0"))
         self.assertFalse(addons.wanted("1.10.0", "1.10.0"))
         self.assertTrue(addons.wanted("1.12.0", "1.11.0-beta"), "the other kind is offered")
+        self.install(self.package())
 
-    def test_ao21_update_names_each_one_installed_when_esc_stops_the_rest(self):
-        from amaze.actions import addons as addon_actions
-        installed = []
+        def offered(version):
+            url = "https://amazelib.com/store/addons/Example-%s.amazepkg" % version
+            return [("Example", version, url)], messages.ADDONS_AVAILABLE % ("Example " + version)
 
-        def fetch(url, root, running, **how):
-            if installed:
-                raise OSError(messages.DOWNLOAD_STOPPED)
-            installed.append(url)
+        with mock.patch.object(updater, "install_root", lambda: self.amaze):
+            self.assertEqual(offered("1.10.0"), addon_actions.check(False))
+            self.assertEqual(offered("1.11.0-beta"), addon_actions.check(True))
+            self.install(self.package("1.10.0"))
+            self.assertEqual(([], messages.ADDONS_UP_TO_DATE), addon_actions.check(False))
 
-        found = [("Example", "1.3.0", "first"), ("Other", "2.0.0", "second")]
-        with mock.patch.object(addons, "fetch_and_install", fetch):
-            said = addon_actions.install(found, self.amaze)
-        self.assertEqual(["first"], installed)
-        self.assertEqual("%s %s" % (messages.ADDONS_INSTALLED % "Example 1.3.0",
-                                    messages.ADDONS_REST_STOPPED), said)
+    def test_ao21_update_names_each_one_installed_when_an_error_or_esc_stops_the_rest(self):
+        import hou
+        old = self.package()
+        later = self.rewritten(self.package("9.0.0", name="Later"),
+                               lambda m: m.update(folder="later", houdini_min="99.0"))
+        refused = "Later 9.0.0 needs Houdini 99.0 or newer"
+        store = {}
+        for url, path in (("store/Example.amazepkg", self.package("1.3.0")),
+                          ("store/Later.amazepkg", later)):
+            with open(path, "rb") as handle:
+                store[url] = handle.read()
+        test_support.serve(self, lambda url, headers: store[url])
+        found = [("Example", "1.3.0", "store/Example.amazepkg"),
+                 ("Later", "9.0.0", "store/Later.amazepkg")]
+        stops = {"an error": (store["store/Later.amazepkg"], refused),
+                 "Esc": (hou.OperationInterrupted(), messages.ADDONS_REST_STOPPED)}
+        for stopped_by, (answer, rest) in stops.items():
+            with self.subTest(stopped_by=stopped_by):
+                self.install(old)
+                store["store/Later.amazepkg"] = answer
+                self.assertEqual("%s %s" % (messages.ADDONS_INSTALLED % "Example 1.3.0", rest),
+                                 addon_actions.install(found, self.amaze))
+                self.assertEqual("1.3.0", addons.installed(self.amaze, "example")["version"])
+                self.assertIsNone(addons.installed(self.amaze, "later"))
+        store["store/Later.amazepkg"] = stops["an error"][0]
+        self.assertEqual(refused, addon_actions.install(found[1:], self.amaze))
 
     def test_ao22_off_moves_a_rows_files_and_an_update_keeps_it_off(self):
         pair = addons.rows(self.install(self.package()))[0]
+
+        def places(off):
+            """Whether each of Pair's two node files is in `off/`, or in the place Houdini loads."""
+            return [os.path.isfile(self.hda(kind, off)) for kind in ("one", "two")]
+
         addons.set_on(self.amaze, "example", pair, False)
-        self.assertTrue(all(os.path.isfile(self.hda(kind, off=True)) for kind in ("one", "two")))
+        self.assertEqual(([True, True], [False, False]), (places(True), places(False)))
         self.assertFalse(addons.is_on(self.amaze, "example", pair))
         self.install(self.package("1.3.0"))
-        self.assertTrue(os.path.isfile(self.hda("one", off=True)), "the update turned Pair on")
+        self.assertEqual(([True, True], [False, False]), (places(True), places(False)),
+                         "the update turned Pair on")
         self.assertTrue(os.path.isfile(self.hda("three")), "the update turned Three off")
         addons.set_on(self.amaze, "example", pair, True)
-        self.assertTrue(all(os.path.isfile(self.hda(kind)) for kind in ("one", "two")))
+        self.assertEqual(([False, False], [True, True]), (places(True), places(False)))
 
     def test_ao23_houdini_loads_each_add_on_once_through_its_package_file(self):
         self.install(self.package())

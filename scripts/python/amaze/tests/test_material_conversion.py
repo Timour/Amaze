@@ -68,6 +68,43 @@ def redshift_material(parent, shader_type: str = "redshift::StandardMaterial"):
     return builder, shader
 
 
+ROUGH = 0.37
+SMALL = {    # renderer: its shader, roughness and colour input, its image node and that one's file
+    "Karma": ("mtlxstandard_surface", "specular_roughness", "base_color", "mtlximage", "file"),
+    "Redshift": ("redshift::StandardMaterial", "refl_roughness", "base_color",
+                 "redshift::TextureSampler", "tex0"),
+    "Octane": ("octane::NT_MAT_STANDARD_SURFACE", "roughness", "baseColor",
+               "octane::NT_TEX_IMAGE", "A_FILENAME"),
+}
+WRITTEN = dict(SMALL, Octane=SMALL["Karma"])    # Octane renders MaterialX in its own builder
+
+
+def small_material(parent, renderer: str, texture: str):
+    """`renderer`'s own builder: a rough surface whose colour is an image of `texture`."""
+    from amaze.core import renderers
+    from amaze.render import redshift_converter
+    kind, rough, colour, image_kind, file_parm = SMALL[renderer]
+    builder = {"Karma": lambda: nodes.make_karma_builder(parent, "small"),
+               "Redshift": lambda: redshift_converter.make_redshift_builder(parent, "small"),
+               "Octane": lambda: parent.createNode(renderers.OCTANE.usd_builder)}[renderer]()
+    shader, image = builder.createNode(kind), builder.createNode(image_kind)
+    shader.parm(rough).set(ROUGH)
+    image.parm(file_parm).set(texture)
+    shader.setNamedInput(colour, image, 0)
+    nodes.wire_builder_output(builder, shader)
+    return builder
+
+
+def crossed(made, renderer: str) -> tuple:
+    """What a conversion to `renderer` made: (shader, roughness, the colour's image, its file)."""
+    _kind, rough, colour, _image_kind, file_parm = WRITTEN[renderer]
+    image = wires(made.shader).get(colour, (None, 0))[0] if made.shader is not None else None
+    return (made.shader.type().name() if made.shader is not None else None,
+            round(made.shader.parm(rough).eval(), 3) if made.shader is not None else None,
+            image.type().name() if image is not None else None,
+            image.parm(file_parm).rawValue() if image is not None else None)
+
+
 class _Reader(engine.RendererAPI):
     name = "Reader"
 
@@ -647,6 +684,15 @@ class RouteTest(_Convert):
         self.assertEqual("mtlxstandard_surface", writer.fed, "the writer was not given MaterialX")
         with self.assertRaises(hou.ObjectWasDeleted):
             writer.middle.path()    # the MaterialX step is removed
+        loaded = [key for key in engine.targets() if test_support.renderer_loaded(key)]
+        for source, target in ((a, b) for a in loaded for b in loaded if a != b):
+            with self.subTest("a real material crosses", source=source, target=target):
+                made = engine.convert(small_material(scratch, source, self.texture), source,
+                                      target, scratch, "%s_to_%s" % (source, target))
+                kind, _rough, _colour, image_kind, _file = WRITTEN[target]
+                self.assertEqual((kind, ROUGH, image_kind, self.texture), crossed(made, target),
+                                 made.report.summary_lines())
+                self.assertTrue(made.wired, "the converted surface is not wired to its output")
         with self.subTest("each node crosses once, wired from the output it comes from"):
             scratch = self.scratch()
             rs, shader = redshift_material(scratch)

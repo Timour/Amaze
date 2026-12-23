@@ -62,25 +62,24 @@ def snapshot(folder: str) -> dict:
     return found
 
 
-def iconvert(make):
-    """iconvert replaced by `make(source, png, cancelled)`, which returns what it answers."""
-    return mock.patch.object(conversion, "_iconvert",
-                             lambda source, png, hfs, cancelled: make(source, png, cancelled))
+def iconvert(command, started=None):
+    """`command` started where iconvert would be, given its arguments; `started` keeps each start."""
+    real = houdini_tools._spawn
+
+    def spawn(program, args, *rest):
+        if not os.path.basename(program).startswith("iconvert"):
+            return real(program, args, *rest)
+        child = real(command[0], command[1:] + list(args), *rest)
+        if started is not None:
+            started.append((program, list(args), child))
+        return child
+    return mock.patch.object(houdini_tools, "_spawn", spawn)
 
 
-def writing(width: int = 64, height: int = 64):
-    """An iconvert that writes a picture of that size."""
-    return lambda source, png, cancelled: (picture(png, width, height), (True, ""))[1]
-
-
-def running(command, answers=None):
-    """An iconvert that runs `command` as its process, as the real one runs; `answers` keeps each."""
-    def run(source, png, cancelled):
-        answer = houdini_tools.run(command[0], command[1:], conversion.ICONVERT_TIMEOUT_MS, cancelled)
-        if answers is not None:
-            answers.append(answer)
-        return answer
-    return run
+def writing(made: str, width: int = 64, height: int = 64) -> list:
+    """An iconvert that writes a picture of that size, kept at `made`, as the PNG it is asked for."""
+    return [test_support.plain_python(), "-c", "import shutil, sys; shutil.copy(sys.argv[1], sys.argv[3])",
+            picture(made, width, height)]
 
 
 class Undying:
@@ -109,6 +108,8 @@ class ConversionTest(unittest.TestCase):
         self.temp, self.user = os.path.join(self.dir, "temp"), os.path.join(self.dir, "user")
         os.makedirs(self.temp)
         os.makedirs(self.user)
+        self.hfs, self.made = os.path.join(self.dir, "hfs"), os.path.join(self.dir, "made.png")
+        self.iconvert = test_support.put(self.hfs, "bin/iconvert", b"")    # found, never started
         patcher = mock.patch.object(houdini_tools, "_ABANDONED", [])
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -122,13 +123,12 @@ class ConversionTest(unittest.TestCase):
         works = picture(os.path.join(self.user, "works.png"))
         converted, fails, cancelled = (self.user_file(name) for name in ("a.rat", "b.rat", "c.rat"))
         before, stop = snapshot(self.user), time.monotonic() + 0.3
-        for path, make, answer in ((works, writing(), True), (converted, writing(), True),
-                                   (fails, running(REFUSER), False),
-                                   (cancelled, running(SLEEPER), False)):
-            with self.subTest(os.path.basename(path)), iconvert(make), mock.patch.object(
+        for path, command, answer in ((works, writing(self.made), True), (converted, writing(self.made), True),
+                                      (fails, REFUSER, False), (cancelled, SLEEPER, False)):
+            with self.subTest(os.path.basename(path)), iconvert(command), mock.patch.object(
                     tempfile, "tempdir", self.temp):
                 image, _unfinished = conversion.convert_image(
-                    path, 64, render=True,
+                    path, 64, render=True, hfs=self.hfs,
                     cancelled=lambda: path == cancelled and time.monotonic() > stop)
                 self.assertEqual(answer, image is not None)
         self.assertEqual(before, snapshot(self.user), "a file beside the user's was changed")
@@ -143,23 +143,28 @@ class ConversionTest(unittest.TestCase):
                 huge_png(os.path.join(self.user, "huge.png")), 64))
         self.assertEqual([], reads, "a picture over 1 GB decoded was read")
 
-        source, real_spawn = self.user_file("slow.rat"), houdini_tools._spawn
+        self.assertEqual(30000, conversion.ICONVERT_TIMEOUT_MS, "iconvert's limit is not 30 seconds")
+        source, real_run = self.user_file("slow.rat"), houdini_tools.run
         for cancel, why in ((False, houdini_tools.TIMED_OUT), (True, houdini_tools.CANCELLED)):
             children, answers = [], []
-            with self.subTest(why), iconvert(running(SLEEPER, answers)), mock.patch.object(
+            with self.subTest(why), iconvert(SLEEPER, children), mock.patch.object(
                     conversion, "ICONVERT_TIMEOUT_MS", 300), mock.patch.object(
-                    houdini_tools, "_spawn", lambda *a: children.append(real_spawn(*a)) or children[-1]):
+                    houdini_tools, "run", lambda *a: answers.append(real_run(*a)) or answers[-1]):
                 started = time.monotonic()
-                conversion.convert_image(source, 64, cancelled=lambda: cancel and children, render=True)
+                conversion.convert_image(source, 64, cancelled=lambda: cancel and children, hfs=self.hfs,
+                                         render=True)
             self.assertEqual([(False, why)], answers)
             self.assertLess(time.monotonic() - started, 5.0, "iconvert was not stopped")
-            self.assertIsNotNone(children[0].poll(), "iconvert outlived its stop")
+            program, (read, written), child = children[0]
+            self.assertIsNotNone(child.poll(), "iconvert outlived its stop")
+            self.assertEqual((self.iconvert, source, ".png"), (program, read, os.path.splitext(written)[1]),
+                             "iconvert was not this Houdini's, or not given the file and then a PNG to write")
 
         spawned = threading.Event()
         with mock.patch.object(houdini_tools, "_spawn", lambda *a: spawned.set() or Undying()), \
-                iconvert(running(SLEEPER)), mock.patch.object(conversion, "ICONVERT_TIMEOUT_MS", 300):
+                mock.patch.object(conversion, "ICONVERT_TIMEOUT_MS", 300):
             engine = thumbnails.ThumbnailEngine()
-            loader = thumbnails._ConvertLoader([("key", source, 64, "", True, 0)], None)
+            loader = thumbnails._ConvertLoader([("key", source, 64, "", True, 0)], self.hfs)
             engine._threads.append(loader)
             loader.start()
             self.assertTrue(spawned.wait(10), "premise: the worker never started iconvert")
@@ -178,8 +183,9 @@ class ConversionTest(unittest.TestCase):
             image, _unfinished = conversion.convert_image(
                 picture(os.path.join(self.user, name), width, height, **flags), 128)
             sizes[name] = image.width(), image.height()
-        with iconvert(writing(900, 300)):
-            image, _unfinished = conversion.convert_image(self.user_file("wide.rat"), 128, render=True)
+        with iconvert(writing(self.made, 900, 300)):
+            image, _unfinished = conversion.convert_image(self.user_file("wide.rat"), 128, hfs=self.hfs,
+                                                          render=True)
             sizes["wide.rat"] = image.width(), image.height()
         self.assertEqual({"wide.png": (128, 32), "tall.png": (32, 128), "strip.png": (128, 1),
                           "small.png": (40, 20), "turned.jpg": (64, 128), "wide.rat": (128, 43)}, sizes)
@@ -194,9 +200,9 @@ class ConversionTest(unittest.TestCase):
         absent = [os.path.join(self.dir, "no-such-converter")]
         for key, command, cancel in (("timed out", SLEEPER, False), ("cancelled", SLEEPER, True),
                                      ("did not start", absent, False), ("refused", REFUSER, False)):
-            with self.subTest(key), iconvert(running(command)), mock.patch.object(
+            with self.subTest(key), iconvert(command), mock.patch.object(
                     conversion, "ICONVERT_TIMEOUT_MS", 300):
-                loader = thumbnails._ConvertLoader([(key, source, 64, "", True, 0)], None)
+                loader = thumbnails._ConvertLoader([(key, source, 64, "", True, 0)], self.hfs)
                 loader.unfinished.connect(engine._on_unfinished)
                 engine._states[key] = "pending"
                 with mock.patch.object(loader, "_cancelled", lambda: cancel):
@@ -211,12 +217,11 @@ class ConversionTest(unittest.TestCase):
                                                      for ending in (".exr", ".rat", ".pic")))
         rat, png, ran = self.user_file("plate.rat"), picture(os.path.join(self.user, "plate.png")), []
         rat_key, png_key = hostos.comparable_path(rat), hostos.comparable_path(png)    # the model lists `/` on Windows too
-        made = iconvert(lambda source, out, cancelled:
-                        ran.append(hostos.comparable_path(source)) or writing()(source, out, cancelled))
+        made = iconvert(writing(self.made), ran)
         with made:
             self.assertEqual((None, False), conversion.convert_image(rat, 64))
             self.assertIsNotNone(conversion.convert_image(png, 64, render=True)[0])
-        self.assertEqual([], ran, "iconvert ran without Render Image, or on a file OpenImageIO reads")
+        self.assertEqual([], ran,"iconvert ran without Render Image, or on a file OpenImageIO reads")
 
         grid, asked = file_library.FileFiles(test_support.fixture_prefs(self)), []
         real = thumbnails.engine.request_convert
@@ -231,7 +236,7 @@ class ConversionTest(unittest.TestCase):
                 grid.rerender_thumbnails([row])
                 self.assertTrue(test_support.pump_until(lambda: grid.picture_for_view(row)["url"]),
                                 "Render Image made no picture")
-            self.assertEqual([rat_key], ran)
+            self.assertEqual([rat_key], [hostos.comparable_path(read) for _tool, (read, _png), _child in ran])
             grid.refresh_current_folder()
             self.assertTrue(test_support.pump_until(lambda: not grid.reading()))
             self.assertTrue(grid.picture_for_view(test_support.file_row(grid, rat))["url"],

@@ -897,11 +897,7 @@ class FolderTilesTest(_Folders):
     def pane_on(self, folder: str):
         """The Amaze pane on File, showing `folder`; its state and the section."""
         panel = test_support.fixture_qml_pane(self)
-        self.assertTrue(panel.pane.file_folders_model.add_folder(self.key(folder)))
-        panel.pane.choose_tab("file")
-        panel.pane.sections["file"].select_sidebar_key(self.key(folder))
-        test_support.listed(panel.pane.file_files_model)
-        return panel, panel.state, panel.pane.sections["file"]
+        return panel, panel.state, test_support.file_section_on(panel.pane, folder)
 
     def tile(self, state, name: str):
         """The grid's index of the tile named `name`."""

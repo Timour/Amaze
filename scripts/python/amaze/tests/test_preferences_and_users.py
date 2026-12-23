@@ -1,10 +1,12 @@
 """Preferences and users: one test per requirement in docs/requirements/preferences-and-users.md."""
 
+import importlib.util
 import json
 import os
 import shutil
 import tempfile
 import threading
+import types
 import unittest
 from unittest import mock
 
@@ -82,15 +84,20 @@ class SettingsFileTest(_Settings):
                     cut.save()
                 self.assertIn(self.on_disk(), (before, after),
                               "cut at step %d of %d%s" % (step, counting.steps, " torn" * torn))
-        for ruin in ("{ ruined", json.dumps({"directory": 5, "libraries": ["/a/"]})):    # a newer layout
-            self.write(ruin)
+        ruins = ("{ ruined", json.dumps({"directory": 5, "libraries": ["/a/"]}))    # a newer layout
+        for ruin, loaded in ((ruin, loaded) for ruin in ruins for loaded in (False, True)):
+            when = "after it was loaded" if loaded else "before it was loaded"
+            self.write(before.decode("utf-8") if loaded else ruin)
             with test_support.captured_log():
                 ruined = self.prefs()
-                ruined.view_mode = "list"
-                ruined.save()
-            self.assertEqual(ruin.encode(), self.on_disk(), "an unreadable file was written over")
+                self.write(ruin)    # damaged before this pane read it, or by another program after
+                for view in ("list", "grid"):    # the save that finds it, and every one after
+                    ruined.view_mode = view
+                    ruined.save()
+                    self.assertEqual(ruin.encode(), self.on_disk(),
+                                     "an unreadable file was written over, damaged " + when)
             with open(self.settings + ".unreadable", "rb") as handle:
-                self.assertEqual(ruin.encode(), handle.read(), "no copy of it was kept")
+                self.assertEqual(ruin.encode(), handle.read(), "no copy of it was kept, damaged " + when)
             os.remove(self.settings + ".unreadable")
 
     def test_pr20_every_setting_saved_reads_back_the_same(self):
@@ -221,6 +228,31 @@ class SettingsFileTest(_Settings):
         self.assertTrue(os.path.isdir(kept), "Remove from List touched the folder")
         p.save()
         self.assertEqual(p.libraries, self.prefs().libraries)
+        if not importlib.util.find_spec("hutil"):
+            self.skipTest("Houdini is not loaded")    # Add is the Preferences window's, on Houdini's own
+        import hou
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6 import QtWidgets
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])    # the window's base needs one
+        self.assertIsNotNone(app)
+        from amaze.dialogs import prefs_window
+        for number in range(17):
+            p.note_library_opened("/libs/more%d/" % number)
+        self.assertEqual(19, len(p.libraries), "premise: one short of a full list")
+        picks = [test_support.scratch_dir("amaze_added_") for _ in range(2)]
+        for folder in picks:
+            self.addCleanup(shutil.rmtree, folder, True)
+        asked, said = [], []
+        ui = types.SimpleNamespace(selectFile=lambda **kwargs: asked.append(kwargs) or picks[len(asked) - 1],
+                                   displayMessage=lambda text, **kwargs: said.append(text))
+        shown = prefs_window.AmazePrefsState(p)
+        with mock.patch.object(hou, "ui", ui, create=True):
+            shown.addLibrary()    # the twentieth, in the list until applied
+            self.assertEqual((1, []), (len(asked), said), "Add stopped short of 20")
+            shown.addLibrary()
+        self.assertEqual(1, len(asked), "Add asked for a folder with 20 in the list")
+        self.assertEqual(["The library list is full (20). Remove one in Manage to add another."], said)
+        self.assertEqual(20, len(shown._library_folders()))
 
 
 class UsersTest(_Settings):

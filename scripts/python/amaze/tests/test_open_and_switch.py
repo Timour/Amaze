@@ -16,12 +16,13 @@ import hou  # noqa: E402 - the pane engine is Houdini's: hython runs this module
 
 from amaze import messages  # noqa: E402
 from amaze.actions import library as library_actions  # noqa: E402
-from amaze.core import (documents, guard, layout_conversion, library_db,  # noqa: E402
+from amaze.core import (debug, documents, guard, layout_conversion, library_db,  # noqa: E402
                         library_files, library_policy, model_registry, notes, users)
 from amaze.dialogs import prefs_window  # noqa: E402
 from amaze.prefs import persistence  # noqa: E402
 from amaze.prefs import prefs as prefs_mod  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
+from amaze.utils import rc_calls  # noqa: E402
 
 MATERIALS, NODES = library_files.MATERIALS, library_files.NODES
 state = test_support.library_state
@@ -396,16 +397,40 @@ class OpenTest(_Pane):
         picked = prefs_window.AmazePrefsState(self.pane.prefs, pane=self.pane)
         picked.pick_library(other)
         test_support.pick_user(picked, "Sage")
+        self.addCleanup(debug.set_ui, debug._ui)
+        rc_calls.start()    # as the pane does on opening: a refusal is Houdini's warning, shown once Qt is idle
+        said, unopened = mock.MagicMock(), messages.LIBRARY_NOT_OPENED_SWITCHING.split("%s")[0]
         with test_support.refused_at_open(os.path.join(other, guard.MASTER)), \
-                mock.patch.object(hou, "ui", mock.MagicMock(), create=True), \
+                mock.patch.object(hou, "ui", said, create=True), \
                 mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save), \
                 test_support.captured_log():
             picked.apply()
+            self.assertTrue(test_support.pump_until(lambda: any(
+                call.args[0].startswith(unopened) for call in said.displayMessage.call_args_list), 5),
+                "the user was not told that the library did not open")
         self.assertTrue(picked.changeCount, "a pick that did not open was not left pending")
         self.assertEqual((self.first, user), (self.pane.prefs.dir, self.pane.prefs.library_user))
         self.assertEqual(self.first, self.pane.library.models_dir)
         self.assertEqual(kept, self.switch_settings(), "the settings name the library that failed")
         self.assertEqual(before, state(other), "the library that did not open was written")
+        cancel = types.SimpleNamespace(displayMessage=lambda text, **how: asked.append(text) or 1)
+        for name in ("Anna", "Fern"):    # a 2.0 library: with a user it holds, then a new one
+            old, asked = self.old_library(), []
+            before = state(old)
+            del before[guard.MASTER]    # the files beside the master: none moved, none added
+            with mock.patch.object(hou, "ui", cancel, create=True), test_support.captured_log():
+                self.assertFalse(self.apply(old, name), "premise: a 2.0 library does not open")
+                with mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save):
+                    test_support.pump_until(lambda: asked, 5)
+                library_db.flush()
+            self.assertEqual([messages.LIBRARY_NEEDS_CONVERSION], asked)
+            after = state(old)
+            del after[guard.MASTER]
+            self.assertEqual(before, after, "Cancel changed the 2.0 library's files: " + name)
+            self.assertTrue(layout_conversion.needs_conversion(old), "Cancel converted it: " + name)
+            self.assertEqual((self.first, user), (self.pane.prefs.dir, self.pane.prefs.library_user))
+            self.assertEqual(self.first, self.pane.library.models_dir)
+            self.assertEqual(kept, self.switch_settings(), "the settings name the 2.0 library")
 
     def test_sw22_nothing_switches_before_apply_and_apply_switches_both_once(self):
         other, made = self.library("Sage")

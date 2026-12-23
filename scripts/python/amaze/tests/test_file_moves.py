@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -21,6 +21,12 @@ from amaze.core import (captures, file_moves, guard, image_convert, library_db, 
                         locations, users)
 from amaze.helpers import hostos  # noqa: E402
 from amaze.tests import faults, test_support  # noqa: E402
+
+try:    # without Houdini the tests that need it skip
+    import hou
+    from amaze.core import scene_captures
+except ImportError:
+    hou = None
 
 
 def _read(path):
@@ -55,9 +61,24 @@ class _Folders(unittest.TestCase):
     def leftovers(self):
         return sorted(name for name in os.listdir(self.b) if name != "plate.exr")
 
+    def section_on(self, folder: str):
+        """The File section of a pane with no window, showing `folder`; the pane is `self.pane`."""
+        self.pane = test_support.fixture_pane(self)
+        return test_support.file_section_on(self.pane, folder)
+
+    def select(self, *names) -> list:
+        """The grid's rows named `names`, selected as clicks with Ctrl held select them."""
+        grid = self.pane.file_sorted_model
+        rows = {grid.index(row, 0).data(): grid.index(row, 0) for row in range(grid.rowCount())}
+        for name in names:
+            self.pane.file_selection_model.select(rows[name],
+                                                  QtCore.QItemSelectionModel.SelectionFlag.Select)
+        return [rows[name] for name in names]
+
 
 class AFileIsNeverLostTest(_Folders):
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fm01_a_file_at_the_destination_is_only_replaced_when_the_user_chose_to(self):
         test_support.write_text(self.moved_to, "other")
         pairs = [(self.plate, self.moved_to)]
@@ -69,6 +90,38 @@ class AFileIsNeverLostTest(_Folders):
         self.assertEqual("plate", _read(self.moved_to))
         self.assertEqual([], file_moves.copy([(self.plate, self.plate)], replace=True).moved)
         self.assertEqual("plate", _read(self.plate))
+        extra, in_folder = os.path.join(self.a, "extra.exr"), os.path.join(self.b, "a")
+        test_support.write_text(extra, "extra")
+        for taken in (self.moved_to, os.path.join(in_folder, "plate.exr")):
+            test_support.write_text(taken, "other")
+        section = self.section_on(self.b)
+        copied = QtCore.QMimeData()    # two files and their folder, as a file manager's Copy leaves them
+        copied.setUrls([QtCore.QUrl.fromLocalFile(path) for path in (self.plate, extra, self.a)])
+        QtGui.QGuiApplication.clipboard().setMimeData(copied)
+        self.addCleanup(QtGui.QGuiApplication.clipboard().clear)
+        asked = []
+
+        def answer(choice):
+            """The question's window with button `choice` pressed; what it asked is kept."""
+            def window(text, **options):
+                asked.append((text, options["buttons"], options["default_choice"], options["close_choice"]))
+                return choice
+            return mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=window), create=True)
+        row = self.pane.file_folders_model.index_of(hostos.canonical_path_key(self.b))
+        for choice, held in ((2, ("other", False)), (1, ("other", True)), (0, ("plate", True))):
+            with answer(choice):
+                for paste in (section.menu_paste, section.menu_paste_folder):
+                    paste([], row)
+                    test_support.pump_until(lambda: not file_moves.mover.busy())
+            for folder in (self.b, in_folder):
+                self.assertEqual(held, (_read(os.path.join(folder, "plate.exr")),
+                                        os.path.exists(os.path.join(folder, "extra.exr"))),
+                                 "(the file of a name in use, the other file pasted) in %s after button %d"
+                                 % (folder, choice))
+        buttons = (("Overwrite", "Skip", "Cancel"), 1, 2)    # Return skips, closing the window cancels
+        self.assertEqual([(messages.PASTE_ASK % ("plate.exr", "b"),) + buttons,
+                          (messages.PASTE_ASK % ("a", "b") + " " + messages.PASTE_MERGE,) + buttons],
+                         asked[:2])
 
     def test_fm02_a_move_or_copy_cut_off_at_any_moment_leaves_every_file_whole(self):
         test_support.write_text(self.plate, "123456789abc")    # three blocks of 4
@@ -128,6 +181,7 @@ class AFileIsNeverLostTest(_Folders):
 
 class SceneWorkIsNeverLostTest(_Folders):
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fm10_the_scene_open_in_houdini_is_never_moved(self):
         other = os.path.join(self.a, "other.exr")
         test_support.write_text(other, "other")
@@ -136,6 +190,26 @@ class SceneWorkIsNeverLostTest(_Folders):
         moved = [(self.plate, self.moved_to), pairs[0]]    # then the moved plate is opened as the scene
         self.assertEqual(([pairs[0][::-1]], moved[:1]), file_moves.back(moved, scene=self.moved_to),
                          "(what an undo moves back, the moves it leaves) with a moved file open as the scene")
+        section, why = self.section_on(self.a), messages.MOVE_OPEN_SCENE % "plate.exr"
+        self.select("plate.exr", "other.exr")
+
+        def binned(paths):
+            """`file_moves.to_trash` into a folder of the scratch root: each file's place there."""
+            return {path: shutil.move(path, os.path.join(self.root, os.path.basename(path)))
+                    for path in paths}
+        with mock.patch.object(scene_captures, "current_scene_path", return_value=self.plate), \
+                mock.patch.object(file_moves, "to_trash", binned), test_support.captured_log() as log:
+            self.assertTrue(section.move_files_to(self.b))
+            test_support.pump_until(lambda: not file_moves.mover.busy())
+            test_support.listed(self.pane.file_files_model)
+            scene = self.select("plate.exr")
+            section.menu_trash(scene, scene[0])
+            test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual((["plate.exr"], ["other.exr"], [messages.MOVE_DONE % (messages.MOVE_ONE_FILE, "b")
+                                                         + " " + why, why]),
+                         (os.listdir(self.a), os.listdir(self.b), log.messages("refuse")),
+                         "(folder a, folder b, what the user was told) after a move and Move To Trash "
+                         "of the open scene")
 
     def test_fm11_a_file_another_program_holds_is_tried_again_then_left_and_reported(self):
         real, refusals = hostos.rename_exclusive, [2]
@@ -266,22 +340,33 @@ class WhatAMoveDoesTest(_Folders):
                                     "the capture of %s is gone after a failed move" % old)
                     self.assertEqual("capture " + old, _read(captures.file_path(prefs, where)))
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fm21_a_move_tells_what_moved_what_was_skipped_and_what_failed_and_why(self):
         taken, gone = os.path.join(self.a, "taken.exr"), os.path.join(self.a, "gone.exr")
         test_support.write_text(taken, "mine")
+        test_support.write_text(gone, "gone")
         test_support.write_text(os.path.join(self.b, "taken.exr"), "theirs")
-        pairs, _kept = file_moves.targets([self.plate, taken, gone], self.b)
-        result = file_moves.move(pairs)
-        self.assertEqual(([(self.plate, self.moved_to)], [(taken, os.path.join(self.b, "taken.exr"))]),
-                         (result.moved, result.skipped))
-        self.assertEqual([gone], [source for source, _why in result.failed])
-        self.assertTrue(result.failed[0][1], "a failure without its reason")
+        section = self.section_on(self.a)
+        self.select("plate.exr", "taken.exr", "gone.exr")
+        os.remove(gone)    # deleted by another program after it was selected
+        with test_support.captured_log() as log:
+            self.assertTrue(section.move_files_to(self.b))
+            test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual(("plate", "mine", "theirs"),
+                         (_read(self.moved_to), _read(taken), _read(os.path.join(self.b, "taken.exr"))))
+        told, = log.messages("refuse")
+        moved_and_skipped, failed, why = told.partition("gone.exr" + messages.MOVE_FAILED.split("%s")[1])
+        self.assertEqual((messages.MOVE_DONE % (messages.MOVE_ONE_FILE, "b") + " "
+                          + messages.MOVE_TAKEN % ("taken.exr", "b") + " ", True, True),
+                         (moved_and_skipped, bool(failed), bool(why.strip("."))),
+                         "(the moved and the skipped file as told, the failed file told, with its reason)")
 
     def test_fm22_undo_moves_the_last_moves_files_back(self):
         moved = file_moves.move([(self.plate, self.moved_to)]).moved
         self.assertEqual([(self.moved_to, self.plate)], file_moves.move(file_moves.back(moved)[0]).moved)
         self.assertEqual("plate", _read(self.plate))
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fm23_a_second_move_is_refused_while_one_runs(self):
         release = threading.Event()
 
@@ -289,14 +374,19 @@ class WhatAMoveDoesTest(_Folders):
             release.wait(5)
             return file_moves.Result([], [], [])
         prefs = types.SimpleNamespace(dir="", library_user="")
-        with mock.patch.object(file_moves, "copy", held_copy):
+        section = self.section_on(self.a)
+        self.select("plate.exr")
+        with mock.patch.object(file_moves, "copy", held_copy), test_support.captured_log() as log:
             self.assertTrue(file_moves.mover.start([(self.plate, self.moved_to)], prefs,
                                                    lambda *_: None, lambda _r: None, copying=True))
             self.assertFalse(file_moves.mover.start([(self.plate, self.moved_to)], prefs,
                                                     lambda *_: None, lambda _r: None))
+            self.assertFalse(section.move_files_to(self.b), "a drop started a move while one runs")
             release.set()
             _wait_for_the_mover()
         self.assertFalse(file_moves.mover.busy())
+        self.assertEqual(([messages.MOVE_BUSY], True), (log.messages("refuse"), os.path.exists(self.plate)),
+                         "(what the user was told, the dropped file still in its folder)")
 
     def test_fm24_a_file_already_in_the_destination_folder_stays_where_it_is(self):
         self.assertEqual(([], []), file_moves.targets([self.plate], self.a))

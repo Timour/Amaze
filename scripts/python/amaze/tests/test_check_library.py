@@ -19,7 +19,7 @@ from amaze import messages  # noqa: E402
 from amaze.core import asset_record, check_library, guard, library_db, library_files  # noqa: E402
 from amaze.core import library_policy, locations, users, versions  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
-from amaze.tests import test_support  # noqa: E402
+from amaze.tests import faults, test_support  # noqa: E402
 
 try:
     import hou
@@ -96,12 +96,16 @@ class Houdini:
     """`hou` for the dialog: each message is answered with the next of `answers`, else Cancel."""
 
     def __init__(self, *answers) -> None:
-        self.answers, self.asked = list(answers), []
+        self.answers, self.asked, self.keys = list(answers), [], []
         self.severityType = types.SimpleNamespace(Message=0, Warning=1, Error=2)
         self.ui = types.SimpleNamespace(displayMessage=self._message)
 
-    def _message(self, text, buttons=("OK",), **_how):
+    def _message(self, text, buttons=("OK",), default_choice=0, close_choice=-1, **_how):
+        """As `hou.ui.displayMessage`; `keys`: the buttons Return and Esc pick in each question."""
         self.asked.append((text, tuple(buttons)))
+        if len(buttons) > 1:
+            self.keys.append((buttons[default_choice], buttons[close_choice] if close_choice >= 0
+                              else None))
         return self.answers.pop(0) if self.answers else len(buttons) - 1
 
 
@@ -142,6 +146,28 @@ class _Library(unittest.TestCase):
     def prefs(self) -> Prefs:
         return Prefs(dir=self.dir, library_user=USER)
 
+    def stopped_anywhere(self, fix, whole) -> None:
+        """`fix(folder)` on a copy of the library, stopped at each of its steps: `whole(folder)`."""
+        def run(disk) -> str:
+            folder = tempfile.mkdtemp(prefix="amaze_check_cut_")
+            self.addCleanup(shutil.rmtree, folder, True)
+            shutil.copytree(self.dir, folder, dirs_exist_ok=True)
+            with mock.patch.object(guard, "Disk", lambda: disk):    # the disk each fix writes through
+                try:
+                    fix(folder)
+                except (faults.Cut, OSError, guard.Refused):
+                    pass
+            return folder
+
+        counting = faults.FaultDisk()
+        self.assertTrue(whole(run(counting)) and counting.steps, "premise: the fix ran whole")
+        for disk in [faults.FaultDisk(cut_at=step, torn=torn) for torn in (False, True)
+                     for step in range(1, counting.steps + 1)] + [
+                faults.FaultDisk(full_from=write) for write in range(1, counting.writes + 1)]:
+            self.assertTrue(whole(run(disk)), "half a fix was left: cut at step %d of %d%s, disk full "
+                            "from write %d" % (disk.cut_at, counting.steps,
+                                               " mid-write" if disk.torn else "", disk.full_from))
+
 
 class NothingIsLostTest(_Library):
 
@@ -181,24 +207,60 @@ class NothingIsLostTest(_Library):
         shown = check_library.survey(self.dir)
         late = put(self.dir, "materials/late.txt", b"made after the check")
         keys = [key for key, _label in check_library.confirmable(check_library.survey(self.dir))]
+
+        def rows(folder: str) -> dict:
+            return guard.Guard(folder).read(MATERIALS).document["assets"]
+
+        def filed(folder: str) -> bool:    # Loose's category is in its row and its record, or neither
+            listed = rows(folder)["A3"].get("categories", [])    # read first: it finishes a cut change
+            kept = asset_record.read(os.path.join(folder, "materials", "Loose__A3", "A3.json"))
+            return listed == kept[asset_record.METADATA]["categories"]
+        self.stopped_anywhere(lambda folder: list(check_library.remove_rows(folder, keys, USER)),
+                              lambda folder: ("H1" in rows(folder)) == os.path.isdir(
+                                  os.path.join(folder, "materials", "Half__H1")))
+        self.stopped_anywhere(lambda folder: list(check_library.uncategorized(folder, USER)), filed)
+        put(self.dir, "materials/Gone__A2/A2.mat", b"nodes")    # Gone's network came back since
         done = check_library.fix_all(self.dir, None, shown, keys, USER)
         self.assertTrue(os.path.exists(late), "a file the check never showed was trashed")
-        self.dir = twin    # the same library without the row Half
+        self.assertEqual({"A1", "A2", "A3", "U1", "U2"}, set(self.rows()),
+                         "a named row whose files came back since the check was removed")
+        self.dir = twin    # the same library without the row Half, and Gone's files still missing
         alike = self.fix_all(named=True)["trashed"]
-        self.assertEqual((2, alike), (done["removed"], done["trashed"]),
+        self.assertEqual((1, alike), (done["removed"], done["trashed"]),
                          "a leftover trashed with its row's folder was trashed again")
 
     def test_cl04_nothing_is_trashed_while_the_check_is_incomplete(self):
-        put(self.dir, NODES, b"{ not a database")
-        shown = check_library.survey(self.dir)
-        self.assertTrue(shown["holding_back"])
-        keys = [key for key, _label in check_library.confirmable(shown)]
-        with self.assertRaises(check_library.Refused):
-            check_library.trash(self.dir, shown, keys, USER)
-        with self.assertRaises(check_library.Refused):
-            list(check_library.remove_rows(self.dir, keys, USER))
-        self.assertTrue(os.path.exists(self.at("materials", "notes.txt")))
-        self.assertIn("A2", self.rows())
+        def unlistable(folder: str) -> None:
+            path = os.path.join(folder, "materials", "Loose__A3")
+            os.chmod(path, 0)
+            self.addCleanup(os.chmod, path, 0o700)    # before the library is removed
+
+        incomplete = {
+            "a database that does not read": lambda folder: put(folder, NODES, b"{ not a database"),
+            "a database that is missing": lambda folder: os.remove(os.path.join(folder, NODES)),
+            "a database from a newer Amaze": lambda folder: put(folder, NODES, {
+                "format": guard.branding.LIBRARY_FORMAT + 1, "assets": {}}),
+            "an empty database beside asset folders": lambda folder: put(folder, MATERIALS, {}),
+            "a change still being written": lambda folder: put(folder, guard.JOURNAL, json.dumps(
+                {"steps": [{"op": "a step of a newer Amaze", "from": "a", "to": "b"}]}))}
+        if os.name != "nt" and os.geteuid():    # Windows and root list a folder whatever its mode
+            incomplete["an asset folder that cannot be listed"] = unlistable
+        keys = [("row", MATERIALS, "A2"), ("path", "materials/notes.txt")]
+        for why, damage in incomplete.items():
+            with self.subTest(why):
+                folder = tempfile.mkdtemp(prefix="amaze_check_incomplete_")
+                self.addCleanup(shutil.rmtree, folder, True)
+                lay_out(folder)
+                damage(folder)
+                shown = check_library.survey(folder)
+                self.assertTrue(shown["holding_back"])
+                self.assertTrue(shown["leftovers"], "premise: the check showed files to trash")
+                before = state(folder)
+                with self.assertRaises(check_library.Refused):
+                    check_library.trash(folder, shown, keys, USER)
+                with self.assertRaises(check_library.Refused):
+                    list(check_library.remove_rows(folder, keys, USER))
+                self.assertEqual(before, state(folder))
 
     def test_cl05_a_listed_or_recoverable_asset_folder_is_never_trashed(self):
         self.fix_all(named=True)
@@ -235,13 +297,14 @@ class NothingIsLostTest(_Library):
             self.assertFalse(os.path.exists(self.at(*path.split("/"))), path + " stayed")
 
     def test_cl08_no_fix_runs_unless_chosen_and_cancel_changes_nothing(self):
-        before = state(self.dir)
+        before, keyed = state(self.dir), []    # keyed: what Return and Esc pick in each question
         for answers in ((), (0,)):    # Cancel at the report; Fix All, then Cancel at the named list
             houdini = Houdini(*answers)
             with mock.patch.object(check_dialog, "hou", houdini):
                 self.assertFalse(check_dialog.show(self.dir))
             self.assertEqual(before, state(self.dir), answers)
             self.assertTrue(houdini.asked)
+            keyed += houdini.keys
         os.remove(self.at(CODE))    # late from a sync service
         self.assertEqual([messages.MEND_EMPTY % "Code"], check_library.mend_lines(self.dir))
         prefs, missing = self.prefs(), state(self.dir)
@@ -251,6 +314,7 @@ class NothingIsLostTest(_Library):
                 shown = check_dialog.show(self.dir, prefs, changed)
             self.assertIn((messages.CONFIRM_FIX_ALL_MISSING, messages.BUTTONS_FIX_ALL_MISSING),
                           houdini.asked, "Fix All did not ask before writing a missing database")
+            keyed += houdini.keys
             if written is None:
                 self.assertEqual(missing, state(self.dir), "Cancel at the question fixed something")
                 continue
@@ -273,6 +337,8 @@ class NothingIsLostTest(_Library):
         self.assertEqual([messages.FIXED_RELISTED % "1 version", messages.FIX_LEFT_MISSING
                           % "Materials"], closing[:2])
         self.assertFalse(os.path.exists(self.at(MATERIALS)))
+        self.assertEqual({(messages.BUTTON_FIX_CANCEL,) * 2}, set(keyed + houdini.keys),
+                         "Return or Esc picked something other than Cancel in a question")
 
     def test_cl09_a_library_this_houdini_has_open_is_only_reported(self):
         prefs = self.prefs()
@@ -287,10 +353,11 @@ class NothingIsLostTest(_Library):
 
     def test_cl10_a_restore_brings_back_what_was_saved_after_the_backup(self):
         put(self.dir, "%s/%s.2026-11-01_090000.bak" % (guard.BACKUP_DIR, MATERIALS),
-            {"assets": {"A1": {"name": "Brick", "categories": [WALLS[0]]}},
+            {"assets": {"A1": {"name": "Brick before its rename", "categories": [WALLS[0]]}},
              "categories": listed(WALLS)})
         check_library.restore(self.dir, MATERIALS, "%s.2026-11-01_090000.bak" % MATERIALS, USER)
         rows = self.rows()
+        self.assertEqual("Brick", rows["A1"]["name"], "an asset changed after the backup is old")
         self.assertEqual("Loose", rows["A3"]["name"], "an asset saved after the backup is lost")
         self.assertEqual("Found", rows["U1"]["name"])
 
@@ -347,17 +414,23 @@ class NothingIsLostTest(_Library):
         self.assertTrue(locations.register(prefs, folder))
         self.assertTrue(locations.is_favourite(prefs, os.path.join(folder, "a.png")))
 
-        if hostos.is_windows():    # where Linux mounts a drive; Windows has drive letters
-            return
         mounted = {"/run/media/ann/STICK", "/media/NAS", "/mnt/render"}
+        there = {"/Volumes/HERE", "D:\\"}    # a macOS volume and a Windows drive that are connected
         paths = ["/run/media/ann/STICK/lib", "/run/media/ann/GONE/lib", "/media/NAS/lib", "/media/GONE/lib",
-                 "/mnt/render/lib", "/mnt/gone/lib", "/home/ann/deleted"]
+                 "/mnt/render/lib", "/mnt/gone/lib", "/home/ann/deleted",
+                 "/Volumes/HERE/lib", "/Volumes/GONE/lib", "E:\\lib"]
         with mock.patch.object(os.path, "ismount", lambda path: path in mounted), \
-                mock.patch.object(os.path, "isdir", lambda path: False):
-            self.assertEqual([False, True, False, True, False, True, False],
+                mock.patch.object(os.path, "isdir", lambda path: False), \
+                mock.patch.object(os.path, "exists", lambda path: path in there):
+            if hostos.is_windows():    # drive letters; a path in another system's form is never deleted
+                self.assertEqual([False, True, True], [hostos.volume_unreachable(path) for path in (
+                    "D:\\lib", "E:\\lib", "/Volumes/GONE/lib")])
+                return
+            self.assertEqual([False, True, False, True, False, True, False, False, True, True],
                              [hostos.volume_unreachable(path) for path in paths],
                              "(a missing folder on a mounted drive is deleted, on a drive not mounted it is not "
-                             "connected: /run/media, /media, /mnt; a folder anywhere else is deleted)")
+                             "connected: /run/media, /media, /mnt, /Volumes; a Windows path cannot be checked "
+                             "here, so it is never deleted; a folder anywhere else is deleted)")
 
     def test_cl15_the_users_and_amazes_own_kept_files_are_never_leftovers_or_unknown(self):
         usd = ["materials/Brick__A1/A1.usd", "materials/Brick__A1/A1.usd.textures/obj/c/p.1.exr"]
@@ -549,8 +622,18 @@ class WhatTheReportSaysTest(_Library):
         shown = check_library.summary(check_library.survey(light, prefs))
         self.assertEqual((check_library.CLEAN, check_library.CHECK, []),
                          (shown["state"], shown["button"], shown["lines"]), "Fix left a finding")
-        shown = check_library.summary(check_library.survey(self.dir, self.prefs()))
-        self.assertEqual((check_library.FOUND, check_library.REPAIR), (shown["state"], shown["button"]))
+        shown = check_library.summary(check_library.survey(light))    # no preferences: no File section
+        self.assertEqual((check_library.UNCHECKED, check_library.CHECK, []),
+                         (shown["state"], shown["button"], shown["lines"]), "a part went unchecked")
+        put(light, "materials/Brick__A1/A1 2.mat", b"other nodes")    # a sync copy that differs: kept
+        shown = check_library.summary(check_library.survey(light, prefs))
+        self.assertEqual((check_library.UNCHECKED, check_library.CHECK,
+                          [messages.CHECK_CONFLICTS_KEPT % "1 copy"]),
+                         (shown["state"], shown["button"], shown["lines"]), "no fix puts it right")
+        found = check_library.survey(self.dir, self.prefs())
+        shown = check_library.summary(found)
+        self.assertEqual((check_library.FOUND, check_library.REPAIR, check_library.report_lines(found)),
+                         (shown["state"], shown["button"], shown["lines"]))
 
 
 @unittest.skipUnless(HOUDINI, "Houdini is not loaded")

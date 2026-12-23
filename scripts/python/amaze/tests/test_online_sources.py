@@ -27,6 +27,7 @@ from amaze.helpers import hostos  # noqa: E402
 from amaze.render import nodes, thumbs  # noqa: E402
 from amaze.sections import online  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
+from amaze.utils import rc_calls  # noqa: E402
 
 SIMREADY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "simready")
 URL = "https://example.invalid/v9/Stone.zip"
@@ -62,9 +63,9 @@ def _read(*parts) -> bytes:
         return handle.read()
 
 
-def simready(testcase) -> tuple:
+def simready(testcase, swap=(b"", b"")) -> tuple:
     """SimReady's Volga Blue served as its release serves it: (source, record, texture members)."""
-    usda = _read("Materials", "Stone", "Volga_Blue.usda")
+    usda = _read("Materials", "Stone", "Volga_Blue.usda").replace(*swap)    # `swap`: one reference for another
     textures = {os.path.normpath("Materials/Stone/" + ref).replace(os.sep, "/"): bytes(
         (n + i) % 251 for i in range(BIG if n == 0 else 4096)) for n, ref in enumerate(
         re.findall(r"_texture_file = @([^@]+)@", usda.decode("utf-8")))}
@@ -141,6 +142,25 @@ class OnlineSourceTest(unittest.TestCase):
         self.assertEqual(["download"], os.listdir(self.dir), "a file was written outside it")
         self.assertTrue(os.path.isfile(os.path.join(dest, "textures", "a.png")))
         alert.assert_called_once()
+        with self.subTest("a member of an archive"), mock.patch.object(debug, "alert") as alert:
+            archive, unpacked = io.BytesIO(), os.path.join(self.dir, "download", "zipped")
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("m.mtlx", '<materialx version="1.38"/>')
+                bundle.writestr("../../escaped.png", b"png")
+            test_support.serve(self, lambda url, headers: archive.getvalue())
+            matx_sources.GPUOpenSource().fetch(self.record(_resolved=[("1k", "id", URL)]), "1k", unpacked)
+            self.assertEqual((["download"], ["m.mtlx"]), (os.listdir(self.dir), os.listdir(unpacked)))
+            alert.assert_called_once()
+        with self.subTest("a texture a document in an archive names"), \
+                mock.patch.object(debug, "alert") as alert:
+            source, record, textures = simready(self, (b"textures/Volga_Blue_normal.jpg",
+                                                       b"../../../escaped.png"))
+            unpacked = os.path.join(self.dir, "download", "stone")
+            source.fetch(record, None, unpacked)    # the archive holds the member the reference names
+            self.assertEqual((["brick", "stone", "zipped"], ["../escaped.png"]), (
+                sorted(os.listdir(os.path.dirname(unpacked))), sorted(
+                    name for name in textures if not os.path.isfile(os.path.join(unpacked, name)))))
+            alert.assert_called_once()
         inside = test_support.put(dest, "wood.png", b"png")
         test_support.put(self.dir, "outside.png", b"png")
         for value, resolved in (("wood.png", inside), ("../../outside.png", ""),
@@ -291,7 +311,7 @@ class OnlineSourceTest(unittest.TestCase):
         with self.assertRaises(OSError):
             matx_sources.ranged_reader("https://host.example/archive.zip")(0, 65535)
         self.assertLessEqual(sum(sent), 65537, "the whole file was read for one part of it")
-        with self.subTest("records with nothing to download show each one and stop on Esc"):
+        with self.subTest("records with nothing to download show each one as it starts and stop on Esc"):
             test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it
             pane, shown, esc_from = test_support.fixture_pane(self), [], [2.0]
             sources, measuring = pane.matx_online_model._sources, _Measured()
@@ -310,27 +330,27 @@ class OnlineSourceTest(unittest.TestCase):
 
                 @staticmethod
                 def updateLongProgress(fraction, text) -> None:
-                    shown.append(round(fraction, 2))
+                    shown.append((round(fraction, 2), text))
                     if fraction >= esc_from[0]:
                         raise hou.OperationInterrupted()
             ui = types.SimpleNamespace(
                 displayMessage=lambda *a, **k: None, setStatusMessage=lambda *a, **k: None,
                 paneTabs=lambda: (test_support.network_editor(hou.node("/mat")),))
             stones = [measured("a", "Granite"), measured("b", "Marble"), measured("c", "Slate")]
-            model = pane.material_model
+            model, bar = pane.material_model, [(0.0, "1/3  Granite"), (0.33, "2/3  Marble"), (0.67, "3/3  Slate")]
             with mock.patch.object(hou, "ui", ui, create=True), \
                     mock.patch.object(hou, "InterruptableOperation", Bar), \
                     mock.patch.object(thumbs.ThumbNailRenderer, "render_assets", lambda *a, **k: None):
                 before = test_support.asset_ids(model)
                 pane.online_import.import_records(stones)
-                self.assertEqual(([0.0, 0.33, 0.67], 3), (shown, len(test_support.arrived(model, before))))
+                self.assertEqual((bar, 3), (shown, len(test_support.arrived(model, before))))
                 before, esc_from[0], shown[:] = test_support.asset_ids(model), 0.3, []
                 pane.online_import.import_records(stones)
-                self.assertEqual(([0.0, 0.33], ["Granite"]), (
+                self.assertEqual((bar[:2], ["Granite"]), (
                     shown, [made.name for made in test_support.arrived(model, before)]))
-                esc_from[0], shown[:] = 0.0, []
+                esc_from[0], shown[:], scene = 0.0, [], hou.node("/mat").children()
                 pane.online_import.import_records_to_scene(stones)
-                self.assertEqual([0.0], shown)
+                self.assertEqual((bar[:1], scene), (shown, hou.node("/mat").children()))
 
     def test_on20_each_source_lists_and_one_not_reached_is_named_while_the_others_list(self):
         sources = [_Listing("Brick Works"), _Listing("Gone Site", reached=False),
@@ -398,13 +418,6 @@ class OnlineSourceTest(unittest.TestCase):
         drawn = model.tile_picture(0).paint()    # a record of numbers draws its own icon
         self.assertEqual((False, 0), (drawn.isNull(), drawn.pixelColor(0, 0).alpha()),
                          "the icon drawn from a record's values has a ground of its own")
-
-    def test_on21_the_resolution_asked_for_or_the_nearest_is_fetched(self):
-        offered = ["1k", "2k", "8k"]
-        self.assertEqual("2k", matx_sources.pick_resolution(offered, "2k"))
-        self.assertEqual("8k", matx_sources.pick_resolution(offered, "4k"))
-        self.assertEqual("8k", matx_sources.pick_resolution(offered, "16k"))
-        self.assertIsNone(matx_sources.pick_resolution([], "2k"))
 
     def test_on22_a_scene_download_is_reused_only_at_the_same_resolution(self):
         hip = test_support.hip_in_scratch(self)
@@ -489,6 +502,25 @@ class OnlineSourceTest(unittest.TestCase):
             with mock.patch.object(hou, "ui", ui, create=True):
                 self.assertEqual(*where_made(self, lambda: pane.online_import.import_records_to_scene(
                     [measured("ok", "Red stone")])))
+                with hou.undos.disabler():
+                    network = hou.node("/obj").createNode("matnet", "on_two")
+                    chosen = hou.node("/obj").createNode("geo", "chosen")
+                    chosen.setCurrent(True, True)    # what was selected before the import
+                for made in (network, chosen):
+                    self.addCleanup(test_support.drop_node, made)
+                editor, undos = types.SimpleNamespace(pwd=lambda: network), hou.undos.undoLabels()
+                with mock.patch.object(nodes.NodeHandler, "get_active_network_editor",
+                                       lambda handler: editor):
+                    pane.online_import.import_records_to_scene(
+                        [measured("one", "Red stone"), measured("two", "Blue stone")])
+                steps = hou.undos.undoLabels()
+                last = [node for node in network.children() if "Blue stone" in node.comment()]
+                self.assertEqual((2, ("Amaze Import to Scene",), [True], tuple(last)), (
+                    len(network.children()), steps[:len(steps) - len(undos)],
+                    [node.isCurrent() for node in last], hou.selectedNodes()),
+                    "(materials built, undo steps, the last one current, the selection)")
+                hou.undos.performUndo()
+                self.assertEqual((), network.children(), "one undo did not take back both materials")
 
 
 class _Measured(matx_sources.MatxSource):
@@ -525,15 +557,50 @@ class InThePaneTest(unittest.TestCase):
         sources, source = self.pane.matx_online_model._sources, _Measured()
         sources.append(source)
         self.addCleanup(sources.remove, source)
-        self.model, self.said, self.rendered = self.pane.material_model, [], []
+        self.model, self.said, self.rendered, self.bar = self.pane.material_model, [], [], []
         ui = types.SimpleNamespace(displayMessage=lambda text, details="", **how: self.said.append(
-            (text, details)), setStatusMessage=lambda *a, **k: None,
+            (text, details)), setStatusMessage=lambda text, *a, **k: self.bar.append(text),
             paneTabs=lambda: (test_support.network_editor(hou.node("/mat")),))    # the editor shows /mat
         for patcher in (mock.patch.object(hou, "ui", ui, create=True), mock.patch.object(
                 thumbs.ThumbNailRenderer, "render_assets", lambda prefs, made: self.rendered.extend(
                     str(each.mat_id) for each in made))):
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def test_on21_the_resolution_asked_for_or_the_nearest_is_fetched(self):
+        offered = ["1k", "2k", "8k"]
+        self.assertEqual("2k", matx_sources.pick_resolution(offered, "2k"))
+        self.assertEqual("8k", matx_sources.pick_resolution(offered, "4k"))
+        self.assertEqual("8k", matx_sources.pick_resolution(offered, "16k"))
+        self.assertIsNone(matx_sources.pick_resolution([], "2k"))
+        fetched = []
+
+        class Sized(matx_sources.MatxSource):    # a material downloaded at one of `offers`
+            name, offers = "Sized", offered
+
+            def resolutions(self, record):
+                return self.offers
+
+            def fetch(self, record, resolution, dest, progress=None):
+                fetched.append(resolution)
+                return {"mtlx": test_support.put(dest, "m.mtlx", PARTS)}
+
+        source, tiles = Sized(), matx_sources.MatxRecord(source="Sized", uid="tiles", title="Tiles")
+        self.pane.matx_online_model._sources.append(source)
+        self.addCleanup(self.pane.matx_online_model._sources.remove, source)
+        self.addCleanup(debug.set_ui, debug._ui)
+        rc_calls.start()    # as the panel does on opening: the status line is Houdini's
+        for wanted, source.offers, got, told, refusal in (
+                ("2k", offered, ["2k"], [], ""),
+                ("4k", offered, ["8k"], [messages.MATX_RESOLUTION_SUBSTITUTED % ("4k", "Tiles", "8k")], ""),
+                ("2k", [], [], [], messages.NO_DOWNLOADABLE_PACKAGE % "Tiles"),
+                ("2k", ["preview"], [], [messages.MATX_NO_RESOLUTION_OFFERED % "Tiles"],
+                 messages.MATX_NO_RESOLUTION_OFFERED % "Tiles")):
+            with self.subTest(wanted=wanted, offers=source.offers):
+                self.pane.prefs.matx_resolution, fetched[:], self.bar[:] = wanted, [], []
+                ok, why = self.pane.online_import.import_material(tiles, render=False)
+                self.assertEqual((not refusal, refusal, got, [messages.STATUS_LINE % text for text in told]),
+                                 (ok, why if refusal else "", fetched, self.bar))
 
     def test_on23_the_new_material_has_its_renderer_fields_and_a_credit_comment(self):
         folder = test_support.scratch_dir("amaze_on23_")
