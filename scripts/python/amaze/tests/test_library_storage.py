@@ -718,6 +718,22 @@ class TwoSessionsTest(_TwoUsers):
         found = asset_record.read(os.path.join(own, "A1.json"))
         self.assertEqual(("new", ["mine"]), (found[asset_record.BUILDER]["type"],
                                              found[asset_record.METADATA]["tags"]))
+        from amaze.core import library    # a delete meets another session's edit of that asset
+        held = library_db.document(prefs, MATERIALS)
+        held.put("comments", "A1", {"text": "keep"})
+        self.assertTrue(library_db.save(prefs, MATERIALS))
+        model = library.MaterialLibrary(prefs)
+        other = self.open(ERIK).document(MATERIALS)
+        other.edit(ASSETS, "A1", renderer="Arnold")
+        self.assertTrue(other.save())
+        self.assertEqual(0, model.remove_rows([model.find_asset_row_by_id("A1")]),
+                         "an asset another session edited since was counted as deleted")
+        self.assertTrue(os.path.isfile(os.path.join(own, "A1.json")),
+                        "the asset's row was kept by the merge and its folder went to the trash")
+        library_db.flush(prefs)
+        kept = self.on_disk()
+        self.assertEqual(("Arnold", "keep"),
+                         (kept[ASSETS]["A1"]["renderer"], kept["comments"]["A1"]["text"]))
 
     def test_ls04_one_field_changed_by_two_users_keeps_one_and_names_the_other(self):
         self.anna.edit(ASSETS, "A1", name="Anna's name")

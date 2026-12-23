@@ -366,6 +366,8 @@ def _save_model_rows(prefs, model, items, going=()) -> bool:
     finally:
         if going and not saved:
             model._restore_unsaved_removals(going, taken)    # nothing on disk changed
+    if saved:
+        model.relist_kept(taken)
     return saved
 
 

@@ -813,12 +813,12 @@ class AssetLibrary(grid_engine.GridEngine,
             self._restore_unsaved_removals(going, taken)    # nothing on disk changed: the change is all or nothing
             self._report_refused_delete(going[-1][1])
             return 0
-        return len(going)
+        return len(going) - self.relist_kept(taken)
 
     def _unlist_for_delete(self, going) -> tuple:
         """Take `(row, record)` pairs out and stage their delete, unsaved: (the save's `also`, taken)."""
         guard = library_db.guard_of(self.preferences)
-        owned = [guard.inside(path) for _row, asset in going
+        owned = [(str(asset.mat_id), guard.inside(path)) for _row, asset in going
                  for path in self._owned_paths(asset.mat_id) if os.path.lexists(path)]
         for row, _asset in reversed(going):    # highest first, so every row number stays valid
             self._unlist_row(row)
@@ -828,8 +828,9 @@ class AssetLibrary(grid_engine.GridEngine,
             taken = self._unlist_what_belongs(going)    # its comments' pictures are in its folder
 
         def trash(change):
-            for relative in owned:
-                if relative:
+            listed = self._doc().table(ROWS)    # at each try: a merge keeps an asset edited elsewhere
+            for key, relative in owned:
+                if relative and key not in listed:
                     change.trash(relative)
         return trash, taken
 
@@ -857,16 +858,29 @@ class AssetLibrary(grid_engine.GridEngine,
             held.drop("icons", key)
         return taken
 
-    def _restore_unsaved_removals(self, going, taken=None) -> None:
-        """Put back `(row, record)` pairs whose delete failed to save, in the model and the database."""
+    def _relist_what_belongs(self, taken) -> None:
+        """Put back the comments, icon and favorites `_unlist_what_belongs` took, unsaved."""
         held = self._doc()
         with library_db.library_for(self.preferences).holding():
-            for key, (page, icon, stars) in (taken or {}).items():
+            for key, (page, icon, stars) in taken.items():
                 if page is not None:
                     held.put("comments", key, page)
                 if icon is not None:
                     held.put("icons", key, icon)
                 held.put_everyones("favorites", key, stars)
+
+    def relist_kept(self, taken) -> int:
+        """After a saved delete: what belongs to each asset the merge kept listed goes back; how many."""
+        listed = self._doc().table(ROWS)    # another session edited it since, and an edit is kept
+        kept = {key: was for key, was in taken.items() if key in listed}
+        if kept:
+            self._relist_what_belongs(kept)
+            library_db.changed(self.preferences, self.DB_FILENAME)
+        return len(kept)
+
+    def _restore_unsaved_removals(self, going, taken=None) -> None:
+        """Put back `(row, record)` pairs whose delete failed to save, in the model and the database."""
+        self._relist_what_belongs(taken or {})
         for row, asset in going:    # ascending, so each returns to its old row
             self._put_rows(min(max(row, 0), len(self._assets)), [asset])
         self.rebuild_thumbs()
