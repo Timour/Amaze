@@ -94,6 +94,7 @@ Item {
             snapMode: SharedState.tileStepped ? Slider.SnapAlways : Slider.NoSnap
             value: SharedState.tileSize
             enabled: SharedState.viewMode !== "list"    // a list row is one text line
+            focusPolicy: Qt.NoFocus    // a drag takes no keys: the arrows stay Amaze's hotkeys
             layer.enabled: !enabled    // Houdini dims it by opacity; flat, the groove no longer shows through
             onMoved: SharedState.setTileSize(Math.round(value))
 

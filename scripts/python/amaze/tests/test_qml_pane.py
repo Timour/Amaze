@@ -713,6 +713,24 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                          "(grid: the selected tile's row once the search is cleared, the row after Left;"
                          " list: the selected row once the sort is turned round, the row after Up)")
 
+    def test_qm29_an_arrow_key_after_a_drag_on_the_size_slider_moves_through_the_tiles(self):
+        from unittest import mock
+        panel = test_support.fixture_qml_pane(self)
+        show_as_a_window(panel)
+        state = panel.state
+        state.tileStepped = True    # Step Size on: one key step on the slider is a whole size
+        state.clickTile(0, 0)
+        slider = next(item for item in drawn_below(panel.view.rootObject())
+                      if item.metaObject().className().startswith("Slider"))
+        drag_sideways(panel, slider, slider.width() / 4, 8)
+        QtWidgets.QApplication.processEvents()
+        dragged_to = state.tileSize
+        with mock.patch.object(qml_pane.hotkeys, "action", return_value=("right", False)):    # Houdini's Right
+            QtTest.QTest.keyClick(panel.view, QtCore.Qt.Key.Key_Right)
+        QtWidgets.QApplication.processEvents()
+        self.assertEqual((dragged_to, 1), (state.tileSize, state.gridSelection.currentIndex().row()),
+                         "(the tile size the drag left, the chosen tile after Right)")
+
 
 class FavouriteIconsOverATile(unittest.TestCase):
     """The favourite icons a right-click on a tile's heart opens, drawn as QML T28."""
