@@ -68,6 +68,37 @@ def redshift_material(parent, shader_type: str = "redshift::StandardMaterial"):
     return builder, shader
 
 
+class _RedshiftNode:
+    """A Redshift node as the reader sees it, for a Houdini without Redshift: type, values, wires."""
+
+    def __init__(self, kind: str, name: str, values=None, wired=None):
+        self.kind, self._name = kind, name
+        self.values, self.wired = values or {}, wired or {}    # {input: tuple}, {input: (node, output)}
+
+    def type(self):
+        return mock.Mock(**{"name.return_value": self.kind})
+
+    def name(self) -> str:
+        return self._name
+
+    def path(self) -> str:
+        return "/redshift/" + self._name
+
+    def inputNames(self) -> tuple:
+        return tuple(dict.fromkeys((*self.values, *self.wired)))
+
+    def outputNames(self) -> tuple:
+        return ("outR", "outG", "outB", "outA")
+
+    def inputConnections(self) -> list:
+        return [mock.Mock(**{"inputIndex.return_value": self.inputNames().index(name),
+                             "inputNode.return_value": node, "outputIndex.return_value": output})
+                for name, (node, output) in self.wired.items()]
+
+    def parmTuple(self, name: str):
+        return mock.Mock(**{"eval.return_value": self.values[name]}) if name in self.values else None
+
+
 class _Reader(engine.RendererAPI):
     name = "Reader"
 
@@ -605,6 +636,77 @@ class ConvertTest(_Convert):
             alert.assert_not_called()
             self.assertIn(messages.MATERIAL_NOT_UPDATED_LINE % ("Brick Wall", "refused"), details)
             self.assertIn("brick.$F4.png", details)
+
+    def test_mc28_redshifts_mix_splitter_and_math_nodes_convert_to_materialx(self):
+        from amaze.render import material_converter
+        from amaze.render.material_conversion import walker
+        scratch = hou.node("/obj").createNode("matnet")
+        self.addCleanup(test_support.drop_node, scratch)
+        builder = nodes.make_karma_builder(scratch, "from_redshift")
+
+        def colour(name):    # a real source node every Houdini has: a promoted colour
+            control = builder.createNode("parameter", name)
+            control.parm("parmtype").set("color")
+            return control, 0
+
+        def kind(made):
+            return made[0].type().name().split("::")[0]
+
+        def held(node, name):
+            return tuple(round(value, 4) for value in walker.input_parm(
+                node, name, walker.effective_signature(node)).eval())
+
+        split = _RedshiftNode("redshift::RSColorSplitter", "channels", wired={"input": colour("packed")})
+        tint = _RedshiftNode("redshift::RSMathMulVector", "tint", {"input2": (0.5, 0.25, 0.125)},
+                             {"input1": colour("albedo")})
+        blend = _RedshiftNode("redshift::RSColorMix", "blend",
+                              {"input1": (0.1, 0.2, 0.3, 1.0), "mixAmount": (0.3,)}, {"input2": colour("dirt")})
+        curve = _RedshiftNode("redshift::RSMathPow", "curve", {"exponent": (2.0,)}, {"base": (split, 0)})
+        report = ConversionReport("from_redshift")
+        reader = material_converter.RedshiftReader(builder, report)
+        rough, metal = reader.read(split, "data", 1), reader.read(split, "data", 2)
+        self.assertIsNotNone(rough, report.summary_lines())
+        self.assertEqual(("mtlxseparate3v", 1, 2, "mtlxconstant"), (
+            kind(rough), rough[1], metal[1], kind(wires(rough[0])["in"])))
+        self.assertEqual(rough[0], metal[0], "one splitter became two")
+        self.assertIsNone(reader.read(split, "data", 3))
+        self.assertTrue([line for line in report.skipped if "outA" in line], report.summary_lines())
+        multiply, mix, power = (reader.read(node, role)[0] for node, role in (
+            (tint, "color"), (blend, "color"), (curve, "data")))
+        self.assertEqual(
+            ("mtlxmultiply", ["in1"], (0.5, 0.25, 0.125), "mtlxmix", ["fg"], (0.1, 0.2, 0.3), (0.3,),
+             "mtlxpower", {"in1": (rough[0], 0)}, (2.0,)),
+            (kind((multiply,)), sorted(wires(multiply)), held(multiply, "in2"), kind((mix,)),
+             sorted(wires(mix)), held(mix, "bg"), held(mix, "mix"),
+             kind((power,)), wires(power), held(power, "in2")))
+        for category, operation in (("mtlxmultiply", "Mul"), ("mtlxadd", "Add"), ("mtlxsubtract", "Sub"),
+                                    ("mtlxdivide", "Div"), ("mtlxmax", "Max"), ("mtlxmin", "Min"),
+                                    ("mtlxpower", "Pow"), ("mtlxabsval", "Abs")):
+            for form in ("", "Vector"):
+                source = _RedshiftNode("redshift::RSMath" + operation + form, operation + form)
+                with self.subTest(source=source.kind):
+                    self.assertEqual(category, kind(reader.read(source, "data") or (builder,)))
+        self.assertEqual([], [line for line in report.skipped if "MaterialX default" in line])
+        with self.subTest("a material converted to Redshift converts back node for node"):
+            scratch = self.scratch()
+            karma = nodes.make_karma_builder(scratch, "sums")
+            surface = karma.createNode("mtlxstandard_surface")
+            sums = dict(zip(
+                ("base_color", "specular_color", "coat_color", "emission_color", "subsurface_color",
+                 "sheen_color", "transmission_color", "opacity"),
+                ("mtlxmultiply", "mtlxadd", "mtlxsubtract", "mtlxdivide", "mtlxmax", "mtlxmin",
+                 "mtlxpower", "mtlxabsval")))
+            for name, category in sums.items():
+                image, node = karma.createNode("mtlximage"), karma.createNode(category)
+                image.parm("signature").set("color3")
+                node.setInput(0, image, 0)
+                surface.setNamedInput(name, node, 0)
+            nodes.wire_builder_output(karma, surface)
+            there = engine.convert(karma, "Karma", "Redshift", scratch, "sums")
+            back = engine.convert(there.builder, "Redshift", "Karma", scratch, "sums_back")
+            self.assertEqual(sums, {name: node.type().name().split("::")[0]
+                                    for name, (node, _output) in wires(back.shader).items()},
+                             back.report.summary_lines())
 
 
 class RouteTest(_Convert):

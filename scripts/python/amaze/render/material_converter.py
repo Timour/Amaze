@@ -132,6 +132,25 @@ COLOUR_INPUTS = frozenset({    # inputs of both MaterialX surfaces read as sRGB 
 })
 
 
+SPLITTER = "redshift::RSColorSplitter"    # outR, outG, outB, outA: one output per channel
+COLOR_MIX = "redshift::RSColorMix"
+MIX_INPUTS = (("bg", "input1"), ("fg", "input2"))    # (MaterialX input, Redshift input), as in MATH
+MIX_AMOUNT = (("mix", "mixAmount"),)
+_BOTH = (("in1", "input1"), ("in2", "input2"))
+MATH = {    # mtlx category -> (RS float node, RS vector node, (MaterialX input, Redshift input) pairs)
+    "mtlxmultiply": ("redshift::RSMathMul", "redshift::RSMathMulVector", _BOTH),
+    "mtlxadd": ("redshift::RSMathAdd", "redshift::RSMathAddVector", _BOTH),
+    "mtlxsubtract": ("redshift::RSMathSub", "redshift::RSMathSubVector", _BOTH),
+    "mtlxdivide": ("redshift::RSMathDiv", "redshift::RSMathDivVector", _BOTH),
+    "mtlxmax": ("redshift::RSMathMax", "redshift::RSMathMaxVector", _BOTH),
+    "mtlxmin": ("redshift::RSMathMin", "redshift::RSMathMinVector", _BOTH),
+    "mtlxpower": ("redshift::RSMathPow", "redshift::RSMathPowVector", (("in1", "base"), ("in2", "exponent"))),
+    "mtlxabsval": ("redshift::RSMathAbs", "redshift::RSMathAbsVector", (("in", "input"),)),
+}
+_MATH_BY_TYPE = {rs_type: (category, pairs)    # the same table read from the Redshift side
+                 for category, (scalar, vector, pairs) in MATH.items() for rs_type in (scalar, vector)}
+
+
 def _role(mtlx_name: str) -> str:
     """How a texture on the MaterialX input `mtlx_name` is read: colour or data."""
     return "color" if mtlx_name in COLOUR_INPUTS else "data"
@@ -140,6 +159,49 @@ def _role(mtlx_name: str) -> str:
 def _read_input(w, fed: dict, name: str, role: str):
     """What feeds input `name` of a Redshift node, read for `role`; None when unwired."""
     return w.read(fed[name][0], role, fed[name][1]) if name in fed else None
+
+
+def _inputs_across(w, rs_node, made, pairs, role) -> None:
+    """Each (MaterialX input, Redshift input) of `pairs` onto `made`: what feeds it, else its value."""
+    fed = walker.feeds(rs_node)
+    for mtlx_name, rs_name in pairs:    # wiring first: it changes the signature whose parms get the values
+        if rs_name in fed:
+            w.wire(made, mtlx_name, _read_input(w, fed, rs_name, role))
+    signature = walker.effective_signature(made)
+    for mtlx_name, rs_name in pairs:
+        held, target = rs_node.parmTuple(rs_name), walker.input_parm(made, mtlx_name, signature)
+        if rs_name not in fed and held is not None and target is not None:
+            walker.set_values(target, held.eval(), w.report, "%s.%s" % (rs_node.name(), rs_name))
+
+
+def read_math(w, rs_node, role):
+    """A Redshift math node -> the MaterialX node of the same operation, by the writer's table."""
+    category, pairs = _MATH_BY_TYPE[rs_node.type().name()]
+    made = w.make(category, rs_node)
+    _inputs_across(w, rs_node, made, pairs, role)
+    return made
+
+
+def read_color_mix(w, rs_node, role):
+    """redshift::RSColorMix -> mtlxmix: Input 1 is `bg`, Input 2 is `fg`."""
+    mix = w.make("mtlxmix", rs_node)
+    _inputs_across(w, rs_node, mix, MIX_INPUTS, role)
+    _inputs_across(w, rs_node, mix, MIX_AMOUNT, "data")
+    return mix
+
+
+def read_color_splitter(w, rs_node, role, output):
+    """redshift::RSColorSplitter -> one mtlxseparate3v on its input read raw; alpha is reported."""
+    if output > 2:
+        w.report.skip(messages.CONVERSION_OUTPUT_UNMAPPED % (
+            rs_node.name(), rs_node.outputNames()[output]))
+        return None
+
+    def build():
+        separate = w.make("mtlxseparate3v", rs_node)
+        _inputs_across(w, rs_node, separate, (("in", "input"),), "normal")    # three channels, Raw
+        return separate
+    return (w.shared((rs_node.path(), SPLITTER), build), output)
 
 
 def _uv_chain(w, scale: tuple):
@@ -575,24 +637,9 @@ def read_fresnel(w, rs_node, role):
 def read_math_range(w, rs_node, role):
     """redshift::RSMathRange -> mtlxremap one-to-one, plus an mtlxclamp when its clamp is on."""
     remap = w.make("mtlxremap")
-    pairs = (
-        ("input", "in"), ("old_min", "inlow"), ("old_max", "inhigh"),
-        ("new_min", "outlow"), ("new_max", "outhigh"),
-    )
-    fed = walker.feeds(rs_node)
-    for rs_name, mtlx_name in pairs:    # wiring first: it changes the signature whose parms get the values
-        if rs_name in fed:
-            w.wire(remap, mtlx_name, _read_input(w, fed, rs_name, role))
-    signature = walker.effective_signature(remap)
-    for rs_name, mtlx_name in pairs:
-        if rs_name in fed:
-            continue
-        parm = rs_node.parm(rs_name)
-        if parm is not None:
-            try:
-                walker.set_poly_parm(remap, mtlx_name, float(parm.eval()), signature)
-            except hou.Error:
-                pass
+    _inputs_across(w, rs_node, remap, (
+        ("in", "input"), ("inlow", "old_min"), ("inhigh", "old_max"),
+        ("outlow", "new_min"), ("outhigh", "new_max")), role)
     result = remap
     clamp_parm = rs_node.parm("clamp")
     if clamp_parm is not None and clamp_parm.eval():
@@ -873,6 +920,8 @@ class RedshiftReader(walker.Walker):
 
     READERS = {
         "redshift::RSMathRange": read_math_range,
+        **{rs_type: read_math for rs_type in _MATH_BY_TYPE},
+        COLOR_MIX: read_color_mix,
         "redshift::RSColorLayer": read_color_layer,
         "redshift::Fresnel": read_fresnel,
         "redshift::TextureSampler": read_texture_sampler,
@@ -888,7 +937,8 @@ class RedshiftReader(walker.Walker):
         "redshift::MaterialLayer": read_material_blend,
         CONTROL: walker.read_control,
     }
-    OUTPUTS = {"redshift::ParticleAttributeLookup": read_particle_attribute}
+    OUTPUTS = {"redshift::ParticleAttributeLookup": read_particle_attribute,
+               SPLITTER: read_color_splitter}
     REFUSED = {    # Redshift nodes MaterialX can never express, each with the reason shown
         "redshift::Flakes":
             "a procedural metallic-flake generator (car paint) - it "

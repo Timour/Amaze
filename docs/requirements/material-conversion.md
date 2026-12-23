@@ -25,3 +25,4 @@ Convert to is its own engine. The levels and the rules for tests are in the [REA
 - MC-25 Wrong output: The copy keeps the source's name, categories, tags and licence; it is not a favorite and has no comments.
 - MC-26 Wrong output: Every input the conversion leaves out or only approximates is named in its report.
 - MC-27 Wrong output: After Convert to, one message says how many selected materials were converted, with each one's report, each refused save and each image sequence. One that fails does not stop the others.
+- MC-28 Wrong output: A Redshift material's Color Mix, Color Splitter and math nodes convert to their MaterialX nodes, so a material converted to Redshift converts back with its packed texture's channels and its products wired.

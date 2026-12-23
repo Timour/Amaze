@@ -13,17 +13,21 @@ from amaze.render.material_conversion import materialx, walker
 from amaze.render.material_conversion.report import ConversionReport
 from amaze.render.material_converter import (    # the forward converter's tables
     BUMP_MAP,
+    COLOR_MIX,
     COLOUR_INPUTS,
     CONTROL,
     HEIGHT_FIELD,
+    MATH,
+    MIX_AMOUNT,
+    MIX_INPUTS,
     NORMALS,
     OPENPBR_INPUTS,
+    SPLITTER,
     STANDARD_MATERIAL_PARM_MAP,
     TANGENT_SPACE_NORMAL,
 )
 
 GEOMETRY_TYPES = ("mtlxtexcoord", "mtlxtangent", "mtlxnormal", "mtlxposition")    # Redshift supplies these itself; nothing to build and nothing to report
-SPLITTER = "redshift::RSColorSplitter"    # outR, outG, outB, outA: one output per channel
 
 
 def make_redshift_builder(parent: hou.Node, name: str) -> hou.Node:
@@ -290,9 +294,9 @@ def convert_mix(w, node: hou.Node, role: str):
     """mtlxmix -> RS Color Mix (`bg` Input 1, `fg` Input 2); two surfaces -> a Material Blender."""
     if role == "surface":
         return _surface_mix(w, node)
-    mix = w.make("redshift::RSColorMix", node)
-    _inputs_across(w, node, mix, (("bg", "input1"), ("fg", "input2")), role)
-    _inputs_across(w, node, mix, (("mix", "mixAmount"),), "data")
+    mix = w.make(COLOR_MIX, node)
+    _inputs_across(w, node, mix, MIX_INPUTS, role)
+    _inputs_across(w, node, mix, MIX_AMOUNT, "data")
     return mix
 
 
@@ -304,31 +308,13 @@ def _surface_mix(w, node: hou.Node):
     return blender
 
 
-def convert_multiply(w, node: hou.Node, role: str):
-    """mtlxmultiply -> RS Mul or RS Mul Vector, each input converted or copied."""
-    mul = w.make("redshift::RSMathMul" if _is_scalar(node) else "redshift::RSMathMulVector", node)
-    _inputs_across(w, node, mul, (("in1", "input1"), ("in2", "input2")), role)
-    return mul
-
-
-TWO_INPUT_MATH = {    # mtlx category -> (RS float node, RS vector node, (mtlx input, RS connector) pairs)
-    "mtlxadd": ("redshift::RSMathAdd", "redshift::RSMathAddVector", (("in1", "input1"), ("in2", "input2"))),
-    "mtlxsubtract": ("redshift::RSMathSub", "redshift::RSMathSubVector", (("in1", "input1"), ("in2", "input2"))),
-    "mtlxdivide": ("redshift::RSMathDiv", "redshift::RSMathDivVector", (("in1", "input1"), ("in2", "input2"))),
-    "mtlxmax": ("redshift::RSMathMax", "redshift::RSMathMaxVector", (("in1", "input1"), ("in2", "input2"))),
-    "mtlxmin": ("redshift::RSMathMin", "redshift::RSMathMinVector", (("in1", "input1"), ("in2", "input2"))),
-    "mtlxpower": ("redshift::RSMathPow", "redshift::RSMathPowVector", (("in1", "base"), ("in2", "exponent"))),
-    "mtlxabsval": ("redshift::RSMathAbs", "redshift::RSMathAbsVector", (("in", "input"),)),
-}
-
-
 def _is_scalar(node: hou.Node) -> bool:
     return walker.effective_signature(node) in ("default", "float", "FA")
 
 
 def convert_math(w, node: hou.Node, role: str):
     """A MaterialX math node -> the Redshift node of the same operation. ▸r/redshift-nodes"""
-    scalar_type, vector_type, pairs = TWO_INPUT_MATH[materialx.kind(node)]
+    scalar_type, vector_type, pairs = MATH[materialx.kind(node)]
     made = w.make(scalar_type if _is_scalar(node) else vector_type, node)
     _inputs_across(w, node, made, pairs, role)
     return made
@@ -434,13 +420,12 @@ class RedshiftWriter(walker.Walker):
         CONTROL: convert_control,
         "mtlxdisplacement": convert_displacement,
         "mtlxmix": convert_mix,
-        "mtlxmultiply": convert_multiply,
         "mtlxremap": convert_remap,
         "mtlxextract": convert_extract,
         "mtlxconstant": convert_nothing,
         "mtlxdot": convert_dot,
         "mtlxclamp": convert_clamp,
-        **{category: convert_math for category in TWO_INPUT_MATH},
+        **{category: convert_math for category in MATH},
         **{category: convert_nothing for category in GEOMETRY_TYPES},
     }
     OUTPUTS = {category: convert_separate for category in (
