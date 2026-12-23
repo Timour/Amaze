@@ -45,7 +45,8 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-44 Wrong output: A change the map cannot answer, such as a new code file, runs the whole suite.
 - GT-45 Wrong output: With no map, a push runs the whole suite.
 - GT-46 Wrong output: A push with uncommitted or untracked files is refused before any test runs, and the refusal names them.
-- GT-47 Wrong output: A pushed ref that is not the checked-out commit runs the whole suite.
+- GT-47 Wrong output: A push of a commit that is not the checked-out one is refused before any test runs, also with `AMAZE_SKIP_TESTS` set: the tests read the files in the folder.
+- GT-94 Wrong output: A push that only deletes a remote branch runs no test and goes through.
 - GT-48 Wrong output: A new branch runs the whole suite.
 - GT-49 Wrong output: A push with no refs runs the whole suite.
 - GT-50 Wrong output: A selection that fails runs the whole suite.

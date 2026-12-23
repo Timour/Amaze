@@ -19,15 +19,33 @@ if [ ! -x "$gate" ]; then
 fi
 "$gate" || exit 1
 
-if [ "${AMAZE_SKIP_TESTS:-}" = "$(git rev-parse HEAD 2>/dev/null)" ]; then
+refs="$(cat)"
+head="$(git rev-parse HEAD 2>/dev/null || echo none)"
+none="0000000000000000000000000000000000000000"    # git's id for no commit: a branch deleted
+
+# The tests read the files in the folder, so they prove the checked-out commit and no other.
+pushed="$(printf '%s\n' "$refs" | awk -v none="$none" 'NF >= 2 && $2 != none { print $2 }' | sort -u)"
+if [ -n "$refs" ] && [ -z "$pushed" ]; then
+    echo "pre-push: only branches deleted - nothing to test"
+    echo "pre-push: DONE"
+    exit 0
+fi
+other="$(printf '%s\n' "$pushed" | grep -vx "$head" || true)"
+if [ -n "$other" ]; then
+    echo "PUSH REFUSED - a pushed commit is not the checked-out one, so no test" >&2
+    echo "  was run: the tests would read the files of $head." >&2
+    printf '%s\n' "$other" | sed 's/^/    pushed: /' >&2
+    echo "  Check out that commit, then push again." >&2
+    exit 1
+fi
+
+if [ "${AMAZE_SKIP_TESTS:-}" = "$head" ]; then
     echo "pre-push: AMAZE_SKIP_TESTS matches HEAD - suite skipped" >&2
     echo "pre-push: DONE"
     exit 0
 elif [ -n "${AMAZE_SKIP_TESTS:-}" ]; then
     echo "pre-push: AMAZE_SKIP_TESTS set but does not match HEAD - running anyway" >&2
 fi
-
-refs="$(cat)"
 
 # shellcheck source=tools/houdini-env.sh
 . "$repo/tools/houdini-env.sh"
@@ -55,13 +73,10 @@ fi
 
 # The whole suite runs when the selection cannot be trusted or the version is new ▸p/suite-selects
 whole=""
-head="$(git rev-parse HEAD 2>/dev/null || echo none)"
 [ -n "$refs" ] || whole="no refs on stdin"
 while [ -z "$whole" ] && read -r _local_ref local_sha _remote_ref remote_sha; do
-    [ -n "$local_sha" ] || continue
-    if [ "$local_sha" != "$head" ]; then
-        whole="a pushed ref is not the checked-out commit"
-    elif [ "$remote_sha" = "0000000000000000000000000000000000000000" ]; then
+    [ -n "$local_sha" ] && [ "$local_sha" != "$none" ] || continue    # a deletion has nothing to test
+    if [ "$remote_sha" = "$none" ]; then
         whole="a new branch"
     elif ! bump="$(git diff -U0 "$remote_sha".."$local_sha" \
             -- scripts/python/amaze/branding.py 2>/dev/null)"; then

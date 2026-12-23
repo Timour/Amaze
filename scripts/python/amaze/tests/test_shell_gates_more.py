@@ -297,11 +297,22 @@ class PrePushSelectionTest(GateFixture):
                 self.assertIn("PUSH REFUSED - uncommitted files", result.stderr)
                 self.assertIn(path, result.stderr, "the refusal did not name the file")
 
-    def test_gt47_a_ref_that_is_not_head_runs_the_whole_suite(self):
+    def test_gt47_a_commit_that_is_not_checked_out_is_refused_before_any_test(self):
         self._mapped()
         self._change("return 1", "return 2")
-        self.assertWhole(self.push("green", stdin=self.ref_line(self.base_sha)),
-                         "a pushed ref is not the checked-out commit")
+        for extra in ({}, {"AMAZE_SKIP_TESTS": self._git("rev-parse", "HEAD")}):
+            with self.subTest(extra=sorted(extra)):
+                result = self.push("green", stdin=self.ref_line(self.base_sha), **extra)
+                self.assertEqual(result.returncode, 1, self.both(result))
+                self.assertEqual([], self.suite_calls(), "tests ran on files the push does not carry")
+                self.assertIn("PUSH REFUSED - a pushed commit is not the checked-out one", result.stderr)
+                self.assertIn(self.base_sha, result.stderr, "the refusal did not name the commit")
+
+    def test_gt94_a_push_that_only_deletes_a_branch_runs_no_test(self):
+        result = self.push("red", stdin=self.ref_line("0" * 40, local_ref="(delete)"))
+        self.assertEqual(result.returncode, 0, self.both(result))
+        self.assertEqual([], self.suite_calls(), "a deletion ran the tests")
+        self.assertIn("pre-push: DONE", result.stdout)
 
     def test_gt48_a_new_branch_runs_the_whole_suite(self):
         self._mapped()
