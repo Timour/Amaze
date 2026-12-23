@@ -300,11 +300,22 @@ class UpdateTest(_Install):
         self.assertEqual("9.9", self.version_in(self.install))
 
     def test_up20_a_check_asks_the_release_list_once_and_installs_nothing(self):
-        before = self.state()
-        asked = test_support.serve(self, lambda url, headers: {"version": "0.1.0"})
-        self.assertEqual(updater.UP_TO_DATE, updater.check("1.0.0").verdict)
-        self.assertEqual(["https://amazelib.com/store/amaze/latest.json"], asked)
-        self.assertEqual(before, self.state())
+        from amaze.dialogs import prefs_window
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        with mock.patch.object(updater, "check", wraps=updater.check) as looked:
+            pane = test_support.fixture_pane(self)
+            prefs_window.AmazePrefsState(pane.prefs, pane=pane)
+            app.processEvents()    # what opening them left for an idle Qt
+        self.assertEqual([], looked.call_args_list, "opening the pane or Preferences looked")
+        payload, before = release(), self.state()
+        for version, verdict in (("0.1.0", updater.UP_TO_DATE), ("9.9", updater.NEWER)):
+            asked = test_support.serve(self, lambda url, headers: (
+                latest(payload, version) if url.endswith(".json") else payload))
+            with self.subTest(version), \
+                    mock.patch.object(updater, "install_root", lambda: self.install):
+                self.assertEqual(verdict, updater.check("1.0.0").verdict)
+                self.assertEqual(["https://amazelib.com/store/amaze/latest.json"], asked)
+                self.assertEqual(before, self.state())
 
     def test_up21_only_a_newer_release_is_offered_compared_as_numbers(self):
         self.assertTrue(updater.is_newer("1.10.0", "1.9.0"))
