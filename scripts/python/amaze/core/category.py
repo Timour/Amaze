@@ -4,8 +4,8 @@ from typing import Any
 from PySide6 import QtCore
 
 from amaze.prefs import prefs
-from amaze.core import (category_list, documents, grid_engine, grid_proxy, library_db, library_files,
-                        material, multifilterproxy_model, sidebar_model)
+from amaze.core import (category_list, documents, grid_proxy, library_db, library_files, material,
+                        multifilterproxy_model, sidebar_model)
 
 SIDEBAR_COUNT_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 40  # the ONLY declaration - every sidebar model imports it from here
 SIDEBAR_COLOR_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 41  # a category's colour, for the sidebar's left-edge bar
@@ -25,14 +25,13 @@ SECTION = "categories"    # {id: {"name": n, "order": n, "color": c}} in the sec
 
 
 def change_categories(model, keys, on_assets, on_sidebar) -> bool:
-    """`on_assets(key)` in one layout change, saved after it, then `on_sidebar(key)`, per key."""
+    """`on_assets(key)` per key, one save of the assets, then `on_sidebar(key)` per key."""
     keys = [key for key in keys if key and not category_list.is_all(key)]
     if not keys or not model.takes_edits():
         return False
-    with grid_engine.relayout(model):    # the asset rows change in place
-        for key in keys:
-            on_assets(key)
-    model.save()    # after the layout change: a save merging another session's rows inserts them
+    for key in keys:
+        on_assets(key)
+    model.save()
     for key in keys:
         on_sidebar(key)
     return True

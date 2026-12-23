@@ -482,27 +482,42 @@ class TypingTest(unittest.TestCase):
         QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
         self.assertEqual("eight", self.saved(other, GOLD), "lost when the panel was deleted")
 
-    def test_cm11_typing_a_refused_database_is_told_and_the_page_shows_what_is_stored(self):
+    def test_cm11_typing_a_refused_database_stays_on_the_page_until_it_is_saved(self):
         pane, comments = self.panel.pane, self.panel.pane.comments
+
+        def page() -> tuple:
+            """(the words on the page, whether its header says they are not saved)"""
+            return (" ".join(comments.document.document.toPlainText().split()),
+                    self.panel.state.commentsHeader["type"] == messages.COMMENT_NOT_SAVED)
         self.select(GOLD)
         self.type("kept")
         comments.flush()
+        self.assertEqual(("kept", False), page())
         pane.prefs.library_user = ""    # as a user another session deleted: the database takes no change
         with mock.patch.object(debug, "refuse") as told:
-            self.type("dropped")
+            self.type("typed")
             comments.flush()
         self.assertEqual([messages.NO_USER_PICKED], [call.args[0] for call in told.call_args_list],
                          "typing into a database that takes no change was not told once")
-        self.assertEqual("kept", " ".join(comments.document.document.toPlainText().split()),
-                         "the page shows typing that was not stored")
+        self.assertEqual(("kept typed", True), page(), "refused typing left the page, or looks saved")
         self.assertEqual("kept", self.saved(pane.prefs.dir, GOLD))
         with mock.patch.object(debug, "refuse") as told:
             self.assertEqual(-1, comments.add("todo", 0), "a to-do was added to a page that takes none")
         self.assertEqual([messages.NO_USER_PICKED], [call.args[0] for call in told.call_args_list])
-        pane.prefs.library_user = test_support.FIXTURE_USER
-        self.type("again")
+        self.assertEqual(("kept typed", True), page(), "the add menu took the typing off the page")
+        self.select(GLASS)
+        self.assertEqual(("", False), page(), "another tile shows the typing, or says not saved")
+        self.select(GOLD)
+        self.assertEqual(("kept typed", True), page(), "the typing was lost when another tile was shown")
+        self.type("more")
         comments.flush()
-        self.assertEqual("kept again", self.saved(pane.prefs.dir, GOLD), "typing is refused after the user is back")
+        self.assertEqual(("kept typed more", True), page())
+        pane.prefs.library_user = test_support.FIXTURE_USER
+        comments.refresh()    # the pane is pointed at the same tile again
+        comments.flush()
+        self.assertEqual("kept typed more", self.saved(pane.prefs.dir, GOLD),
+                         "the typing was not saved once the database took changes")
+        self.assertEqual(("kept typed more", False), page(), "a saved page still says not saved")
 
 if __name__ == "__main__":
     unittest.main()

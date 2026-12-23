@@ -749,6 +749,32 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertEqual((dragged_to, 1), (state.tileSize, state.gridSelection.currentIndex().row()),
                          "(the tile size the drag left, the chosen tile after Right)")
 
+    def test_qm32_an_arrow_key_after_a_click_on_a_section_tab_moves_through_the_tiles(self):
+        from unittest import mock
+        panel = test_support.fixture_qml_pane(self)
+        show_as_a_window(panel)
+        state, first = panel.state, panel.state.tabs[0]["label"]
+
+        def tabs() -> dict:
+            """{its label: each section tab drawn now}; a switch can make them again."""
+            return {item.property("text"): item for item in drawn_below(panel.view.rootObject())
+                    if item.property("checkable") and item.property("text") in
+                    [row["label"] for row in state.tabs]}
+        for label in (state.tabs[1]["label"], first):    # away and back: the Material section's tiles
+            tab = tabs()[label]
+            at = tab.mapToScene(QtCore.QPointF(tab.width() / 2, tab.height() / 2)).toPoint()
+            QtTest.QTest.mouseClick(panel.view, QtCore.Qt.MouseButton.LeftButton,
+                                    QtCore.Qt.KeyboardModifier.NoModifier, at)
+            QtWidgets.QApplication.processEvents()
+        state.clickTile(0, 0)
+        panel.view.grabFramebuffer()    # a frame lays the grid out
+        with mock.patch.object(qml_pane.hotkeys, "action", return_value=("right", False)):    # Houdini's Right
+            QtTest.QTest.keyClick(panel.view, QtCore.Qt.Key.Key_Right)
+        QtWidgets.QApplication.processEvents()
+        self.assertEqual(([first], 1), ([name for name, tab in tabs().items() if tab.property("checked")],
+                                        state.gridSelection.currentIndex().row()),
+                         "(the tabs drawn checked, the chosen tile after Right)")
+
     def test_qm31_a_name_holding_a_tag_is_drawn_as_typed(self):
         name = "<b>Wood</b>"
         panel = test_support.fixture_qml_pane(self)

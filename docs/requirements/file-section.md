@@ -44,6 +44,7 @@ are in the [README](README.md).
 - FI-56 Wrong output: A folder with no name of its own, a whole drive, is not pasted: Paste Folder is off while the clipboard holds nothing else.
 - FI-57 Wrong output: Undo Move is offered only while the library the move was made in is open, so a file moved back keeps its comments, tile picture, capture and hearts.
 - FI-61 Wrong output: A move or a Move To Trash in which no file moved leaves Undo Move offered for the move before it.
+- FI-62 Wrong output: A File tile's menu shows Render Image only when a selected file can be rendered: `.bgeo.sc`, `.bgeo.gz` and `.vdb` files alone, which Amaze never renders (FI-34), do not show it.
 - FI-59 Wrong output: A sidebar row Amaze selects itself, as after a double-click on a folder tile, is scrolled into view: a row already in view stays where it is, and one out of view is scrolled just far enough to show.
 - FI-58 Wrong output: Convert Image is off while a move, paste or conversion runs, and a format picked while one runs is refused with a message.
 - FI-27 Wrong output: New Folder and Save Scene act on the folder shown and are off while no folder is shown; the scene's extension follows the licence.

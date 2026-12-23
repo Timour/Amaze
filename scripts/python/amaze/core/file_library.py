@@ -726,8 +726,10 @@ class FileFiles(grid_engine.GridEngine,
         return FACE_ART.get(hostos.matched_extension(self._files[row][1], FACE_ART), "face_file")
 
     def renders_thumbnail(self, row: int) -> bool:
-        """Whether Render Image has anything to do for `row`: an image or a geometry file."""
-        return self._kind(row) in (locations.KIND_IMAGE, locations.KIND_GEO)
+        """Whether Render Image has anything to do for `row`: an image, or geometry that is no cache."""
+        kind = self._kind(row)
+        return kind == locations.KIND_IMAGE or (
+            kind == locations.KIND_GEO and not geo_library.is_cache(self._files[row][1]))
 
     def can_preview(self, row: int) -> bool:
         """Every file has an image: its capture, else a render, the image, or its type's icon."""

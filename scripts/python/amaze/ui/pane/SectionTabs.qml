@@ -27,6 +27,7 @@ Item {
                 required property int index
                 required property var modelData
                 text: modelData.label
+                focusPolicy: Qt.NoFocus    // a click takes no keys: the arrows stay Amaze's hotkeys
                 width: implicitWidth    // as Houdini's parameter pane sizes its tabs
                 checked: index === root.currentIndex    // the TabBar's own index follows its checked tab
                 onClicked: {    // Qt checked this tab itself: the bar goes back to the pane's tab

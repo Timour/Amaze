@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import collections
-import contextlib
 import functools
 import os
 
@@ -17,19 +16,6 @@ PAINTED = "amazetile"    #: image://amazetile/<model>/<tile key, hex>/<stamp>: p
 NAME = grid_columns.KEYS.index("name")
 ASCENDING = QtCore.Qt.SortOrder.AscendingOrder
 DESCENDING = QtCore.Qt.SortOrder.DescendingOrder
-
-
-@contextlib.contextmanager
-def relayout(*models):
-    """Wrap a wholesale change to models' contents; never a structural insert or removal (segfault)."""
-    live = [model for model in models if model is not None]
-    for model in live:
-        model.layoutAboutToBeChanged.emit()
-    try:
-        yield              # layoutChanged is emitted even when the body raises
-    finally:
-        for model in reversed(live):   # reverse order: the last model given layoutAboutToBeChanged gets layoutChanged first
-            model.layoutChanged.emit()
 
 
 def role_name(attr: str) -> str:
