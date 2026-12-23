@@ -291,6 +291,46 @@ class OnlineSourceTest(unittest.TestCase):
         with self.assertRaises(OSError):
             matx_sources.ranged_reader("https://host.example/archive.zip")(0, 65535)
         self.assertLessEqual(sum(sent), 65537, "the whole file was read for one part of it")
+        with self.subTest("records with nothing to download show each one and stop on Esc"):
+            test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it
+            pane, shown, esc_from = test_support.fixture_pane(self), [], [2.0]
+            sources, measuring = pane.matx_online_model._sources, _Measured()
+            sources.append(measuring)
+            self.addCleanup(sources.remove, measuring)
+
+            class Bar:    # `hou.InterruptableOperation`: Esc is pressed from the fraction `esc_from`
+                def __init__(self, *args, **how) -> None:
+                    pass
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc) -> bool:
+                    return False
+
+                @staticmethod
+                def updateLongProgress(fraction, text) -> None:
+                    shown.append(round(fraction, 2))
+                    if fraction >= esc_from[0]:
+                        raise hou.OperationInterrupted()
+            ui = types.SimpleNamespace(
+                displayMessage=lambda *a, **k: None, setStatusMessage=lambda *a, **k: None,
+                paneTabs=lambda: (test_support.network_editor(hou.node("/mat")),))
+            stones = [measured("a", "Granite"), measured("b", "Marble"), measured("c", "Slate")]
+            model = pane.material_model
+            with mock.patch.object(hou, "ui", ui, create=True), \
+                    mock.patch.object(hou, "InterruptableOperation", Bar), \
+                    mock.patch.object(thumbs.ThumbNailRenderer, "render_assets", lambda *a, **k: None):
+                before = test_support.asset_ids(model)
+                pane.online_import.import_records(stones)
+                self.assertEqual(([0.0, 0.33, 0.67], 3), (shown, len(test_support.arrived(model, before))))
+                before, esc_from[0], shown[:] = test_support.asset_ids(model), 0.3, []
+                pane.online_import.import_records(stones)
+                self.assertEqual(([0.0, 0.33], ["Granite"]), (
+                    shown, [made.name for made in test_support.arrived(model, before)]))
+                esc_from[0], shown[:] = 0.0, []
+                pane.online_import.import_records_to_scene(stones)
+                self.assertEqual([0.0], shown)
 
     def test_on20_each_source_lists_and_one_not_reached_is_named_while_the_others_list(self):
         sources = [_Listing("Brick Works"), _Listing("Gone Site", reached=False),
