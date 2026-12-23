@@ -487,6 +487,7 @@ class InThePaneTest(unittest.TestCase):
         test_support.listed(files)
         rows = [index for index in (files.index(row, 0) for row in range(files.rowCount()))
                 if not os.path.isdir(index.data(files.PathRole))][:2]    # a folder is never packed
+        os.utime(rows[0].data(files.PathRole), (0, 0))    # dated before 1980, as some unpackers leave it
         entries = self.packed(self.pane.sections["file"].export_package_to, rows)
         wanted = []
         for index in rows:

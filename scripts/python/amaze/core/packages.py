@@ -149,8 +149,8 @@ def write_package(out_path: str, items) -> int:
     manifest = {"format": FORMAT, "app": branding.APP_VERSION,
                 "entries": entries}
     with hostos.scratch_beside(out_path) as scratch:
-        with zipfile.ZipFile(scratch, "w",
-                             zipfile.ZIP_DEFLATED) as bundle:
+        with zipfile.ZipFile(scratch, "w", zipfile.ZIP_DEFLATED,
+                             strict_timestamps=False) as bundle:    # a file dated before 1980 packs as 1980
             bundle.writestr(MANIFEST, json.dumps(manifest, indent=2))
             for arc, source in payload:
                 bundle.write(source, arc)
