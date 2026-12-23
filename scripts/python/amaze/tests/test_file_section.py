@@ -20,7 +20,7 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 import amaze  # noqa: E402
 from amaze import amazetheme, messages  # noqa: E402
 from amaze.core import category, file_library, file_moves, folders, grid_columns, grid_engine  # noqa: E402
-from amaze.core import image_preview,locations, notes, texture_library, tile_icons, users  # noqa: E402
+from amaze.core import image_convert, image_preview, locations, notes, texture_library, tile_icons, users  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.prefs import persistence, prefs as prefs_mod  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
@@ -1282,6 +1282,26 @@ class FolderTilesTest(_Folders):
         self.assertEqual((False, True, True), (offered, os.path.exists(there), section.can_undo_move([], None)),
                          "(Undo Move offered in the other library, the file still where it was moved to, "
                          "Undo Move offered back in the move's library)")
+
+    def test_fi58_convert_image_is_off_while_a_move_runs_and_one_picked_anyway_is_refused(self):
+        panel, state, section = self.pane_on(self.a)
+        picture, release = self.tile(state, "top.png"), threading.Event()
+        self.assertTrue(section.menu_convert_enabled([picture], picture), "premise: the picture converts")
+
+        def held_copy(pairs, *args, **kwargs):
+            release.wait(5)
+            return file_moves.Result([], [], [])
+        self.addCleanup(release.set)
+        with mock.patch.object(file_moves, "copy", held_copy), mock.patch.object(debug, "refuse") as refused:
+            self.assertTrue(file_moves.mover.start([(self.at("a", "notes.txt"), self.at("c", "notes.txt"))],
+                                                   self.prefs, lambda *_: None, lambda _r: None, copying=True))
+            offered = section.menu_convert_enabled([picture], picture)
+            section._convert([self.at("a", "top.png")], image_convert.FORMATS[0].key, [])    # the Format window's OK
+            said = [call.args[0] for call in refused.call_args_list]
+            release.set()
+            test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual((False, [messages.MOVE_BUSY]), (offered, said),
+                         "(Convert Image offered while a copy runs, what its OK said)")
 
 
 if __name__ == "__main__":

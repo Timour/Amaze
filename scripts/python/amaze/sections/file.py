@@ -194,8 +194,9 @@ class FolderSection(base.Section):
                 if index.data(files.KindRole) == locations.KIND_IMAGE]
 
     def menu_convert_enabled(self, indexes, current) -> bool:
-        """Any selected picture OpenImageIO reads: hoiiotool converts only what it reads."""
-        return any(image_preview.can_read(path) for path in self._image_paths(indexes))
+        """Any selected picture OpenImageIO reads, hoiiotool converting only those; off while a job runs."""
+        return not file_moves.mover.busy() and any(
+            image_preview.can_read(path) for path in self._image_paths(indexes))
 
     def menu_offers_preview(self, indexes, current) -> bool:
         files, rows = self._model_and_rows(indexes)    # a scene and any other file cannot re-render
@@ -251,7 +252,7 @@ class FolderSection(base.Section):
     def _convert(self, paths, key, notices) -> None:
         """Convert `paths` to the format `key` on the move worker; names in use are asked once."""
         fmt = image_convert.by_key(key)
-        if fmt is None or file_moves.mover.busy():
+        if fmt is None or self._engine_busy():    # a job begun while the Format window was open
             return
         self._convert_key = key
         pairs = [(path, image_convert.destination(path, fmt)) for path in paths]
@@ -365,9 +366,6 @@ class FolderSection(base.Section):
 
     def move_files_to(self, folder: str) -> bool:
         """Move the grid's selected files into `folder`, on a worker; True when a move started."""
-        if file_moves.mover.busy():
-            debug.refuse(messages.MOVE_BUSY)
-            return False
         selection = self._p(self.selection_attr)
         paths = [self._path_of(index) for index in    # a selected folder stays where it is
                  (grid_columns.selected_rows(selection) if selection is not None else ())
@@ -393,8 +391,7 @@ class FolderSection(base.Section):
             if notices:
                 debug.refuse(" ".join(notices))
             return False
-        self._start_job(pairs, "move", name, notices, **start)
-        return True
+        return self._start_job(pairs, "move", name, notices, **start)
 
     def can_undo_move(self, indexes, current) -> bool:
         """A last move, made in the library open now: its undo re-keys the files' data there."""
@@ -441,7 +438,7 @@ class FolderSection(base.Section):
 
     def _paste(self, paths, folder: str) -> None:
         """Copy `paths` into `folder` on the move worker; names in use are asked about once."""
-        if not folder or not paths or file_moves.mover.busy():
+        if not folder or not paths or self._engine_busy():
             return
         pairs = [(path, os.path.join(folder, os.path.basename(path))) for path in paths]
         asked = self._asked(pairs, [pair for pair in pairs if os.path.lexists(pair[1])
@@ -474,13 +471,22 @@ class FolderSection(base.Section):
             title=messages.TITLE_AMAZE, severity=hou.severityType.Warning)
         return ("overwrite", "skip", "cancel")[choice]
 
-    def _start_job(self, pairs, kind: str, name: str, notices=(), undo=False, **start) -> None:
-        """A move, paste or convert on the move worker; `name` is what its lines end with."""
+    def _engine_busy(self) -> bool:
+        """Whether the move worker runs a job, said on the status line: it runs one at a time."""
+        busy = file_moves.mover.busy()
+        if busy:
+            debug.refuse(messages.MOVE_BUSY)
+        return busy
+
+    def _start_job(self, pairs, kind: str, name: str, notices=(), undo=False, **start) -> bool:
+        """A move, paste or convert on the move worker, True when it started; `name` ends its lines."""
+        if self._engine_busy():    # the running job's record stays its own
+            return False
         self._move_job = {"count": len(pairs), "name": name, "notices": list(notices),
                           "undo": undo, "percent": -1, "kind": kind,
                           "trashed": bool(start.get("trashing")), "library": self.pane.prefs.dir}
-        file_moves.mover.start(pairs, self.pane.prefs, self._move_progress, self._move_finished,
-                               **start)
+        return file_moves.mover.start(pairs, self.pane.prefs, self._move_progress,
+                                      self._move_finished, **start)
 
     def _move_progress(self, done, total) -> None:
         """A copy's progress on the status line, once per whole percent."""
