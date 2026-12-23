@@ -3,6 +3,10 @@
 ## 2.22.0
 
 - An import from PolyHaven downloads several files at once: a material's files together, and the next materials' files while one is being saved. Before, each file waited for the one before it. **Parallel Downloads** in Preferences sets how many files; before, it set only how many previews.
+- An online import runs in the background. Houdini stays usable while the files download and is busy only while each material is built and saved. The bar in the Amaze panel shows the progress, and the status line names the material in work, as `3/15  Rock Wall`. **Cancel** beside the bar stops the import once the material in work is saved; the materials already saved stay. Before, Houdini's progress window held Houdini for the whole import, and its second bar was empty.
+- **Import to Scene** downloads in the background and then builds every material as one undo step, in the network that was open when it was started.
+- A second import starts when the first has ended. Opening another library or user, **Reload** in Preferences, a fix or repair in **Check Library**, and closing the panel it was started in stop a running import.
+- Houdini's progress window names the item in work and shows the share done, as `3/15  Oak`, when several scene materials are saved, a gallery is imported or geometry pictures render.
 
 ## 2.21.5
 

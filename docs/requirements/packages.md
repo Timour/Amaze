@@ -35,5 +35,5 @@ the [README](README.md).
 - PK-29 Wrong output: Export Asset packs the selected tiles, Export Category the category or the whole section for All, and the File section each selected file whole with its kind.
 - PK-30 Wrong output: Amaze's own packages carry only assets with their `curated` mark: a build names every asset without one and writes no package.
 - PK-31 Wrong output: An export names each asset's category. An import puts the asset in the category of that name, and makes the category only when the section has none.
-- PK-32 Wrong output: Esc during a batch of store tiles stops before the next tile is written: the stopped message and the Restore summary count every tile that was saved.
+- PK-32 Wrong output: Cancel during a batch of store tiles stops before the next tile is written: the stopped message and the Restore summary count every tile that was saved.
 - PK-33 Wrong output: An import into a section whose database takes no change writes nothing there, and the user is told for each of its assets why: no user is picked, the database is read-only, or the save failed.

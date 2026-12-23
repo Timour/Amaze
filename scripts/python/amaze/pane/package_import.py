@@ -16,7 +16,6 @@ class PackageImport:
 
     def __init__(self, pane) -> None:
         self.pane = pane
-        self.last_summary = None    # the last store tile's summary; the restore batch reads its totals
 
     def import_file(self, path: str, restore: bool = False) -> dict:
         """Import a whole package; `restore=True` replaces curated presets. Returns packages' summary."""
@@ -118,76 +117,72 @@ class PackageImport:
                     folders.dataChanged.emit(folders.index(0),
                                              folders.index(row))
 
-    def import_record(self, record, source, restore,
-                      on_progress=None):
-        """Import one store tile, new or restored: (ok, reason); `on_progress` updates the UI."""
-        from amaze.core import packages
-        url = record.payload.get("package")
+    @staticmethod
+    def fetch(record, source, progress, restore: bool = False):
+        """On any thread: a store tile's package, all `import_fetched` reads of it already here."""
+        from amaze.core import matx_import, matx_sources, packages
+        url, entry = record.payload.get("package"), record.payload.get("entry")
         debug.event("import", "package tile start", title=record.title,
                     package=str(url), restore=bool(restore))
-        self.last_summary = None
+        if not entry:
+            raise matx_import.NotFetched(messages.STORE_TILE_HAS_NO_ENTRY)
         try:
-            entry = record.payload.get("entry")
-            if not entry:
-                return (False, messages.STORE_TILE_HAS_NO_ENTRY)
-            notify = None if on_progress is None else (
-                lambda done, total:
-                on_progress(min(done / float(max(total, 1)), 1.0)))
-            bundle = source.import_reader(url, notify=notify)    # a separate reader: a preview may be using the shared one
+            bundle = source.import_reader(url)    # a separate reader: a preview may be using the shared one
+            matx_sources.prefetch_members(bundle, packages.members_read(bundle, [entry]), progress)
+        except Exception as exc:                          # noqa: BLE001
+            debug.exception("package import", exc, record=record.title)
+            raise matx_import.NotFetched(str(exc)) from exc
+        return bundle
+
+    def import_fetched(self, record, bundle, restore: bool = False) -> tuple:
+        """Import one fetched store tile, new or restored: (ok, reason, packages' summary)."""
+        from amaze.core import packages
+        summary = {}
+        try:
             try:
-                entries = packages.checked_entries(bundle, url, [entry])
+                entries = packages.checked_entries(
+                    bundle, record.payload["package"], [record.payload["entry"]])
             except packages.PackageError as exc:
-                return (False, str(exc))
+                return (False, str(exc), summary)
             summary = packages.import_entries(
                 self.models(), self.categories(), self.pane.prefs, bundle, entries,
                 restore=restore)
-            self.last_summary = summary
-            self.show_import_folder(summary)    # no progress call from here: Esc is read before a write
-            if summary.get("refused"):
-                return (False, "; ".join(summary.get("problems") or ())
-                               or messages.STORE_TILE_NOT_IMPORTED)
-            if not summary.get("imported") and not summary.get("files"):
-                return (False, messages.STORE_TILE_IMPORTED_NOTHING)
-            return (True, "")
+            self.show_import_folder(summary)
         except hou.OperationInterrupted:
-            raise    # Esc stops the whole batch loop, not only this tile
+            raise    # Esc stops the whole import, not only this tile
         except Exception as exc:                          # noqa: BLE001
             debug.exception("package import", exc, record=record.title)
-            return (False, str(exc))
+            return (False, str(exc), summary)
+        if summary.get("refused"):
+            return (False, "; ".join(summary.get("problems") or ())
+                    or messages.STORE_TILE_NOT_IMPORTED, summary)
+        if not summary.get("imported") and not summary.get("files"):
+            return (False, messages.STORE_TILE_IMPORTED_NOTHING, summary)
+        return (True, "", summary)
 
-    def restore(self, records) -> dict:
-        """Restore the selected store tiles, each replacing its preset, with one summary for the batch."""
-        totals = {"imported": 0, "replaced": 0, "files": 0, "refused": 0}
-        failures = []
-        with self.pane.online_import.download_operation(records) as progress_for:
-            for i, record in enumerate(records):
-                source, _resolution, error = self.pane.online_import.source_for(
-                    record)
-                if error or source is None:
-                    failures.append("%s: %s" % (record.title,
-                                                error or messages.ONLINE_SOURCE_UNKNOWN))
-                    continue
-                try:
-                    ok, reason = self.import_record(
-                        record, source, restore=True,
-                        on_progress=progress_for(i, record.title))
-                except hou.OperationInterrupted:
-                    debug.status(messages.ONLINE_IMPORT_STOPPED % (i, len(records)))
-                    break
-                except Exception as exc:                  # noqa: BLE001
-                    debug.exception("package restore", exc,
-                                    record=record.title)
-                    failures.append("%s: %s" % (record.title, exc))
-                    continue
-                summary = self.last_summary or {}
-                for key in totals:
-                    totals[key] += summary.get(key, 0)
-                if not ok and reason:
-                    failures.append("%s: %s" % (record.title, reason))
-        ui = getattr(hou, "ui", None)
-        if ui is not None:
-            ui.displayMessage(
-                messages.STORE_RESTORE_SUMMARY % (totals["imported"], totals["replaced"]),
-                details="\n".join(wording.first_lines(failures)), title=messages.TITLE_AMAZE,
-                severity=hou.severityType.Warning if failures else hou.severityType.Message)
-        return totals
+    def restore(self, records) -> None:
+        """Restore the selected store tiles in the background, with one summary for them all."""
+        totals, failures = {"imported": 0, "replaced": 0}, []
+
+        def take(record, outcome) -> None:
+            if isinstance(outcome, Exception):
+                failures.append("%s: %s" % (record.title, outcome))
+                return
+            ok, reason, summary = self.import_fetched(record, outcome, restore=True)
+            for key in totals:
+                totals[key] += summary.get(key, 0)
+            if not ok:
+                failures.append("%s: %s" % (record.title, reason))
+
+        def finished(stopped_after) -> None:
+            if stopped_after is not None:
+                debug.status(messages.ONLINE_IMPORT_STOPPED % (stopped_after, len(records)))
+            ui = getattr(hou, "ui", None)
+            if ui is not None:
+                ui.displayMessage(
+                    messages.STORE_RESTORE_SUMMARY % (totals["imported"], totals["replaced"]),
+                    details="\n".join(wording.first_lines(failures)), title=messages.TITLE_AMAZE,
+                    severity=hou.severityType.Warning if failures else hou.severityType.Message)
+        self.pane.online_import.submit(
+            records, lambda record, source, _resolution, progress: self.fetch(
+                record, source, progress, restore=True), take, finished)

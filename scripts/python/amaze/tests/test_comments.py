@@ -351,8 +351,8 @@ class CommentsTest(unittest.TestCase):
                                          kind="values", payload={})
         source = types.SimpleNamespace(page_url=lambda record: "https://example.invalid/brick",
                                        fetch=lambda *a, **k: {"values": {"color": [0.5, 0.4, 0.3]}})
-        ok, why = matx_import.import_record(record, source, None, model, self.prefs,
-                                             save=refused_save)
+        ok, why = test_support.import_into_library(record, source, None, model, self.prefs,
+                                                   save=refused_save)
         self.assertEqual((False, True, {str(saved.mat_id): ["saved"]}), (
             ok, None in ours, pages(self.prefs.dir)), why)
         colours = gradient_library.GradientLibrary(self.prefs)

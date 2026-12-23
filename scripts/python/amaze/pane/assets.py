@@ -82,7 +82,7 @@ class Assets:
                for index in indexes]    # by ID, with no layout pair: each converted copy inserts and saves
         before = {str(mat.mat_id) for mat in model.assets}    # the converted copies are the rows added after this
         done = material_actions.convert_rows(model, ids, target)
-        self.render_new_thumbnails(before)
+        self.render_new_thumbnails({str(mat.mat_id) for mat in model.assets} - before)
         if done is None:
             return
         message, details, complete = done
@@ -91,14 +91,14 @@ class Assets:
             return
         rc_calls.warn(message, details)    # refused saves and image sequences are lines in it
 
-    def render_new_thumbnails(self, before: set) -> None:
-        """ONE render batch for the materials saved since `before` that have no thumbnail yet."""
+    def render_new_thumbnails(self, saved) -> None:
+        """ONE render batch for the materials whose ids are in `saved` and that have no thumbnail yet."""
         model = self.pane.material_model
         if not model.preferences.render_on_import:    # the setting each save checked when it rendered alone
             return
         rows = []
         for row, mat in enumerate(model.assets):
-            if str(mat.mat_id) in before:
+            if str(mat.mat_id) not in saved:
                 continue
             path = tile_icons.tile_read_path(model.preferences, str(mat.mat_id), model.DB_FILENAME)
             if path and not captures.exists(path):    # a hosted image is already the thumbnail

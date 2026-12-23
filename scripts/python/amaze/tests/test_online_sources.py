@@ -23,8 +23,9 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 import hou  # noqa: E402
 
 from amaze import messages  # noqa: E402
-from amaze.core import (debug, downloads, material, matx_import, matx_library,  # noqa: E402
-                        matx_sources, matx_translate, notes, packages)
+from amaze.core import (background, check_library, debug, downloads, material, matx_import,  # noqa: E402
+                        matx_library, matx_sources, matx_translate, notes, packages)
+from amaze.dialogs import check_dialog, prefs_window  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.render import nodes, thumbs  # noqa: E402
 from amaze.sections import online  # noqa: E402
@@ -124,6 +125,156 @@ class _Listing(matx_sources.MatxSource):
         return [matx_sources.MatxRecord(source=self.name, uid="m", title="From " + self.name)]
 
 
+class BackgroundWorkTest(unittest.TestCase):
+    """The engine of an online import, `core/background.py`, with `outside` functions of the test."""
+
+    def setUp(self):
+        self.works = background.Works()
+        self.addCleanup(self.works.shutdown)
+        self.said, self.posted, self.calls = [], [], []    # the status line; Houdini's next turns; the calls
+        ui = types.SimpleNamespace(
+            postEventCallback=self.posted.append,
+            setStatusMessage=lambda text, **how: self.said.append((text, threading.current_thread())),
+            displayMessage=lambda text, **how: self.said.append((text, threading.current_thread())))
+        for target, name, value, how in (
+                (hou, "ui", ui, {"create": True}), (hou, "isUIAvailable", lambda: True, {}),
+                (debug, "_ui", rc_calls.HoudiniUI, {})):
+            patcher = mock.patch.object(target, name, value, **how)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def turn(self) -> None:
+        """One turn of Houdini's loop: everything posted before it runs."""
+        turn, self.posted[:] = list(self.posted), []
+        for call in turn:
+            call()
+
+    def run_until(self, done) -> bool:
+        """Houdini's loop, turning, until `done()`."""
+        return test_support.pump_until(lambda: self.turn() or done())
+
+    def work(self, items, outside=lambda item, progress: item, parallel=2, **how):
+        """A work whose calls are noted in `calls`."""
+        def noted(item, progress):
+            self.calls.append(("outside", item, threading.current_thread() is threading.main_thread()))
+            return outside(item, progress)
+        return background.Work(
+            how.pop("title", "Importing"), items, noted,
+            lambda item, outcome: self.calls.append(
+                ("inside", item, threading.current_thread() is threading.main_thread())),
+            lambda stopped: self.calls.append(("finished", stopped)), parallel=parallel, **how)
+
+    def took(self) -> list:
+        return [call[1] for call in self.calls if call[0] == "inside"]
+
+    def test_on56_an_import_fetches_off_the_main_thread_and_takes_one_item_a_turn_of_houdinis_loop(self):
+        shares = []
+        self.works.progressed.connect(lambda done, total: shares.append((done, total)))
+
+        def outside(item, progress):
+            for share in (0.2, 0.9, 0.4):    # a source's own share can go back
+                progress(share)
+            if item == "b":
+                raise OSError("cut off")
+            return item
+        outcomes = []
+        work = self.work("abc", outside, parallel=5, name=str.upper)
+        noted = work.inside
+        work.inside = lambda item, outcome: (noted(item, outcome), outcomes.append(str(outcome)))
+        self.works.submit(work)
+        self.assertTrue(test_support.pump_until(lambda: len(work.ready) == 3 and self.posted))
+        self.assertEqual([], self.took(), "an item was taken by a Qt event, which can run inside a cook")
+        test_support.call_as_amaze(self.turn)
+        self.assertEqual([], self.took(), "an item was taken with Amaze's code below it")
+        for taken in (["a"], ["a", "b"], ["a", "b", "c"]):
+            self.assertTrue(test_support.pump_until(lambda: self.posted))
+            self.turn()
+            self.assertEqual(taken, self.took(), "not one item a turn")
+        self.assertTrue(self.run_until(lambda: not self.works.busy()))
+        self.assertEqual(["a", "cut off", "c"], outcomes)
+        self.assertEqual({("outside", False), ("inside", True)},
+                         {(call[0], call[2]) for call in self.calls if len(call) == 3})
+        self.assertEqual([("finished", False)], [call for call in self.calls if call[0] == "finished"])
+        self.assertEqual((sorted(shares), {300}, 300),
+                         (shares, {total for _done, total in shares}, shares[-1][0]), "the bar went back")
+        self.assertEqual(["Amaze: Importing 1/3  A", "Amaze: Importing 2/3  B", "Amaze: Importing 3/3  C", ""],
+                         [text for text, _thread in self.said])
+
+    def test_on57_cancel_takes_nothing_more_and_removes_what_was_fetched(self):
+        waits, discarded, active = threading.Event(), [], []
+        self.works.activeChanged.connect(active.append)
+
+        def outside(item, progress):
+            if item != "c":
+                return item
+            waits.set()
+            try:
+                while True:    # a transfer still running
+                    try:
+                        progress(0.5)
+                    except Exception:    # noqa: BLE001 - an adapter's own handler
+                        self.fail("the stop was caught as a failure")
+            finally:
+                discarded.append("part of c")
+        work = self.work("abcd", outside, discard=discarded.extend)
+        self.works.submit(work)
+        self.works.submit(self.work("e", title="Waiting"))
+        self.assertTrue(self.run_until(lambda: self.took() == ["a"] or None))
+        self.assertTrue(waits.wait(10))
+        self.works.cancel()
+        self.assertFalse(self.works.busy())
+        self.assertTrue(self.run_until(lambda: self.works._thread is None and not self.posted
+                                       and self.calls.count(("finished", True)) == 2))
+        self.assertEqual(["a"], self.took(), "an item was taken after Cancel")
+        self.assertEqual(["b", "part of c"], sorted(discarded))
+        self.assertEqual([True, False], active)
+        self.assertNotIn("d", [call[1] for call in self.calls if call[0] == "outside"])
+        self.works.submit(self.work("f"))    # the next one runs as if none was cancelled
+        self.assertTrue(self.run_until(lambda: self.took() == ["a", "f"] and not self.works.busy()))
+        with self.subTest("an Esc in Houdini while an item is taken"):
+            del self.calls[:]
+            work = self.work("gh")
+            work.inside = mock.Mock(side_effect=hou.OperationInterrupted())
+            self.works.submit(work)
+            self.assertTrue(self.run_until(lambda: ("finished", True) in self.calls))
+            self.assertEqual(1, work.inside.call_count)
+        with self.subTest("a cancel that must be over before the library changes"):
+            del self.calls[:]
+            self.works.submit(self.work("i"))
+            self.works.cancel(now=True)
+            self.assertEqual([("finished", True)], [call for call in self.calls if call[0] == "finished"])
+            self.assertTrue(self.run_until(lambda: self.works._thread is None and not self.posted))
+            self.assertEqual((1, []), (self.calls.count(("finished", True)), self.took()))
+
+    def test_on58_a_second_import_waits_and_fetching_stays_a_few_items_ahead(self):
+        first, second = self.work("abcdef"), self.work("xy", title="Second")
+        self.works.submit(first)
+        self.works.submit(second)
+        self.assertTrue(test_support.pump_until(lambda: len(first.ready) == 3 and self.posted))
+        self.assertFalse(test_support.pump_until(lambda: len(first.ready) > 3, timeout=0.3),
+                         "more was fetched than the connections keep ahead")
+        self.assertTrue(self.run_until(lambda: not self.works.busy()))
+        self.assertEqual(list("abcdefxy"), self.took())
+        ended = self.calls.index(("finished", False))
+        self.assertGreater(self.calls.index(("outside", "x", False)), self.calls.index(("inside", "f", True)))
+        self.assertGreater(self.calls.index(("inside", "x", True)), ended, "the second import did not wait")
+        with self.subTest("an import of nothing ends, and the next one runs"):
+            del self.calls[:]
+            self.works.submit(self.work(""))
+            self.works.submit(self.work("z"))
+            self.assertTrue(self.run_until(lambda: not self.works.busy()))
+            self.assertEqual((["z"], 2), (self.took(), self.calls.count(("finished", False))))
+
+    def test_on59_a_message_from_the_background_is_shown_on_the_main_thread(self):
+        def outside(item, progress):
+            debug.status("Fetched")
+            debug.alert("A texture is missing.", key="on59 %s" % id(self))
+        self.works.submit(self.work("a", outside))
+        self.assertTrue(self.run_until(lambda: {"Amaze: Fetched", "A texture is missing."}
+                                       <= {text for text, _thread in self.said}))
+        self.assertEqual({threading.main_thread()}, {thread for _text, thread in self.said})
+
+
 class OnlineSourceTest(unittest.TestCase):
 
     def setUp(self):
@@ -174,27 +325,22 @@ class OnlineSourceTest(unittest.TestCase):
     def test_on02_a_download_arrives_whole_or_not_at_all(self):
         path = os.path.join(self.dir, "brick.zip")
 
-        def esc(read, total):
-            raise hou.OperationInterrupted()
+        def cancelled(read, total):
+            raise background.Stopped()
 
         body = b"x" * 200000
         for name, reply, how in (
                 ("short", test_support.Reply(body[:100], {"Content-Length": "200000"}), {}),
                 ("over the cap", body, {"ceiling": 1000}),
-                ("Esc", body, {"on_bytes": esc})):
-            with self.subTest(name), self.assertRaises((OSError, hou.OperationInterrupted)):
+                ("Cancel", body, {"on_bytes": cancelled})):
+            with self.subTest(name), self.assertRaises((OSError, background.Stopped)):
                 test_support.serve(self, lambda url, headers, reply=reply: reply)
                 matx_sources.download("https://example.invalid/b.zip", path, **how)
             self.assertEqual([], os.listdir(self.dir), "a part of it stayed")
-        dest = os.path.join(self.dir, "tex", "brick")
-        for fail in (OSError("cut off"), hou.OperationInterrupted()):
-            with self.subTest(type(fail).__name__):
-                try:
-                    produce, _note, error = matx_import._producer_for(
-                        self.record(), _Fetch(fail), "1k", dest)
-                except hou.OperationInterrupted:
-                    produce, error = None, "stopped"
-                self.assertTrue(error and produce is None)
+        for fail in (OSError("cut off"), background.Stopped()):
+            with self.subTest(type(fail).__name__), mock.patch.object(tempfile, "tempdir", self.dir):
+                with self.assertRaises((matx_import.NotFetched, background.Stopped)):
+                    matx_import.fetch_for_library(self.record(), _Fetch(fail), "1k", "Karma")
                 self.assertEqual([], os.listdir(self.dir), "a folder stayed")
         archive, picture = io.BytesIO(), b"\xff\xd8 a tile's picture"
         with zipfile.ZipFile(archive, "w") as bundle:
@@ -265,8 +411,8 @@ class OnlineSourceTest(unittest.TestCase):
         scene = [node.path() for node in hou.node("/").allSubChildren()]
         undos = hou.undos.undoLabels()
         with mock.patch.object(notes, "set_note"):
-            ok, why = matx_import.import_record(self.record("values"), source, None, library,
-                                                None, save=save)
+            ok, why = test_support.import_into_library(
+                self.record("values"), source, None, library, None, save=save)
         self.assertTrue(ok, why)
         self.assertEqual(scene, [node.path() for node in hou.node("/").allSubChildren()])
         self.assertEqual(undos, hou.undos.undoLabels(), "the import left an undo step")
@@ -278,8 +424,8 @@ class OnlineSourceTest(unittest.TestCase):
             def refuse(*args, **how):
                 raise nodes.SaveRefused("refused")
             with self.assertRaises(nodes.SaveRefused):
-                matx_import.import_record(self.record("values", preview="picture"), source, None,
-                                          library, None, save=refuse)
+                test_support.import_into_library(self.record("values", preview="picture"), source, None,
+                                                 library, None, save=refuse)
             self.assertEqual([False], [os.path.exists(os.path.dirname(path)) for path in read])
 
     def test_on12_an_import_shows_progress_stops_on_esc_and_reads_nothing_over_the_cap(self):
@@ -297,11 +443,11 @@ class OnlineSourceTest(unittest.TestCase):
             source.fetch(record, None, os.path.join(self.dir, "capped"))
         self.assertEqual([], [name for name in extracted if name in textures])
 
-        def esc(fraction):
-            raise hou.OperationInterrupted()
+        def cancelled(fraction):
+            raise background.Stopped()
 
-        with self.assertRaises(hou.OperationInterrupted):
-            source.fetch(record, None, os.path.join(self.dir, "stopped"), progress=esc)
+        with self.assertRaises(background.Stopped):
+            source.fetch(record, None, os.path.join(self.dir, "stopped"), progress=cancelled)
 
         sent = []
 
@@ -314,46 +460,57 @@ class OnlineSourceTest(unittest.TestCase):
         with self.assertRaises(OSError):
             matx_sources.ranged_reader("https://host.example/archive.zip")(0, 65535)
         self.assertLessEqual(sum(sent), 65537, "the whole file was read for one part of it")
-        with self.subTest("records with nothing to download show each one as it starts and stop on Esc"):
+        with self.subTest("Cancel during a download whose length the host does not send"):
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("m.mtlx", '<materialx version="1.38"/>')
+                bundle.writestr("a.png", os.urandom(BIG))
+            del sent[:]
+            test_support.serve(self, lambda url, headers: Whole(archive.getvalue()))
+            with self.assertRaises(background.Stopped):
+                matx_sources.GPUOpenSource().fetch(self.record(_resolved=[("1k", "id", URL)]), "1k",
+                                                   os.path.join(self.dir, "no length"), progress=cancelled)
+            self.assertEqual(1, len(sent), "the download went on to its end")
+        with self.subTest("records with nothing to download show each one as it starts and stop on Cancel"):
             test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it
-            pane, shown, esc_from = test_support.fixture_pane(self), [], [2.0]
+            pane, shown, bar = test_support.fixture_pane(self), [], []
             sources, measuring = pane.matx_online_model._sources, _Measured()
             sources.append(measuring)
             self.addCleanup(sources.remove, measuring)
-
-            class Bar:    # `hou.InterruptableOperation`: Esc is pressed from the fraction `esc_from`
-                def __init__(self, *args, **how) -> None:
-                    pass
-
-                def __enter__(self):
-                    return self
-
-                def __exit__(self, *exc) -> bool:
-                    return False
-
-                @staticmethod
-                def updateLongProgress(fraction, text) -> None:
-                    shown.append((round(fraction, 2), text))
-                    if fraction >= esc_from[0]:
-                        raise hou.OperationInterrupted()
             ui = types.SimpleNamespace(
-                displayMessage=lambda *a, **k: None, setStatusMessage=lambda *a, **k: None,
+                displayMessage=lambda *a, **k: None, setStatusMessage=lambda text, **k: shown.append(text),
                 paneTabs=lambda: (test_support.network_editor(hou.node("/mat")),))
             stones = [measured("a", "Granite"), measured("b", "Marble"), measured("c", "Slate")]
-            model, bar = pane.material_model, [(0.0, "1/3  Granite"), (0.33, "2/3  Marble"), (0.67, "3/3  Slate")]
+            model, title = pane.material_model, messages.IMPORTING_ONLINE_MATERIALS
+            names = [messages.STATUS_LINE % ("%s %d/3  %s" % (title, number, name)) for number, name in (
+                (1, "Granite"), (2, "Marble"), (3, "Slate"))]
+            stopped = [messages.STATUS_LINE % (messages.ONLINE_IMPORT_STOPPED % (done, 3)) for done in (0, 1)]
+            pane.progress_shown.connect(bar.append)
             with mock.patch.object(hou, "ui", ui, create=True), \
-                    mock.patch.object(hou, "InterruptableOperation", Bar), \
+                    mock.patch.object(debug, "_ui", rc_calls.HoudiniUI), \
                     mock.patch.object(thumbs.ThumbNailRenderer, "render_assets", lambda *a, **k: None):
                 before = test_support.asset_ids(model)
                 pane.online_import.import_records(stones)
-                self.assertEqual((bar, 3), (shown, len(test_support.arrived(model, before))))
-                before, esc_from[0], shown[:] = test_support.asset_ids(model), 0.3, []
+                self.assertEqual([], test_support.arrived(model, before), "the call held Houdini")
+                test_support.finish_imports()
+                self.assertEqual((names + [""], 3, (True, False)), (
+                    shown, len(test_support.arrived(model, before)), (bar[0], bar[-1])))
+                before, shown[:] = test_support.asset_ids(model), []
+
+                def cancel_after_one(done, _total):
+                    if len(test_support.arrived(model, before)) == 1:
+                        pane.cancel_work()
+                pane.progress.connect(cancel_after_one)
                 pane.online_import.import_records(stones)
-                self.assertEqual((bar[:2], ["Granite"]), (
-                    shown, [made.name for made in test_support.arrived(model, before)]))
-                esc_from[0], shown[:], scene = 0.0, [], hou.node("/mat").children()
+                test_support.finish_imports()
+                pane.progress.disconnect(cancel_after_one)
+                self.assertEqual((["Granite"], ["", stopped[1]]), (
+                    [made.name for made in test_support.arrived(model, before)], shown[-2:]))
+                shown[:], scene = [], hou.node("/mat").children()
                 pane.online_import.import_records_to_scene(stones)
-                self.assertEqual((bar[:1], scene), (shown, hou.node("/mat").children()))
+                pane.cancel_work()
+                test_support.finish_imports()
+                self.assertEqual((stopped[:1], scene), (shown[-1:], hou.node("/mat").children()))
 
     def test_on20_each_source_lists_and_one_not_reached_is_named_while_the_others_list(self):
         sources = [_Listing("Brick Works"), _Listing("Gone Site", reached=False),
@@ -447,15 +604,15 @@ class OnlineSourceTest(unittest.TestCase):
     def test_on22_a_scene_download_is_reused_only_at_the_same_resolution(self):
         hip = test_support.hip_in_scratch(self)
         record, fetcher = self.record(), _Fetch()
-        one, two = (matx_import._scene_download(record, res) for res in ("1k", "2k"))
+        one, two = (matx_import.SceneFolder().download_of(record, res) for res in ("1k", "2k"))
         self.assertNotEqual(one, two)
         self.assertTrue(one.startswith(os.path.join(hip, matx_import.SCENE_DOWNLOADS)))
         for dest, resolution in ((one, "1k"), (one, "1k"), (two, "2k")):
             self.assertEqual("", matx_import._producer_for(record, fetcher, resolution, dest)[2])
         self.assertEqual(["1k", "2k"], fetcher.fetched, "a download was not reused, or was")
-        with matx_import._download_folder(record) as first, \
-                matx_import._download_folder(record) as second:
-            self.assertNotEqual(first, second, "two library imports share one download")
+        with matx_import.fetch_for_library(record, fetcher, "1k", "Karma") as first, \
+                matx_import.fetch_for_library(record, fetcher, "1k", "Karma") as second:
+            self.assertNotEqual(first.dest, second.dest, "two library imports share one download")
 
     def test_on24_a_missing_texture_is_matched_by_name_or_named_and_the_rest_imports(self):
         class Short(_Fetch):    # the document names three textures; the download holds a.jpg and b.png
@@ -522,17 +679,21 @@ class OnlineSourceTest(unittest.TestCase):
 
     def test_on34_a_scene_download_that_stops_leaves_no_tex_folder_it_made(self):
         hip = test_support.hip_in_scratch(self)
-        dest = matx_import._scene_download(self.record(), "1k")
+        two = [matx_sources.MatxRecord(source="Test", uid=uid, title=uid) for uid in ("ash", "birch")]
         for was_there in ([], [matx_import.SCENE_DOWNLOADS]):    # then with a `tex` folder of the artist's
-            for fail in (OSError("cut off"), hou.OperationInterrupted()):
+            for fail in (OSError("cut off"), background.Stopped()):
                 with self.subTest(type(fail).__name__, was_there=was_there):
-                    try:
-                        error = matx_import._producer_for(self.record(), _Fetch(fail), "1k", dest)[2]
-                    except hou.OperationInterrupted:
-                        error = "stopped"
-                    self.assertTrue(error)
+                    folder = matx_import.SceneFolder()
+                    whole = matx_import.fetch_for_scene(two[0], _Fetch(), "1k", folder, "/mat")
+                    with self.assertRaises((matx_import.NotFetched, background.Stopped)):
+                        matx_import.fetch_for_scene(two[1], _Fetch(fail), "1k", folder, "/mat")
+                    self.assertEqual([os.path.basename(whole.dest)], os.listdir(folder.path))
+                    matx_import.discard([whole, NotImplementedError()])
                     self.assertEqual(was_there, os.listdir(hip), "a tex folder it made stayed, or one went")
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            os.makedirs(folder.path, exist_ok=True)
+        whole = matx_import.fetch_for_scene(two[0], _Fetch(), "1k", folder, "/mat")
+        matx_import.discard([matx_import.fetch_for_scene(two[0], _Fetch(), "1k", folder, "/mat")])
+        self.assertTrue(os.path.isdir(whole.dest), "a download that was there before went with a Cancel")
 
     def test_on26_import_to_scene_keeps_its_download_in_hip_tex_as_write_paths_as_says(self):
         test_support.pin_env(self, "OCIO", "/dev/null")
@@ -541,8 +702,8 @@ class OnlineSourceTest(unittest.TestCase):
         destination = hou.node("/mat") or hou.node("/").createNode("mat")
         scene = sorted(node.path() for node in hou.node("/").allSubChildren())
         with hou.undos.group("one step"):
-            builder, why = matx_import.build_in_scene(record, source, None, destination,
-                                                      path_style="hip")
+            builder, why = matx_import.build_in_scene(matx_import.fetch_for_scene(
+                record, source, None, matx_import.SceneFolder(), "/mat"), destination, path_style="hip")
         self.assertIsNotNone(builder, why)
         self.addCleanup(test_support.drop_node, builder)
         images = [node.parm("file") for node in builder.children()
@@ -578,6 +739,7 @@ class OnlineSourceTest(unittest.TestCase):
                                        lambda handler: editor):
                     pane.online_import.import_records_to_scene(
                         [measured("one", "Red stone"), measured("two", "Blue stone")])
+                test_support.finish_imports()    # in the network shown when it was asked
                 steps = hou.undos.undoLabels()
                 last = [node for node in network.children() if "Blue stone" in node.comment()]
                 self.assertEqual((2, ("Amaze Import to Scene",), [True], tuple(last)), (
@@ -672,7 +834,7 @@ class OnlineSourceTest(unittest.TestCase):
 
 
 class _Measured(matx_sources.MatxSource):
-    """Measured materials: uid `fails` cannot be had, `down` gets no answer, `esc` is stopped."""
+    """Measured materials: uid `fails` cannot be had, `down` gets no answer."""
 
     name = "Measured"
 
@@ -686,8 +848,6 @@ class _Measured(matx_sources.MatxSource):
             raise OSError("the site sent nothing")
         if record.uid == "down":
             raise urllib.error.URLError("no route to host")
-        if record.uid == "esc":
-            raise hou.OperationInterrupted()
         return {"values": {"color": [0.5, 0.4, 0.3]}}
 
 
@@ -716,6 +876,11 @@ class InThePaneTest(unittest.TestCase):
                     str(each.mat_id) for each in made))):
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def bring(self, records, act=None) -> None:
+        """`records` imported into the library, or by `act`, to the end of the import."""
+        (act or self.pane.online_import.import_records)(records)
+        test_support.finish_imports()
 
     def test_on21_the_resolution_asked_for_or_the_nearest_is_fetched(self):
         offered = ["1k", "2k", "8k"]
@@ -747,10 +912,11 @@ class InThePaneTest(unittest.TestCase):
                 ("2k", ["preview"], [], [messages.MATX_NO_RESOLUTION_OFFERED % "Tiles"],
                  messages.MATX_NO_RESOLUTION_OFFERED % "Tiles")):
             with self.subTest(wanted=wanted, offers=source.offers):
-                self.pane.prefs.matx_resolution, fetched[:], self.bar[:] = wanted, [], []
-                ok, why = self.pane.online_import.import_material(tiles, render=False)
-                self.assertEqual((not refusal, refusal, got, [messages.STATUS_LINE % text for text in told]),
-                                 (ok, why if refusal else "", fetched, self.bar))
+                self.pane.prefs.matx_resolution, fetched[:], self.bar[:], self.said[:] = wanted, [], [], []
+                self.bring([tiles])
+                self.assertEqual(([(messages.AMAZE_COULD_NOT % (1, 1), "Tiles: " + refusal)] if refusal else [],
+                                  got, [""] + [messages.STATUS_LINE % text for text in told]),
+                                 (self.said, fetched, self.bar[1:]), "(refused, fetched, told at the end)")
 
     def test_on13_esc_is_read_before_each_lookup_and_a_source_not_answering_is_asked_once(self):
         steps = []
@@ -762,25 +928,16 @@ class InThePaneTest(unittest.TestCase):
                 steps.append("lookup " + record.uid)
                 return []
 
-        class Operation:    # Houdini reads Esc only when the operation is told its progress
-            def __init__(self, *args, **how) -> None:
-                pass
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *exc):
-                return False
-
-            def updateLongProgress(self, fraction, text=""):
-                steps.append("esc read")
         self.pane.matx_online_model._sources.append(Sized())
         self.addCleanup(self.pane.matx_online_model._sources.pop)
         records = [matx_sources.MatxRecord(source="Sized", uid=uid, title=uid) for uid in "ab"]
-        with mock.patch.object(hou, "InterruptableOperation", Operation):
+        progress = background.works._progress    # where a cancelled import stops
+        with mock.patch.object(background.works, "_progress", lambda work, fraction: (
+                steps.append("stop read"), progress(work, fraction))):
             self.pane.online_import.import_records(records)
             self.pane.online_import.import_records_to_scene(records)
-        self.assertEqual(["esc read", "lookup a", "esc read", "lookup b"] * 2, steps)
+            test_support.finish_imports()
+        self.assertEqual(["stop read", "lookup a", "stop read", "lookup b"] * 2, steps)
 
         def answer(url, headers):
             if "/gone/" in url:
@@ -844,7 +1001,7 @@ class InThePaneTest(unittest.TestCase):
         target = next((key for key in ("Redshift", "Octane") if test_support.renderer_loaded(key)), "")
         for renderer in ("Karma",) + ((target,) if target else ()):
             before = test_support.asset_ids(self.model)
-            ok, why = matx_import.import_record(
+            ok, why = test_support.import_into_library(
                 measured("brick-7", "Brick"), _Measured(), None, self.model, self.pane.prefs,
                 renderer=renderer, save=self.pane.saving.import_save(), render=False)
             self.assertTrue(ok, why)
@@ -859,36 +1016,47 @@ class InThePaneTest(unittest.TestCase):
 
     def test_on25_a_failing_record_stops_nothing_one_message_names_it_and_esc_keeps_the_saved(self):
         before = test_support.asset_ids(self.model)
-        self.pane.online_import.import_records([measured("a", "Granite"), measured(
-            "fails", "Basalt"), measured("b", "Marble")])
+        self.bring([measured("a", "Granite"), measured("fails", "Basalt"), measured("b", "Marble")])
         self.assertEqual(["Granite", "Marble"], sorted(
             made.name for made in test_support.arrived(self.model, before)))
         self.assertEqual([(messages.AMAZE_COULD_NOT % (1, 3), "Basalt: ")], [
             (text, details[:len("Basalt: ")]) for text, details in self.said])
         self.said[:] = []
-        self.pane.online_import.import_records([measured("down", "Flint")])
+        self.bring([measured("down", "Flint")])
         self.assertEqual([(messages.AMAZE_COULD_NOT % (1, 1), "Flint: Measured cannot be reached at the moment.")],
                          self.said, "a source that gives no answer")
         self.said[:] = []
+        real = nodes.NodeHandler.save_node
+
+        def raises_at_the_second(error):
+            calls = []
+
+            def save_node(handler, *args, **how):
+                calls.append(args)
+                if len(calls) == 2:
+                    raise error
+                return real(handler, *args, **how)
+            return mock.patch.object(nodes.NodeHandler, "save_node", save_node)
         before, self.rendered[:] = test_support.asset_ids(self.model), []
-        self.pane.online_import.import_records([measured("c", "Slate"), measured(
-            "esc", "Onyx"), measured("d", "Chalk")])
+        with raises_at_the_second(hou.OperationInterrupted()):    # an Esc in Houdini during a save
+            self.bring([measured("c", "Slate"), measured("o", "Onyx"), measured("d", "Chalk")])
         saved = test_support.arrived(self.model, before)
         self.assertEqual((["Slate"], [str(made.mat_id) for made in saved]), (
             [made.name for made in saved], self.rendered), "after Esc it is gone, or no picture")
+        with self.subTest("a material saved by hand meanwhile is not this import's to render"):
+            before, self.rendered[:] = test_support.asset_ids(self.model), []
+            self.pane.online_import.import_records([measured("s", "Schist")])
+            ok, why = test_support.import_into_library(
+                measured("m", "Mine"), _Measured(), None, self.model, self.pane.prefs,
+                save=self.pane.saving.import_save(), render=False)
+            self.assertTrue(ok, why)
+            test_support.finish_imports()
+            self.assertEqual([str(made.mat_id) for made in test_support.arrived(self.model, before)
+                              if made.name == "Schist"], self.rendered)
         with self.subTest("a refused save is named in the one message, with no window of its own"):
-            from amaze.render import nodes
             before, self.said[:] = test_support.asset_ids(self.model), []
-            real, calls = nodes.NodeHandler.save_node, []
-
-            def refuses_the_second(handler, *args, **how):
-                calls.append(args)
-                if len(calls) == 2:
-                    raise nodes.SaveRefused("the save was refused")
-                return real(handler, *args, **how)
-            with mock.patch.object(nodes.NodeHandler, "save_node", refuses_the_second):
-                self.pane.online_import.import_records([measured("e", "Jade"), measured(
-                    "f", "Opal"), measured("g", "Agate")])
+            with raises_at_the_second(nodes.SaveRefused("the save was refused")):
+                self.bring([measured("e", "Jade"), measured("f", "Opal"), measured("g", "Agate")])
             self.assertEqual((["Agate", "Jade"], [(messages.AMAZE_COULD_NOT % (1, 3),
                                                    "Opal: the save was refused")]), (
                 sorted(made.name for made in test_support.arrived(self.model, before)), self.said))
@@ -898,7 +1066,7 @@ class InThePaneTest(unittest.TestCase):
             refused = matx_sources.MatxRecord(source="Measured", uid="h", title="Pumice",
                                               category="Refused Stone", kind="values")
             with mock.patch.object(nodes.NodeHandler, "save_node", side_effect=nodes.SaveRefused("no")):
-                self.pane.online_import.import_records([refused])
+                self.bring([refused])
             self.assertEqual(names, [categories.name_of(key) for key in categories.top_keys()])
 
     def havens(self, *uids, **includes) -> list:
@@ -952,7 +1120,7 @@ class InThePaneTest(unittest.TestCase):
         records = self.havens("ash", "birch", "cedar", "dogwood")
         urls = [[url for url, _path in matx_sources.PolyHavenSource().files(record, "2k")] for record in records]
         together, started = threading.Barrier(3), {url: threading.Event() for each in urls for url in each}
-        ahead, asked_ahead, seen = downloads.ahead, set(), []
+        ahead, asked_ahead, seen, waiting = downloads.ahead, set(), [], []
         two_queued, connections = threading.Event(), []
 
         def during(url, on_bytes):
@@ -965,21 +1133,22 @@ class InThePaneTest(unittest.TestCase):
         def queued(some):
             some = list(some)
             asked_ahead.update(some)
+            waiting.append(len(asked_ahead) - len(noted.asked))
             ahead(some)
             if asked_ahead.issuperset(urls[1]):
                 two_queued.set()
 
         def before_build(name):
             coming = urls[[record.title for record in records].index(name) + 1:][:1]
-            seen.append(([started[url].wait(10) for each in coming for url in each], len(asked_ahead)))
+            seen.append([started[url].wait(10) for each in coming for url in each])
         noted, before = self.transfers(during), test_support.asset_ids(self.model)
         with self.building(before_build), mock.patch.object(downloads, "ahead", queued):
-            self.pane.online_import.import_records(records)
+            self.bring(records)
         self.assertEqual([], [text for text, _details in self.said if text])
         made = test_support.arrived(self.model, before)
         self.assertEqual([record.title for record in records], sorted(one.name for one in made))
-        self.assertEqual([([True] * 3, 6), ([True] * 3, 9), ([True] * 3, 12), ([], 12)], seen,
-                         "(the next material's files started before this one's build, files queued so far)")
+        self.assertEqual([[True] * 3] * 3 + [[]], seen, "the next material's files waited for this one's build")
+        self.assertLessEqual(max(waiting), 6, "more files wait than this material's and the next connections'")
         self.assertEqual(sorted(url for each in urls for url in each), sorted(noted.asked), "not each file once")
         self.assertEqual([3] * 3, connections, "not as many connections as the setting")
         for one in made:
@@ -990,10 +1159,10 @@ class InThePaneTest(unittest.TestCase):
         with self.subTest("a download the scene already holds is not fetched ahead"):
             test_support.hip_in_scratch(self)
             kept = self.havens("elm", "fir")
-            test_support.put(matx_import._scene_download(kept[1], "2k"), "fir.mtlx", PARTS)
+            test_support.put(matx_import.SceneFolder().download_of(kept[1], "2k"), "fir.mtlx", PARTS)
             noted.asked[:], started = [], collections.defaultdict(threading.Event)
             nodes_before = set(hou.node("/mat").children())
-            self.pane.online_import.import_records_to_scene(kept)
+            self.bring(kept, self.pane.online_import.import_records_to_scene)
             built = set(hou.node("/mat").children()) - nodes_before
             for node in built:
                 self.addCleanup(test_support.drop_node, node)
@@ -1016,14 +1185,14 @@ class InThePaneTest(unittest.TestCase):
             before, self.said[:] = test_support.asset_ids(self.model), []
             with self.subTest(type(fail).__name__), self.building(
                     lambda name, ahead=ahead, failing=failing: ahead.append((name, failing.wait(10)))):
-                self.pane.online_import.import_records(self.havens("ash", "birch", "cedar"))
+                self.bring(self.havens("ash", "birch", "cedar"))
                 self.assertEqual([("Ash", True), ("Cedar", True)], ahead, "it did not fail while Ash was built")
                 self.assertEqual(["Ash", "Cedar"], sorted(
                     one.name for one in test_support.arrived(self.model, before)))
                 self.assertEqual(1, noted.asked.count(bad), "the failed file was asked for again")
                 self.assertEqual([(messages.AMAZE_COULD_NOT % (1, 3), "Birch: " + why)], self.said)
                 self.said[:] = []
-                self.pane.online_import.import_records(self.havens("birch"))
+                self.bring(self.havens("birch"))
                 self.assertEqual([(messages.AMAZE_COULD_NOT % (1, 1), "Birch: " + why)], self.said)
 
     def test_on38_after_esc_or_the_end_nothing_more_starts_and_the_unused_files_go(self):
@@ -1041,40 +1210,183 @@ class InThePaneTest(unittest.TestCase):
                 on_bytes(2, 100)    # its next chunk, after the batch is over
                 went_on.append(url)
 
-        class Bar:    # `hou.InterruptableOperation`, which reads Esc at each progress call
-            def __init__(self, *args, **how) -> None:
-                pass
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *exc) -> bool:
-                return False
-
-            @staticmethod
-            def updateLongProgress(fraction, text) -> None:
-                if pressed:
-                    raise hou.OperationInterrupted()
+        def cancel(_name):    # while Birch's files are on their way
+            pressed.append([event.wait(10) for event in blocked.values()])
+            self.pane.cancel_work()
         self.addCleanup(go.set)
         noted, before = self.transfers(during), test_support.asset_ids(self.model)
-        with mock.patch.object(hou, "InterruptableOperation", Bar), self.building(
-                lambda name: pressed.append([event.wait(10) for event in blocked.values()])):
-            self.pane.online_import.import_records(records)    # Esc while Birch's files are on their way
+        with self.building(cancel):
+            self.bring(records)
         self.assertEqual([[True, True]], pressed)
-        self.assertEqual(2, len(noted.workers()), "Esc waited for the transfers")
+        self.assertEqual(2, len(noted.workers()), "Cancel waited for the transfers")
         self.assertEqual(["Ash"], [one.name for one in test_support.arrived(self.model, before)])
         asked = [HAVEN % ("ash", name) for name in names + ("ash.mtlx",)] + [
             HAVEN % ("birch", name) for name in names[:2] + ("birch.mtlx",)]
         go.set()
         self.assertEqual((True, []), (noted.ended(), went_on), "a transfer went on after the batch")
-        self.assertEqual(sorted(asked), sorted(noted.asked), "a download started after Esc")
+        self.assertEqual(sorted(asked), sorted(noted.asked), "a download started after Cancel")
         self.assertEqual([False], [os.path.exists(folder) for folder in noted.folders], "its files stayed")
         with self.subTest("a file fetched ahead that no material takes"):
             noted = self.transfers()
             with mock.patch.object(debug, "alert"):    # the path outside the download is reported
-                self.pane.online_import.import_records(self.havens("dogwood", dogwood=("a.png", "../../out.png")))
+                self.bring(self.havens("dogwood", dogwood=("a.png", "../../out.png")))
             self.assertTrue(noted.ended())
             self.assertEqual((3, [False]), (len(noted.asked), [os.path.exists(one) for one in noted.folders]))
+
+    def test_on60_a_library_or_user_change_or_a_closed_pane_stops_the_import_where_it_was_started(self):
+        from amaze.prefs import persistence
+        prefs, library, ended = self.pane.prefs, self.pane.library, []
+        home, holder = (prefs.dir, str(prefs.library_user)), types.SimpleNamespace(pane=self.pane)
+        other = test_support.with_fixture_user(test_support.fresh_library(self))
+
+        def apply_settings(**changes) -> None:    # settings.json written by another Prefs, then read again
+            with open(os.path.join(prefs.path, "settings.json"), encoding="utf-8") as handle:
+                named = dict(json.load(handle), **changes)
+            test_support.put(prefs.path, "settings.json", json.dumps(named))
+            library.reread_settings()
+        for change in (library.reload, lambda: apply_settings(library_user="someone else"),
+                       lambda: apply_settings(library_user=home[1]), lambda: apply_settings(directory=other),
+                       lambda: library.switch_to(home[0]),
+                       lambda: test_support.apply_library(self, holder, prefs.dir, "A user made in Preferences")):
+            opened = (prefs.dir, str(prefs.library_user))
+            before = test_support.asset_ids(self.model)
+            with self.subTest(opened=opened), mock.patch.object(
+                    self.pane.assets, "render_new_thumbnails",
+                    lambda saved: ended.append((prefs.dir, str(prefs.library_user)))), \
+                    mock.patch.object(type(prefs), "save", persistence._Persistence.save):    # a switch re-reads it
+                self.pane.online_import.import_records([measured("a", "Granite")])
+                change()
+                self.assertEqual((False, [opened]), (background.works.busy(), ended),
+                                 "(an import goes on, the library and user each ended in)")
+                test_support.finish_imports()
+                self.assertEqual([], [one.name for one in test_support.arrived(self.model, before)
+                                      if one.name == "Granite"])
+                self.assertEqual(change == library.reload, opened == (prefs.dir, str(prefs.library_user)),
+                                 (home, other, opened))
+            ended.clear()
+        with self.subTest("a closed pane"):
+            closing = test_support.another_pane(self)
+            source = _Measured()
+            closing.matx_online_model._sources.append(source)
+            before = test_support.asset_ids(self.model)
+            closing.online_import.import_records([measured("b", "Marble")])
+            self.pane.online_import.import_records([measured("c", "Slate")])
+            closing.deleteLater()
+            QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+            test_support.finish_imports()
+            self.assertEqual(["Slate"], [one.name for one in test_support.arrived(self.model, before)])
+        real_save = mock.patch.object(type(prefs), "save", persistence._Persistence.save)    # a switch re-reads it
+        with self.subTest("Check Library"), real_save:
+            shown, going = prefs_window.AmazePrefsState(prefs, pane=self.pane), []
+
+            def changed_on_disk(*args, **how) -> None:
+                going.append(background.works.busy())
+            for button, stops in ((check_library.CHECK, []), (check_library.FIX, [False]),
+                                  (check_library.REPAIR, [False])):
+                self.pane.online_import.import_records([measured("d", "Basalt")])
+                shown._check_button = button
+                with mock.patch.object(check_library, "fix_light", changed_on_disk), \
+                        mock.patch.object(check_dialog, "show", changed_on_disk):
+                    shown.checkOrRepair()
+                self.assertEqual((stops, not stops), (going, background.works.busy()),
+                                 "%s: (an import went on at the change on disk, one goes on after it)" % button)
+                test_support.finish_imports()
+                del going[:]
+        with self.subTest("a 2.0 library converted"), real_save, mock.patch.object(
+                self.pane.assets, "render_new_thumbnails",
+                lambda saved: ended.append((prefs.dir, str(prefs.library_user)))), \
+                mock.patch.object(hou.ui, "displayMessage", lambda text, **how: 0):    # 0: Convert
+            held, old, opened = threading.Event(), test_support.old_library(self), (prefs.dir, str(prefs.library_user))
+            self.addCleanup(held.set)
+            self.transfers(lambda url, on_bytes: held.wait(30))    # no file arrives: no material is taken
+            del ended[:]
+            self.pane.online_import.import_records(self.havens("ash"))
+            test_support.apply_library(self, holder, old, "Anna")
+            self.assertTrue(test_support.pump_until(lambda: library.serves(old), 5), "premise: Convert opens it")
+            self.assertEqual((False, [opened]), (background.works.busy(), ended))
+            held.set()
+            test_support.finish_imports()
+
+    def test_on61_import_to_scene_builds_where_it_was_asked_or_builds_nothing_and_says_so(self):
+        hip = test_support.hip_in_scratch(self)
+        with hou.undos.disabler():
+            asked, later = (hou.node("/obj").createNode("matnet", name) for name in ("asked", "later"))
+        for network in (asked, later):
+            self.addCleanup(test_support.drop_node, network)
+        shown = [asked]
+        hou.ui.paneTabs = lambda: (test_support.network_editor(shown[0]),)
+        self.transfers()
+        to_scene = self.pane.online_import.import_records_to_scene
+        to_scene(self.havens("ash", "birch"))
+        shown[0] = later    # the artist looks at another network meanwhile
+        self.assertEqual((), asked.children(), "it built before every download was here")
+        test_support.finish_imports()
+        self.assertEqual((2, 0, []), (len(asked.children()), len(later.children()), self.said))
+        downloads_dir = os.path.join(hip, matx_import.SCENE_DOWNLOADS)
+        kept = sorted(os.listdir(downloads_dir))
+        self.assertEqual(2, len(kept))
+        shown[0] = asked
+        for stop, told in ((lambda: test_support.drop_node(asked), messages.NO_MATERIAL_DESTINATION_NETWORK),
+                           (self.pane.cancel_work, None)):
+            with self.subTest(told=told):
+                self.said[:], self.bar[:] = [], []
+                fetched, real = [], matx_import.fetch_for_scene
+
+                def fetch(*args, real=real, fetched=fetched, **how):
+                    fetched.append(real(*args, **how))
+                    return fetched[-1]
+                with mock.patch.object(matx_import, "fetch_for_scene", fetch), \
+                        mock.patch.object(debug, "_ui", rc_calls.HoudiniUI):
+                    to_scene(self.havens("ash", "cedar", "dogwood"))
+                    running = background.works._running
+                    self.assertTrue(test_support.pump_until(lambda: running.taken or fetched))
+                    stop()
+                    test_support.finish_imports()
+                self.assertEqual(([told] if told else []), [text for text, _details in self.said])
+                self.assertEqual(0, len(later.children()))
+                self.assertEqual(kept, sorted(os.listdir(downloads_dir)), "its downloads stayed, or an older one went")
+                if told is None:
+                    self.assertEqual(messages.STATUS_LINE % (messages.ONLINE_IMPORT_STOPPED % (0, 3)), self.bar[-1])
+            shown[0] = later
+
+    def test_on62_the_bar_shows_one_kind_of_work_in_order_and_cancel_stops_that_one(self):
+        from amaze.render import husk_job
+        pane, shown, stopped = self.pane, [None, None], []
+        pane.progress_shown.connect(lambda visible: shown.__setitem__(0, visible))
+        pane.progress.connect(lambda done, total: shown.__setitem__(1, (done, total)))
+        imports, renders, files = background.works, husk_job.jobs, pane.file_files_model
+        previews = pane.matx_online_model
+        for owner, name, kind in ((imports, "cancel", "import"), (renders, "cancel", "render"),
+                                  (files, "cancel_conversions", "file")):
+            patcher = mock.patch.object(owner, name, lambda kind=kind: stopped.append(kind))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(lambda: (renders.activeChanged.emit(False), imports.activeChanged.emit(False)))
+
+        def bar(*told) -> tuple:
+            """What the bar shows after each signal, and what Cancel then stops."""
+            for signal, args in told:
+                signal.emit(*args)
+            del stopped[:]
+            pane.cancel_work()
+            return (shown[0], shown[1] if shown[0] else None, list(stopped))
+        pane.choose_tab("file")
+        self.assertEqual((True, (1, 4), ["file"]), bar((files.progress_changed, (1, 4))))
+        self.assertEqual((True, (30, 100), ["render"]), bar(
+            (renders.activeChanged, (True,)), (renders.progressed, (30, 100)), (files.progress_changed, (2, 4))))
+        self.assertEqual((True, (50, 200), ["import"]), bar(
+            (imports.activeChanged, (True,)), (imports.progressed, (50, 200)), (renders.progressed, (60, 100))))
+        self.assertEqual((True, (60, 100), ["render"]), bar((imports.activeChanged, (False,))))
+        self.assertEqual((True, (2, 4), ["file"]), bar((renders.activeChanged, (False,))))
+        self.assertEqual((False, None, []), bar((files.progress_changed, (4, 4))))
+        self.assertEqual((False, None, []), bar((previews.progress_changed, (1, 9))), "previews, not online")
+        with mock.patch.object(pane, "is_online", lambda: True):
+            self.assertEqual((True, (1, 9), []), bar((previews.progress_changed, (1, 9))))
+            self.assertEqual((True, (1, 9), []), bar((files.progress_changed, (1, 4))), "File, while online")
+        bar((renders.activeChanged, (True,)), (files.progress_changed, (1, 4)))
+        pane.choose_tab("material")
+        self.assertEqual((True, (0, 100), ["render"]), bar(), "another section took a render off the bar")
+        self.assertEqual((False, None, []), bar((renders.activeChanged, (False,))), "File's work, on Material")
 
     def test_on55_each_import_summary_lists_ten_failures_and_says_how_many_more(self):
         online, package = self.pane.online_import, self.pane.package_import
@@ -1089,8 +1401,8 @@ class InThePaneTest(unittest.TestCase):
             for count, last in ((10, "stone 9:"), (12, "... and 2 more.")):
                 with self.subTest(act.__name__, count=count):
                     self.said.clear()
-                    act([matx_sources.MatxRecord(source="Nowhere", uid=str(number), title="stone %d" % number)
-                         for number in range(count)])
+                    self.bring([matx_sources.MatxRecord(source="Nowhere", uid=str(number), title="stone %d" % number)
+                                for number in range(count)], act)
                     (_text, details), = self.said
                     lines = details.split("\n")
                     self.assertEqual(["stone %d" % number for number in range(10)],
@@ -1128,6 +1440,7 @@ def where_made(test, command) -> tuple:
         before, test.said[:] = {node.path() for node in hou.node("/").allSubChildren()}, []
         with mock.patch.object(nodes.NodeHandler, "get_active_network_editor", lambda handler, editor=editor: editor):
             command()
+            test_support.finish_imports()
         made = {node.path() for node in hou.node("/").allSubChildren()} - before
         tops = [path for path in made if path.rsplit("/", 1)[0] not in made]
         for path in tops:

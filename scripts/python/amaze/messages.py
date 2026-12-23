@@ -316,13 +316,9 @@ NAMELESS_MATERIAL = 'material'
 
 NO_LIBRARY_TO_IMPORT_INTO = 'No library to import into.'
 
-ONLINE_SOURCE_UNKNOWN = 'Unknown source'
-
 ONLINE_SOURCE_UNKNOWN_NAMED = 'Unknown source %s'
 
 ONLINE_SOURCES_NOT_REACHED = "%s cannot be reached at the moment."
-
-ONLINE_IMPORT_FAILED = 'Import failed.'
 
 NO_DOWNLOADABLE_PACKAGE = '"%s" has no downloadable package.'
 

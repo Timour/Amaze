@@ -538,6 +538,8 @@ class AmazePrefsState(mainprefs.PrefsState):
         if switching and (self._pane is None or not self._pane.library.switch_to(
                 folder, uid, "" if uid else new_name)):
             return refused
+        if self._pane is not None:
+            self._pane.library.stop_imports()
         library_db.flush()    # pending changes are saved as the user who made them
         users.set_current_user(self._prefs, uid)
         debug.event("prefs", "library and user applied", library=self._prefs.dir, user=uid)
@@ -748,6 +750,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         from amaze.dialogs import check_dialog
         pane = self._pane
         if pane is not None:
+            pane.library.stop_imports()    # a fix changes the library on disk: an import ends before it
             check_actions.save_before_check(pane)
         if self._check_button == check_library.FIX:
             check_library.fix_light(str(self._prefs.dir), str(self._prefs.library_user or ""))

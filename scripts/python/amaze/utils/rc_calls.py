@@ -1,9 +1,10 @@
+import functools
 import glob
 import os
 import sys
 
 import hou
-from PySide6 import QtGui
+from PySide6 import QtCore, QtGui
 
 from amaze import branding
 from amaze import messages
@@ -21,26 +22,52 @@ def warn(text: str, details: str | None = None) -> None:
                           **({} if details is None else {"details": details}))
 
 
+class _MainThread(QtCore.QObject):
+    """Runs a call on the thread it was made on, the main one: at once there, else queued."""
+
+    _asked = QtCore.Signal(object)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._asked.connect(self._call)
+
+    @QtCore.Slot(object)
+    def _call(self, fn) -> None:
+        fn()
+
+    def run(self, fn) -> None:
+        if QtCore.QThread.currentThread() == self.thread():
+            fn()
+        else:
+            self._asked.emit(fn)
+
+
+_main_thread = _MainThread()
+
+
+def _set_status(text: str) -> None:
+    """Houdini's status line, with `Amaze:` as the sender; "" clears it. ▸r/status-bar"""
+    hou.ui.setStatusMessage(messages.STATUS_LINE % text if text else "",
+                            severity=hou.severityType.Message)  # type: ignore
+
+
 class HoudiniUI:
     """Shows the log's dialogs and status line in Houdini, and records Houdini's details."""
 
     @staticmethod
     def dialog(text: str) -> None:
-        """A warning shown at the top of the event loop, outside any mouse release or pump."""
+        """From any thread: a warning at the top of the event loop, outside a mouse release or pump."""
         if getattr(hou, "ui", None) is None:
             raise AttributeError("no hou.ui in this session")
-        helpers.run_at_top_of_loop(lambda: warn(text), "alert dialog")
+        _main_thread.run(functools.partial(
+            helpers.run_at_top_of_loop, functools.partial(warn, text), "alert dialog"))
 
     @staticmethod
     def status(text: str) -> None:
-        """Set Houdini's status line, prefixed with `Amaze:` as the sender. ▸r/status-bar"""
-        ui = getattr(hou, "ui", None)
-        if ui is None:
+        """Set Houdini's status line, from any thread."""
+        if getattr(hou, "ui", None) is None:
             raise AttributeError("no hou.ui in this session")
-        ui.setStatusMessage(
-            messages.STATUS_LINE % text,
-            severity=hou.severityType.Message,  # type: ignore
-        )
+        _main_thread.run(functools.partial(_set_status, text))
 
     @staticmethod
     def houdini_version() -> str:

@@ -296,18 +296,25 @@ def checked_entries(bundle, path: str, entries=None) -> list:
     return entries
 
 
+def members_read(bundle, entries) -> list:
+    """The members importing `entries` reads, manifest first; PackageError when they are too large."""
+    members = [arc for entry in entries for arc in _arcs(entry)]
+    needed = unpacked_bytes(bundle, members)
+    if needed > MAX_UNPACKED_BYTES:
+        raise PackageError(messages.PACKAGE_TOO_LARGE % (
+            wording.byte_size(needed), wording.byte_size(MAX_UNPACKED_BYTES)))
+    return [MANIFEST] + members
+
+
 def import_entries(models, categories, prefs, bundle, entries,
                    restore: bool = False) -> dict:
     """Import entries of an open package; `categories` is each section's list. A failure is alone."""
     from amaze.core import library_db
     if not getattr(prefs, "dir", ""):
         raise PackageError("no library set - nowhere to import into")
-    needed = unpacked_bytes(bundle, [arc for entry in entries for arc in _arcs(entry)])
-    if needed > MAX_UNPACKED_BYTES:    # before the first write, so a rejected import leaves the library unchanged
-        raise PackageError(messages.PACKAGE_TOO_LARGE % (
-            wording.byte_size(needed), wording.byte_size(MAX_UNPACKED_BYTES)))
+    members_read(bundle, entries)    # before the first write: one too large leaves the library as it was
     summary = {"imported": 0, "skipped": 0, "replaced": 0, "files": 0, "refused": 0,
-               "problems": []}
+               "problems": [], "saved": []}    # `saved`: the id of each asset imported
     staged = []    # appended rows and their written files, committed once per model by `_commit_assets`
     made = []    # (category list, name) of each category the import made
     closed = {section:library_db.why_refused(prefs, models[section].DB_FILENAME)    # asked once a model
@@ -427,6 +434,7 @@ def _commit_assets(prefs, staged, summary, restore: bool = False) -> None:
             if page.get("items"):
                 pages[notes.note_key(section, asset.mat_id)] = page["items"]
             summary["imported"] += 1
+            summary["saved"].append(str(asset.mat_id))
     if not pages:
         return
     try:    # the assets are already saved - a failed note write must not recount them as refused

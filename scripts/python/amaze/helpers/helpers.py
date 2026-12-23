@@ -374,24 +374,41 @@ def render_operation():
     return hou.InterruptableOperation("Rendering", "Performing Tasks", open_interrupt_dialog=True)
 
 
-def run_at_top_of_loop(fn, what: str) -> None:
+def run_in_houdini_loop(fn) -> None:
+    """Run `fn` next in Houdini's own event loop; at once with no UI. ▸r/qt-event-inside-a-cook"""
+    if hou.isUIAvailable():
+        hou.ui.postEventCallback(fn)
+    else:
+        fn()
+
+
+def run_at_top_of_loop(fn, what: str, houdini_loop: bool = False) -> None:
     """Run `fn` at the top of the event loop, outside Amaze's work. ▸p/deferred-ui-at-top-level"""
+    _try_when_idle(fn, what, 0, houdini_loop)
+
+
+def _try_when_idle(fn, what: str, waited: int, houdini_loop: bool) -> None:
+    """One try of `_run_when_idle` from Qt's loop, or with `houdini_loop` from Houdini's own."""
     try:
         from PySide6 import QtCore
     except Exception:                                    # noqa: BLE001
         return
-    QtCore.QTimer.singleShot(0, functools.partial(_run_when_idle, fn, what, 0))
+    attempt = functools.partial(_run_when_idle, fn, what, waited, houdini_loop)
+    if houdini_loop:    # a Qt event can run inside a cook, where the scene may not be touched
+        attempt = functools.partial(run_in_houdini_loop, attempt)
+    QtCore.QTimer.singleShot(_RETRY_MS if waited else 0, attempt)
 
 
-def _run_when_idle(fn, what: str, waited: int) -> None:
+def _run_when_idle(fn, what: str, waited: int, houdini_loop: bool) -> None:
     """Run `fn` with no Amaze block open and no Amaze frame below; otherwise retry in 100 ms."""
-    if _selection_block_depth or inside_amaze_work(sys._getframe(0).f_back):
+    below = sys._getframe(0).f_back
+    if below is not None and below.f_code is run_in_houdini_loop.__code__:    # it calls this itself with no UI
+        below = below.f_back
+    if _selection_block_depth or inside_amaze_work(below):
         if not waited:
             from amaze.core import debug
             debug.event("interact", "%s waits" % what, open_blocks=_selection_block_depth)
-        from PySide6 import QtCore
-        QtCore.QTimer.singleShot(
-            _RETRY_MS, functools.partial(_run_when_idle, fn, what, waited + _RETRY_MS))
+        _try_when_idle(fn, what, waited + _RETRY_MS, houdini_loop)
         return
     fn()
 

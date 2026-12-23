@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import os
 import shutil
 import tempfile
@@ -124,25 +125,106 @@ def package_dirname(record, resolution: str = "") -> str:
     return "%s__%s" % (record_name(record), tail)
 
 
-def _scene_download(record, resolution: str = "") -> str:
-    """Where a package built in the scene is kept, one per resolution: `$HIP/tex/`, not the library."""
-    return os.path.join(hou.text.expandString("$HIP"), SCENE_DOWNLOADS,
-                        package_dirname(record, resolution))
-
-
 def on_disk(dest: str) -> bool:
     """Whether a record's download is already in the folder `dest`, where an import reuses it."""
     return os.path.isdir(dest) and bool(os.listdir(dest))
 
 
-@contextlib.contextmanager
-def _download_folder(record):
-    """A temporary folder for one record's download; it is removed with all it holds."""
+class SceneFolder:
+    """`$HIP/tex` as one import to the scene finds it: where its downloads are kept."""
+
+    def __init__(self) -> None:
+        self.path = os.path.join(hou.text.expandString("$HIP"), SCENE_DOWNLOADS)
+        self.was_there = os.path.isdir(self.path)
+
+    def download_of(self, record, resolution) -> str:
+        """The folder of one record's download, one per resolution."""
+        return os.path.join(self.path, package_dirname(record, resolution or ""))
+
+    def holds(self, record, resolution) -> bool:
+        return on_disk(self.download_of(record, resolution))
+
+    def drop_if_empty(self) -> None:
+        """Remove `tex` when this import made it and nothing is left in it."""
+        if not self.was_there:
+            try:
+                os.rmdir(self.path)
+            except OSError:
+                pass
+
+
+class NotFetched(Exception):
+    """Why a record has nothing to build; its text goes in the import's one message."""
+
+
+class Fetched:
+    """One record's download, made on a thread by the two `fetch_` functions and built in Houdini."""
+
+    def __init__(self, record, source, dest: str, remove) -> None:
+        self.record, self.source, self.dest = record, source, dest
+        self.remove = remove    # remove(): the download goes; harmless when repeated
+        self.produce = None    # produce(builder): its nodes, for `build_material`
+        self.note = ""    # how a measurement's derived numbers were derived
+        self.picture = ""    # the source's own render of it, a file; "" when Amaze renders one
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.remove()
+
+
+def discard(outcomes) -> None:
+    """Remove the downloads among `outcomes` which no import takes any more."""
+    for outcome in outcomes:
+        if isinstance(outcome, Fetched):
+            outcome.remove()
+
+
+def _log_start(message: str, record, **facts) -> None:
+    debug.event("import", message, title=record.title, name=record_name(record),
+                source=record.source, kind=record.kind, **facts)
+
+
+def fetch_for_library(record, source, resolution, renderer: str, progress=None) -> Fetched:
+    """On any thread: a record's own download in a temporary folder, for `save_fetched`."""
+    _log_start("start", record, category=record.category, resolution=resolution)
     folder = tempfile.mkdtemp(prefix="amaze_download_")
+    fetched = Fetched(record, source, os.path.join(folder, package_dirname(record)),
+                      functools.partial(shutil.rmtree, folder, ignore_errors=True))
     try:
-        yield os.path.join(folder, package_dirname(record))
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
+        fetched.produce, fetched.note, error = _producer_for(
+            record, source, resolution, fetched.dest, progress)
+        if error:
+            raise NotFetched(error)
+        fetched.picture = _hosted_picture(record, source, renderer, folder)
+    except BaseException:    # a stop too: no import takes this folder
+        fetched.remove()
+        raise
+    return fetched
+
+
+def fetch_for_scene(record, source, resolution, folder: SceneFolder, destination: str,
+                    progress=None) -> Fetched:
+    """On any thread: a record's download in `$HIP/tex`, for `build_in_scene` in `destination`."""
+    _log_start("start to scene", record, destination=destination, resolution=resolution)
+    dest = folder.download_of(record, resolution)    # a repeat reuses it only at one resolution
+    kept = on_disk(dest)    # downloaded before: no Cancel removes it
+
+    def remove() -> None:
+        if not kept:
+            shutil.rmtree(dest, ignore_errors=True)
+        folder.drop_if_empty()
+    fetched = Fetched(record, source, dest, remove)
+    try:
+        fetched.produce, fetched.note, error = _producer_for(
+            record, source, resolution, dest, progress)
+        if error:
+            raise NotFetched(error)
+    except BaseException:    # what it fetched so far is gone already, `_scratch_beside` sees to it
+        folder.drop_if_empty()
+        raise
+    return fetched
 
 
 @contextlib.contextmanager
@@ -184,9 +266,7 @@ def _producer_for(record, source, resolution, dest, progress=None):
     if record.kind == "values":   # may download too: a measurement the shipped table lacks
         try:
             fetched_values = source.fetch(record, None, None, progress)
-        except hou.OperationInterrupted:
-            raise    # Esc is handled by the batch loop, not per record
-        except Exception as exc:                        # noqa: BLE001
+        except Exception as exc:                       # noqa: BLE001
             debug.exception("measurement download", exc, uid=record.uid)
             return (None, "", _unreached(source, exc) or "Could not read the measurement for %s: %s"
                     % (record.title, exc))
@@ -217,9 +297,7 @@ def _producer_for(record, source, resolution, dest, progress=None):
             try:
                 fetched = source.fetch(record, resolution, scratch,
                                        progress=progress)
-            except hou.OperationInterrupted:
-                raise    # Esc is handled by the batch loop, not per record
-            except Exception as exc:                        # noqa: BLE001
+            except Exception as exc:                       # noqa: BLE001
                 debug.exception("download", exc, url=record.payload, dest=dest)
                 return (None, "", _unreached(source, exc) or "Download failed: %s" % exc)
             scratch_mtlx = (fetched or {}).get("mtlx")   # checked before the move, so a failure leaves dest unchanged
@@ -277,26 +355,20 @@ def to_renderer(builder, scratch, name: str, renderer: str):
 
 
 @contextlib.contextmanager
-def _staged_build(record, source, resolution, dest, progress,
-                  renderer):
-    """Download into `dest`, build in a staging matnet, convert, warn: yields (builder, note, error)."""
-    name = record_name(record)
-    produce, note, error = _producer_for(
-        record, source, resolution, dest, progress)
-    if error:
-        yield None, note, error
-        return
+def _staged_build(fetched: Fetched, renderer):
+    """A download built in a staging matnet, converted, with its warning: yields (builder, error)."""
+    name = record_name(fetched.record)
     with nodes_mod.scratch_network() as scratch:    # in the caller's undo ▸r/undo-groups
         builder, shader, wired, _report = nodes_mod.build_material(
-            scratch, name, nodes_mod.make_karma_builder, produce)
+            scratch, name, nodes_mod.make_karma_builder, fetched.produce)
         if shader is None:
-            yield None, note, "Could not build a shading network for " + name
+            yield None, "Could not build a shading network for " + name
             return
         if renderers.normalized(renderer) != conversion_engine.INTERMEDIATE:    # every import is built in MaterialX first
             builder, shader, wired, _report = to_renderer(
                 builder, scratch, name, renderer)
             if shader is None:
-                yield None, note, "Could not convert %s to %s" % (
+                yield None, "Could not convert %s to %s" % (
                     name, renderers.label(renderer))
                 return
         if not wired:    # a warning on a success: the artist can wire it by hand
@@ -304,34 +376,27 @@ def _staged_build(record, source, resolution, dest, progress,
                 "\"%s\" was imported, but its surface output is not "
                 "wired, so it renders black until it is connected."
                 % name)
-        yield builder, note, ""
+        yield builder, ""
 
 
-def build_in_scene(record, source, resolution, destination,
-                   progress=None, renderer: str = renderers.INTERMEDIATE.key,
+def build_in_scene(fetched: Fetched, destination, renderer: str = renderers.INTERMEDIATE.key,
                    path_style: str = "home"):
-    """One online record built under `destination` in the scene, the library untouched: (builder, why)."""
-    if destination is None:
-        return (None, "No destination network for the material.")
-    name = record_name(record)
-    debug.event("import", "start to scene", title=record.title, name=name,
-                source=record.source, kind=record.kind,
-                destination=destination.path(), resolution=resolution)
-    folder = _scene_download(record, resolution or "")    # a repeat reuses it only at one resolution
-    with _staged_build(record, source, resolution, folder, progress,
-                       renderer) as (builder, note, error):
+    """One download built under `destination` in the scene, the library untouched: (builder, why)."""
+    record, name = fetched.record, record_name(fetched.record)
+    with _staged_build(fetched, renderer) as (builder, error):
         if error:
             return (None, error)
         builder, _registered = nodes_mod.place_built(builder, destination)
         if builder is None:
             return (None, "Could not move %s into %s" % (name, destination.path()))
-        texstore.write_paths_under(builder, folder, helpers.houdini_path, path_style)    # Write Paths As
+        texstore.write_paths_under(    # Write Paths As
+            builder, fetched.dest, helpers.houdini_path, path_style)
         try:
-            comment = _credit_text(record, source)   # the node comment holds credit and licence
+            comment = _credit_text(record, fetched.source)   # the node comment holds credit and licence
             if record.licence:
                 comment += "\nLicense: %s" % record.licence
-            if note:
-                comment += "\n\n%s" % note
+            if fetched.note:
+                comment += "\n\n%s" % fetched.note
             builder.setComment(comment)
         except hou.Error as exc:
             debug.event("import", "comment not set", error=str(exc))
@@ -340,49 +405,38 @@ def build_in_scene(record, source, resolution, destination,
         return (builder, "")
 
 
-@contextlib.contextmanager
-def hosted_picture(record, source, renderer):
-    """Yields the hosted render of `record` in a temp file, or ""; the file is removed on exit."""
+def _hosted_picture(record, source, renderer, folder: str) -> str:
+    """The source's own render of `record`, read into a file in `folder`; "" when Amaze renders one."""
     if renderers.normalized(renderer) != conversion_engine.INTERMEDIATE \
             or not (getattr(record, "payload", None) or {}).get("preview"):
-        yield ""
-        return
-    folder = tempfile.mkdtemp(prefix="amaze_hosted_picture_")
+        return ""
     path = os.path.join(folder, "picture.jpg")
     try:
-        try:
-            source.read_thumb_to(record, path)
-        except Exception as exc:                            # noqa: BLE001
-            debug.event("import", "hosted picture not read - rendering instead",
-                        title=record.title, error=str(exc))
-            path = ""
-        yield path
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
+        source.read_thumb_to(record, path)
+    except Exception as exc:                            # noqa: BLE001
+        debug.event("import", "hosted picture not read - rendering instead",
+                    title=record.title, error=str(exc))
+        return ""
+    return path
 
 
-def import_record(record, source, resolution, library, preferences,
-                  progress=None, renderer: str = renderers.INTERMEDIATE.key, *, save, render=True):
-    """One record and its download saved by `save` into `library`: (ok, why not, or the save's note)."""
-    name = record_name(record)
-    debug.event("import", "start", title=record.title, name=name,
-                source=record.source, kind=record.kind,
-                category=record.category, resolution=resolution)
-    with hou.undos.disabler(), _download_folder(record) as dest, \
-            _staged_build(record, source, resolution, dest, progress,
-                          renderer) as (builder, measurement_note, error):    # all scratch ▸r/undo-groups
+def save_fetched(fetched: Fetched, library, preferences,
+                 renderer: str = renderers.INTERMEDIATE.key, *, save, render=True):
+    """A download saved by `save` into `library`, then removed: (ok, why not, or the save's note)."""
+    record, name = fetched.record, record_name(fetched.record)
+    with fetched, hou.undos.disabler(), \
+            _staged_build(fetched, renderer) as (builder, error):    # all scratch ▸r/undo-groups
         if error:
             return (False, error)
-        sources = _downloaded_sources(dest, builder)    # the save copies each file the network reads
-        with hosted_picture(record, source, renderer) as picture:
-            saved = save(   # the new row is found by its stamped id, never by position
-                builder,
-                record.category,
-                ",".join(record.tags or []),
-                **({"picture": picture} if picture else {}),
-                **({"sources": sources} if sources else {}),
-                **({} if render else {"render": False}),    # its caller renders the batch once
-            )
+        sources = _downloaded_sources(fetched.dest, builder)    # the save copies each file the network reads
+        saved = save(   # the new row is found by its stamped id, never by position
+            builder,
+            record.category,
+            ",".join(record.tags or []),
+            **({"picture": fetched.picture} if fetched.picture else {}),
+            **({"sources": sources} if sources else {}),
+            **({} if render else {"render": False}),    # its caller renders the batch once
+        )
         stamped = builder.userData("assetlib_id") or ""
         row = library.find_asset_row_by_id(stamped) if stamped else -1
         if row == -1:
@@ -399,7 +453,7 @@ def import_record(record, source, resolution, library, preferences,
             from amaze.core import notes
             notes.set_note(preferences, notes.note_key(library.NOTES_SECTION, stamped), [
                 {"t": "text", "text": text}
-                for text in (_credit_text(record, source), measurement_note) if text])    # ▸p/d03-retired
+                for text in (_credit_text(record, fetched.source), fetched.note) if text])    # ▸p/d03-retired
         except Exception as exc:
             debug.exception("credit the import", exc)
             debug.event("import", "credit not written", error=str(exc))

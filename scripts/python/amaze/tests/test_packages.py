@@ -224,6 +224,7 @@ class PackageTest(_Library):
     def tile(self, path, entry) -> tuple:
         """The store tile of `entry` imported from the package at `path` as the pane does it."""
         import types
+        from amaze.core import matx_import
         from amaze.pane import package_import
         test_support.serve(self, test_support.ranges_of(read(path)))
         importer = package_import.PackageImport(types.SimpleNamespace(prefs=self.prefs))
@@ -231,7 +232,11 @@ class PackageTest(_Library):
             "package": "https://example.invalid/store/" + os.path.basename(path), "entry": entry})
         with mock.patch.object(importer, "models", lambda: self.models), \
                 mock.patch.object(importer, "categories", lambda: self.categories):
-            return importer.import_record(record, matx_sources.AmazeSource(), restore=False)
+            try:
+                bundle = importer.fetch(record, matx_sources.AmazeSource(), None)
+            except matx_import.NotFetched as exc:
+                return False, str(exc)
+            return importer.import_fetched(record, bundle)[:2]
 
     def test_pk05_an_export_changes_nothing_and_is_written_whole_or_not_at_all(self):
         model = self.models["material"]
@@ -267,8 +272,8 @@ class PackageTest(_Library):
         index = {"files": [{"path": path, "size": len(blob)} for path in (
             "packages/Walls/p.amazepkg", "packages/notes.txt", "addons/Example-1.0.0.amazepkg")]}
         bytes_of = test_support.ranges_of(blob)
-        test_support.serve(self, lambda url, headers: index if url.endswith("/index.json")
-                           else bytes_of(url, headers))
+        asked = test_support.serve(self, lambda url, headers: index if url.endswith("/index.json")
+                                   else bytes_of(url, headers))
         source = matx_sources.AmazeSource()
         tile, = source.list_materials()    # one tile: other files in the store are not packages
         url = tile.payload["package"]
@@ -276,15 +281,16 @@ class PackageTest(_Library):
                          (tile.category, url))
         shared = source._open_package(url)
         steps, reads, real_read = [], [], zipfile.ZipFile.read
-        bundle = source.import_reader(url, notify=lambda done, total: steps.append(done / total))
+        from amaze.pane import package_import
+        bundle = package_import.PackageImport.fetch(tile, source, steps.append)    # as the worker thread does
         self.assertIsNot(shared.fp, bundle.fp, "the import shares the previews' reader")
+        asked.clear()
         with mock.patch.object(zipfile.ZipFile, "read", lambda zf, name, pwd=None: reads.append(
                 getattr(name, "filename", name)) or real_read(zf, name, pwd)):
             summary = packages.import_entries(self.models, self.categories, self.prefs, bundle,
                                               [entry])
-        self.assertEqual(1, summary["imported"])
-        self.assertGreater(len(steps), 0, "no progress was shown")
-        self.assertEqual(sorted(steps), steps)
+        self.assertEqual((1, []), (summary["imported"], asked), "the import itself asked the store for bytes")
+        self.assertEqual((sorted(steps), 1.0), (steps, round(steps[-1], 2)), "the progress shown")
         self.assertEqual([], reads, "a member was read whole into memory")
 
     def test_pk12_restore_replaces_only_the_copies_with_the_same_mark(self):
@@ -456,57 +462,40 @@ class PackageTest(_Library):
             self.assertEqual(code, ended.exception.code)
             self.assertEqual(wrote, bool(os.path.isdir(out) and os.listdir(out)))
 
-    def test_pk32_esc_in_a_batch_of_store_tiles_counts_every_tile_that_was_saved(self):
+    def test_pk32_cancel_in_a_batch_of_store_tiles_counts_every_tile_that_was_saved(self):
+        from amaze.core import background
         from amaze.pane import online_import, package_import
         made =[palette(n, "wada/a") for n in (1, 2, 3)]
         path = self.package(*made)
         test_support.serve(self, test_support.ranges_of(read(path)))
-        records = [types.SimpleNamespace(title=entry["record"]["name"], payload={
+        records = [types.SimpleNamespace(title=entry["record"]["name"], kind="amazepkg", payload={
             "package": "https://example.invalid/store/p.amazepkg", "entry": entry})
             for entry, _members in made]
-        pane = types.SimpleNamespace(prefs=self.prefs)
+        store = matx_sources.AmazeSource()
+        pane = types.SimpleNamespace(prefs=self.prefs, matx_online_model=types.SimpleNamespace(
+            source_for=lambda record: store))
         pane.online_import = online_import.OnlineImport(pane)
         importer = package_import.PackageImport(pane)
-        pressed, said, shown = [], [], []
+        said, shown = [], []
         write = packages.import_entries
 
-        def esc_while_writing(*args, **kwargs):    # Esc is pressed while the first tile is written
-            pressed.append(True)
+        def cancel_while_writing(*args, **kwargs):    # Cancel is clicked while the first tile is written
+            background.works.cancel()
             return write(*args, **kwargs)
-
-        class Operation:
-            """An interruptable operation that reads Esc, as Houdini's does, at each progress call."""
-
-            def __init__(self, *_args, **_kwargs):
-                pass
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *_exc):
-                return False
-
-            @staticmethod
-            def updateLongProgress(*_args):
-                if pressed:
-                    raise hou.OperationInterrupted()
 
         ui = types.SimpleNamespace(displayMessage=lambda text, **how: shown.append(text))
         before = test_support.asset_ids(self.models["gradient"])
         with mock.patch.object(importer, "models", lambda: self.models), \
                 mock.patch.object(importer, "categories", lambda: self.categories), \
-                mock.patch.object(pane.online_import, "source_for",
-                                  lambda record: (matx_sources.AmazeSource(), None, "")), \
-                mock.patch.object(packages, "import_entries", esc_while_writing), \
-                mock.patch.object(hou, "InterruptableOperation", Operation), \
+                mock.patch.object(packages, "import_entries", cancel_while_writing), \
                 mock.patch.object(hou, "ui", ui, create=True), \
                 mock.patch.object(debug, "status", said.append):
-            totals = importer.restore(records)
+            importer.restore(records)
+            test_support.finish_imports()
         saved = len(test_support.arrived(self.models["gradient"], before))
-        self.assertEqual(1, saved, "Esc did not stop the batch before the next tile")
-        self.assertEqual((saved, [messages.ONLINE_IMPORT_STOPPED % (saved, 3)],
-                          [messages.STORE_RESTORE_SUMMARY % (saved, 0)]),
-                         (totals["imported"], said, shown))
+        self.assertEqual(1, saved, "Cancel did not stop the batch before the next tile")
+        self.assertEqual((messages.ONLINE_IMPORT_STOPPED % (saved, 3),
+                          [messages.STORE_RESTORE_SUMMARY % (saved, 0)]), (said[-1], shown))
 
 
 class InThePaneTest(unittest.TestCase):

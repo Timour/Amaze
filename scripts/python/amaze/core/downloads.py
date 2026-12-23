@@ -18,6 +18,9 @@ from amaze.helpers import hostos
 from amaze.prefs.prefs import DOWNLOADS_RANGE
 
 
+WORKER_NAME = "amaze download"    # the thread name of every transfer, of the open pool or a closed one
+
+
 class _Stopped(Exception):
     """Raised inside a transfer whose file is no longer wanted."""
 
@@ -67,7 +70,7 @@ class _Pool:
                     self.queue.remove(file)
                     self.queue.appendleft(file)
             for _new in range(min(self.parallel - self.workers, len(self.queue))):
-                threading.Thread(target=self._work, name="amaze download", daemon=True).start()
+                threading.Thread(target=self._work, name=WORKER_NAME, daemon=True).start()
                 self.workers += 1
             return wanted
 
@@ -101,6 +104,12 @@ class _Pool:
             shutil.rmtree(self.folder, ignore_errors=True)
         debug.event("online", "downloads", **facts)
 
+    def wake(self) -> None:
+        """A `fetch` waiting for a transfer calls its `progress` now, which may raise to stop it."""
+        with self.changed:
+            self.steps += 1
+            self.changed.notify_all()
+
     def _wait(self, mine, progress) -> None:
         """Return once all of `mine` are held; raises the error of one that failed."""
         seen = -1
@@ -116,7 +125,7 @@ class _Pool:
                     return
                 fraction = sum(file.fraction() for file in mine) / len(mine)
             if progress is not None:
-                progress(fraction)    # without the lock: it may take its time, or raise on Esc
+                progress(fraction)    # without the lock: it may take its time, or raise to stop
 
     def _drop(self, files) -> None:
         """Forget `files`: one queued never starts, one in flight stops, one held is removed."""
@@ -210,6 +219,21 @@ def ahead(urls) -> None:
     """Fetch these URLs now, in order, for a later `fetch`; without an open pool, nothing."""
     if _open is not None:
         _open.want(urls)
+
+
+def wake() -> None:
+    """From any thread: a `fetch` waiting in the open pool calls its `progress` at once."""
+    waiting = _open    # read once: the thread that opened it may close it meanwhile
+    if waiting is not None:
+        waiting.wake()
+
+
+def wait_for_transfers(seconds: float) -> None:
+    """Up to `seconds` for the transfers still running to end, the last removing its folder: at exit."""
+    deadline = time.monotonic() + seconds
+    for thread in threading.enumerate():
+        if thread.name == WORKER_NAME:
+            thread.join(max(0.0, deadline - time.monotonic()))
 
 
 def fetch(files, progress=None) -> None:

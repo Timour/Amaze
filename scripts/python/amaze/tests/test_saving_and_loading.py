@@ -1324,6 +1324,8 @@ class WhatTheSceneHoldsTest(unittest.TestCase):
 
     def test_sl44_the_pop_up_names_each_item_with_the_share_done_and_esc_stops_there(self):
         from amaze.actions import files as files_actions
+        from amaze.core import matx_import
+        from amaze.pane import online_import
         pane, names = test_support.fixture_pane(self, render_geometry=True), ("Ash", "Oak", "Elm")
         opened, shown, esc_from = [], [], [2.0]
 
@@ -1358,13 +1360,11 @@ class WhatTheSceneHoldsTest(unittest.TestCase):
                 (name, types.SimpleNamespace(name=lambda name=name: name, path=lambda: "/mat"))
                 for name in names], lambda key, node: types.SimpleNamespace(sequence=""), ValueError)
 
-        def download() -> None:
-            try:
-                with pane.online_import.download_operation(names) as progress_for:
-                    for number, name in enumerate(names):
-                        progress_for(number, name)
-            except hou.OperationInterrupted:
-                pass
+        def build_in_scene() -> None:    # the end of an online import into the scene, all of it fetched
+            steps = online_import._SceneImport(pane, names, "Karma", hou.node("/mat"))
+            for name in names:
+                steps.take(types.SimpleNamespace(title=name), matx_import.NotFetched("not here"))
+            steps.finished(None)
 
         def import_gallery() -> None:
             entries = [mock.Mock(**{"canCreateChildNode.return_value": False}) for _name in names]
@@ -1383,7 +1383,7 @@ class WhatTheSceneHoldsTest(unittest.TestCase):
                 mock.patch.object(hou, "ui", ui, create=True), \
                 mock.patch.object(files_actions.thumbs, "ThumbNailRenderer"), \
                 mock.patch.object(files_actions, "_pictured", lambda *a: True):
-            for work in (save, download, import_gallery, render_geometry):
+            for work in (save, build_in_scene, import_gallery, render_geometry):
                 for esc_from[0], expected in ((2.0, every), (0.3, every[:2])):
                     with self.subTest(work.__name__, esc_from=esc_from[0]):
                         opened.clear()

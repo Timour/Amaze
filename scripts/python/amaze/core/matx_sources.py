@@ -346,6 +346,13 @@ def download(url: str, dest_path: str, on_bytes=None, ceiling=None) -> str:
     return dest_path
 
 
+def share_read(progress):
+    """The `on_bytes` of one download for `progress`: its share at each chunk, 0 with no length sent."""
+    if progress is None:
+        return None
+    return lambda read, total: progress(min(1.0, read / total) if total else 0.0)    # a stop is read here
+
+
 def write_preview(path: str, data: bytes) -> None:
     """A tile's picture into `path` through a unique scratch beside it, so no reader sees a part."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -634,12 +641,7 @@ class GPUOpenSource(MatxSource):
             raise RuntimeError("no downloadable package for " + record.title)
         os.makedirs(dest_dir, exist_ok=True)
         zip_path = os.path.join(dest_dir, "_package.zip")
-
-        def on_bytes(read, total):
-            if progress and total:
-                progress(read / total)
-
-        download(chosen, zip_path, on_bytes=on_bytes)    # the zip is discarded even on failure ▸r/matx-source-quirks
+        download(chosen, zip_path, share_read(progress))    # the zip is discarded even on failure ▸r/matx-source-quirks
         try:
             with zipfile.ZipFile(zip_path) as zf:
                 safe = []    # members that stay inside dest_dir ▸r/matx-network-hardening
@@ -1006,12 +1008,7 @@ class RGLSource(MatxSource):
         unread = "%s did not return a measurement (the download is not a tensor_file)" % uid
         fresh = not os.path.exists(target)
         if fresh:
-            on_bytes = None    # reports a 0..1 fraction to progress
-            if progress is not None:
-                def on_bytes(read, total):
-                    progress(min(1.0, read / total) if total else 0.0)
-            download("%s/%s/%s_rgb.bsdf" % (self.CDN, uid, uid), target,
-                     on_bytes)
+            download("%s/%s/%s_rgb.bsdf" % (self.CDN, uid, uid), target, share_read(progress))
             if not self._is_measurement(target):
                 try:
                     os.remove(target)
@@ -1169,26 +1166,15 @@ RANGED_BLOCK = 1 << 16
 class RangedFile:
     """A seekable, read-only, block-cached file over `get_range(start, end) -> bytes`."""
 
-    def __init__(self, size: int, get_range, notify=None):
+    def __init__(self, size: int, get_range):
         self.size = int(size)
         self._get = get_range
         self._blocks = {}
         self._pos = 0
-        self.notify = notify    # notify(blocks_held, blocks_total) after every fetched block
 
-    @property
-    def notify(self):
-        """The per-block progress callback; it runs only on the thread that installed it."""
-        return self._notify
-
-    @notify.setter
-    def notify(self, callback) -> None:
-        self._notify = callback
-        self._notify_thread = threading.get_ident()    # preview workers read this same cached file
-
-    def copy(self, notify=None) -> "RangedFile":
-        """Its own reader over the same bytes: the blocks fetched so far, its own position and progress."""
-        twin = RangedFile(self.size, self._get, notify=notify)
+    def copy(self) -> "RangedFile":
+        """Its own reader over the same bytes: the blocks fetched so far and its own position."""
+        twin = RangedFile(self.size, self._get)
         twin._blocks = dict(self._blocks)
         return twin
 
@@ -1218,9 +1204,6 @@ class RangedFile:
         for index in range(-(-start // RANGED_BLOCK), (end + 1) // RANGED_BLOCK):
             self._blocks.pop(index, None)
 
-    def _total_blocks(self) -> int:
-        return max(1, (self.size - 1) // RANGED_BLOCK + 1)
-
     def seekable(self):
         return True
 
@@ -1238,10 +1221,6 @@ class RangedFile:
             start = index * RANGED_BLOCK
             end = min(self.size, start + RANGED_BLOCK) - 1
             self._blocks[index] = self._get(start, end)
-            notify = self._notify
-            if notify is not None and (
-                    threading.get_ident() == self._notify_thread):
-                notify(len(self._blocks), self._total_blocks())
         return self._blocks[index]
 
     def read(self, n=-1) -> bytes:
@@ -1311,11 +1290,31 @@ def member_share(before: int, size: int, read: int, span: int) -> float:
     return before + size * min(1.0, read / span) if span else before
 
 
+def _member_range(info) -> tuple:
+    """The first and last byte of a zip member in its archive, its own header included."""
+    start = info.header_offset
+    return start, start + 30 + len(info.filename.encode()) + 1024 + info.compress_size    # 1024: the extra field
+
+
+def prefetch_members(bundle, names, progress=None) -> None:
+    """Fetch those of `names` a ranged bundle holds, so reading them later makes no request."""
+    held = set(bundle.namelist())
+    infos = [bundle.getinfo(name) for name in dict.fromkeys(names) if name in held]
+    total, done = max(1, sum(info.compress_size for info in infos)), 0
+    for info in infos:
+        on_bytes = None if progress is None else (
+            lambda read, span, before=done, size=info.compress_size:
+            progress(member_share(before, size, read, span) / total))
+        if on_bytes is not None:
+            on_bytes(0, 0)    # a stop is read before each request
+        bundle.fp.prefetch(*_member_range(info), on_bytes)
+        done += info.compress_size
+
+
 def extract_member(bundle, remote, name: str, target: str, on_bytes=None) -> None:
     """One member into `target`: fetched in one streamed request, written a piece at a time."""
     info = bundle.getinfo(name)
-    start = info.header_offset
-    end = start + 30 + len(info.filename.encode()) + 1024 + info.compress_size    # 1024: the extra field
+    start, end = _member_range(info)
     remote.prefetch(start, end, on_bytes)
     try:
         with bundle.open(info) as source, open(target, "wb") as handle:    # zipfile checks its CRC
@@ -1365,7 +1364,7 @@ class AmazeSource(MatxSource):
                 bundle = bundles[url]
         return bundle
 
-    def import_reader(self, url: str, notify=None):
+    def import_reader(self, url: str):
         """A separate reader over one package, so no worker's block download can delay the caller."""
         shared = self._open_package(url)
         with self._lock:
@@ -1373,7 +1372,7 @@ class AmazeSource(MatxSource):
                       if self._bundles.get(url) is shared else None)
         if remote is None:
             return shared    # no RangedFile behind it to copy
-        return zipfile.ZipFile(remote.copy(notify=notify))
+        return zipfile.ZipFile(remote.copy())
 
     def _manifest(self, url: str) -> dict:
         if url not in self._manifests:

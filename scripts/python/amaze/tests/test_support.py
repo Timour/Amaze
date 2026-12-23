@@ -257,6 +257,24 @@ def seeded_library(testcase) -> str:
     return fresh_library(testcase, _SEEDED[0] if _SEEDED else None)
 
 
+def empty_folder(testcase) -> str:
+    """A new empty folder, as a `prefs.dir` path."""
+    folder = scratch_dir("amaze_new_library_")
+    testcase.addCleanup(shutil.rmtree, folder, True)
+    return posix_path(folder) + "/"
+
+
+def old_library(testcase) -> str:
+    """A 2.0 library holding one flat material and the user Anna."""
+    from amaze.core import guard, library_files, library_policy
+    folder = empty_folder(testcase)
+    put(folder, guard.MASTER, {"policy": {"library": {"version": library_policy.LAYOUT_2_0}},
+                               "users": {"u-anna": {"name": "Anna"}}})
+    put(folder, library_files.MATERIALS, {"assets": {"A1": {"name": "Brick"}}})
+    put(folder, "materials/A1.mat", b"nodes of A1")
+    return folder
+
+
 class _RecordedLog:
     """The records a `captured_log()` block wrote, read per record. ▸p/harness-isolation"""
 
@@ -862,10 +880,30 @@ def dispose_panel(panel) -> None:
         pass                     # already gone, which is the point
 
 
-def stop_panel_workers(panel) -> None:
-    """Every QThread a panel may have started, stopped as quitting would. ▸p/harness-isolation"""
-    from amaze.core import thumbnails
+def finish_imports(timeout=60.0) -> None:
+    """Run Houdini's loop until every online import submitted has ended, its worker too."""
+    from amaze.core import background
+    works = background.works
+    if not pump_until(lambda: not works.busy() and not works._cancelled and works._thread is None, timeout):
+        raise AssertionError("an online import did not end in %s s" % timeout)
 
+
+def import_into_library(record, source, resolution, model, preferences, renderer="Karma", **how):
+    """One record fetched and saved at once, as an online import does it in two steps: (ok, why)."""
+    from amaze.core import matx_import
+    try:
+        fetched = matx_import.fetch_for_library(record, source, resolution, renderer)
+    except matx_import.NotFetched as exc:
+        return False, str(exc)
+    return matx_import.save_fetched(fetched, model, preferences, renderer, **how)
+
+
+def stop_panel_workers(panel) -> None:
+    """Every thread a panel may have started, stopped as quitting would. ▸p/harness-isolation"""
+    from amaze.core import background, thumbnails
+
+    background.works.cancel(now=True)
+    finish_imports()
     try:
         model = getattr(panel.pane, "matx_online_model", None)
     except RuntimeError:

@@ -1,23 +1,25 @@
 # Online sources: requirements
 
 What importing from the online sources must do: the catalogues, a download saved into the library,
-and a build in the scene. The engine is `core/matx_sources.py`, `core/downloads.py`, `core/matx_import.py`,
-`core/matx_translate.py`, `core/matx_usd.py`, `core/matx_library.py`, `render/generator.py` and
-`pane/online_import.py`. A store `.amazepkg` is in [packages](packages.md); the save is SL; the
+and a build in the scene. The engine is `core/matx_sources.py`, `core/background.py`, `core/downloads.py`,
+`core/matx_import.py`, `core/matx_translate.py`, `core/matx_usd.py`, `core/matx_library.py`,
+`render/generator.py` and `pane/online_import.py`; the bar is in `pane/pane.py`. A store `.amazepkg` is in [packages](packages.md); the save is SL; the
 folder and textures are LS-36 and LS-37 in [library storage](library-storage.md); a converted
 import's report is MC-26. The levels and the rules for tests are in the [README](README.md).
 
 ## Catastrophe
 
 - ON-01 Catastrophe: A download writes only into its own new folder, in the temporary folder for an import into the library or in `$HIP/tex` for Import to Scene, and the library takes its files only through the new material's save, never over a file already there; a path from a catalogue, archive or document that leads outside the download's folder is skipped and reported.
-- ON-02 Catastrophe: A download arrives whole or not at all: cut off, short, over the size cap or stopped with Esc, it leaves no row, no folder and no stray file.
+- ON-02 Catastrophe: A download arrives whole or not at all: cut off, short, over the size cap or stopped with Cancel, it leaves no row, no folder and no stray file.
 
 ## Severe
 
 - ON-10 Severe: Only https is fetched, redirects included; a certificate is verified against certifi's list and the system's own certificates together, and one that cannot be verified refuses the fetch, never retried unverified.
 - ON-11 Severe: An import into the library leaves the scene as it was: what it builds is off the undo list and removed when it ends.
-- ON-12 Severe: An import never freezes Houdini: it shows its progress, Esc stops it, and nothing over the cap is read into memory.
-- ON-13 Severe: Esc is read before each material's resolution lookup, and a source that does not answer is asked once for a material, not once for each of its packages.
+- ON-12 Severe: An import never freezes Houdini: it shows its progress, Cancel stops it, and nothing over the cap is read into memory.
+- ON-56 Severe: An online import looks up and downloads away from Houdini's main thread; Houdini takes one material in each turn of its own event loop, never from a Qt event, which can run inside a cook, and never while Amaze is at work. The bar shows the import's share, which never goes back, and the status line names the material in work.
+- ON-57 Severe: After Cancel, or an Esc while a material is saved, no further material is taken, the import running and those waiting end once each, and every download not taken is removed. The next import then runs as if none was cancelled.
+- ON-13 Severe: Cancel is read before each material's resolution lookup, and a source that does not answer is asked once for a material, not once for each of its packages.
 
 ## Wrong output
 
@@ -26,7 +28,7 @@ import's report is MC-26. The levels and the rules for tests are in the [README]
 - ON-22 Wrong output: An import into the library is always its own download; Import to Scene reuses a download already in `$HIP/tex` only when it was made at the same resolution.
 - ON-23 Wrong output: The new material is MaterialX, or the renderer picked, with its name, category, tags, licence, source and source id, and a comment crediting the source, author and page.
 - ON-24 Wrong output: A texture the document names but the download lacks is matched by name where it can be; one that cannot is named, and the rest still imports.
-- ON-25 Wrong output: One failing record does not stop the batch; one message names each failure; after Esc the saved materials stay, with their pictures.
+- ON-25 Wrong output: One failing record does not stop the batch; one message names each failure; after Cancel, or an Esc during a save, the saved materials stay, with their pictures. An import renders the pictures of the materials it saved and of no other.
 - ON-55 Wrong output: The summary of an online import, an Import to Scene, a package import or a Restore lists the first ten failures and, when there are more, says on a last line how many more.
 - ON-26 Wrong output: Import to Scene builds into the network the editor shows when it is a Material Library, /mat or a Material Network, as one undo step; anywhere else it builds nothing and says why. The last one is current and selected; its download is kept in `$HIP/tex`, and texture paths are written as Write Paths As says.
 - ON-27 Wrong output: Generate builds one random material, in the network the editor shows when it is a Material Library, /mat or a Material Network (else nothing, with the reason), as one undo step, its provenance in its comment, and adds nothing to the library.
@@ -40,4 +42,9 @@ import's report is MC-26. The levels and the rules for tests are in the [README]
 - ON-35 Wrong output: A source that cannot be reached has no tab and shows no materials until it lists again. Every other source shows what it lists now, and the saved catalogue holds what was listed.
 - ON-36 Wrong output: An import downloads up to the Parallel Downloads setting of files at once: a material's own files together, and the next materials' files while the one before them is built. No file is fetched twice, and no more files are started ahead than keep every connection busy.
 - ON-37 Wrong output: A file that fails while fetched ahead fails only its own material, with the message a download of that file alone gives; the rest of the batch imports.
-- ON-38 Wrong output: After Esc, and when a batch ends, no further download starts and every file fetched and not used is removed.
+- ON-38 Wrong output: After Cancel, and when a batch ends, no further download starts and every file fetched and not used is removed.
+- ON-58 Wrong output: A second import waits until the first has ended, and an import looks up and downloads no more materials ahead of the one being saved than the Parallel Downloads setting.
+- ON-60 Wrong output: An online import stops before a library is opened, be it another one, another user's, a converted 2.0 library or the same one at Reload Library, and before Check Library fixes or repairs the open one; a check alone leaves it running. What it saved stays in the library and user it was started in. Closing a pane stops that pane's imports and no other's.
+- ON-61 Wrong output: Import to Scene builds in the material network shown when it was asked for, once every download is here; when that network is gone, or after Cancel, it builds nothing, says so and removes the downloads it made.
+- ON-62 Wrong output: The bar shows one kind of work at a time: an online import before thumbnail renders, those before the File section's pictures, and those before online previews. Cancel stops the kind shown and no other, online previews not at all, and the bar then shows the next one still going on.
+- ON-59 Wrong output: A message or status text that comes while an import works in the background is shown by Houdini on its main thread, as every other message.

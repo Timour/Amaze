@@ -17,8 +17,7 @@ import hou  # noqa: E402 - the pane engine is Houdini's: hython runs this module
 from amaze import amazetheme, messages  # noqa: E402
 from amaze.actions import library as library_actions  # noqa: E402
 from amaze.core import (debug, documents, guard, layout_conversion, library_db,  # noqa: E402
-                        library_files, library_policy, library_settings, model_registry, notes,
-                        users)
+                        library_files, library_settings, model_registry, notes, users)
 from amaze.dialogs import prefs_window  # noqa: E402
 from amaze.prefs import persistence  # noqa: E402
 from amaze.prefs import prefs as prefs_mod  # noqa: E402
@@ -43,21 +42,6 @@ class _Pane(unittest.TestCase):
         made = {name: users.create(holder, name, library=folder) for name in names}
         library_db.release(holder)
         return folder, made
-
-    def old_library(self) -> str:
-        """A 2.0 library holding one flat material and the user Anna."""
-        folder = self.empty_folder()
-        test_support.put(folder, guard.MASTER, {
-            "policy": {"library": {"version": library_policy.LAYOUT_2_0}},
-            "users": {"u-anna": {"name": "Anna"}}})
-        test_support.put(folder, MATERIALS, {"assets": {"A1": {"name": "Brick"}}})
-        test_support.put(folder, "materials/A1.mat", b"nodes of A1")
-        return folder
-
-    def empty_folder(self) -> str:
-        folder = test_support.scratch_dir("amaze_new_library_")
-        self.addCleanup(shutil.rmtree, folder, True)
-        return test_support.posix_path(folder) + "/"
 
     def apply(self, folder: str, user: str = "", state_=None) -> bool:
         """Preferences picks `folder` and the user named `user`, then Apply; True once open."""
@@ -131,7 +115,7 @@ class SwitchTest(_Pane):
                          "a change waiting when its user left was not saved as theirs")
 
     def test_sw03_a_new_library_is_made_only_in_an_empty_folder(self):
-        folder = self.empty_folder()
+        folder = test_support.empty_folder(self)
         test_support.put(folder, "notes.txt", b"the user's own file")
         before = state(folder)
         holder = types.SimpleNamespace(dir=folder, library_user="")
@@ -146,7 +130,7 @@ class SwitchTest(_Pane):
         self.assertTrue(os.path.isfile(os.path.join(folder, guard.MASTER)))
 
     def test_sw04_a_conversion_offer_converts_the_library_it_was_made_for(self):
-        old, asked = self.old_library(), []
+        old, asked = test_support.old_library(self), []
         other, _made = self.library("Sage")
 
         def answer(text, buttons=(), **how):
@@ -356,7 +340,7 @@ class OpenTest(_Pane):
     """Requirements on which library opens, and with whom."""
 
     def test_sw20_a_library_opens_only_with_one_of_its_own_users(self):
-        folder = self.empty_folder()
+        folder = test_support.empty_folder(self)
         self.assertTrue(self.apply(folder, "Fern"))
         fern = self.pane.prefs.library_user
         library_db.flush()
@@ -401,7 +385,7 @@ class OpenTest(_Pane):
         test_support.put(self.pane.prefs.path, "settings.json", json.dumps(named))
         snippets, kept = self.pane.code_model, state(folder)
         key = notes.note_key("code", snippets.tile_key(0))
-        shot = test_support.put(self.empty_folder(), "shot.png", b"pasted")
+        shot = test_support.put(test_support.empty_folder(self), "shot.png", b"pasted")
         with test_support.captured_log():
             self.pane.library.reread_settings()
             snippets.set_tile_name(0, "named by a stranger")
@@ -414,7 +398,7 @@ class OpenTest(_Pane):
         other, _made = self.library("Sage")
         self.assertTrue(self.apply(other, "Sage"))
         self.assertTrue(self.apply(self.first, test_support.FIXTURE_USER_NAME))
-        away = self.empty_folder()
+        away = test_support.empty_folder(self)
         for name in os.listdir(other):    # its drive is not mounted: the folder it is mounted on is empty
             shutil.move(os.path.join(other, name), os.path.join(away, name))
         said = []
@@ -468,7 +452,7 @@ class OpenTest(_Pane):
         self.assertEqual(before, state(other), "the library that did not open was written")
         cancel = types.SimpleNamespace(displayMessage=lambda text, **how: asked.append(text) or 1)
         for name in ("Anna", "Fern"):    # a 2.0 library: with a user it holds, then a new one
-            old, asked = self.old_library(), []
+            old, asked = test_support.old_library(self), []
             before = state(old)
             with mock.patch.object(hou, "ui", cancel, create=True), test_support.captured_log():
                 self.assertFalse(self.apply(old, name), "premise: a 2.0 library does not open")
@@ -555,7 +539,7 @@ class OpenTest(_Pane):
             asked.append(text)
             return answers.pop(0)
 
-        named, open_user = self.old_library(), prefs.library_user
+        named, open_user = test_support.old_library(self), prefs.library_user
         before = state(named)
         prefs.dir, prefs.library_user = named, "u-anna"    # the settings name it, as after an update
         with real_save:
@@ -563,7 +547,7 @@ class OpenTest(_Pane):
         self.assertEqual(before, state(named), "a save of the settings wrote into a 2.0 library")
         prefs.dir, prefs.library_user = self.first, open_user
         for user in ("Anna", "Fern"):    # one of its users, then one named for it in Preferences
-            old = self.old_library()
+            old = test_support.old_library(self)
             before, offers, opened = state(old), len(asked), self.pane.library.models_dir
             answers[:] = [1, 0]    # Cancel, then Convert
             with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=answer),
@@ -617,7 +601,7 @@ class OpenTest(_Pane):
                              "(warnings, picks left pending) at the Accept after the user was made")
             self.assertTrue(self.pane.library.serves(other))
             self.assertEqual("Fern", users.name_for(prefs, prefs.library_user))
-            old = self.old_library()
+            old = test_support.old_library(self)
             picked = prefs_window.AmazePrefsState(prefs, pane=self.pane)
             self.assertFalse(self.apply(old, "Fern", state_=picked),
                              "premise: a 2.0 library opens once converted")

@@ -5,7 +5,7 @@ import contextlib
 from PySide6 import QtCore
 
 from amaze import amazetheme, messages
-from amaze.core import debug, section_list
+from amaze.core import background, debug, section_list
 from amaze.helpers import hostos
 from amaze.pane import (assets, comments, drop_placement, empty_state, files, image_view, info, library,
                         loading, online_import, package_import, saving, sidebar, tile_capture, toolbar_menus)
@@ -13,6 +13,8 @@ from amaze.prefs import prefs
 from amaze.render import husk_job
 
 FILTER_DEBOUNCE_MS = 180    #: the search box's pause before it filters ▸p/filter-pass-cost
+IMPORTS, RENDERS, FILE_PICTURES, PREVIEWS = "imports", "renders", "file pictures", "previews"
+WORK_KINDS = (IMPORTS, RENDERS, FILE_PICTURES, PREVIEWS)    # what uses the bar; the first going on is shown
 
 
 class Pane(QtCore.QObject):
@@ -77,7 +79,10 @@ class Pane(QtCore.QObject):
         self.image_view = image_view.ImageView(self)
         self.comments = comments.Comments(self)
         self.toolbar_menus = toolbar_menus.ToolbarMenus(self)
-        husk_job.jobs.progressed.connect(self._on_render_progress)    # bound: jobs outlive the pane
+        self._work = {}    # the kinds of background work going on -> (done, total)
+        background.works.progressed.connect(self._on_import_progress)    # bound: both queues outlive the pane
+        background.works.activeChanged.connect(self._on_import_active)
+        husk_job.jobs.progressed.connect(self._on_render_progress)
         husk_job.jobs.activeChanged.connect(self._on_render_active)
 
     def active_section(self):
@@ -165,12 +170,12 @@ class Pane(QtCore.QObject):
         self.empty_state.watch()
 
     def bind(self, section) -> None:
-        """Show `section`'s models on the host's sidebar and grid; the bar may be another section's."""
+        """Show `section`'s models on the host's sidebar and grid; the bar drops the last one's work."""
         listed = getattr(self, section.sidebar_attr, None) if section.sidebar_attr else None
         if listed is not None:
             self.sidebar.show_model(listed)
         self.context_bound.emit(section)
-        self.show_progress(False)
+        self._work_ended(FILE_PICTURES, PREVIEWS)    # until this section's own grid reports
 
     def _leave_context(self) -> None:
         """Remember the shown section's sidebar row by its key, for `_restore_sidebar_choice`."""
@@ -385,44 +390,71 @@ class Pane(QtCore.QObject):
         """Background work's bar shown or hidden; the host shows its Cancel button with it."""
         self.progress_shown.emit(bool(visible))
 
+    def _shown_work(self):
+        """The kind of background work the bar shows: the first in WORK_KINDS that is going on."""
+        return next((kind for kind in WORK_KINDS if kind in self._work), None)
+
+    def _work_going(self, kind: str, done: int, total: int) -> None:
+        """`kind` is at `done` of `total`; the bar follows when it is the kind shown."""
+        self._work[kind] = (done, total)
+        self._show_work()
+
+    def _work_ended(self, *kinds) -> None:
+        """These kinds use the bar no more; it shows the next kind still going on, if any."""
+        for kind in kinds:
+            self._work.pop(kind, None)
+        self._show_work()
+
+    def _show_work(self) -> None:
+        kind = self._shown_work()
+        self.show_progress(kind is not None)
+        if kind is not None:
+            self.progress.emit(*self._work[kind])
+
     def cancel_work(self) -> None:
-        """The Cancel button: stop a background render, else the File batch's conversions."""
-        if husk_job.jobs.busy():    # a background thumbnail render is using the bar
+        """The Cancel button: stop the kind of work the bar shows; online previews go on."""
+        kind = self._shown_work()
+        if kind == IMPORTS:
+            background.works.cancel()
+        elif kind == RENDERS:
             husk_job.jobs.cancel()
-            return
-        model = getattr(self, "file_files_model", None)
-        if model is not None:
-            model.cancel_conversions()    # the model owns the pair and its order
+        elif kind == FILE_PICTURES:
+            self.file_files_model.cancel_conversions()    # the model owns the pair and its order
+
+    def _on_import_progress(self, done: int, total: int) -> None:
+        """An online import's progress, on the bar whichever tab shows."""
+        self._work_going(IMPORTS, done, total)
+
+    def _on_import_active(self, active: bool) -> None:
+        if active:
+            self._work_going(IMPORTS, 0, 100)
+        else:
+            self._work_ended(IMPORTS)
 
     def _on_render_progress(self, done: int, total: int) -> None:
         """A background thumbnail render's progress, on the bar whichever tab shows."""
-        self.show_progress(True)
-        self.progress.emit(done, total)
+        self._work_going(RENDERS, done, total)
 
     def _on_render_active(self, active: bool) -> None:
-        """The bar is shown when a background render starts and hidden when the last one ends."""
-        self.show_progress(active)
+        """Renders use the bar from the first one's start until the last one ends."""
         if active:
-            self.progress.emit(0, 100)
+            self._work_going(RENDERS, 0, 100)
+        else:
+            self._work_ended(RENDERS)
 
-    def _on_texture_progress(self, done: int, total: int) -> None:
-        """The bar over the grid while thumbnails generate; hidden with nothing left to do."""
-        if husk_job.jobs.busy():    # a background thumbnail render is using the bar
-            return
+    def _on_pictures_progress(self, kind: str, done: int, total: int) -> None:
+        """Pictures for a grid's tiles, `kind`: they use the bar until none is left to make."""
         if total <= 0 or done >= total:
-            self.show_progress(False)
-            return
-        self.show_progress(True)
-        self.progress.emit(done, total)
+            self._work_ended(kind)
+        else:
+            self._work_going(kind, done, total)
 
     def _on_online_preview_progress(self, done: int, total: int) -> None:
-        """The same bar for the online preview pool, only while the online browser shows."""
-        if not self.is_online() or self.online_import.downloading:    # a download import uses the bar
-            return
-        self._on_texture_progress(done, total)
+        """The online preview pool's progress, only while the online browser shows."""
+        if self.is_online():
+            self._on_pictures_progress(PREVIEWS, done, total)
 
     def _on_file_folder_progress(self, done: int, total: int) -> None:
-        """The File model's progress: the bar shows only while File is shown, not online."""
-        if self.is_online() or self.current_section != "file":    # online, it can still be File
-            return
-        self._on_texture_progress(done, total)
+        """The File model's progress, only while File is shown, not online."""
+        if not self.is_online() and self.current_section == "file":    # online, it can still be File
+            self._on_pictures_progress(FILE_PICTURES, done, total)

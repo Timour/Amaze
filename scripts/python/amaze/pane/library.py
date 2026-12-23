@@ -13,7 +13,7 @@ from amaze import messages
 from amaze.actions import files as files_actions
 from amaze.actions import library as library_actions
 from amaze.actions import materials as material_actions
-from amaze.core import (category, debug, documents, file_library, gradient_library, library_db,
+from amaze.core import (background, category, debug, documents, file_library, gradient_library, library_db,
                         library_files, locations, matx_library, model_registry,
                         multifilterproxy_model, texstore, texture_library, users)
 from amaze.helpers import hostos
@@ -40,6 +40,11 @@ def _flush_saves_on_close(schedule, *_destroyed) -> None:
 def _stop_conversions_on_close(files, *_destroyed) -> None:
     """On pane close: its File list records the pictures made and withdraws its conversions."""
     files.stop_conversions("pane closed")    # no repaint: the pane's views are going
+
+
+def _stop_imports_on_close(owner, *_destroyed) -> None:
+    """On pane close: its online imports, which end in Houdini's next turn on the models that stay."""
+    background.works.cancel(owner)
 
 
 def _stop_online_on_close(online, *_destroyed) -> None:
@@ -134,11 +139,17 @@ class Library(QtCore.QObject):
         debug.event("session", "index repaired", dir=folder)
         return True
 
+    @staticmethod
+    def stop_imports() -> None:
+        """Every online import stopped and ended in the library it saved into, before that changes."""
+        background.works.cancel(now=True)
+
     def reload(self) -> None:
         """Reload Library: save, re-read the settings, then open the library they name."""
         pane = self.pane
         if not pane.material_model or not pane.category_model:
             return
+        self.stop_imports()
         pane.material_model.save()
         pane.prefs.load()
         self.open_library()
@@ -159,6 +170,7 @@ class Library(QtCore.QObject):
         if (user or new_user) and self._library_to_convert(folder, user, new_user):
             return False    # asked before anything is written; Convert makes the user `new_user` names
         before = (prefs.dir, str(prefs.library_user or ""))
+        self.stop_imports()
         library_db.flush()    # the open library's pending changes, saved as the user who made them
         if user:
             prefs.library_user = user    # before the models switch, so they read this user's favourites
@@ -208,6 +220,8 @@ class Library(QtCore.QObject):
     def reread_settings(self) -> bool:
         """Preferences applied: read the settings again, and open the library if it is another."""
         prefs = self.pane.prefs
+        if background.works.busy() and self._settings_name_another():
+            self.stop_imports()
         prefs.load()    # the debug log and the cache folder follow on Apply, where they change
         switched = prefs.dir != self.models_dir
         if switched:    # only a library the models do not hold yet gets a full re-read
@@ -215,6 +229,13 @@ class Library(QtCore.QObject):
         elif str(prefs.library_user or "") != self.models_user:    # the same library, another user
             self._user_switched()
         return switched
+
+    def _settings_name_another(self) -> bool:
+        """Whether settings.json names another library or user than the models use, `prefs` unread."""
+        stored = type(self.pane.prefs)()
+        stored.path = self.pane.prefs.path
+        stored.load()
+        return (stored.dir, str(stored.library_user or "")) != (self.models_dir, self.models_user)
 
     def _user_switched(self) -> None:
         """Each model showing one user's rows, stars or locations, reads them for the user now current."""
@@ -278,6 +299,7 @@ class Library(QtCore.QObject):
         """The models' step of `open_library`: the shared set re-pointed at `prefs.dir`, or joined."""
         pane = self.pane
         pane.library_switching.emit()    # a pending comment is saved to its own library first
+        self.stop_imports()
         library_db.flush()    # pending saves are written to the library they were made in
         library_db.refresh()    # a switch reads every database as it is on disk now
         locations.forget()
@@ -394,6 +416,7 @@ class Library(QtCore.QObject):
             return
         library_settings.stamp_version(offered)
         prefs = self.pane.prefs
+        self.stop_imports()
         prefs.dir, prefs.library_user = folder, user
         prefs.save()    # the open re-reads the settings
         self.open_library()
@@ -485,6 +508,7 @@ class Library(QtCore.QObject):
             setattr(pane, attr, model)    # shared with every pane on this library; the proxies below are this pane's
         pane.file_files_model = file_library.FileFiles(pane.prefs, pane)    # the folder it lists is this pane's
         files_actions.connect(pane.file_files_model, os_icon=pane.ui.os_file_icon)
+        pane.destroyed.connect(functools.partial(_stop_imports_on_close, id(pane)))
         pane.destroyed.connect(functools.partial(_stop_conversions_on_close, pane.file_files_model))
         if shared.scene_watch is None:    # one callback per set, however many panes show it
             shared.watch_scene(files_actions.watch_scene(pane.file_folders_model,

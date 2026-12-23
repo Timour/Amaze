@@ -56,7 +56,7 @@ MODULE_LAYER = {    # one row per module in core/, helpers/ and the top level
     "core.matx_icon": "models", "helpers.vex_syntax": "models",
     "core.dragengine": "houdini", "core.lop_assign": "houdini", "core.scene_captures": "houdini",
     "core.gallery_import": "houdini", "core.matx_translate": "houdini",
-    "core.matx_import": "houdini", "helpers.helpers": "houdini", "helpers.hostver": "houdini",
+    "core.matx_import": "houdini", "core.background": "houdini", "helpers.helpers": "houdini", "helpers.hostver": "houdini",
     "core.updater": "actions",
     "helpers.ui_helpers": "interface", "helpers.theme": "interface",
 }
