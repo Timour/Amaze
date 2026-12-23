@@ -1019,7 +1019,9 @@ contracts other code and the docs rely on:
   folders from their own records, puts versions their list does not name back
   in it (`check_library.relist`), puts rows with no category in
   Uncategorized, and sets aside locations that are not there with their
-  favorites. **Fix All** also mends the databases that cannot be read,
+  favorites. It removes no favorite: a file missing here may be on another
+  computer that uses the library. `fix_all` removes only the favorites its
+  `keys` name (`check_library.drop_favorites`). **Fix All** also mends the databases that cannot be read,
   removes the named rows whose files are gone, and trashes Amaze's own
   leftovers (scratch past an hour, `check_library.SCRATCH_MIN_AGE`, and a sync
   copy whose bytes equal the original's) and the named unknown files and
@@ -1286,6 +1288,8 @@ core/addons.py            add-on packages (format 6, a Houdini package;
                           into $AMAZE/addons/<folder> with the package file
                           Amaze.json's package_path reads, the on/off
                           switch (off/ is not loaded), the updater's copy
+                          of what a release lacks: every add-on and
+                          whatever else is in the install folder
 actions/addons.py         the add-on check and install the Add-On tab
                           runs: which store versions are newer, then
                           fetching and installing them, each result
@@ -1362,7 +1366,10 @@ core/updater.py           is a newer Amaze released, and can this one
                           install holds the test suite (`NOT_INSTALLED`):
                           the updater and `tools/sync-install.sh` leave
                           `tests/` out, and `.gitattributes` keeps it out of
-                          the release archive
+                          the release archive. Each Houdini locks a name of
+                          its own in the settings folder's `locks` when it
+                          loads Amaze (`hold_session_lock`); an update is
+                          refused while another Houdini holds one
 core/asset_files.py       the files one asset owns, by kind - the one
                           module that names them, used by both the library
                           model and the version store

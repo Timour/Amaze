@@ -17,11 +17,13 @@ must do. The engine is `core/updater.py`, `dialogs/update_dialog.py`, the versio
 - UP-06 Catastrophe: An update that changes the library's format is installed only after a warning naming the oldest Amaze that can still open the library, and only on Continue, wherever it was started; Cancel, Esc and Return install nothing.
 - UP-07 Catastrophe: An older Amaze can always learn which library format a release brings: `core/library_policy.py` keeps its path and its `LIBRARY_VERSION`, `LIBRARY_VERSION_SINCE`, `DATABASE_FORMAT` and `RECORD_FORMAT` lines.
 - UP-08 Catastrophe: A library older than 2.0 is never marked as 3.0.
+- UP-58 Catastrophe: An update keeps every file and folder in the install folder beside the release's own items, such as the `.git` of a clone or a file of the user's; when one cannot be copied, nothing is installed.
 
 ## Severe
 
 - UP-10 Severe: After an update is installed, the running Houdini keeps working until it restarts, and the user is told to restart.
 - UP-27 Severe: An update is installed when another program holds one of its new files for a moment, as a virus scanner does.
+- UP-98 Severe: An update is refused, with nothing changed, while another Houdini on this computer has this Amaze open, one that opens it during the download too; the Houdini that updates never refuses because of itself, and one that ended or crashed blocks nothing.
 
 ## Wrong output
 

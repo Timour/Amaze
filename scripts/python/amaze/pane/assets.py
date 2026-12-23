@@ -112,39 +112,38 @@ class Assets:
         row = proxy.mapToSource(index).row()    # `index` is the proxy's
         if not 0 <= row < len(model.assets):    # -1 would index the LAST asset ▸r/model-contracts
             return
-        mat = model.assets[row]
-        listed, active = model.version_list(row)
+        mat_id, name = str(model.assets[row].mat_id), model.assets[row].name
+        listed, active = model.version_list(mat_id)
         if len(listed) < 2:
             return
 
         def chosen(picked):
-            row = model.find_asset_row_by_id(mat.mat_id)    # the rows may have changed while the dialog was open
-            if row < 0:
+            if model.find_asset_row_by_id(mat_id) < 0:    # deleted while the window was open
                 return None
             if isinstance(picked, dict):    # Delete in the QML window: the question to show next
-                return self.delete_version(model, row, int(picked["delete"]))
+                return self.delete_version(model, mat_id, int(picked["delete"]))
             if picked is not None:    # the model skips a version the material holds already
-                self.select_version(model, row, picked)
+                self.select_version(model, mat_id, picked)
             return None
 
-        self.pane.ui.open_versions(mat.name, listed, active, chosen)
+        self.pane.ui.open_versions(name, listed, active, chosen)
 
-    def select_version(self, model, row: int, number: int) -> None:
-        """Version `number` put on `row`; a refused switch says so on the status line itself."""
-        model.switch_version(row, number, material_usd.staged_for_version)
+    def select_version(self, model, mat_id: str, number: int) -> None:
+        """Version `number` put on `mat_id`; a refused switch says so on the status line itself."""
+        model.switch_version(mat_id, number, material_usd.staged_for_version)
 
-    def delete_version(self, model, row: int, number: int) -> dict:
-        """Version `number` of `row` deleted once the question is answered Delete; the versions left."""
-        listed = model.version_list(row)[0]
+    def delete_version(self, model, mat_id: str, number: int) -> dict:
+        """`mat_id`'s version `number` deleted once the question is answered Delete; those left."""
+        listed = model.version_list(mat_id)[0]
         entry = next((entry for entry in listed if int(entry.get("n", 0)) == number), None)
         if entry is not None and hou.ui.displayMessage(
                 messages.VERSION_DELETE_CONFIRM % versions.version_label(entry),
                 help=messages.HELP_DELETE_VERSION % guard.TRASH_DAYS,
                 buttons=messages.BUTTONS_DELETE, default_choice=1, close_choice=1,
                 title=messages.TITLE_AMAZE, severity=hou.severityType.Warning) == 0:
-            if not model.delete_version(row, number, material_usd.staged_for_version):
+            if not model.delete_version(mat_id, number, material_usd.staged_for_version):
                 rc_calls.warn(messages.VERSION_NOT_DELETED % versions.version_label(entry))
-        listed, active = model.version_list(row)
+        listed, active = model.version_list(mat_id)
         return {"listed": listed, "active": active}
 
     def edit_tile_icon(self, model, proxy, proxy_indexes, categories=(), reference_file=None,

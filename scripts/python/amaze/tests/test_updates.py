@@ -3,11 +3,13 @@
 import contextlib
 import errno
 import hashlib
+import importlib
 import io
 import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import types
@@ -210,10 +212,61 @@ class UpdateTest(_Install):
         self.assertEqual(["Amaze", "Amaze2.update.z8y7_e5f", "the user's.txt"],
                          sorted(os.listdir(self.dir)))
 
+    def other_houdini(self) -> subprocess.Popen:
+        """Another process that has the Amaze at `self.install` open, killed when the test ends."""
+        package = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        other = subprocess.Popen(
+            [test_support.plain_python(), "-c", "from amaze.core import updater\n"
+             "updater.hold_session_lock()\nprint(updater._session[0], flush=True)\ninput()"],
+            env=dict(os.environ, AMAZE=self.install, PYTHONPATH=package),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(other.__exit__, None, None, None)    # closes its pipes and waits for its end
+        self.addCleanup(other.kill)
+        self.assertIn(".session.", other.stdout.readline())
+        return other
+
+    def test_up98_no_update_goes_in_while_another_houdini_has_this_amaze_open(self):
+        from amaze.utils import rc_calls
+        fetch = mock.Mock(side_effect=AssertionError("downloaded"))
+        with mock.patch.object(updater, "install_root", lambda: self.install), \
+                mock.patch.object(updater, "_session", None):
+            importlib.reload(rc_calls)    # this Houdini opens Amaze
+            self.assertIsNotNone(updater._session)
+            self.addCleanup(updater._session[1].close)
+            other = self.other_houdini()
+            self.assertEqual(messages.UPDATE_AMAZE_OPEN_ELSEWHERE, self.refused(
+                self.found(release()), (updater, "fetch_and_stage", fetch)))
+            other.kill()    # as a crash: nothing of its own runs
+            other.wait()
+            updater.install(self.found(release()), self.install)
+            self.assertEqual("9.9", self.version_in(self.install))
+            opened = []
+            self.assertEqual(messages.UPDATE_AMAZE_OPEN_ELSEWHERE, self.refused(
+                self.found(release("9.10")), (updater, "_load_running_release",    # after the download
+                                              lambda: opened.append(self.other_houdini()))))
+            opened[0].communicate()    # its input ends, and so does it, as a Houdini that is closed
+            updater.install(self.found(release("9.10")), self.install)
+            self.assertEqual("9.10", self.version_in(self.install))
+
     def test_up05_an_update_keeps_every_add_on_or_installs_nothing(self):
         updater.install(self.found(release()), self.install)
         self.assertEqual("9.9", self.version_in(self.install), "the add-on was not kept")
         self.refused(self.found(release("9.10")), (shutil, "copytree", full_disk("addons")))
+
+    def test_up58_an_update_keeps_what_else_is_in_the_install_folder_or_installs_nothing(self):
+        users_own = {".git/objects/ab/cd": b"an object", "my shelves/mine.shelf": b"shelf",
+                     "notes.txt": b"notes"}
+        for name, data in users_own.items():
+            test_support.put(self.install, name, data)
+        updater.install(self.found(release()), self.install)
+        self.assertEqual("9.9", self.version_in(self.install))
+        after = test_support.library_state(self.install)
+        self.assertEqual(users_own, {name: after.get(name) for name in users_own})
+        said = self.refused(self.found(release("9.10")), (shutil, "copytree", full_disk(".git")))
+        self.assertIn("No space left on device", said)
+        test_support.put(self.install + guard.ASIDE, "only here/a.txt", "x")    # an older Amaze's cut-off swap
+        updater.install(self.found(release("9.11")), self.install)
+        self.assertTrue(os.path.isfile(os.path.join(self.install, "only here", "a.txt")))
 
     def test_up06_a_library_changing_update_installs_only_on_continue(self):
         import hou

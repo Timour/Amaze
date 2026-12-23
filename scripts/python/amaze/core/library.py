@@ -166,7 +166,7 @@ class AssetLibrary(grid_engine.GridEngine,
         for row in range(self.rowCount()):
             if self.tile_key(row) in wanted:
                 self.pictureReplaced.emit(    # a render still running is older
-                    self.tile_key(row), self.version_list(row)[1])
+                    self.tile_key(row), self.version_list(self.tile_key(row))[1])
                 self.repaint_tile(row)
 
     def switch_model_data(self):
@@ -915,60 +915,62 @@ class AssetLibrary(grid_engine.GridEngine,
                 return row
         return -1
 
-    def version_list(self, row: int) -> tuple:
-        """([{n, name, author, date}] oldest first, the active number) for the asset at `row`."""
-        if not (self.KEEPS_VERSIONS and 0 <= row < len(self._assets)):
+    def _version_row(self, mat_id: str) -> int:
+        """The row `mat_id` has now, or -1 when it is gone or this section keeps no versions."""
+        return self.find_asset_row_by_id(mat_id) if self.KEEPS_VERSIONS else -1
+
+    def version_list(self, mat_id: str) -> tuple:
+        """([{n, name, author, date}] oldest first, the active number) of the asset `mat_id`."""
+        if self._version_row(mat_id) < 0:
             return [], 0
-        mat_id = str(self._assets[row].mat_id)
         return (versions.list_versions(self.preferences, mat_id),
                 versions.active_version(self.preferences, mat_id))
 
-    def switch_version(self, row: int, number: int, usd_for) -> bool:
-        """Make version `number` active at `row`, with the `<id>.usd` `usd_for(prefs, mat, n)` stages."""
-        if not (self.KEEPS_VERSIONS and 0 <= row < len(self._assets)):
+    def switch_version(self, mat_id: str, number: int, usd_for) -> bool:
+        """Put version `number` on `mat_id`, with the `<id>.usd` `usd_for(prefs, mat, n)` stages."""
+        row = self._version_row(mat_id)
+        if row < 0:
             return False
-        mat = self._assets[row]
-        if versions.base_holds(self.preferences, mat.mat_id, number):
+        if versions.base_holds(self.preferences, mat_id, number):
             return True    # the material holds this version already: nothing to put on it
-        usd = usd_for(self.preferences, mat, number)
+        usd = usd_for(self.preferences, self._assets[row], number)
         library_db.flush(self.preferences)    # the material's files as the switch will find them
-        versions.keep_base(self.preferences, mat.mat_id)    # so they have a number; the switch checks it
-        before = versions.active_version(self.preferences, mat.mat_id)
-        if not versions.switch_active(self.preferences, mat.mat_id, number, staged=usd):
+        versions.keep_base(self.preferences, mat_id)    # so they have a number; the switch checks it
+        before = versions.active_version(self.preferences, mat_id)
+        if not versions.switch_active(self.preferences, mat_id, number, staged=usd):
             asset_record.discard(usd)
             return False
-        self.versionReplaced.emit(str(mat.mat_id), before)    # a render still running is of that one
+        self.versionReplaced.emit(str(mat_id), before)    # a render still running is of that one
         self.apply_refresh()    # the row's fields a version keeps, saved with its files
-        self.rebase_content(mat.mat_id)
-        self.content_updated(row, base_changed=False)    # the archive's own picture, no fresh render
+        self.rebase_content(mat_id)
+        self.content_updated(self.find_asset_row_by_id(mat_id),    # the save may have moved the row
+                             base_changed=False)    # the archive's own picture, no fresh render
         return True
 
-    def delete_version(self, row: int, number: int, usd_for) -> bool:
-        """Delete version `number` at `row`; the one in use is first replaced by the newest left."""
-        listed, active = self.version_list(row)
+    def delete_version(self, mat_id: str, number: int, usd_for) -> bool:
+        """Delete `mat_id`'s version `number`; the one in use is first replaced by the newest left."""
+        listed, active = self.version_list(mat_id)
         left = [int(entry.get("n", 0)) for entry in reversed(listed)
                 if int(entry.get("n", 0)) != number]
-        if not left or (number == active and not self.switch_version(row, left[0], usd_for)):
+        if not left or (number == active and not self.switch_version(mat_id, left[0], usd_for)):
             return False
-        if not versions.delete_version(self.preferences, self._assets[row].mat_id, number):
+        if not versions.delete_version(self.preferences, mat_id, number):
             return False
-        self.versions_changed(self._assets[row])
+        self.versions_changed(mat_id)
         return True
 
-    def rename_version(self, row: int, number: int, name: str) -> bool:
-        """Rename one version, clear the cache and repaint the view."""
-        if not (self.KEEPS_VERSIONS and 0 <= row < len(self._assets)):
+    def rename_version(self, mat_id: str, number: int, name: str) -> bool:
+        """Rename one version of `mat_id`, clear the cache and repaint the view."""
+        if self._version_row(mat_id) < 0 or not versions.rename_version(
+                self.preferences, mat_id, number, name):
             return False
-        mat = self._assets[row]
-        if not versions.rename_version(self.preferences, mat.mat_id, number, name):
-            return False
-        self.versions_changed(mat)
+        self.versions_changed(mat_id)
         return True
 
-    def versions_changed(self, asset) -> None:
+    def versions_changed(self, mat_id: str) -> None:
         """Drop the row's two ledger caches and repaint both version columns, wherever the row is now."""
-        self._drop_version_caches(asset.mat_id)
-        self.row_changed(self.find_asset_row_by_id(asset.mat_id),
+        self._drop_version_caches(mat_id)
+        self.row_changed(self.find_asset_row_by_id(mat_id),
                          [self.VersionsRole, self.ActiveVersionRole])
 
     def _drop_version_caches(self, mat_id) -> None:
@@ -1005,7 +1007,7 @@ class AssetLibrary(grid_engine.GridEngine,
         """Row `row`'s files were rewritten: what is read from them is read again, its tile repainted."""
         self._drop_content_label_caches(self._assets[row].mat_id)
         self.repaint_tile(row, base_changed)
-        self.versions_changed(self._assets[row])    # the version in use is read from the files
+        self.versions_changed(self._assets[row].mat_id)    # the version in use is read from the files
 
     def _remember_content_state(self) -> None:
         """Record each .mat's state for the stale-write check; clear the two per-id version caches."""

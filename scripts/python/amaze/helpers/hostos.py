@@ -532,33 +532,36 @@ def _drop_lock(handle) -> None:
     fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
-@contextlib.contextmanager
-def file_lock(path: str):
-    """Lock `path` on this machine for the body, yielding whether it was taken. ▸p/merge-needs-a-base"""
-    handle = None
-    held = False
+def held_lock(path: str, wait: bool = True):
+    """The open file that holds the lock on `path` until it is closed or its process ends, or None."""
     try:
         handle = open(lock_path(path), "a+", encoding="utf-8", newline="\n")    # never written: the lock is a byte range
     except OSError:
-        handle = None
-    if handle is not None:
-        for attempt in range(LOCK_TRIES):
-            try:
-                _take_lock(handle)
-                held = True
-                break
-            except OSError:
-                if attempt + 1 < LOCK_TRIES:
-                    time.sleep(LOCK_WAIT)
+        return None
+    tries = LOCK_TRIES if wait else 1
+    for attempt in range(tries):
+        try:
+            _take_lock(handle)
+            return handle
+        except OSError:
+            if attempt + 1 < tries:
+                time.sleep(LOCK_WAIT)
+    handle.close()
+    return None
+
+
+@contextlib.contextmanager
+def file_lock(path: str, wait: bool = True):
+    """Lock `path` on this machine for the body, yielding whether it was taken. ▸p/merge-needs-a-base"""
+    handle = held_lock(path, wait)
     try:
-        yield held
+        yield handle is not None
     finally:
         if handle is not None:
-            if held:
-                try:
-                    _drop_lock(handle)
-                except OSError:
-                    pass
+            try:
+                _drop_lock(handle)
+            except OSError:
+                pass
             try:
                 handle.close()
             except OSError:

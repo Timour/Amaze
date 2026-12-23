@@ -15,6 +15,7 @@ for tests are in the [README](README.md).
 - VS-05 Catastrophe: Losing a material's versions, the whole folder or only its list, never touches the material itself: it still opens, imports and renders.
 - VS-06 Catastrophe: Deleting a version takes away that version's files and its line in the list, and nothing else: no other version's file and none of the material's own. The files go to the library's trash.
 - VS-07 Catastrophe: Deleting a version is applied whole or not at all: cut off by a full disk, a crash or a file another program holds, the list names every version whose files are in place and none whose files are gone.
+- VS-65 Catastrophe: Select, Rename and Delete act only on the material they were asked for, also when another computer's changes move the materials in the grid while the question is open or while the version is being switched.
 
 ## Severe
 

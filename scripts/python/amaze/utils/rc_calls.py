@@ -7,8 +7,10 @@ from PySide6 import QtGui
 
 from amaze import branding
 from amaze import messages
-from amaze.core import debug
+from amaze.core import debug, updater
 from amaze.helpers import helpers, hostver
+
+updater.hold_session_lock()    # the pane, the shelf and the node menu all import this module
 
 
 def warn(text: str, details: str | None = None) -> None:
