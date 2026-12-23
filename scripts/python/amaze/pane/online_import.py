@@ -7,7 +7,7 @@ import hou
 
 from amaze import messages
 from amaze.core import debug, downloads, matx_sources, renderers
-from amaze.helpers import wording
+from amaze.helpers import helpers, wording
 from amaze.utils import rc_calls
 
 
@@ -72,17 +72,11 @@ class OnlineImport:
     @contextlib.contextmanager
     def download_operation(self, records):
         """The interruptable operation of an import; yields progress_for(i, name), which reads Esc."""
-        total = max(len(records), 1)
         self.downloading = True
         try:
-            with hou.InterruptableOperation(    # type: ignore
-                messages.IMPORTING_ONLINE_MATERIALS, open_interrupt_dialog=True
-            ) as op:
+            with helpers.batch_operation(messages.IMPORTING_ONLINE_MATERIALS) as step:
                 def progress_for(i, name=""):
-                    def on_progress(frac):
-                        frac = 0.0 if frac < 0.0 else (1.0 if frac > 1.0 else frac)
-                        op.updateLongProgress((i + frac) / total,
-                                              "%d/%d  %s" % (i + 1, total, name))
+                    on_progress = functools.partial(step, i, len(records), name)
                     on_progress(0.0)    # the record is named and Esc read before its lookup
                     return on_progress
                 with downloads.pool(self.pane.prefs.matx_parallel_downloads):

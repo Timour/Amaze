@@ -350,12 +350,28 @@ def preserving_selection_and_current():
 def download_operation(name: str):
     """Esc and a progress bar around a download: yields on_bytes(read, total); an Esc is OSError."""
     try:
-        with hou.InterruptableOperation(name, open_interrupt_dialog=True) as op:    # as online_import
+        with hou.InterruptableOperation(name, open_interrupt_dialog=True) as op:
             def on_bytes(read, total):
                 op.updateProgress(min(read / total, 1.0) if total else -1.0)
             yield on_bytes
     except hou.OperationInterrupted:
         raise OSError(messages.DOWNLOAD_STOPPED) from None
+
+
+@contextlib.contextmanager
+def batch_operation(title: str):
+    """Esc and a named bar around many items: yields step(done, total, name, part), an Esc raises."""
+    with hou.InterruptableOperation(title, title, open_interrupt_dialog=True) as op:    # two names: two bars
+        def step(done, total, name="", part=0.0):    # `part`: the share of the item in work, 0 to 1
+            total = max(total, 1)
+            share = (done + min(max(part, 0.0), 1.0)) / total
+            op.updateLongProgress(min(share, 1.0), "%d/%d  %s" % (min(done + 1, total), total, name))
+        yield step
+
+
+def render_operation():
+    """The Esc and progress operation of a render in Houdini: one tile's, or a pass over many."""
+    return hou.InterruptableOperation("Rendering", "Performing Tasks", open_interrupt_dialog=True)
 
 
 def run_at_top_of_loop(fn, what: str) -> None:

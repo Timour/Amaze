@@ -1897,9 +1897,7 @@ class NodeHandler:
         try:
             with helpers.preserving_selection_and_current(), \
                     hou.undos.disabler(), \
-                    hou.InterruptableOperation(    # the staging copies select themselves
-                        "Rendering", "Performing Tasks",
-                        open_interrupt_dialog=True):
+                    helpers.render_operation():    # the staging copies select themselves
                 self._save_copy(node, asset_id, update, renderer,    # all scratch work ▸r/undo-groups
                                 name or node.name())
         finally:

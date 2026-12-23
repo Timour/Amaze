@@ -208,9 +208,9 @@ class Saving:
         """`save(key, node)` per (key, node) in one progress window: (refused, incomplete, sequences)."""
         total, done, refused, incomplete, sequences = len(steps), 0, [], [], []
         try:
-            with hou.InterruptableOperation(title, open_interrupt_dialog=True) as op:    # type: ignore
+            with helpers.batch_operation(title) as step:
                 for key, node in steps:
-                    op.updateLongProgress(done / total, "%d/%d  %s" % (done + 1, total, node.name()))
+                    step(done, total, node.name())
                     name = name_of(key, node) if name_of is not None else node.name()    # before the save
                     try:
                         saved = save(key, node)
@@ -349,18 +349,10 @@ class Saving:
             return
         summary, interrupted = {}, False    # import_entries fills OUR dict: Esc keeps the counts so far
         try:
-            with hou.InterruptableOperation(  # type: ignore
-                "Importing gallery presets", open_interrupt_dialog=True
-            ) as op:
-                def progress(index, total, name):
-                    op.updateLongProgress(
-                        float(index) / max(total, 1),
-                        "%d/%d  %s" % (index + 1, total, name),
-                    )
-                with self.importing() as save:
-                    gallery_import.import_entries(
-                        save, entries, progress=progress, summary=summary,
-                        library=pane.material_model)    # each save skips its render; ONE batch follows
+            with helpers.batch_operation("Importing gallery presets") as step, self.importing() as save:
+                gallery_import.import_entries(
+                    save, entries, progress=step, summary=summary,
+                    library=pane.material_model)    # each save skips its render; ONE batch follows
         except hou.OperationInterrupted:
             interrupted = True
             debug.event("gallery", "import interrupted", **summary)

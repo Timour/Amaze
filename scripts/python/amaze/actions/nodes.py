@@ -5,6 +5,7 @@ import hou
 from amaze import messages
 from amaze.actions import materials as material_actions
 from amaze.core import debug, material, tile_icons
+from amaze.helpers import helpers
 from amaze.render import cop_nodes, nodes, setup_usd
 
 
@@ -102,13 +103,12 @@ def render_thumbnail(model, row: int) -> str:
 
 def render_thumbnails(model, rows) -> str:
     """Render Image on Node tiles, each row in turn until Esc: the text to show, empty for none."""
-    from amaze.render import thumbs
     rows = [row for row in rows if 0 <= row < model.rowCount()]
     if not rows or not model.takes_edits():    # the write gate, before any file or render
         return ""
     said = []
     try:
-        with thumbs.render_operation() as operation:
+        with helpers.render_operation() as operation:
             for done, row in enumerate(rows):
                 operation.updateProgress(done / len(rows))    # raises after an Esc, in a render too
                 said.append(render_thumbnail(model, row))

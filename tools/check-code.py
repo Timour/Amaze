@@ -315,6 +315,15 @@ def colour_pickers(code) -> list:
             or (isinstance(node, ast.alias) and node.name == "QColorDialog")]
 
 
+def progress_pop_ups(code) -> list:
+    """Only helpers.py opens Houdini's pop-up: a bar it is opened without stays empty."""
+    return ["%s:%d opens Houdini's pop-up itself, not through helpers.py" % (path, node.lineno)
+            for path, _tree, nodes in code.values() if path != "helpers/helpers.py"
+            for node in nodes
+            if (isinstance(node, ast.Attribute) and node.attr == "InterruptableOperation")
+            or (isinstance(node, ast.alias) and node.name == "InterruptableOperation")]
+
+
 def text_of(module) -> dict:
     """{name: value} of what messages.py or tooltips.py binds at its top."""
     found = {}
@@ -609,7 +618,8 @@ def test_modules() -> list:
 
 
 RULES = (layers, engine_widgets, preview_api, host_checks, unbound_names, defined_twice,
-         event_pumps, unowned_styles, colour_pickers, text_names, placeholders, text_literals)
+         event_pumps, unowned_styles, colour_pickers, progress_pop_ups, text_names, placeholders,
+         text_literals)
 CHECKS = (comment_length, doc_pictures, tips_are_amaze_tooltips, clicks_take_the_press, suite_lists,
           test_runner, tool_scripts, test_modules)
 

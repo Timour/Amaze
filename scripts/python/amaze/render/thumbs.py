@@ -27,11 +27,6 @@ def _leaves_no_trace(method):
     return run
 
 
-def render_operation():
-    """The Esc and progress operation of a render in Houdini: one tile's, or a pass over many."""
-    return hou.InterruptableOperation("Rendering", "Performing Tasks", open_interrupt_dialog=True)
-
-
 def _shading_menu():
     """The flipbook ROP's shading menu as this Houdini ships it, read off the node type."""
     return hou.ropNodeTypeCategory().nodeTypes()["flipbook"].parmTemplateGroup().find("shadingmode")
@@ -358,7 +353,7 @@ class ThumbNailRenderer:
         ctx = str(context or "").strip().lower()
         if not renderers.can_hold_a_render(ctx):
             return None
-        with render_operation():    # inside the pass's own when Render Image runs over many tiles
+        with helpers.render_operation():    # inside the pass's own when Render Image runs over many tiles
             if ctx == "sop":  # an empty ctx falls through to the COP renderer below
                 return bool(self.create_thumb_sop(str(asset_id)))
             if ctx == "lop":

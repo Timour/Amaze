@@ -1322,6 +1322,85 @@ class WhatTheSceneHoldsTest(unittest.TestCase):
                                         for item in (first, clicked, note, box)]),
                          "(the node the setup is named after, [builder, builder, note, box] in the save)")
 
+    def test_sl44_the_pop_up_names_each_item_with_the_share_done_and_esc_stops_there(self):
+        from amaze.actions import files as files_actions
+        pane, names = test_support.fixture_pane(self, render_geometry=True), ("Ash", "Oak", "Elm")
+        opened, shown, esc_from = [], [], [2.0]
+
+        class PopUp:
+            """`hou.InterruptableOperation`: its second bar is there only with a second name."""
+
+            def __init__(self, name, long_name=None, open_interrupt_dialog=False) -> None:
+                self.long_name = long_name
+                opened.append((bool(name), bool(long_name), open_interrupt_dialog))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc) -> bool:
+                return False
+
+            def updateProgress(self, fraction=-1.0) -> None:
+                self.read_esc(fraction)
+
+            def updateLongProgress(self, fraction=-1.0, text=None) -> None:
+                if self.long_name:
+                    shown.append((round(fraction, 2), text))
+                self.read_esc(fraction)
+
+            @staticmethod
+            def read_esc(fraction) -> None:
+                if fraction >= esc_from[0]:
+                    raise hou.OperationInterrupted()
+
+        def save() -> None:
+            pane.saving.save_batch("Saving", [
+                (name, types.SimpleNamespace(name=lambda name=name: name, path=lambda: "/mat"))
+                for name in names], lambda key, node: types.SimpleNamespace(sequence=""), ValueError)
+
+        def download() -> None:
+            try:
+                with pane.online_import.download_operation(names) as progress_for:
+                    for number, name in enumerate(names):
+                        progress_for(number, name)
+            except hou.OperationInterrupted:
+                pass
+
+        def import_gallery() -> None:
+            entries = [mock.Mock(**{"canCreateChildNode.return_value": False}) for _name in names]
+            for entry, name in zip(entries, names):
+                entry.name.return_value = name
+            pane.saving._import_gallery("any.gal", [(entry, "subnet", "Gallery") for entry in entries])
+
+        def render_geometry() -> None:
+            model = mock.Mock(geo_waiting=None)
+            model.geo_cache.return_value.cache_dir = test_support.scratch_dir("amaze_sl44_")
+            files_actions.render_geo_misses(model, [(0, "/files/" + name) for name in names])
+
+        every = [(0.0, "1/3  Ash"), (0.33, "2/3  Oak"), (0.67, "3/3  Elm")]
+        ui = types.SimpleNamespace(displayMessage=lambda *a, **k: 0, setStatusMessage=lambda *a, **k: None)
+        with mock.patch.object(hou, "InterruptableOperation", PopUp), \
+                mock.patch.object(hou, "ui", ui, create=True), \
+                mock.patch.object(files_actions.thumbs, "ThumbNailRenderer"), \
+                mock.patch.object(files_actions, "_pictured", lambda *a: True):
+            for work in (save, download, import_gallery, render_geometry):
+                for esc_from[0], expected in ((2.0, every), (0.3, every[:2])):
+                    with self.subTest(work.__name__, esc_from=esc_from[0]):
+                        opened.clear()
+                        shown.clear()
+                        work()
+                        self.assertEqual(([(True, True, True)], expected), (opened, shown))
+            esc_from[0] = 2.0
+            with self.subTest("a share inside an item, and a count past the total"):
+                from amaze.helpers import helpers
+                shown.clear()
+                with helpers.batch_operation("Working") as step:
+                    step(1, 4, "Oak", 0.5)
+                    step(1, 4, "Oak", -1.0)
+                    step(4, 4)
+                    step(0, 0)
+                self.assertEqual([(0.38, "2/4  Oak"), (0.25, "2/4  Oak"), (1.0, "4/4  "), (0.0, "1/1  ")], shown)
+
 
 if __name__ == "__main__":
     unittest.main()

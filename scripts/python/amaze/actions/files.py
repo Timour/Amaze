@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtGui
 
 from amaze import messages, preview
 from amaze.core import debug, file_library, geo_library, scene_captures, scene_files, thumbnails
-from amaze.helpers import hostos
+from amaze.helpers import helpers, hostos
 from amaze.render import thumbs
 
 GEO_PASS_LOG = "geo thumbnails"  # per-item records one pass may write; the budget is per pass
@@ -142,15 +142,11 @@ def render_geo_misses(model, misses: list) -> None:
     tmp_path = ""    # bound before the try: an interrupt on the first tick reaches the finally
     model.geo_waiting = waiting    # the pass runs from here to the finally
     try:
-        with hou.InterruptableOperation(
-            "Rendering geometry thumbnails",
-            "Rendering geometry thumbnails",
-            open_interrupt_dialog=True,
-        ) as operation:
+        with helpers.batch_operation("Rendering geometry thumbnails") as step:
             while model.geo_waiting:
                 full = model.geo_waiting.pop(0)
                 total = done + 1 + len(model.geo_waiting)    # a listing during the pass replaced the list
-                operation.updateProgress(done / total)
+                step(done, total, os.path.basename(full))
                 if debug.pass_budget(GEO_PASS_LOG, GEO_PASS_LOG_BUDGET):
                     debug.event("file", "geo thumbnail",
                                 i=done + 1, total=total, file=full)
@@ -169,7 +165,7 @@ def render_geo_misses(model, misses: list) -> None:
                         debug.event("file", "geo thumbnail failed",
                                     file=full, error=str(exc))
                 if not _pictured(model, cache, full, seen, tmp_path, ok, failed):
-                    operation.updateProgress(done / total)    # a render stopped by Esc has no image either; this raises
+                    step(done, total, os.path.basename(full))    # a render stopped by Esc has no image either; this raises
                     if cache.remember_failure(full, seen):    # a file that has a picture keeps it
                         model.mark_missing(("geo", full, cache.cache_dir), full)
                 done += 1
