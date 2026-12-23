@@ -651,7 +651,7 @@ class PicturesTest(_Library):
             del pressed[:], rendered[:]
             repainted = []
             model = types.SimpleNamespace(
-                preferences=None, rowCount=lambda: 4, repaint_tile=repainted.append,
+                preferences=None, rowCount=lambda: 4, takes_edits=lambda: True, repaint_tile=repainted.append,
                 assets=[types.SimpleNamespace(mat_id=str(row), renderer=kind, cop_net={}) for row in range(4)])
             with self.subTest(kind), test_support.captured_log(), \
                     mock.patch.object(hou, "InterruptableOperation", Operation), \
@@ -855,6 +855,28 @@ class PicturesTest(_Library):
                           ("COP", saved["COP"])], rendered, "Render Image did not render again")
         self.assertEqual(("", [], False), (said, log.matching("could not"), os.path.exists(other_picture())),
                          "(what Render Image showed, its error, the other network's picture)")
+
+    @needs_houdini
+    def test_tp41_render_image_on_a_library_that_takes_no_change_renders_nothing_and_says_why(self):
+        from amaze.actions import materials as material_actions, nodes as node_actions
+        from amaze.core import cop_library, library, library_db
+        from amaze.render import thumbs
+        prefs = test_support.fixture_prefs(self)
+        materials, networks = library.MaterialLibrary(prefs), cop_library.CopLibrary(preferences=prefs)
+        networks._append_record(networks._asset_from_row({"id": "node01", "name": "Rig"}))
+        self.assertTrue(materials.rowCount() and networks.rowCount(), "no tile to render")
+        prefs.library_user = ""    # the 'No user is picked' prompt was closed
+        rendered = []
+        with mock.patch.object(thumbs.ThumbNailRenderer, "render_assets",
+                               lambda prefs, mats: rendered.append("materials") or ""), \
+                mock.patch.object(node_actions, "render_thumbnail",
+                                  lambda model, row: rendered.append("nodes") or ""), \
+                mock.patch.object(library_db.debug, "refuse") as told:
+            said = (material_actions.render_thumbnails(materials, [0]),
+                    node_actions.render_thumbnails(networks, [0]))
+        self.assertEqual(([], ("", ""), [mock.call(messages.NO_USER_PICKED)] * 2),
+                         (rendered, said, told.call_args_list),
+                         "(what rendered; the text returned; what the status line was told)")
 
     @needs_houdini
     def test_tp24_a_files_capture_is_one_file_in_the_library_and_stays_through_a_save(self):

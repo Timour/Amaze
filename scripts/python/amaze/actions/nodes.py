@@ -104,6 +104,8 @@ def render_thumbnails(model, rows) -> str:
     """Render Image on Node tiles, each row in turn until Esc: the text to show, empty for none."""
     from amaze.render import thumbs
     rows = [row for row in rows if 0 <= row < model.rowCount()]
+    if not rows or not model.takes_edits():    # the write gate, before any file or render
+        return ""
     said = []
     try:
         with thumbs.render_operation() as operation:
