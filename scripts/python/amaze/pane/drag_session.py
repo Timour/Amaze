@@ -166,9 +166,11 @@ class DragSession:
         if rule is None:
             dragengine.ghost_clear()
             return
-        self.marks.tag_shown(pane_type != hou.paneTabType.NetworkEditor)    # there the outline shows it
+        makes_node = bool(rule.on_space or rule.resolve)    # else the row drops on a node only: no outline
+        outlines = makes_node and pane_type == hou.paneTabType.NetworkEditor
+        self.marks.tag_shown(not outlines)    # there the outline shows it
         try:
-            if pane_tab is None or pane_type != hou.paneTabType.NetworkEditor:
+            if pane_tab is None or not outlines:
                 dragengine.ghost_clear()
                 return
             spot = pane_tab.cursorPosition()
@@ -179,7 +181,7 @@ class DragSession:
                 type_name = "" if blocked else self._preview_node_type(pane_tab.pwd(), row)
                 if rule.holder_node_type and not placement.holds_node_type(pane_tab.pwd(), type_name):
                     blocked = True    # the release would make no node here
-                if not blocked and (rule.on_space or rule.resolve):
+                if not blocked:
                     target = dragengine.wire_under_cursor(pane_tab, spot)
                 dragengine.set_ghost_tick_results(blocked, target, type_name)
                 dragengine.wire_highlight(pane_tab, target)

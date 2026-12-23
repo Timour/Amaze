@@ -142,6 +142,7 @@ class _Marks:
 
     def __init__(self):
         self.misses = 0
+        self.tag = None    # whether the tag was last shown or hidden; None: never said
 
     def show_tag(self, name):
         pass
@@ -150,7 +151,7 @@ class _Marks:
         pass
 
     def tag_shown(self, shown):
-        pass
+        self.tag = shown
 
     def hide_tag(self):
         pass
@@ -598,6 +599,45 @@ class SwapMaterialTest(_Drops):
 
 class WhereADropGoesTest(_Drops):
 
+    def outlined(self, network, section="code", row=None, marks=None) -> bool:
+        """A tile, the snippet by default, dragged over space of `network`: whether it was outlined."""
+        drawn, kind = [], hou.paneTabType.NetworkEditor
+        editor = types.SimpleNamespace(pwd=lambda: network, cursorPosition=lambda: hou.Vector2(0, 0))
+        session = drag_session.DragSession(QtWidgets.QWidget(), marks or _Marks())
+        with mock.patch.object(dragengine, "pane_under_cursor_tracked", return_value=(editor, kind, True)), \
+                mock.patch.object(self.placement, "node_under_cursor", return_value=None), \
+                mock.patch.object(dragengine, "wire_under_cursor", return_value=(None, "", -1)), \
+                mock.patch.object(dragengine, "wire_highlight", lambda *args: None), \
+                mock.patch.object(dragengine, "ghost_show", lambda *args, **kwargs: drawn.append(args)):
+            session.begin(self.pane, section, row or self.pane.code_sorted_model.index(0, 0), "tint")
+            session.move()
+            session.cancel()
+        return bool(drawn)
+
+    def file_tile(self, path: str, kind: str):
+        """A File section over the stub pane, and the row of its one tile: the file at `path`, of `kind`."""
+        roles = file_section.file_library.FileFiles
+        self.files = QtGui.QStandardItemModel()    # kept: the row is an index into it
+        item = QtGui.QStandardItem(os.path.basename(path))
+        item.setData(path, roles.PathRole)
+        item.setData(kind, roles.KindRole)
+        self.files.appendRow(item)
+        self.pane.file_files_model = roles
+        self.pane.sections["file"] = file_section.FileSection(self.pane)
+        return self.files.index(0, 0)
+
+    def test_dd35_a_file_that_only_drops_on_a_node_is_not_outlined_over_network_space(self):
+        seen = {}
+        for kind in ("hip", "other", ""):
+            marks = _Marks()
+            tile = self.file_tile(os.path.join(test_support.FILES_FIXTURE_DIR, "empty.hip"), kind)
+            seen[kind] = (self.outlined(self.geo, "file", tile, marks), marks.tag)
+        self.assertEqual(dict.fromkeys(seen, (False, True)), seen,
+                         "per kind of file: (outlined over network space, its name tag still shown)")
+        marks = _Marks()
+        self.assertEqual((True, False), (self.outlined(self.geo, marks=marks), marks.tag),
+                         "(outlined, its name tag shown) for a snippet, which makes a node there")
+
     def test_dd20_a_tile_goes_to_the_node_under_it_else_into_the_network_shown_else_nowhere(self):
         wrangle = self.geo.createNode("attribwrangle")
         self.assertTrue(self.release(node=wrangle, network=self.geo))
@@ -622,31 +662,11 @@ class WhereADropGoesTest(_Drops):
             self.assertFalse(self.release(network=hou.node("/obj")))
             self.assertEqual([messages.DROP_CANCELED], self.refused)
 
-        def outlined(network, section="code", row=None) -> bool:
-            """A tile, the snippet by default, dragged over space of `network`: whether it was outlined."""
-            drawn, kind = [], hou.paneTabType.NetworkEditor
-            editor = types.SimpleNamespace(pwd=lambda: network, cursorPosition=lambda: hou.Vector2(0, 0))
-            session = drag_session.DragSession(QtWidgets.QWidget(), _Marks())
-            with mock.patch.object(dragengine, "pane_under_cursor_tracked", return_value=(editor, kind, True)), \
-                    mock.patch.object(self.placement, "node_under_cursor", return_value=None), \
-                    mock.patch.object(dragengine, "wire_under_cursor", return_value=(None, "", -1)), \
-                    mock.patch.object(dragengine, "wire_highlight", lambda *args: None), \
-                    mock.patch.object(dragengine, "ghost_show", lambda *args, **kwargs: drawn.append(args)):
-                session.begin(self.pane, section, row or self.pane.code_sorted_model.index(0, 0), "tint")
-                session.move()
-                session.cancel()
-            return bool(drawn)
+        outlined = self.outlined
         with self.subTest("the outline only where the release makes a node"):
             self.assertEqual((True, False), (outlined(self.geo), outlined(hou.node("/obj"))))
         with self.subTest("a geometry file outlined only where its node is made"):
-            files = QtGui.QStandardItemModel()
-            item = QtGui.QStandardItem("cube.bgeo")
-            item.setData(CUBE, file_section.file_library.FileFiles.PathRole)
-            item.setData("geometry", file_section.file_library.FileFiles.KindRole)
-            files.appendRow(item)
-            self.pane.file_files_model = file_section.file_library.FileFiles
-            self.pane.sections["file"] = file_section.FileSection(self.pane)
-            cube = files.index(0, 0)
+            cube = self.file_tile(CUBE, "geometry")
             self.assertEqual([True, True, False, False], [outlined(network, "file", cube) for network in (
                 self.geo, hou.node("/obj"), hou.node("/mat"), hou.node("/out"))])
         with self.subTest("a material outlined only where the release makes it"):
