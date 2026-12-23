@@ -222,6 +222,12 @@ class CommentsTest(unittest.TestCase):
         shot = os.path.join(b, "sub", "shot.exr")
         self.assertTrue(locations.relocate_record(self.prefs, a, b))
         self.assertEqual(written, comment(shot), "lost by a relocate")
+        held = library_db.guard_of(self.prefs)
+        held.disk = faults.FaultDisk(full_from=1)    # the library cannot be written at the add
+        with test_support.captured_log():
+            self.assertFalse(locations.register(self.prefs, os.path.join(b, "sub")))
+        held.disk = guard.Disk()
+        self.assertEqual(written, comment(shot), "lost by a location added while the save failed")
         for where, added in (("inside", os.path.join(b, "sub")), ("above", root)):
             self.assertTrue(locations.register(self.prefs, added))
             self.assertEqual(written, comment(shot), "lost by a location added " + where)

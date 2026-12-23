@@ -258,29 +258,30 @@ def set_record(preferences, path: str, value) -> bool:
     if not lid:
         return not value
     held = _files(preferences)
-    with library_db.saving(preferences, FILES) as done:
+    moves = {} if known else _keys_into_new_location(preferences, lid)
+    with library_db.saving(preferences, FILES) as done:    # ONE change: the id, record and keys
         held.put_mine(LOCATIONS, LOC_PREFIX + lid, normalise(value) or None)
+        for old, new in moves.items():
+            _rekey(held, old, new)
     _generation += 1
     _keep_order(preferences)
-    if done.saved and not known:
-        _rekey_into_new_location(preferences, path, lid)
+    if moves:
+        _move_captures(preferences, moves)
+        debug.event("file", "a new location took over the keys of the files under it",
+                    moved=len(moves), saved=bool(done.saved))
     return bool(done.saved)
 
 
-def _rekey_into_new_location(preferences, path: str, lid: str) -> None:
-    """A location is new: the keys of files under it, kept under an outer one or by path, follow."""
-    held = _files(preferences)
+def _keys_into_new_location(preferences, lid: str) -> dict:
+    """A location is new: `{old: new}` of the keys under it, kept under an outer one or by path."""
     owners = _id_table(preferences)    # this one among them: a file is keyed under its innermost
     moves = {}
-    for key in _file_keys(held):
+    for key in _file_keys(_files(preferences)):
         full = "" if key.startswith(LOC_PREFIX + lid) else _path_of_key(preferences, key)
         fresh = _ident_under(owners, path_identity(full)) if full else ""
         if fresh.startswith(LOC_PREFIX + lid + "/") and fresh != key:
             moves[key] = fresh
-    if moves and files_moved(preferences, moves):
-        _move_captures(preferences, moves)
-        debug.event("file", "a new location took over the keys of the files under it",
-                    moved=len(moves))
+    return moves
 
 
 def _move_captures(preferences, moves: dict) -> None:
