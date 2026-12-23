@@ -726,21 +726,57 @@ class PicturesTest(_Library):
                 scene_captures.capture_open_scene(self.prefs)
         self.assertEqual(os.path.join(self.dir, "files"), os.path.dirname(taken[0]))
 
+    @needs_houdini
     def test_tp26_a_new_picture_shows_and_a_late_one_never_replaces_it(self):
-        from amaze.core import captures, model_registry
-        test_support.reset_database_singletons()
-        self.addCleanup(test_support.reset_database_singletons)
-        prefs = test_support.fixture_prefs(self)
-        self.addCleanup(model_registry.release, prefs)
-        model = model_registry.shared(prefs).models["material_model"]
-        self.assertIs(model, model_registry.shared(prefs).models["material_model"],
+        from amaze import preview
+        from amaze.actions import nodes as node_actions
+        from amaze.core import captures
+        test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it
+        pane = test_support.fixture_pane(self)    # an open panel, and a second one on its library
+        prefs, model, networks = pane.prefs, pane.material_model, pane.cop_model
+        prefs.render_on_import = 0
+        self.assertIs(model, test_support.another_pane(self).material_model,
                       "a second panel has a model of its own, which no new picture reaches")
-        painted, shown = [], model._thumb_key(0)
-        model.dataChanged.connect(lambda first, last, roles=(): painted.append(first.row()))
+
+        def repaints(grid) -> list:
+            rows = []
+            grid.dataChanged.connect(lambda first, last, roles=(): rows.append(first.row()))
+            return rows
+        painted, shown = repaints(model), model._thumb_key(0)
         before = thumbnails.engine.generation(shown)
         captures.signal_capture_saved(model.tile_key(0))
         self.assertIn(0, painted, "the tile was not repainted")
         self.assertGreater(thumbnails.engine.generation(shown), before, "the old picture stays")
+        with hou.undos.disabler():
+            setup = hou.node("/stage").createNode("lopnet", "tp26_setup")
+            setup.createNode("sopcreate", "crate").node("sopnet/create").createNode("box").setDisplayFlag(True)
+        self.addCleanup(test_support.drop_node, setup)
+        node_actions.add_asset(networks, setup, "", "")
+        ocio, asked = {"display": "sRGB - Display", "view": "ACES 1.0 - SDR Video"}, []
+        with mock.patch.object(preview.thumbnail_scene, "ocio_from_viewer", lambda: ocio), \
+                mock.patch.object(preview, "ocio_from_viewer", lambda: ocio), \
+                mock.patch.object(husk_job.jobs, "submit", lambda job, **k: asked.append(job)):
+            node_actions.render_thumbnail(networks, networks.find_asset_row_by_id(
+                setup.userData("assetlib_id")))    # Render Image on a LOP setup: a background render
+        self.addCleanup(lambda: [job.discard() for job in asked])
+        self.assertEqual(1, len(asked), "premise: Render Image started no husk")
+        job_dir = test_support.scratch_dir("amaze_job_")
+        self.addCleanup(shutil.rmtree, job_dir, True)
+        gold = next(str(asset.mat_id) for asset in model.assets if asset.name == "gold")
+        material_job = husk_job.HuskJob(dict(batch(), user=prefs.library_user), job_dir, [(
+            gold, tile_icons.thumbnail_path(prefs, gold, library_files.MATERIALS))])
+        for grid, job in ((model, material_job), (networks, asked[0])):    # each background render ends
+            (asset_id, picture), painted = job.frames[0], repaints(grid)
+            row = grid.find_asset_row_by_id(asset_id)
+            before = thumbnails.engine.generation(grid._thumb_key(row))
+            test_support.put(job.job_dir, "f1.exr", b"exr")
+            with self.subTest(grid=type(grid).__name__), mock.patch.object(
+                    preview, "exr_to_png", lambda exr, out, *a: write(NEW)(out)):
+                husk_job.jobs._frame_done(job, 1)
+                self.assertEqual((NEW, True, True), (
+                    self.shown(picture), row in painted,
+                    thumbnails.engine.generation(grid._thumb_key(row)) > before),
+                    "(the picture on disk, its tile repainted, the old picture dropped)")
         engine = thumbnails.ThumbnailEngine()
         self.addCleanup(engine.shutdown)
         key, cached = ("tex", "A1"), os.path.join(self.dir, "cache", "A1.png")
