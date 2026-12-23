@@ -133,6 +133,9 @@ class SceneWorkIsNeverLostTest(_Folders):
         test_support.write_text(other, "other")
         pairs, kept = file_moves.targets([self.plate, other], self.b, scene=self.plate)
         self.assertEqual(([(other, os.path.join(self.b, "other.exr"))], [self.plate]), (pairs, kept))
+        moved = [(self.plate, self.moved_to), pairs[0]]    # then the moved plate is opened as the scene
+        self.assertEqual(([pairs[0][::-1]], moved[:1]), file_moves.back(moved, scene=self.moved_to),
+                         "(what an undo moves back, the moves it leaves) with a moved file open as the scene")
 
     def test_fm11_a_file_another_program_holds_is_tried_again_then_left_and_reported(self):
         real, refusals = hostos.rename_exclusive, [2]
@@ -276,7 +279,7 @@ class WhatAMoveDoesTest(_Folders):
 
     def test_fm22_undo_moves_the_last_moves_files_back(self):
         moved = file_moves.move([(self.plate, self.moved_to)]).moved
-        self.assertEqual([(self.moved_to, self.plate)], file_moves.move(file_moves.back(moved)).moved)
+        self.assertEqual([(self.moved_to, self.plate)], file_moves.move(file_moves.back(moved)[0]).moved)
         self.assertEqual("plate", _read(self.plate))
 
     def test_fm23_a_second_move_is_refused_while_one_runs(self):
@@ -384,7 +387,7 @@ class MoveToTrashTest(_Folders):
         self.assertFalse(os.path.exists(self.plate), "the file is still in its folder")
         if hostos.is_macos():
             self.assertEqual([(files[1], messages.TRASH_NOT_ALLOWED)], done[0].failed)
-        file_moves.mover.start(file_moves.back(done[0].moved), prefs, lambda *_: None, done.append,
+        file_moves.mover.start(file_moves.back(done[0].moved)[0], prefs, lambda *_: None, done.append,
                                restoring=True)
         _wait_for_the_mover()
         self.assertEqual("plate", _read(self.plate))

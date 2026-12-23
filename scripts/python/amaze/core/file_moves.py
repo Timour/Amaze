@@ -34,9 +34,11 @@ def targets(paths, folder: str, scene: str = "") -> tuple:
             if not same_file(os.path.dirname(path), folder)], kept
 
 
-def back(pairs) -> list:
-    """What an undo moves: each file from where it went to where it was, when that is known."""
-    return [(dest, source) for source, dest in pairs if dest]
+def back(pairs, scene: str = "") -> tuple:
+    """(pairs, kept): each known move of `pairs` reversed; `kept`, the open `scene`'s own move."""
+    going, held = leave_scene([dest for _source, dest in pairs], scene)
+    return ([(dest, source) for source, dest in pairs if dest in going],
+            [pair for pair in pairs if pair[1] in held])
 
 
 def to_trash(paths: list) -> dict:

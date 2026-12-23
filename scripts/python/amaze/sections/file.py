@@ -399,12 +399,14 @@ class FolderSection(base.Section):
         return bool(self._last_move) and not file_moves.mover.busy()
 
     def menu_undo_move(self, indexes, current, payload=None) -> None:
-        pairs = file_moves.back(self._last_move)
-        if not pairs or file_moves.mover.busy():
+        """The last move's files back where they were; the open scene's move stays to undo later."""
+        if file_moves.mover.busy():
             return
-        self._last_move = ()
-        self._start_moves(pairs, [], self._folder_name(os.path.dirname(pairs[0][1])), undo=True,
-                          restoring=self._last_trashed)
+        pairs, kept = file_moves.back(self._last_move, scene_captures.current_scene_path())
+        self._last_move = tuple(kept)
+        self._start_moves(pairs, [dest for _source, dest in kept],
+                          self._folder_name(os.path.dirname(pairs[0][1])) if pairs else "",
+                          undo=True, restoring=self._last_trashed)
 
     def menu_copy(self, indexes, current, payload=None) -> None:
         """The selected files go on the system clipboard, as files."""
@@ -497,9 +499,8 @@ class FolderSection(base.Section):
         job = self._move_job
         self.refresh_shown()
         kind, name = job["kind"], job["name"]
-        if kind == "move":    # a paste or a convert leaves the last move undoable
-            self._last_move = () if job["undo"] else tuple(result.moved)
-            self._last_trashed = job["trashed"]
+        if kind == "move" and not job["undo"]:    # a paste, a convert or an undo keeps what is undoable
+            self._last_move, self._last_trashed = tuple(result.moved), job["trashed"]
         lines = list(job["notices"])
         if result.moved:
             count = _file_count(len(result.moved))
