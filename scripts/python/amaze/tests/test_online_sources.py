@@ -653,6 +653,17 @@ class OnlineSourceTest(unittest.TestCase):
             self.assertEqual(((["Uncategorized"], [], 1), (["Metal"], ["Metal"], 1)),
                              (without, state(model)), log.messages(None))
 
+    def test_on35_a_source_not_reached_keeps_its_tiles_and_the_others_show_what_they_list_now(self):
+        brick, gone = _Listing("Brick Works"), _Listing("Gone Site")
+        model = self.catalogue([brick, gone])
+        saved = self.listed(model)
+        gone.reached = False
+        self.enterContext(mock.patch.object(brick, "list_materials", lambda **_asked: [
+            matx_sources.MatxRecord(source=brick.name, uid="new", title="New Brick")]))
+        self.assertEqual((["From Brick Works", "From Gone Site"], ["From Gone Site", "New Brick"], saved), (
+            saved, self.listed(model), sorted(record.title for record in model._load_cache())),
+            "one source not reached kept the others' old tiles, or the partial listing was saved")
+
 
 class _Measured(matx_sources.MatxSource):
     """A source of measured materials: a record's uid `fails` cannot be had, `esc` is stopped."""

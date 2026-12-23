@@ -328,14 +328,16 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         if generation != self._generation:
             return    # a listing a Refresh replaced
         self._loading = False
-        partial = bool(errors)    # a partial fetch must not overwrite a fuller disk cache - keep whichever has more
-        if errors:    # each source named; what loaded is shown, never cached
+        partial = bool(errors)    # a partial listing is shown, never saved over the disk cache
+        if errors:    # each source named
             debug.refuse(messages.ONLINE_SOURCES_NOT_REACHED % wording.and_list(
                 sorted({name for name, _why in errors})))
+            kept = {name for name, _why in errors} - {r.source for r in records}
+            records = [r for source in self._sources    # a source that listed nothing keeps its last rows
+                       for r in (self._all if source.name in kept else records)
+                       if r.source == source.name]
         errors = ["%s: %s" % error for error in errors]
-        if not records or (
-            partial and self._all and len(records) < len(self._all)
-        ):
+        if not records:
             self._error = ", ".join(errors) if errors else ""
             if errors:
                 debug.event("online", "sources unavailable", errors=errors)
