@@ -91,6 +91,7 @@ T.ComboBox {
 
         y: root.height
         popupType: Platforms.comboBoxType
+        font.family: AmazeFont.interfaceFamily    // a pop-up takes no font from the item it is in
         implicitWidth: root.width * list.uiScale
         // no taller than its screen's usable height ▸r/qml-combobox-menu-and-the-screen
         implicitHeight: Math.min(root.count, Math.floor((root.Window.window?.screenRoom ?? 0) / list.row)) * list.row

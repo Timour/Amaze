@@ -8,7 +8,7 @@ from amaze import amazetheme, tooltips
 from amaze.core import debug, grid_columns, grid_engine, locations
 from amaze.dialogs import (code_window, customize_window, format_window, name_window, save_window,
                            versions_window)
-from amaze.helpers import hostos, theme, ui_helpers
+from amaze.helpers import fonts, hostos, theme, ui_helpers
 from amaze.pane import (asks, comment_document, drag_session, image_view,menus, node_drop, pane as pane_mod,
                         sidebar as pane_sidebar)
 from amaze.pane import connections as pane_connections
@@ -1129,6 +1129,7 @@ class PaneView(qmlviews.BaseQmlWidget):
 
     def setupEngine(self) -> None:
         state = self.sharedState()
+        fonts.hand_to(self.engine())
         self.engine().addImageProvider(grid_engine.PAINTED, TilePictures(state))
         self.engine().addImageProvider(IMAGE_PICTURE,
                                        pictures.StatePictures(state, lambda: state.pane.image_view.picture()))

@@ -9,7 +9,7 @@ from PySide6 import QtWidgets, QtCore, QtGui, QtQml, QtQuick, QtSvg
 import amaze
 from amaze import amazetheme
 from amaze.core import debug
-from amaze.helpers import theme
+from amaze.helpers import fonts, theme
 
 
 def open_url(url: str) -> None:
@@ -21,9 +21,9 @@ def open_url(url: str) -> None:
 def drag_tag_style() -> str:
     """The drag name tag's look: Qt's tooltip colours, which Houdini's theme sets; read at each drag."""
     palette, role = QtWidgets.QApplication.palette(), QtGui.QPalette.ColorRole
-    return ("background-color: %s; color: %s; border-radius: %dpx; padding: %dpx %dpx;" % (
+    return ("background-color: %s; color: %s; font-family: \"%s\"; border-radius: %dpx; padding: %dpx %dpx;" % (
         palette.color(role.ToolTipBase).name(), palette.color(role.ToolTipText).name(),
-        theme.ui_px(4), theme.ui_px(2), theme.ui_px(8)))
+        fonts.INTERFACE_FAMILY, theme.ui_px(4), theme.ui_px(2), theme.ui_px(8)))
 
 
 def name_tag_pixmap(name: str) -> QtGui.QPixmap:

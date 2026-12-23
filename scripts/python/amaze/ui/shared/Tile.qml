@@ -260,7 +260,7 @@ Item {
             file: modelData.file + ".svg"
         }
     }
-    Text {    // the name, bold; alone, it sits in the middle of the two lines' room
+    AmazeText {    // the name, bold; alone, it sits in the middle of the two lines' room
         x: root.drawn.pad + root.drawn.text_inset
         y: root.textTop + (root.subtitle ? 0 : (root.drawn.line_gap + root.subtitleHeight) / 2)
         width: root.side - root.drawn.text_inset
@@ -272,7 +272,7 @@ Item {
         text: root.model.display || ""
         textFormat: Text.PlainText    // a name from the library or the disk, not markup
     }
-    Text {    // the subtitle, eliding a text inset before the left-most mark
+    AmazeText {    // the subtitle, eliding a text inset before the left-most mark
         x: root.drawn.pad + root.drawn.text_inset
         y: root.textTop + root.nameHeight + root.drawn.line_gap
         width: Math.max(root.drawn.pad + root.side - (root.lineMarks.length

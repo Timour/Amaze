@@ -9,6 +9,7 @@ MenuItem {
     property real uiScale: SharedState?.uiScale || 1.0    // 1 for a row inside a list that is scaled itself
     property var art: null    // a ui/ file drawn at its own box: {file, width, height}, from menus.row_art
 
+    font.family: AmazeFont.interfaceFamily    // over the family Houdini's MenuItem names itself
     leftPadding: 4 * uiScale    // Houdini's paddings, in window px
     rightPadding: 4 * uiScale
     topPadding: 2 * uiScale
@@ -75,7 +76,7 @@ MenuItem {
                 anchors.verticalCenter: parent.verticalCenter
                 color: row.effectiveTextColor
             }
-            Text {
+            AmazeText {
                 id: words
                 objectName: "words"
                 x: parent.textX

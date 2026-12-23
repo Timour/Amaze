@@ -9,6 +9,7 @@ Dialog {
 
     property alias name: form.text
 
+    font.family: AmazeFont.interfaceFamily    // a pop-up takes no font from the item it is in
     implicitWidth: 300
     modal: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent

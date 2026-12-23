@@ -322,14 +322,7 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertEqual(dict.fromkeys(("Import", "Convert", "Redshift"), text_x.get("Redshift")), text_x,
                          "a glyph row's text, or a submenu row's, does not start where an art row's does")
 
-        try:    # the code field: Houdini's BlockStats, whose package needs hou.ui, read from its file
-            from hutil.qt.editors import syntax  # noqa: F401
-        except AttributeError:
-            import importlib.util
-            import hutil.qt
-            spec = importlib.util.spec_from_file_location(
-                "houdini_syntax", os.path.join(os.path.dirname(hutil.qt.__file__), "editors", "syntax.py"))
-            spec.loader.exec_module(importlib.util.module_from_spec(spec))
+        test_support.load_code_field()
         lines = ["int a = 1;", "", "// " + "a long comment that wraps " * 4, "float b = 2.0;", "return;"]
         component = QtQml.QQmlComponent(panel.view.engine(), QtCore.QUrl.fromLocalFile(
             amaze.package_file("ui", "shared", "CodeField.qml")))

@@ -1,7 +1,7 @@
 // The grid's empty state: the engine's words and their button, in the middle of the grid's area.
 import QtQuick
-import houdini.pluto
 import houdini.ui
+import "../shared"
 
 Column {
     id: root
@@ -9,7 +9,7 @@ Column {
     visible: SharedState.emptyHeadline !== ""
     spacing: 8
 
-    Text {
+    AmazeText {
         width: root.width
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
@@ -17,14 +17,14 @@ Column {
         font.bold: true
         text: SharedState.emptyHeadline
     }
-    Text {
+    AmazeText {
         width: root.width
         visible: text !== ""
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
         text: SharedState.emptySentence
     }
-    Button {
+    AmazeButton {
         anchors.horizontalCenter: parent.horizontalCenter
         visible: text !== ""
         text: SharedState.emptyButton

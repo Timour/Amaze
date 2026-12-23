@@ -2,10 +2,12 @@
 import QtQuick
 import houdini.pluto
 import houdini.ui
+import "../shared"
 
 Dialog {
     id: root
 
+    font.family: AmazeFont.interfaceFamily    // a pop-up takes no font from the item it is in
     title: SharedState.manageLibrariesTitle
     implicitWidth: 420
     modal: true
@@ -55,7 +57,7 @@ Dialog {
                         : (row % 2 ? Theme.fieldAlt : Theme.field)
                 )
 
-                Text {
+                AmazeText {
                     anchors.fill: parent
                     text: cell.display
                     textFormat: Text.PlainText    // a library's name or folder, not markup
@@ -80,7 +82,7 @@ Dialog {
 
     // Cancel closes, the removals already made kept; Remove takes the rows drawn highlighted
     footer: DialogButtonBox {
-        Button {
+        AmazeButton {
             text: SharedState.removeFromListLabel
             implicitHeight: 22
             enabled: (

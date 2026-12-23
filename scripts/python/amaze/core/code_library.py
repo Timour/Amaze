@@ -21,7 +21,7 @@ PREVIEW_MARGIN = 20  # text inset, also 2x the 256-canvas value so the layout is
 
 def paint_code_preview(code: str) -> QtGui.QImage:
     """A snippet's tile face: a syntax-coloured, soft-wrapped monospace preview, PREVIEW_SIZE square."""
-    from amaze.helpers import vex_syntax
+    from amaze.helpers import fonts, vex_syntax
     image = QtGui.QImage(
         PREVIEW_SIZE, PREVIEW_SIZE, QtGui.QImage.Format.Format_ARGB32_Premultiplied
     )
@@ -31,7 +31,7 @@ def paint_code_preview(code: str) -> QtGui.QImage:
     text.fill(QtCore.Qt.GlobalColor.transparent)
     painter = QtGui.QPainter(text)    # one layer, faded whole below: overlapping glyphs stay even
     try:
-        font = QtGui.QFont("Courier New")
+        font = QtGui.QFont(fonts.CODE_FAMILY)
         font.setStyleHint(QtGui.QFont.StyleHint.Monospace)
         font.setPixelSize(PREVIEW_FONT_PX)
         font.setBold(True)

@@ -54,6 +54,7 @@ MODULE_LAYER = {    # one row per module in core/, helpers/ and the top level
     "core.sidebar_model": "models", "core.multifilterproxy_model": "models",
     "core.model_registry": "models", "core.thumbnails": "models", "core.grid_columns": "models",
     "core.matx_icon": "models", "helpers.vex_syntax": "models",
+    "helpers.fonts": "models",
     "core.dragengine": "houdini", "core.lop_assign": "houdini", "core.scene_captures": "houdini",
     "core.gallery_import": "houdini", "core.matx_translate": "houdini",
     "core.matx_import": "houdini", "core.background": "houdini", "helpers.helpers": "houdini", "helpers.hostver": "houdini",
@@ -455,6 +456,23 @@ def clicks_take_the_press() -> list:
             if re.search(r"\bTapHandler\s*\{", line) and not path.endswith("/Click.qml")]
 
 
+def typefaces_come_from_the_definition() -> list:
+    """Only helpers/fonts.py names a typeface: QML asks `AmazeFont`, Python its constants."""
+    found = []
+    for path, number, line in qml_lines():
+        part = re.search(r"\b(Text|Button)\s*\{", line)    # Houdini's own, which name Houdini's family
+        if part and not path.endswith("/shared/Amaze%s.qml" % part.group(1)):
+            found.append("%s:%d uses Houdini's %s, not ui/shared/Amaze%s.qml" % (
+                path, number, part.group(1), part.group(1)))
+        elif re.search(r"\bTypography\.(default|monospace)Family\b|\bfamily\s*:(?!\s*AmazeFont\.)", line):
+            found.append("%s:%d names a family that is not AmazeFont's" % (path, number))
+    return found + ["%s:%d names a family itself, not through helpers/fonts.py" % (path, node.lineno)
+                    for path, _tree, nodes in shipped().values() if path != "helpers/fonts.py"
+                    for node in nodes if isinstance(node, ast.Call)
+                    and ast.unparse(node.func).split(".")[-1] in ("QFont", "setFamily", "setFamilies")
+                    and any(map(literal_words, node.args))]
+
+
 def _text(*parts) -> str:
     """A repository file's text, its path given from the repository's root."""
     with open(os.path.join(ROOT, *parts), encoding="utf-8") as handle:
@@ -620,8 +638,8 @@ def test_modules() -> list:
 RULES = (layers, engine_widgets, preview_api, host_checks, unbound_names, defined_twice,
          event_pumps, unowned_styles, colour_pickers, progress_pop_ups, text_names, placeholders,
          text_literals)
-CHECKS = (comment_length, doc_pictures, tips_are_amaze_tooltips, clicks_take_the_press, suite_lists,
-          test_runner, tool_scripts, test_modules)
+CHECKS = (comment_length, doc_pictures, tips_are_amaze_tooltips, clicks_take_the_press,
+          typefaces_come_from_the_definition, suite_lists, test_runner, tool_scripts, test_modules)
 
 
 def refusals() -> list:

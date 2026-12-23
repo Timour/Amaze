@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import houdini.pluto
 import houdini.ui
 import houdini.prefs
+import "../shared"
 
 PrefsPage {
     Group {
@@ -20,7 +21,7 @@ PrefsPage {
                 bottomPadding: 4
                 spacing: 8
 
-                Button {
+                AmazeButton {
                     text: "Add"
                     onClicked: SharedState.addLibrary()
 
@@ -29,7 +30,7 @@ PrefsPage {
                         tipID: "add_library"
                     }
                 }
-                Button {
+                AmazeButton {
                     text: "Manage"
                     onClicked: manageDialog.open()
 
@@ -38,7 +39,7 @@ PrefsPage {
                         tipID: "manage_libraries"
                     }
                 }
-                Button {
+                AmazeButton {
                     text: "Reload"
                     enabled: SharedState.libraryOpen
                     onClicked: SharedState.reloadLibrary()
@@ -48,7 +49,7 @@ PrefsPage {
                         tipID: "reload_library"
                     }
                 }
-                Button {
+                AmazeButton {
                     text: "Show Folder"
                     enabled: SharedState.libraryOpen
                     onClicked: SharedState.showLibraryFolder()
@@ -69,7 +70,7 @@ PrefsPage {
                 height: SharedState.rowHeight
                 spacing: 8
 
-                Button {
+                AmazeButton {
                     text: SharedState.checkLabel
                     danger: SharedState.checkFixable
                     enabled: SharedState.libraryOpen
@@ -81,7 +82,7 @@ PrefsPage {
                         tipID: "check_library"
                     }
                 }
-                Text {    // what the last check found; before a check, the library's format
+                AmazeText {    // what the last check found; before a check, the library's format
                     text: SharedState.checkInfo || SharedState.libraryFormat
                     color: Theme.dimFg
                     elide: Text.ElideRight
@@ -121,7 +122,7 @@ PrefsPage {
                 bottomPadding: 4
                 spacing: 8
 
-                Button {
+                AmazeButton {
                     text: "Rename"
                     enabled: SharedState.userEditable
                     onClicked: SharedState.renameUser()
@@ -131,7 +132,7 @@ PrefsPage {
                         tipID: "rename_user"
                     }
                 }
-                Button {
+                AmazeButton {
                     text: "Delete"
                     enabled: SharedState.userEditable
                     onClicked: SharedState.deleteUser()
@@ -168,11 +169,11 @@ PrefsPage {
                 bottomPadding: 4
                 spacing: 8
 
-                Button {
+                AmazeButton {
                     text: "..."
                     onClicked: SharedState.changeCachePath()
                 }
-                Button {
+                AmazeButton {
                     text: "Default"
                     onClicked: SharedState.resetCachePath()
 
@@ -181,7 +182,7 @@ PrefsPage {
                         tipID: "default_cache"
                     }
                 }
-                Button {
+                AmazeButton {
                     text: "Delete"
                     onClicked: SharedState.deleteCache()
 

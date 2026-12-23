@@ -55,7 +55,7 @@ Item {
                         width: parent.row.artWidth
                         height: parent.row.artHeight
                     }
-                    Text {
+                    AmazeText {
                         id: label
                         x: parent.row.icon ? parent.row.width + 2 : 0
                         anchors.verticalCenter: parent.verticalCenter

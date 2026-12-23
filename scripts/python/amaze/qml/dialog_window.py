@@ -6,6 +6,7 @@ from PySide6 import QtCore, QtQml
 
 from amaze import amazetheme
 from amaze.core import debug
+from amaze.helpers import fonts
 from hutil.qt.common import qmlviews    # Houdini's own QML windows' base ▸r/qml-widget-blackout
 
 _open: dict = {}    # the one open window of each kind, by its class
@@ -95,6 +96,10 @@ class ScreenView(qmlviews.BaseQmlView):
 
     screenRoom =QtCore.Property(int, _room, notify=screenRoomChanged)
 
+    def setupEngine(self) -> None:
+        """The font definition for the window's QML."""
+        fonts.hand_to(self.engine())
+
 
 class DialogWindow(ScreenView):
     """A dialog window, each kind a subclass naming its QML and width: not modal, one open per kind."""
@@ -132,6 +137,7 @@ class DialogWindow(ScreenView):
 
     def setupEngine(self) -> None:
         """Followed from before the QML loads, so its first height sizes the window."""
+        super().setupEngine()
         self.sharedState().contentHeightChanged.connect(self._fit_height)
 
     def unscaledDefaultSize(self) -> QtCore.QSize:

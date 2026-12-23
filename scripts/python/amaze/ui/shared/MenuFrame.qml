@@ -22,6 +22,7 @@ T.Menu {
     margins: 0
     overlap: 3
     popupType: T.Popup.Window    // its own window, as Houdini's (Platforms.comboBoxType)
+    font.family: AmazeFont.interfaceFamily    // a pop-up takes no font from the item it is in
 
     delegate: MenuRow {}
 

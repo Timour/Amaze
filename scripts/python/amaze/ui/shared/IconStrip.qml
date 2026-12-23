@@ -10,6 +10,7 @@ ButtonStrip {
     property real iconOpacity: 1
     property var tips: []    // each button's tip
 
+    family: AmazeFont.interfaceFamily
     passive: true    // checked from the shown state, never by the press itself
     horizontalPadding: (minButtonWidth - iconSize) / 2
     contentDelegate: Item {

@@ -99,7 +99,7 @@ Item {
         interactive: false    // no drag scrolling, as the rows
         resizableColumns: false    // the grips below resize: Qt's own misplaces a click that moves
         pointerNavigationEnabled: false    // Qt's own click would take the keyboard from the rows
-        delegate: HeadingCellDelegate {    // it draws; the click is taken over it, below
+        delegate: HeadingCell {    // it draws; the click is taken over it, below
             required property string display
             required property int column
             implicitHeight: root.drawn.header_h
@@ -232,7 +232,7 @@ Item {
                 alternate: view.alternatingRows && row % 2 === 1
                 clip: true
 
-                Text {
+                AmazeText {
                     visible: !cell.tick
                     x: cell.inset !== undefined ? cell.inset : root.drawn.text_inset
                     width: parent.width - x

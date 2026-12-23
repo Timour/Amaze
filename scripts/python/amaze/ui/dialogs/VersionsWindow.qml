@@ -23,7 +23,7 @@ DialogRoot {
 
     TextMetrics {    // a day as the list draws it: the date column is as wide as one, the name the rest
         id: day
-        font.family: Typography.defaultFamily
+        font.family: AmazeFont.interfaceFamily
         font.pixelSize: Typography.medium
         text: "0000-00-00"
     }

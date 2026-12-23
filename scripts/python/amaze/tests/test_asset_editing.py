@@ -620,7 +620,7 @@ def _click(window, label: str) -> None:
     items = [window.contentItem()]
     while items:
         item = items.pop()
-        if item.metaObject().className().startswith("Button") and item.property("text") == label:
+        if item.metaObject().className().startswith(("Button", "AmazeButton")) and item.property("text") == label:
             centre = item.mapToScene(QtCore.QPointF(item.width() / 2, item.height() / 2)).toPoint()
             QtTest.QTest.mouseClick(window, QtCore.Qt.MouseButton.LeftButton,
                                     QtCore.Qt.KeyboardModifier.NoModifier, centre)

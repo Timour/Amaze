@@ -324,11 +324,46 @@ class PrePushSelectionTest(GateFixture):
 class CheckCodeFilesTest(GateFixture):
     """`check-code.py` on the fixture's repository."""
 
-    def test_gt91_the_code_rules_read_what_git_tracks_and_new_files_never_ignored_ones(self):
+    @staticmethod
+    def check_code():
         spec = importlib.util.spec_from_file_location(
             "check_code", os.path.join(REPO, "tools", "check-code.py"))
-        check_code = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(check_code)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_gt94_a_typeface_named_outside_the_font_definition_is_refused(self):
+        check_code = self.check_code()
+        cases = {    # a file under the package: its lines, and whether each is refused
+            "ui/pane/Bad.qml": (("Text { text: 'x' }", True), ("component Label: Text {", True),
+                                ("Button {", True), ("AmazeText { size: Typography.large }", False),
+                                ("AmazeButton { text: 'OK' }", False), ("ToolButton {", False),
+                                ("font.family: Typography.defaultFamily", True),
+                                ("readonly property string code: Typography.monospaceFamily", True),
+                                ("font.family: \"Lato\"", True), ("family: other.family", True),
+                                ("font.family: AmazeFont.interfaceFamily", False),
+                                ("family: AmazeFont.codeFamily", False), ("font: tab.font", False),
+                                ("font.pixelSize: Typography.medium", False)),
+            "ui/shared/AmazeText.qml": (("Text {", False), ("font.family: \"Lato\"", True)),
+            "ui/shared/AmazeButton.qml": (("Button {", False),),
+            "core/bad.py": (("QtGui.QFont(\"Courier New\")", True), ("QFont(['Lato', 'Arial'])", True),
+                            ("font.setFamily('Lato')", True), ("font.setFamilies(['Lato'])", True),
+                            ("QtGui.QFont(fonts.CODE_FAMILY)", False), ("QtGui.QFont()", False),
+                            ("font.setFamily(fonts.CODE_FAMILY)", False)),
+            "helpers/fonts.py": (("QtGui.QFont('Lato')", False),),
+            "tests/test_bad.py": (("QtGui.QFont('Lato')", False),),
+        }
+        package = os.path.join(self.repo, "scripts", "python", "amaze")
+        for path, lines in cases.items():
+            _write(os.path.join(package, *path.split("/")), "".join(line + "\n" for line, _refused in lines))
+        with mock.patch.object(check_code, "ROOT", self.repo), mock.patch.object(check_code, "PACKAGE", package):
+            found = [line.split(" ")[0] for line in check_code.typefaces_come_from_the_definition()]
+        self.assertEqual(sorted("%s:%d" % (path, number) for path, lines in cases.items()
+                                for number, (_line, refused) in enumerate(lines, 1) if refused),
+                         sorted(place.replace("scripts/python/amaze/", "") for place in found))
+
+    def test_gt91_the_code_rules_read_what_git_tracks_and_new_files_never_ignored_ones(self):
+        check_code = self.check_code()
         long = "# %s\n" % ("x" * 120)
         _write(os.path.join(self.repo, ".gitignore"), "__pycache__/\nother/\n")
         for path in ("tracked.py", "deleted.py"):

@@ -594,6 +594,21 @@ def source_of(relative: str) -> str:
         return handle.read()
 
 
+def load_code_field() -> None:
+    """The parts `CodeField.qml` needs of Houdini's code editor, whose package needs hou.ui to import."""
+    try:
+        from hutil.qt.editors import syntax
+    except AttributeError:    # no hou.ui: the module alone, read from its file, stands for its package
+        import importlib.util
+        import hutil.qt
+        spec = importlib.util.spec_from_file_location(
+            "houdini_syntax", os.path.join(os.path.dirname(hutil.qt.__file__), "editors", "syntax.py"))
+        syntax = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(syntax)
+        package = sys.modules["hutil.qt.editors"] = types.ModuleType("hutil.qt.editors")
+        package.syntax = syntax
+
+
 def bash() -> str:
     """The `bash` first on PATH; Windows by itself starts System32's, which is WSL's."""
     return shutil.which("bash") or "bash"

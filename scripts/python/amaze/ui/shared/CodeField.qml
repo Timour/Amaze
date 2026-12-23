@@ -26,7 +26,7 @@ Item {
         TextArea {
             id: area
             textFormat: TextEdit.PlainText
-            font.family: Typography.monospaceFamily
+            font.family: AmazeFont.codeFamily
             font.pixelSize: Typography.medium
             leftPadding: 6 + numbers.width
             rightPadding: 4
@@ -46,7 +46,7 @@ Item {
                     topPadding: area.topPadding
                     Repeater {
                         model: blocks.blockCount
-                        Text {
+                        AmazeText {
                             required property int index
                             x: 4
                             width: numbers.width - 8

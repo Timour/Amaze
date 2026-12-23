@@ -3,6 +3,7 @@ import QtQuick
 import houdini.pluto
 import houdini.ui
 import houdini.prefs
+import "../shared"
 
 PrefsPage {
     Group {
@@ -61,7 +62,7 @@ PrefsPage {
             pref: "addon_betas"
         }
         ButtonRow {
-            Button {
+            AmazeButton {
                 text: SharedState.addonsLabel
                 enabled: !SharedState.addonsBusy
                 height: SharedState.rowHeight

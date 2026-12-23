@@ -91,7 +91,7 @@ DialogRoot {
                 smooth: true
                 source: SharedState.preview
             }
-            Text {
+            AmazeText {
                 x: root.drawn.face_label
                 anchors.verticalCenter: faceBox.verticalCenter
                 text: SharedState.words.image
@@ -136,7 +136,7 @@ DialogRoot {
                 tip: SharedState.tips.colour
                 onPicked: SharedState.pickColour()
             }
-            Text {
+            AmazeText {
                 x: chip.x + chip.width + root.drawn.chip_gap
                 anchors.verticalCenter: chip.verticalCenter
                 text: SharedState.words.colour

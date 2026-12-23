@@ -26,7 +26,7 @@ GridLayout {
     columnSpacing: 8
     rowSpacing: 4
 
-    component RowLabel: Text {
+    component RowLabel: AmazeText {
         Layout.alignment: Qt.AlignRight
         Layout.preferredWidth: form.labelWidth > 0 ? Math.max(implicitWidth, form.labelWidth) : -1    // -1: its own
         horizontalAlignment: form.labelWidth > 0 ? Text.AlignRight : Text.AlignLeft    // in the drawn column

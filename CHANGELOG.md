@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.22.1
+
+- All text in the Amaze panel, its menus, tooltips and windows is in Lato, the typeface of Houdini's Preferences and node info windows. Before, controls that named no typeface took Qt's default, which on Linux drew the section tabs in Courier.
+- The picture on a Code tile is drawn in Source Code Pro, Houdini's code typeface. Before, it was drawn in Courier New, or in Courier on Linux.
+
 ## 2.22.0
 
 - An import from PolyHaven downloads several files at once: a material's files together, and the next materials' files while one is being saved. Before, each file waited for the one before it. **Parallel Downloads** in Preferences sets how many files; before, it set only how many previews.

@@ -29,3 +29,7 @@ The levels and the rules for tests are in the [README](README.md).
 - QM-30 Wrong output: A change to Show Tooltips or Tooltip Delay applied in Preferences reaches a window of the pane that is already open: its tips stop, or wait the new delay, without closing it.
 - QM-31 Wrong output: A name that holds a tag, such as `<b>Wood</b>`, is shown as typed on its tile and in its list row: no part of it is read as markup.
 - QM-32 Wrong output: After a click on a section tab an arrow key still moves through the tiles: the tab takes no keyboard focus, so the key does not move the tab highlight.
+- QM-33 Wrong output: Every text of the pane, in each section as a grid and as a list, of its right pane, menus, tips and drop-downs, and of the Name, Format, Versions, Save, Code and Customize windows asks for the interface family or the code family of the font definition, `helpers/fonts.py`.
+- QM-34 Wrong output: Every text on every page of Preferences asks for the font definition's interface family: Amaze's own texts there, and Houdini's Preferences parts, which write theirs inside themselves.
+- QM-35 Wrong output: The font definition's interface and code families are the ones Houdini's `Typography` names, and on Linux Houdini ships both.
+- QM-36 Wrong output: A snippet's painted tile is drawn in the font definition's code family, and the name tag of a drag in its interface family.

@@ -163,7 +163,7 @@ test_drop_into_scene test_info_pane test_material_conversion test_gallery_import
 test_packages test_saving_and_loading test_comments \
 test_open_and_switch test_preferences_and_users test_log_and_alerts test_online_sources \
 test_updates test_tile_pictures test_picture_conversion \
-test_impact_map"
+test_impact_map test_fonts"
 
 # NOT in a default run: the gate scripts' slower cases, each a hook in a
 # throwaway repo, 5-20 s a test on Windows. A push that changes tools/ runs

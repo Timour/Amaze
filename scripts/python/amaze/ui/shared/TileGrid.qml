@@ -121,15 +121,15 @@ ScrollArea {
                 view.selectionChanges++
             }
         }
-        FontMetrics {    // the two lines as `Tile`'s Text draws them, Houdini's font, the name bold
+        FontMetrics {    // the two lines as `Tile`'s AmazeText draws them, the name bold
             id: nameFont
-            font.family: Typography.defaultFamily
+            font.family: AmazeFont.interfaceFamily
             font.pixelSize: Typography.medium
             font.bold: true
         }
         FontMetrics {
             id: subtitleFont
-            font.family: Typography.defaultFamily
+            font.family: AmazeFont.interfaceFamily
             font.pixelSize: Typography.medium
         }
         Item {    // the grid's empty space under and beside the tiles: a click there clears, as in Qt's views

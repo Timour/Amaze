@@ -31,7 +31,7 @@ PrefsPage {
             width: parent.drawn.mark.w
             height: parent.drawn.mark.h
         }
-        Text {
+        AmazeText {
             x: mark.x + mark.width + parent.drawn.gap
             anchors.verticalCenter: mark.verticalCenter
             text: parent.drawn.address
@@ -49,7 +49,7 @@ PrefsPage {
         text: "Updates"
 
         ButtonRow {
-            Button {
+            AmazeButton {
                 text: SharedState.updateLabel
                 enabled: !SharedState.updateBusy
                 danger: SharedState.updateWarns
@@ -88,7 +88,7 @@ PrefsPage {
                 bottomPadding: 4
                 spacing: 8
 
-                Button {
+                AmazeButton {
                     text: "Open Log"
                     onClicked: SharedState.openLog()
 
@@ -97,7 +97,7 @@ PrefsPage {
                         tipID: "open_log"
                     }
                 }
-                Button {
+                AmazeButton {
                     text: "Save Log..."
                     onClicked: SharedState.saveLog()
 
@@ -106,7 +106,7 @@ PrefsPage {
                         tipID: "save_log"
                     }
                 }
-                Button {
+                AmazeButton {
                     text: "Clear Log"
                     onClicked: SharedState.clearLog()
 
@@ -115,7 +115,7 @@ PrefsPage {
                         tipID: "clear_log"
                     }
                 }
-                Button {
+                AmazeButton {
                     text: "Report a Bug..."
                     onClicked: SharedState.reportBug()
 

@@ -1046,6 +1046,7 @@ class AmazePrefsWindow(dialog_window.ScreenView):
         self.setTitle(branding.APP_NAME + " Preferences")
 
     def setupEngine(self) -> None:
+        super().setupEngine()
         self.engine().addImageProvider("amazelogo", ui_helpers.LogoImages())    # as the section tabs' art
 
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:

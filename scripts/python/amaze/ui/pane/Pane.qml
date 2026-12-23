@@ -163,7 +163,7 @@ PaneRoot {
                 visible: SharedState.imageViewOffered && x >= tabs.x + tabs.implicitWidth + 8
                 onClicked: SharedState.toggleImageView()
             }
-            Button {
+            AmazeButton {
                 anchors.right: maximize.visible ? maximize.left : refresh.visible ? refresh.left : parent.right
                 anchors.rightMargin: 8    // as S03 draws it, from the strip's end or from its leftmost button
                 anchors.verticalCenter: parent.verticalCenter

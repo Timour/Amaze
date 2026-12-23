@@ -80,6 +80,7 @@ T.ToolTip {
     onAboutToHide: TipClock.mark()
 
     popupType: T.Popup.Item    // drawn in the pane, as Amaze's menus are
+    font.family: AmazeFont.interfaceFamily
     margins: -1    // `place` keeps it inside the pane, so Qt pushes nothing
     padding: 0
     implicitWidth: contentItem.implicitWidth    // Qt's template has no size; its styles add one
@@ -114,23 +115,21 @@ T.ToolTip {
                     x: tip.padLeft + box.border.width
                     y: tip.padTopBottom + box.border.width
 
-                    Text {
+                    AmazeText {
                         visible: tip.title !== ""
                         width: Math.min(implicitWidth, words.most)
                         text: tip.title
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                        font.family: Typography.defaultFamily
                         font.pixelSize: Typography.medium
                         font.bold: true
                         color: Theme.label
                     }
-                    Text {
+                    AmazeText {
                         width: Math.min(implicitWidth, words.most)
                         text: tip.text
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
-                        font.family: Typography.defaultFamily
                         font.pixelSize: Typography.medium
                         color: Theme.tooltipFg
                     }

@@ -14,7 +14,7 @@ DialogRoot {
         width: parent.width
         spacing: 8
 
-        Text {
+        AmazeText {
             text: "Format"
             color: Theme.label
         }

@@ -20,7 +20,7 @@ FocusScope {    // focus given to the form goes to its field, and taken from the
         anchors.fill: parent
         spacing: 8
 
-        Text {
+        AmazeText {
             text: form.label
             color: Theme.label
         }

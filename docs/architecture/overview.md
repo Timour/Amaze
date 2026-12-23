@@ -20,9 +20,10 @@ Names, code, versions and tile icons are edited in separate **Dialog
 windows** (see §6).
 
 The same QML views show every kind of asset; switching tabs points them
-at different data. Behind the pane are six standalone **Engines**
-(thumbnails, image conversion, keyed stores, Karma materials, debug, OS
-integration) that the rest of the code calls through small, stable APIs.
+at different data. Behind the pane are ten standalone **Engines**
+(thumbnails, image conversion, keyed stores, Karma materials, generated
+materials, debug, OS integration, previews, the grid, fonts) that the rest
+of the code calls through small, stable APIs.
 Each tab is a **Section** object, a plug-in that defines what the pane
 shows and what its rows do. Data is read and written through **Models**
 backed by a **Library** folder on disk.
@@ -37,7 +38,7 @@ backed by a **Library** folder on disk.
 | **Toolbar** | The top strip, in frame B01's order: Categories, the Renderer and View menus, Online, Info, Comments, Favourites, the list/grid strip, the size slider, the Search box, and Preferences at the right end. The buttons are Houdini's own controls with Amaze's art. The View menu holds Generate Material, the imports and the package exports; each export is greyed unless the shown context has what it writes. A button that toggles state is a button, not a menu row. | `ui/pane/Toolbar.qml`, `ui/pane/ToolbarButton.qml`; the menus in `pane/toolbar_menus.py` |
 | **Section Tab Strip** | The Material, Color, Node, Code and File tabs: Houdini's own QML TabBar and TabButton, each tab with its section icon (`ui/shared/AmazeIcon.qml`) where frame S01 draws it. The strip's rows come from `ui_helpers.section_tab_rows`. A **Cancel button** at its right end shows while the progress line shows (`show_progress` in the pane engine); it calls `cancel_work`, which stops the kind of work the line shows. That is the first one going on in `WORK_KINDS`: an online import, a background thumbnail render, the File section's image batch, the online previews (which go on). | `ui/pane/SectionTabs.qml`, `ui/pane/Pane.qml` |
 | **Sidebar** | The left list: categories (asset sections and Color) or folders (File). Houdini's TreeView over the engine's rows, for every section; in File each location unfolds to its subfolders. Rows keep the STORED order, with "All" fixed at row 0 (and, in File, `$HIP` at row 1), and the order is the user's: a row dragged between rows (`SidebarReorder`) is dropped through the model's `RowMoves` mixin, which answers `canDropMimeData` and writes the order once in `dropMimeData`. A model that cannot be reordered (Online) gives no drag flag. Whether a dragged tile may drop on a row is the context's: `Section.takes_category_drops` and `accepts_category_drop`, asked through `Sidebar.drop_target`; `DropRows` in `qml/pane.py` lights that row. | `ui/shared/SidebarTree.qml`, `pane/sidebar.py`, `core/sidebar_model.py` |
-| **Grid** | The main area. GRID mode is Qt's GridView of tiles, sized 64-512 by the slider. LIST mode is a table (`RowsTable`) over the same rows, one size, its columns in `core/grid_columns.py` ▸ `COLUMNS`. Houdini's heading cell draws a heading. A click on a heading sorts the list, and a drag on the border between two headings sets the width of the column left of it. The click and the border grips are `RowsTable`'s own and sit over the heading cells. Qt's own resize and click handling are off in the heading row. Both views share the section's own selection model. A selection is read in ROWS: every caller reduces it to one index per row at column 0 through `grid_columns.selected_rows`, and the current index the same way (`live_current_index`). Every grid model reads the column order, and sorts its rows, through the **Grid Engine** (§4i). With nothing to show, `ui/pane/EmptyState.qml` shows the engine's words and button (`pane/empty_state.py`). | `ui/shared/TileGrid.qml`, `ui/shared/RowsTable.qml` |
+| **Grid** | The main area. GRID mode is Qt's GridView of tiles, sized 64-512 by the slider. LIST mode is a table (`RowsTable`) over the same rows, one size, its columns in `core/grid_columns.py` ▸ `COLUMNS`. `HeadingCell`, drawn as Houdini's heading cell, draws a heading. A click on a heading sorts the list, and a drag on the border between two headings sets the width of the column left of it. The click and the border grips are `RowsTable`'s own and sit over the heading cells. Qt's own resize and click handling are off in the heading row. Both views share the section's own selection model. A selection is read in ROWS: every caller reduces it to one index per row at column 0 through `grid_columns.selected_rows`, and the current index the same way (`live_current_index`). Every grid model reads the column order, and sorts its rows, through the **Grid Engine** (§4i). With nothing to show, `ui/pane/EmptyState.qml` shows the engine's words and button (`pane/empty_state.py`). | `ui/shared/TileGrid.qml`, `ui/shared/RowsTable.qml` |
 | **Tile** | One item in the Grid: picture, name, subtitle, the category strip, its buttons and its marks, as frames T01 and QML T20-T26 draw them. Its picture is painted by the shown model and served by `TilePictures`. | `ui/shared/Tile.qml`; `drawn_tile`, `TilePictures` in `qml/pane.py` |
 | **Tile Badges** | The buttons on a tile's picture (`TILE_BUTTONS`: favourite, and Run on a Python snippet) and the marks on its second line: the open scene, a running snippet, a comment, the versions, with a material's renderer icon. Each section lists the buttons it shows in `tile_badges`; a button is made only under the pointer or while it is on. Each grid model lists the marks its rows can show in `TILE_MARKS`, and the grid engine's `tile_marks` answers a row's marks as one key, which `placed_marks` places once for the grid. The art is in `ui/tile/`. A click goes to `Assets.click_badge`, which runs the section's handler on the selection when the tile is in it. A button whose `TILE_BUTTONS` row has `icons` (the favourite) offers the 16 favourite icons of frame QML T28: a right-click on it in the grid opens them over that tile's picture (`Tile.qml`, held by `TileGrid`'s `iconsTile`), a click on one picks it through `click_badge` with the icon as payload, and a click beside the icons, a press elsewhere or Escape closes them. A Favorite with another icon than the heart shows that icon in the button's black corner, centred as frame QML T29 draws it, from the grid engine's `FavouriteIconRole`. Online offers none. | `core/grid_engine.py` → `MarkRule`, `tile_marks`, `favourite_icon`; `qml/pane.py` → `badge_rows`, `placed_marks`; `amazetheme.drawn_favourite_icons`; `pane/assets.py` |
 | **Image View** | One image file's picture in the Grid's area, in place of the grid or the list, in the File section. The strip's image button, left of Refresh, shows it while the one selected row is an image file Amaze reads a picture of (`Section.image_path`, by the file's ending), and shows the grid again; another section, a row that is no longer listed and a library switch close it too. The file is read once at its own size on a worker thread (`image_preview.Reader`) and the picture is let go when the view closes; nothing is read while it is closed. The picture is held as its file stores it: a file's rotation flag (`image_preview.turn_of`, `imageTurn`) mirrors and rotates it as it is drawn, so no pixel is turned. The picture opens whole and centred. The wheel zooms around the pointer and a right drag about the press, never smaller than whole: zoomed out that far, or in an area grown past it, the picture is whole and centred again. A left or middle drag pans, and at 100% and above each picture pixel is a square. The hotkey Maximize Image (`G`) does what the image button does, and so does a double-click on the picture with the left button. With Double-Click Maximizes Images on, a double-click on an image file's tile shows it too. Home Image (`H`) shows the whole picture again; Left and Right choose the image file before and after it, other files skipped. | `ui/pane/ImageView.qml`; `pane/image_view.py`; `toggleImageView` and `run_key` in `qml/pane.py`; `double_click` in `pane/pane.py` |
@@ -315,7 +316,7 @@ stable API. An engine may span several scripts (the Drag & Drop Engine
 is in core/dragengine.py, pane/drag_session.py and the sections' release
 handlers) — the file listings below say where each one is TODAY,
 which is an implementation detail, not the engine's identity. There are
-six mapped here, plus the Drag & Drop Engine (its own
+ten mapped here, plus the Drag & Drop Engine (its own
 section below).
 
 ### 4a. The **Thumbnail Engine**
@@ -732,6 +733,28 @@ The engine also writes each row's heart and tile icon, once for every model:
 the model's `DB_FILENAME` under `tile_key(row)`, the asset id or a File row's file key.
 A model only says how its tiles repaint after an icon is written (`_tile_icons_saved`),
 and an asset model gates the write with `takes_edits`.
+
+### 4j. The **Font Engine**
+
+The one definition of the typefaces Amaze's texts ask for. Nothing else names
+one, and no text is left to Qt's default font.
+
+- **File:** `helpers/fonts.py`
+- **Families:** `INTERFACE_FAMILY` for the pane, every window and the drag name
+  tag; `CODE_FAMILY` for code, in the code field and on the painted Code tile.
+  The interface family is the one Houdini's own QML parts write inside
+  themselves: Preferences is built from them, and they follow no definition.
+- **API:** `hand_to(engine)` gives a view's QML `AmazeFont`, with
+  `interfaceFamily` and `codeFamily`. Every view calls it in `setupEngine`,
+  before its QML loads.
+- **In the QML:** the root of the pane, of the dialog windows and of Preferences is
+  a control with that family, and Qt hands it to the controls inside. A pop-up
+  takes no font from the item it is in, so each names it. Houdini's Text and
+  Button name a family of their own, so Amaze writes `AmazeText` and
+  `AmazeButton`; the table's headings are `HeadingCell` for the same reason.
+- **Sizes** stay on Houdini's `Typography`.
+- `tools/check-code.py` refuses a typeface named anywhere else, and Houdini's
+  Text or Button outside those two files.
 
 ---
 
@@ -1226,8 +1249,9 @@ sections/online.py        The Online context, a Section's interface, no tab
 ui/pane/*.qml             the pane's QML: Pane, Toolbar, SectionTabs,
                           InfoPane, CommentsPane, EmptyState, ImageView
 ui/shared/*.qml           the parts every view shares: TileGrid, Tile,
-                          RowsTable, SidebarTree, AmazeMenu, SidePane,
-                          DialogRoot and the rest
+                          RowsTable, HeadingCell, SidebarTree, AmazeMenu,
+                          SidePane, DialogRoot, AmazeText, AmazeButton
+                          and the rest
 core/thumbnails.py        THUMBNAIL ENGINE (conversions, picture changes)
 core/conversion.py        CONVERSION ENGINE (file -> tile QImage: OpenImageIO, iconvert on Render Image)
 core/guard.py             DATABASE ENGINE: the only module that reads and writes a library's files
@@ -1416,6 +1440,7 @@ helpers/wording.py        `and_list`, a sentence's list of names, and
                           `sanitize_usd_path`, a name USD accepts; every
                           layer shares one
 helpers/hostver.py        Houdini's version, read here and nowhere else
+helpers/fonts.py          FONT ENGINE (the families, handed to each view's QML)
 helpers/ui_helpers.py     the drag tag and miss mark, SVG and file icons,
                           the logo, the section tab rows, the colour picker
 helpers/theme.py          Houdini's UI scale, screen ratio, readable colours

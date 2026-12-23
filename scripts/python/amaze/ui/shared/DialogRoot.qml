@@ -1,7 +1,7 @@
 // The root of every Amaze dialog window, as Houdini's Create Asset window: its rows, then OK and Cancel.
 import QtQuick
 import QtQuick.Layouts
-import houdini.pluto
+import QtQuick.Templates as T
 import houdini.ui
 
 Item {
@@ -43,62 +43,67 @@ Item {
     Keys.onReturnPressed: root.accept()    // the primary button is the default one, as a dialog's
     Keys.onEnterPressed: root.accept()
 
-    ScaledContent {
-        Column {
-            id: column
-            x: 8
-            width: parent.width - 16
-            height: root.fills ? parent.height : implicitHeight
-            topPadding: root.marginTop
-            bottomPadding: root.marginBottom
-            spacing: root.rowsGap
+    T.Control {    // hands its font down to every control in the window
+        anchors.fill: parent
+        font.family: AmazeFont.interfaceFamily
 
-            onHeightChanged: {
-                if (!root.fills)
-                    SharedState.contentHeightChanged(height)    // the window takes this height
-            }
-
+        ScaledContent {
             Column {
-                id: rows
-                width: parent.width
-                height: (root.fills ? column.height - column.topPadding - column.bottomPadding
-                                      - column.spacing - buttons.height : implicitHeight)
-                spacing: 4
-            }
-            RowLayout {    // Houdini's order: Apply, the primary button, then Cancel, at the right
-                id: buttons
-                width: parent.width
-                spacing: root.buttonGap
+                id: column
+                x: 8
+                width: parent.width - 16
+                height: root.fills ? parent.height : implicitHeight
+                topPadding: root.marginTop
+                bottomPadding: root.marginBottom
+                spacing: root.rowsGap
 
-                Item {
-                    Layout.fillWidth: true
+                onHeightChanged: {
+                    if (!root.fills)
+                        SharedState.contentHeightChanged(height)    // the window takes this height
                 }
-                Button {
-                    text: root.applyText
-                    visible: root.applyText !== ""
-                    implicitWidth: root.buttonWidth
-                    onClicked: root.apply()
+
+                Column {
+                    id: rows
+                    width: parent.width
+                    height: (root.fills ? column.height - column.topPadding - column.bottomPadding
+                                          - column.spacing - buttons.height : implicitHeight)
+                    spacing: 4
                 }
-                Button {
-                    text: root.okText
-                    visible: root.okText !== ""
-                    primary: true
-                    enabled: root.okEnabled
-                    implicitWidth: root.okWidth
-                    onClicked: root.accept()
-                }
-                Button {
-                    text: root.extraText
-                    visible: root.extraText !== ""
-                    enabled: root.extraEnabled
-                    implicitWidth: root.extraWidth
-                    onClicked: SharedState.apply(root.extraAnswer)
-                }
-                Button {
-                    text: root.cancelText
-                    visible: root.cancelText !== ""
-                    implicitWidth: root.cancelWidth
-                    onClicked: root.reject()
+                RowLayout {    // Houdini's order: Apply, the primary button, then Cancel, at the right
+                    id: buttons
+                    width: parent.width
+                    spacing: root.buttonGap
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                    AmazeButton {
+                        text: root.applyText
+                        visible: root.applyText !== ""
+                        implicitWidth: root.buttonWidth
+                        onClicked: root.apply()
+                    }
+                    AmazeButton {
+                        text: root.okText
+                        visible: root.okText !== ""
+                        primary: true
+                        enabled: root.okEnabled
+                        implicitWidth: root.okWidth
+                        onClicked: root.accept()
+                    }
+                    AmazeButton {
+                        text: root.extraText
+                        visible: root.extraText !== ""
+                        enabled: root.extraEnabled
+                        implicitWidth: root.extraWidth
+                        onClicked: SharedState.apply(root.extraAnswer)
+                    }
+                    AmazeButton {
+                        text: root.cancelText
+                        visible: root.cancelText !== ""
+                        implicitWidth: root.cancelWidth
+                        onClicked: root.reject()
+                    }
                 }
             }
         }
