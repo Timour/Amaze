@@ -257,13 +257,21 @@ class StoreTest(unittest.TestCase):
         library_db.document(self.prefs, MATERIALS).edit("assets", GOLD, cop_net=net)
         self.assertTrue(library_db.save(self.prefs, MATERIALS))
         self.assertEqual(3, versions.create_version(self.prefs, GOLD))
-        model = library.MaterialLibrary(preferences=self.prefs)
+        model, grid, shown = library.MaterialLibrary(preferences=self.prefs), QtCore.QSortFilterProxyModel(), []
         row = model.find_asset_row_by_id(GOLD)
-        self.assertTrue(model.switch_version(row, 2, USD))
+        grid.setSourceModel(model)
+        assets.Assets(types.SimpleNamespace(ui=types.SimpleNamespace(    # the window's host records it
+            open_versions=lambda *opened: shown.append(opened)))).open_versions(
+                grid.mapFromSource(model.index(row, 0)), grid, model)
+        answer, before = shown[0][3], test_support.library_state(self.prefs.dir)
+        with mock.patch.object(model, "switch_version", wraps=model.switch_version) as select:
+            answer(None)    # Cancel
+        self.assertEqual(([], before), (select.call_args_list, test_support.library_state(self.prefs.dir)))
+        answer(2)    # Select on version 2
         self.assertEqual((b"network 2", "builder 2", read(self.archive(2, ".png")), False, {}), (
             read(self.files["mat"]), self.builder(self.files["json"]),
             read(self.files["thumbnail"]), os.path.exists(companion), model._assets[row].cop_net))
-        self.assertTrue(model.switch_version(row, 3, USD))
+        answer(3)
         self.assertEqual((b"network 3", "builder 3", False, b"cops of 3", net, net), (
             read(self.files["mat"]), self.builder(self.files["json"]),
             os.path.exists(self.files["thumbnail"]), read(companion), model._assets[row].cop_net,
