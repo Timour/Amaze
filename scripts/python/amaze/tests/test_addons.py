@@ -10,7 +10,8 @@ import zipfile
 from unittest import mock
 
 from amaze import messages
-from amaze.core import addons, packages
+from amaze.actions import addons as addon_actions
+from amaze.core import addons, packages, updater
 from amaze.tests import faults, test_support
 
 HOUDINI = (22, 0, 466)
@@ -182,9 +183,19 @@ class AddOnTest(_AddOns):
         self.assertTrue(addons.wanted("1.9.0", "1.10.0"))
         self.assertFalse(addons.wanted("1.10.0", "1.10.0"))
         self.assertTrue(addons.wanted("1.12.0", "1.11.0-beta"), "the other kind is offered")
+        self.install(self.package())
+
+        def offered(version):
+            url = "https://amazelib.com/store/addons/Example-%s.amazepkg" % version
+            return [("Example", version, url)], messages.ADDONS_AVAILABLE % ("Example " + version)
+
+        with mock.patch.object(updater, "install_root", lambda: self.amaze):
+            self.assertEqual(offered("1.10.0"), addon_actions.check(False))
+            self.assertEqual(offered("1.11.0-beta"), addon_actions.check(True))
+            self.install(self.package("1.10.0"))
+            self.assertEqual(([], messages.ADDONS_UP_TO_DATE), addon_actions.check(False))
 
     def test_ao21_update_names_each_one_installed_when_esc_stops_the_rest(self):
-        from amaze.actions import addons as addon_actions
         installed = []
 
         def fetch(url, root, running, **how):
