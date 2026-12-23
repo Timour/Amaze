@@ -429,6 +429,23 @@ class LocationsTest(_Folders):
         self.assertEqual(["part.bgeo", "part.png", "whole.bgeo", "whole.png"], sorted(made),
                          "the files made again on the next visit")
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi52_a_folder_pictured_in_one_pane_is_not_pictured_again_in_another(self):
+        made = self.pictures_made()
+        first, second = (file_library.FileFiles(self.prefs) for _pane in range(2))
+        for grid in (first, second):
+            self.assertEqual({}, self.shown(grid, self.c), "premise: the folder is not empty")
+        for name in ("whole.bgeo", "part.bgeo"):
+            shutil.copy(CUBE, self.at("c", name))
+        for name in ("whole.png", "part.png"):
+            test_support.put(self.c, name, "a picture")
+        pictured = self.shown(first, self.c)
+        self.assertEqual({"part.bgeo": (False, True), "part.png": (False, True),
+                          "whole.bgeo": (True, False), "whole.png": (True, False)}, pictured)
+        once = sorted(made)
+        self.assertEqual((pictured, once), (self.shown(second, self.c), sorted(made)),
+                         "(the second pane's pictures, every picture made)")
+
     def test_fi21_one_id_for_every_user_and_each_users_own_name_colour_and_place(self):
         second = prefs_mod.Prefs()
         second.dir, second.path = self.prefs.dir, test_support.scratch_dir("amaze_fi_second_")

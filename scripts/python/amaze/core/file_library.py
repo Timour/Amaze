@@ -442,10 +442,10 @@ class FileFiles(grid_engine.GridEngine,
                 image_dirs.setdefault(dirpath, []).append(name)
             elif kind == locations.KIND_GEO:
                 geo_dirs.setdefault(dirpath, []).append(name)
-        if image_dirs:
-            image_cache.reconcile_many(image_dirs, stat=stat_of)
-        if geo_dirs:
-            geo_cache.reconcile_many(geo_dirs, stat=stat_of)
+        for cache, dirs in ((image_cache, image_dirs), (geo_cache, geo_dirs)):
+            if dirs:
+                cache.take_in()    # what another pane pictured is not made again
+                cache.reconcile_many(dirs, stat=stat_of)
 
         for dirpath, name, kind, full in entries:
             row = len(files)

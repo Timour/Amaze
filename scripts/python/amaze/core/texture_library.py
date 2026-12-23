@@ -118,6 +118,10 @@ class ThumbnailCache:
                 % exc, path=self.manifest_path)
             return {}
 
+    def take_in(self) -> None:
+        """Take in the pictures another pane or Houdini recorded since our read; one read of the manifest."""
+        self._merge_entries_from_disk()
+
     def _merge_entries_from_disk(self) -> None:
         """Merge in entries another writer added since our read; only adds, and a key in both keeps ours."""
         answer = hostos.peer_read(self.manifest_path,    # ▸r/peer-read

@@ -32,6 +32,7 @@ are in the [README](README.md).
 - FI-48 Wrong output: Render Image on a USD file starts a render of it through husk. The file keeps the picture it has until the new one is in. With no Scene Viewer open, Render Image starts nothing and says that one is needed. Other geometry files keep the viewport render.
 - FI-50 Wrong output: Render Image on an image file or a geometry file keeps the picture the file has until the new one is in: after Cancel, Esc or a render that fails, the tile shows the old picture, also on the next visit.
 - FI-51 Wrong output: A file another program changes while its picture is made is pictured again on the next visit: neither the picture of its earlier content nor a mark that it cannot be read is kept for it.
+- FI-52 Wrong output: A folder whose pictures were made in one pane, or in another Houdini, shows them in every other pane without making them again.
 - FI-47 Wrong output: A new image node is the network's own: a File node in Copernicus, an RS Texture in a Redshift material builder and Octane's image texture in an Octane one, classic or USD, and a MaterialX Image anywhere else, an Octane builder that holds MaterialX nodes included.
 - FI-25 Wrong output: A path written into the scene, and Copy Path's text, are spelled as Write Paths As says, one path per line.
 - FI-26 Wrong output: The `$HIP` row is the first row and shows the folder Houdini's `$HIP` names, for a scene not yet saved too, and follows Save, Open and New.
