@@ -261,6 +261,24 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertTrue(test_support.pump_until(tips, 5.0),
                         "premise: Show Tooltips on, the button under that same pointer tips")
 
+    def test_qm30_a_tooltip_setting_applied_in_preferences_reaches_an_open_window(self):
+        """An open window's state follows the asking pane's `tipsShown` and `tipDelay`."""
+        from unittest import mock
+        from amaze.dialogs import versions_window
+        from amaze.prefs import persistence, prefs as prefs_mod
+        panel = test_support.fixture_qml_pane(self)
+        window = versions_window.ask(panel.state, "Wood", [{"n": 1}], 1, lambda _number: None)
+        shown = window.sharedState()
+        self.assertEqual((True, 2500), (shown.tipsShown, shown.tipDelay), "(the window opens as the pane is)")
+        panel.state.show_prefs()
+        prefs = panel.state._prefs_window.sharedState()
+        prefs.setPref("show_tooltips", "0")
+        prefs.setPref("tooltip_delay", "1000")
+        with mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save):    # Apply re-reads it
+            prefs.apply()
+        self.assertEqual((False, 1000), (shown.tipsShown, shown.tipDelay),
+                         "(whether the open window tips, its delay) after Show Tooltips off and 1000 ms applied")
+
     def test_qm18_a_menu_rows_art_takes_its_text_colour_and_its_own_box(self):
         """The art at its file's box, centred in the row's 16 px icon slot, in the text's colour."""
         from PySide6 import QtQml

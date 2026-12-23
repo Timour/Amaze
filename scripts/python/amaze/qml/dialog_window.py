@@ -25,11 +25,23 @@ class DialogState(qmlviews.SharedState):
     """What a dialog window's QML reads, its `question`, and its ends: OK or Apply with an answer."""
 
     question: dict = {}    # what the window opens with; each kind names its own fields
-    tipsShown: bool = True    # the asking pane's, taken as the window opens
-    tipDelay: int = 0    # the asking pane's, taken with `tipsShown`
+    tipsShown: bool = True    # the asking pane's, followed while the window is open
+    tipDelay: int = 0    # the asking pane's, followed with `tipsShown`
+    _asker = None    # the pane state whose tooltip settings this window follows
 
     answered = QtCore.Signal("QVariant")    # OK, with what the window's QML hands on
     applied = QtCore.Signal("QVariant")    # Apply, with the same: the window stays open
+
+    def follow_tips(self, asker) -> None:
+        """`asker`'s Show Tooltips and Tooltip Delay, now and at each change Preferences applies."""
+        self._asker = asker
+        asker.tipsShownChanged.connect(self._take_tips)    # Qt ends both with this state
+        asker.tipDelayChanged.connect(self._take_tips)
+        self._take_tips()
+
+    def _take_tips(self) -> None:
+        self.tipsShown = self._asker.tipsShown
+        self.tipDelay = self._asker.tipDelay
 
     def refused(self, answer) -> bool:
         """Whether the kind refuses `answer`, having said why; the window then stays as it is."""
@@ -110,8 +122,7 @@ class DialogWindow(ScreenView):
             except RuntimeError:    # deleted already
                 pass
         window = _open[cls] = cls(title, question, then)
-        window.sharedState().tipsShown = owner.tipsShown
-        window.sharedState().tipDelay = owner.tipDelay
+        window.sharedState().follow_tips(owner)
         owner.destroyed.connect(window.close)    # it never outlives the pane it answers
         owner.library_switching.connect(window.close)    # nor its library: a Cancel, as at a close
         window.show()    # as Houdini shows its Preferences window
