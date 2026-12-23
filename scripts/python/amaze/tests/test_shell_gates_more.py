@@ -254,7 +254,7 @@ class PrePushSelectionTest(GateFixture):
         script = os.path.join(self.repo, "tools", "run-tests.sh")
         for args in ([], ["--all-versions"]):
             with self.subTest(args=args):
-                temp = os.path.join(self.tmp, "temp" + "".join(args))
+                temp = os.path.join(self.tmp, "temp folder" + "".join(args))
                 os.makedirs(temp)
                 result = subprocess.run([test_support.bash(), script] + args, capture_output=True, text=True,
                                         cwd=self.tmp, env=self._env("green", TMPDIR=temp))
