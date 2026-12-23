@@ -217,18 +217,19 @@ class Assets:
                 debug.refuse(messages.IMPORT_AS_KEPT_COPY % wording.count(len(unwritten), noun))
             rows = [row for row in range(model.rowCount())    # by key, after that save: rows move
                     if model.tile_key(row) in tile_keys]
-            if rows and answer.spec is not None:    # an icon not picked: each tile keeps its own
-                self.apply_icon_spec(model, rows, answer.spec)
+            if rows and answer.spec is not None and not self.apply_icon_spec(model, rows, answer.spec):
+                return False    # an icon not written, and the user told: the next commit writes it
             return answer if answer.import_as is None else answer._replace(import_as=import_as_of(rows))
 
         self.pane.ui.open_customize(question, apply)
 
-    def apply_icon_spec(self, model, rows, spec) -> None:
-        """One icon-store write for the selection's new icons; a failed write is shown once."""
+    def apply_icon_spec(self, model, rows, spec) -> bool:
+        """One icon-store write for the selection's new icons; a failed write is shown once, and False."""
         failed = model.set_tile_icons(rows, spec)    # one icon-store write for the whole selection
         model.commit_tile_icons(rows)    # once per selection, never per row
         if failed:
             rc_calls.warn(messages.TILE_ICON_SAVE_FAILED % wording.count(failed, "tile icon"))
+        return not failed
 
     def exportable_selection(self) -> tuple:
         """(the shown context, its grid selection) when that selection can be exported."""

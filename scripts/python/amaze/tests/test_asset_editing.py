@@ -368,12 +368,27 @@ class AssetEditingTest(_Edits):
         def shown() -> tuple:
             asset = self.model.assets[self.model.find_asset_row_by_id(gold)]
             return asset.name, list(asset.tags)
+        from amaze.core import file_library
+        folder = test_support.scratch_dir("amaze_ed36_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        test_support.put(folder, "plate.png", "png")
+        files = file_library.FileFiles(self.prefs)
+        files.set_folder(folder)
+        test_support.listed(files)
+        pane_assets.Assets(pane).edit_tile_icon(files, None, [files.index(0, 0)])
+        plate = customize.Customize(*opened[1], ask_colour=None)    # a File tile: an icon is all it edits
+        plate.set_face("custom")
+        plate.choose_icon("layers")
         before, self.prefs.library_user = shown(), ""
-        with mock.patch.object(debug, "refuse"):
+        with mock.patch.object(debug, "refuse"), mock.patch.object(pane_assets.rc_calls, "warn") as told:
             window.commit("Other", "probe")
-        refused, self.prefs.library_user = shown(), test_support.FIXTURE_USER
+            plate.commit()
+        refused = shown(), files.tile_icon(0), told.call_count
+        self.prefs.library_user = test_support.FIXTURE_USER
         window.commit("Other", "probe")
-        self.assertEqual((before, ("Other", ["probe"])), (refused, shown()))
+        plate.commit()
+        self.assertEqual(((before, {}, 1), ("Other", ["probe"]), "layers"),
+                         (refused, shown(), files.tile_icon(0).get("name")))
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_ed37_esc_or_closing_customize_writes_nothing(self):
