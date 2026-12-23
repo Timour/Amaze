@@ -945,6 +945,14 @@ class RedshiftReaderTest(unittest.TestCase):
             self.reader.read(rough, "data")
             self.assertTrue(self.named("tex0_colorSpace"), self.report.summary_lines())
 
+    def test_mc33_a_texture_on_a_classic_input_the_copy_has_none_for_is_named(self):
+        shade = _RedshiftNode("redshift::TextureSampler", "occlusion", settings={"tex0": ("ao.png",)})
+        classic = _RedshiftNode("redshift::Material", "classic", wired={"overall_color": (shade, 0)}, values={
+            "overall_color": (0.5, 0.5, 0.5), "transl_weight": (0.4,)})
+        self.assertIsNotNone(self.reader.read(classic, "surface"))
+        self.assertEqual((1, 1, 1), (len(self.named("occlusion")), len(self.named("overall_color")),
+                                     len(self.named("transl_weight"))), self.report.summary_lines())
+
 
 if __name__ == "__main__":
     unittest.main()

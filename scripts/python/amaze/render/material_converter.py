@@ -848,10 +848,12 @@ def read_openpbr_material(w, rs_node, role):
 
 def read_classic_material(w, rs_node, role):
     """redshift::Material (the classic Redshift shader) -> mtlxstandard_surface."""
+    fed = walker.feeds(rs_node)    # a wired one is named by the surface's own check, the rest here
+    valued = [row for row in _CLASSIC_REPORT_ONLY if row[0] not in fed]
     mtlx = _surface(w, rs_node, "mtlxstandard_surface", CLASSIC_MATERIAL_PARM_MAP,
-                    [name for name, _default, _what in _CLASSIC_REPORT_ONLY])
+                    [name for name, _default, _what in valued])
     _apply_glossiness_inversion(rs_node, mtlx, w.report)
-    for parm_name, default, what in _CLASSIC_REPORT_ONLY:
+    for parm_name, default, what in valued:
         parm = rs_node.parmTuple(parm_name)
         if parm is None:
             continue
