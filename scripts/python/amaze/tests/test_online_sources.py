@@ -494,6 +494,31 @@ class OnlineSourceTest(unittest.TestCase):
             shown, sorted(record.title for record in model._load_cache()),
             sum("Amaze" in line for line in log.messages("refuse"))), log.messages(None))
 
+    def test_on30_a_source_without_its_categories_is_named_and_not_saved_as_the_catalogue(self):
+        lost = [True]
+
+        def answer(url, headers):
+            if "/categories/" in url:
+                return urllib.error.URLError("timed out") if lost else {
+                    "results": [{"id": 7, "title": "metal"}]}
+            return {"results": [{"id": "steel", "title": "Steel", "category": [7]}]}
+        test_support.serve(self, answer)
+        source = matx_sources.GPUOpenSource()
+        self.enterContext(mock.patch.object(source, "_preview_places", dict))    # no hosted pictures
+
+        def state(model) -> tuple:
+            """After a listing: the tile's category, the saved ones, how often the source was named."""
+            self.listed(model)
+            return (model.index(0, 0).data(model.CategoryRole),
+                    [record.category for record in model._load_cache() or ()],
+                    sum("GPUOpen" in line for line in log.messages("refuse")))
+        with test_support.captured_log() as log:
+            model = self.catalogue([source])
+            without = state(model)
+            lost.clear()
+            self.assertEqual(((["Uncategorized"], [], 1), (["Metal"], ["Metal"], 1)),
+                             (without, state(model)), log.messages(None))
+
 
 class _Measured(matx_sources.MatxSource):
     """A source of measured materials: a record's uid `fails` cannot be had, `esc` is stopped."""

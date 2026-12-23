@@ -419,7 +419,7 @@ class MatxSource:
     licence = ""
     kind = "package"
     PREVIEWS = ""    # Amaze's own renders of this source, a zip in the store ▸r/simready-release
-    preview_error = ""    # why the last listing has no hosted previews; "" when it has them
+    listing_error = ""    # why the last listing is shown but never cached as whole; "" when it is
 
     def page_url(self, record) -> str:
         """A link to where this material came from: its own page where known, else the library's."""
@@ -457,8 +457,8 @@ class MatxSource:
         return getattr(record, "kind", "") != "values"
 
     def with_previews(self, records) -> list:
-        """`records` with their places in the PREVIEWS zip; a failed read is kept in `preview_error`."""
-        self.preview_error = ""
+        """`records` with their places in the PREVIEWS zip; a failed read is kept in `listing_error`."""
+        self.listing_error = ""
         places = self._preview_places() if self.PREVIEWS else {}
         for record in records:
             place = places.get(record.uid + ".jpg")
@@ -472,7 +472,7 @@ class MatxSource:
             try:
                 bundle, _remote = open_remote_zip([(self.PREVIEWS, remote_size(self.PREVIEWS))])
             except Exception as exc:                      # noqa: BLE001
-                self.preview_error = "hosted previews unreadable: %s" % exc
+                self.listing_error = "hosted previews unreadable: %s" % exc
                 debug.event("online", "hosted previews unreadable", source=self.name,
                             error=str(exc))
                 return {}
@@ -569,7 +569,10 @@ class GPUOpenSource(MatxSource):
                     payload={"packages": r.get("packages") or []},
                 )
             )
-        return self.with_previews(out)
+        out = self.with_previews(out)
+        if self._categories is None:    # the lookup failed: all are listed under Uncategorized
+            self.listing_error = self.listing_error or "categories unreadable"
+        return out
 
     def _packages(self, record):
         """Resolve the material's package list to (resolution, id) pairs."""

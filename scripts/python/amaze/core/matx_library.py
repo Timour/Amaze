@@ -81,8 +81,8 @@ class _CatalogueWorker(QtCore.QThread):
                                 "cap - anything past it is not listed",
                                 source=src.name, cap=CATALOGUE_CAP)
                 records.extend(found)
-                if getattr(src, "preview_error", ""):    # tiles listed, pictures not: never cached
-                    errors.append((src.name, src.preview_error))
+                if getattr(src, "listing_error", ""):    # tiles listed, but not whole: never cached
+                    errors.append((src.name, src.listing_error))
             except Exception as exc:                    # noqa: BLE001
                 errors.append((src.name, "%s: %s"    # the MESSAGE, not just the type - the reason is what makes a missing source diagnosable
                                          % (type(exc).__name__, exc)))
@@ -339,8 +339,9 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
             if errors:
                 debug.event("online", "sources unavailable", errors=errors)
             return
-        def _sig(recs):    # content signature: uid, title and preview_url
-            return [(r.source, r.uid, r.title, r.preview_url, _preview_crc(r)) for r in recs]
+        def _sig(recs):    # content signature: uid, title, category and the picture
+            return [(r.source, r.uid, r.title, r.category, r.preview_url, _preview_crc(r))
+                    for r in recs]
 
         changed = _sig(records) != _sig(self._all)
         self._all = records
