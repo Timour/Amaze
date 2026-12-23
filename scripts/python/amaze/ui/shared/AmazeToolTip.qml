@@ -30,10 +30,11 @@ T.ToolTip {
     // ── What it shows, besides `text` ──────────────────────────────────────────────────────────────
     property string title: ""    // bold, above the text; empty shows none
     property bool hovered: false    // the pointer is on the item
+    property bool busy: false    // the item shows something of its own where the tip opens, as its menu
 
     readonly property real uiScale: SharedState?.uiScale || 1.0    // its window's scale, as Houdini's Menu reads it
     // Preferences' Show Tooltips on, the pointer on an item still shown: Qt closes no popup whose item is hidden
-    readonly property bool asked: SharedState.tipsShown && hovered && text !== "" && !!tip.parent
+    readonly property bool asked: SharedState.tipsShown && hovered && !busy && text !== "" && !!tip.parent
                                   && tip.parent.visible
     property string side: ""    // where `place` put it, for a reader
 

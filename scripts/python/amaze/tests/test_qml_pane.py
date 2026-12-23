@@ -631,6 +631,30 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             self.assertTrue(test_support.pump_until(lambda: shown_tip() is None, 5.0), "a tip stayed after its item went")
         self.assertEqual(["right", "left"], sides, "(beside the bottom-left item, beside the bottom-right one)")
 
+    def test_qm28_a_menu_button_shows_no_tip_while_its_menu_is_open(self):
+        """The press that opens a toolbar menu closes its button's tip; the menu closed, the tip is back."""
+        panel = test_support.fixture_qml_pane(self)
+        show_as_a_window(panel)
+        panel.state.tipDelay = 500    # Preferences' shortest Tooltip Delay
+        button = next(item for item in drawn_below(panel.view.rootObject()) if item.property("opens") == "view")
+        tip = next(o for o in button.findChildren(QtCore.QObject)
+                   if o.metaObject().className().startswith("AmazeToolTip"))
+        at = button.mapToScene(QtCore.QPointF(button.width() / 2, button.height() / 2)).toPoint()
+        QtTest.QTest.mouseMove(panel.window().windowHandle(), panel.view.mapTo(panel.window(), at))
+        self.assertTrue(test_support.pump_until(lambda: tip.property("opened"), 5.0), "hovering View tipped nothing")
+
+        def press() -> tuple:    # the pointer stays on the button
+            QtTest.QTest.mouseClick(panel.view, QtCore.Qt.MouseButton.LeftButton,
+                                    QtCore.Qt.KeyboardModifier.NoModifier, at)
+            QtWidgets.QApplication.processEvents()
+            return button.property("on"), button.property("hovered"), tip.property("asked"), tip.property("visible")
+        self.assertEqual((True, True, False, False), press(),
+                         "(the menu open, the pointer on its button, the tip asked for, the tip shown) after a press")
+        self.assertEqual((False, True, True), press()[:3],
+                         "(the menu open, the pointer on its button, the tip asked for) after a second press")
+        self.assertTrue(test_support.pump_until(lambda: tip.property("opened"), 5.0),
+                        "the menu closed, the pointer still on View, no tip came back")
+
     def test_qm26_the_tab_shown_checked_is_the_section_the_pane_shows(self):
         from unittest import mock
         panel = test_support.fixture_qml_pane(self)
