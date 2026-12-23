@@ -396,6 +396,24 @@ class OpeningTest(unittest.TestCase):
             self.assertTrue(test_support.apply_library(self, types.SimpleNamespace(
                 pane=self.pane), older, user="Sage", state=shown))
         self.assertEqual((formats % label(this), ""), (shown.libraryFormat, shown.applyLine))
+        import hou
+        old = test_support.posix_path(test_support.scratch_dir("amaze_old_library_")) + "/"
+        self.addCleanup(shutil.rmtree, old, True)
+        test_support.put(old, guard.MASTER, {
+            "policy": {"library": {"version": library_policy.LAYOUT_2_0}},
+            "users": {"u-anna": {"name": "Anna"}}})
+        test_support.put(old, "materials.json", {"assets": {}})
+        convert = types.SimpleNamespace(displayMessage=lambda *_text, **_how: 0)    # Convert
+        with mock.patch.object(hou, "ui", convert, create=True), \
+                mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save):
+            self.assertFalse(test_support.apply_library(self, types.SimpleNamespace(
+                pane=self.pane), old, user="Anna", state=shown), "premise: 2.0 opens once converted")
+            self.assertEqual(amazetheme.LABEL_UPGRADES_LIBRARY % label(this), shown.applyLine)
+            self.pane.library_updated.connect(shown.refresh_library_version)    # as the panel does
+            self.assertTrue(test_support.pump_until(lambda: self.pane.library.serves(old), 5))
+        self.assertEqual((formats % label(this), "", True),
+                         (shown.libraryFormat, shown.applyLine, shown.libraryOpen),
+                         "Preferences still shows the library as before its conversion")
 
 if __name__ == "__main__":
     unittest.main()

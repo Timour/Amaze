@@ -384,6 +384,7 @@ class Library(QtCore.QObject):
         prefs.dir, prefs.library_user = folder, user
         prefs.save()    # the open re-reads the settings
         self.open_library()
+        self.pane.library_updated.emit()    # stamped here, so the open's own update finds no change
 
     def _offer_amaze_update(self) -> None:
         """Update Amaze or Cancel, for the library left closed; headless, no dialog is shown."""
