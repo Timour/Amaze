@@ -19,3 +19,4 @@ for tests are in the [README](README.md).
 - PR-24 Wrong output: A user is an id with a name: no two users of a library share a name, ignoring case, and a rename changes the name only.
 - PR-25 Wrong output: A deleted user's view state leaves this computer's settings at once and other computers' at their next save; a user of another library, or any user while the roster cannot be read, is never dropped.
 - PR-26 Wrong output: The Library list holds each folder once, the last opened first; Add stops at 20; Remove from List never removes the open library and never touches a folder.
+- PR-27 Wrong output: A computer that started while the library could not be reached takes the library's shared settings at its next save; it never writes its own older copy over them.
