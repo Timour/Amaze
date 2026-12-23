@@ -80,6 +80,23 @@ class AssetEditingTest(_Edits):
         faced = [a.name for row, a in enumerate(self.model.assets) if self.model.tile_icon(row)]
         self.assertEqual((["gold"], ["gold"], ["gold"], 6),
                          (picked, starred, faced, self.model.rowCount()))
+        if hou is None:
+            return    # the delete prompt is Houdini's
+        section = types.SimpleNamespace(
+            deletes_rows=True, proxy_attr="", delete_prompt=lambda count, name: name,
+            delete_rows=lambda indexes: self.model.remove_rows([index.row() for index in indexes]))
+        self.assertLess(0, self.row("gold"), "premise: a row above gold can go")
+        before = {a.name for a in self.model.assets[1:]}
+
+        def asked(_text, **_how) -> int:
+            """Delete pressed, after the rows moved under the open prompt."""
+            self.model.remove_rows([0])    # every row below moves up one
+            return 0
+        with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=asked), create=True):
+            pane_assets.Assets(types.SimpleNamespace(active_section=lambda: section)).delete(
+                [self.model.index(self.row("gold"), 0)])
+        self.assertEqual(before - {"gold"}, {a.name for a in self.model.assets},
+                         "rows moved under the delete prompt: another tile was deleted")
 
     def test_ed20_a_rename_to_a_blank_or_unchanged_name_changes_nothing(self):
         row = self.row("gold")
