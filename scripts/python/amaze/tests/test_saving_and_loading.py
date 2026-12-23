@@ -382,6 +382,11 @@ class SavingTest(unittest.TestCase):
         self.assertEqual(sorted(child.name() for child in self.node.children()),
                          sorted(child.name() for child in loaded.children()))
         again = loaded.node("surface")
+
+        def wires(node) -> list:
+            return sorted((node.inputNames()[wire.inputIndex()], wire.inputNode().name())
+                          for wire in node.inputConnections())
+        self.assertEqual([("base_color", "texture"), ("specular_color", "plate")], wires(again))
         self.assertEqual(("0.25 + 0.5", [1.2, 1.8], 0.75, True), (
             again.parm("metalness").expression(),
             [key.value() for key in again.parm("specular_IOR").keyframes()],
@@ -392,13 +397,19 @@ class SavingTest(unittest.TestCase):
             collect = hou.node("/mat").createNode("collect", "sl_collect")
             collect.setInput(0, loose)
             collect.setInput(1, hou.node("/mat").createNode("mtlxdisplacement", "sl_height"))
-        for made in [loose] + list(collect.inputs()[1:]) + [collect]:
+            dot = hou.node("/mat").createNetworkDot()    # on the wire of an image into the surface
+            dot.setInput(hou.node("/mat").createNode("mtlximage", "sl_dotted"))
+            loose.setInput(loose.inputIndex("base_color"), dot)
+        for made in [dot, loose, dot.inputItem()] + list(collect.inputs()[1:]) + [collect]:
             self.addCleanup(test_support.drop_node, made)
         self.node = loose
         self.add()
         loaded = self.imported(target="mat")
         self.assertIn("mtlxdisplacement", [child.type().name() for child in loaded.children()],
                       "the displacement branch was not saved")
+        self.assertEqual(([("base_color", "sl_dotted")], 1, True), (
+            wires(loaded.node("sl_loose")), len(loaded.networkDots()), nodes.surface_terminal_wired(loaded)),
+            "(the wire through the dot, the dot, the surface output wired)")
         with self.subTest("a builder control keyed once comes back with its frame and value"):
             builder = self.karma("sl_keyed")
             group = builder.parmTemplateGroup()
