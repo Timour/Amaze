@@ -334,6 +334,24 @@ class SyncInstallGateTest(GateFixture):
         self.assertEqual(result.returncode, 1, self.both(result))
         self.assertIn("REAL install", self.both(result))
 
+    def test_gt89_an_install_that_is_the_checkout_itself_stops_the_sync(self):
+        """The sync deletes the install's test suite, which would here be the checkout's own."""
+        linked = os.path.join(self.tmp, "linked")
+        folder_linked = os.path.join(self.tmp, "folder_linked")
+        os.makedirs(folder_linked)
+        spellings = [self.repo, self.repo + os.sep]
+        if sys.platform != "win32":    # Windows makes a link only with a right most users lack
+            os.symlink(self.repo, linked)
+            os.symlink(os.path.join(self.repo, "scripts"), os.path.join(folder_linked, "scripts"))
+            spellings += [linked, folder_linked]
+        for install in spellings:
+            with self.subTest(install=install):
+                result = self.sync("green", AMAZE=install)
+                self.assertTrue(os.path.isfile(os.path.join(self.repo, RUNNER_REL)),
+                                "the sync deleted the checkout's own test suite")
+                self.assertEqual(result.returncode, 1, self.both(result))
+                self.assertIn("the install is this checkout", result.stderr)
+
     def test_gt22_a_missing_install_stops_the_sync_before_anything_is_copied(self):
         """A missing `$AMAZE` folder stops at the check; empty is never run: it means the real install."""
         missing = os.path.join(self.tmp, "not_an_install")

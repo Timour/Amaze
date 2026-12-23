@@ -18,6 +18,7 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 
 - GT-20 Wrong output: A sync to the install is refused while the checkout has an uncommitted or untracked file; it names the file and copies nothing.
 - GT-21 Wrong output: A scratch sync is refused when its destination is the real install.
+- GT-89 Wrong output: A sync is refused, and deletes nothing, when the install is the checkout itself, reached by its own path or a link.
 - GT-22 Wrong output: A sync to an install folder that does not exist is refused before anything is copied.
 - GT-23 Wrong output: A sync leaves an install holding a newer Amaze as it is, names both versions and exits with 3.
 - GT-24 Wrong output: Versions compare as numbers, so 1.10.0 is newer than 1.9.12; an install of the same or an older version is copied over.

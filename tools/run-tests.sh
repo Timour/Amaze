@@ -54,9 +54,8 @@ promote() {
         echo "run-tests: green — the live install holds a newer Amaze and was left as it is"
         return 0
     fi
-    echo "run-tests: suite GREEN but the live sync REFUSED (dirty" >&2
-    echo "  tree?). The live install is unchanged and this gate" >&2
-    echo "  cannot vouch for HEAD — commit, then run again." >&2
+    echo "run-tests: suite GREEN but the live sync FAILED, for the reason" >&2
+    echo "  it gives above, so this gate cannot vouch for the install." >&2
     return 1
 }
 
