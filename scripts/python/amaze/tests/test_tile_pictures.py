@@ -661,6 +661,38 @@ class PicturesTest(_Library):
                                  "the tiles after the Esc were rendered")
 
     @needs_houdini
+    def test_tp38_a_usd_file_that_cannot_be_opened_does_not_stop_the_files_after_it(self):
+        from pxr import Usd, UsdGeom
+        from amaze import preview
+        from amaze.actions import files as files_actions
+        from amaze.preview import usd_scene
+        prefs = test_support.fixture_prefs(self)
+        prefs.rendersize = 16
+        ocio, submitted = {"display": "sRGB - Display", "view": "ACES 1.0 - SDR Video"}, []
+        for patcher in (
+                mock.patch.object(preview.thumbnail_scene, "ocio_from_viewer", lambda: ocio),
+                mock.patch.object(preview, "ocio_from_viewer", lambda: ocio),
+                mock.patch.object(husk_job.jobs, "submit", lambda job, **k: submitted.append(job))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(lambda: [job.discard() for job in submitted])
+        empty = test_support.put(prefs.path, "empty.usd", "")
+        cut_off = test_support.put(prefs.path, "cut_off.usda", '#usda 1.0\ndef Cube "box" {\n')
+        tall = test_support.put(prefs.path, "tall.usda", '#usda 1.0\n(\n    upAxis = "Z"\n)\n'
+                                'def Cube "box" {\n    float3 xformOp:scale = (1, 1, 4)\n'
+                                '    uniform token[] xformOpOrder = ["xformOp:scale"]\n}\n')
+        cache = types.SimpleNamespace(cache_dir=prefs.path, ensure_dir=lambda: None, seen=lambda full: None,
+                                      png_path=lambda full: full + ".png")
+        grid = types.SimpleNamespace(preferences=prefs, geo_cache=lambda: cache)
+        self.assertEqual("", files_actions.render_usd_files(grid, [empty, cut_off, tall]))
+        self.assertEqual([[(tall, tall + ".png")]], [job.frames for job in submitted],
+                         "the file after the unreadable ones started no husk, or an unreadable one did")
+        written = Usd.Stage.Open(submitted[0].batch["usd"])    # held in a name: its prims die with it
+        camera = written.GetPrimAtPath(usd_scene.FILE_CAMERA)
+        up = UsdGeom.Xformable(camera).ComputeLocalToWorldTransform(Usd.TimeCode.Default()).GetRow(1)
+        self.assertGreater(up[2], abs(up[1]), "the Z-up file lies on its side in the picture")
+
+    @needs_houdini
     def test_tp22_each_picture_is_a_png_of_its_own_shape_and_size(self):
         from amaze import preview
         from amaze.actions import nodes as node_actions

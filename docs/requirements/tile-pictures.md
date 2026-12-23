@@ -40,3 +40,4 @@ levels and the rules for tests are in the [README](README.md).
 - TP-32 Wrong output: A husk starts only its own renderer: it loads no other renderer's Houdini plugin, and keeps Redshift's cache and log in Amaze's own folder, never the open Houdini's.
 - TP-36 Wrong output: A capture taken for a material while its render is still running stays the material's picture: the finished render is not put over it.
 - TP-37 Wrong output: One Esc during Render Image on several SOP or COP tiles in the Node section stops the tiles not yet rendered too: they keep their pictures.
+- TP-38 Wrong output: Render Image on several USD files, one of them empty or cut off, still renders the others; the file that cannot be opened keeps its picture. A Z-up file stands upright in its picture.
