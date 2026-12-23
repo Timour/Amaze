@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -47,14 +47,24 @@ class _Snippets(unittest.TestCase):
 
     def section(self, code: str, language: str = "VEX"):
         """The Code section over one snippet, and the index a drop or a double-click gives it."""
-        snippet = types.SimpleNamespace(code=code, name="cd snippet", renderer=language)
+        snippet = types.SimpleNamespace(code=code, name="cd snippet", renderer=language, mat_id="cd-id")
+        self.marks, self.drawn = [], []    # each running mark as set; what waits for the tile to be drawn
+        model = types.SimpleNamespace(assets=[snippet], running=lambda: (self.marks or [""])[-1],
+                                      set_running=self.marks.append)
         pane = types.SimpleNamespace(
-            code_model=types.SimpleNamespace(assets=[snippet]), code_category_model=object(),
-            prefs=types.SimpleNamespace(),
+            code_model=model, code_category_model=object(), prefs=types.SimpleNamespace(),
+            ui=types.SimpleNamespace(after_drawn=self.drawn.append),
             code_sorted_model=types.SimpleNamespace(mapToSource=lambda index: index))
         pane.drop_placement = drop_placement.DropPlacement(pane)
         index = types.SimpleNamespace(isValid=lambda: True, row=lambda: 0)
         return code_section.CodeSection(pane), index
+
+    def click_run(self, code: str, held=KEYS.NoModifier) -> None:
+        """Run clicked on a Python snippet with `held` keys down, let go before the run starts."""
+        section, index = self.section(code, "Python")
+        with mock.patch.object(QtGui.QGuiApplication, "keyboardModifiers", return_value=held):
+            section.menu_run([index], index)
+        self.drawn.pop()()
 
     @staticmethod
     def values(node) -> dict:
@@ -64,15 +74,20 @@ class _Snippets(unittest.TestCase):
 class RunTest(_Snippets):
 
     def test_cd01_a_failing_snippet_shows_its_last_line_and_its_changes_are_one_undo_step(self):
-        for ending, said in (("1 / 0", "ZeroDivisionError: division by zero"),
-                             ("raise SystemExit(3)", "SystemExit: 3")):
+        ran = ("Run cd snippet",)    # a snippet that does not compile changes nothing: no undo step
+        for ending, said, steps in (("1 / 0", "ZeroDivisionError: division by zero", ran),
+                                    ("raise SystemExit(3)", "SystemExit: 3", ran),
+                                    ("def:", "line 3: invalid syntax", ())):
             with self.subTest(ending):
                 hou.undos.clear()
+                del self.refused[:]
                 code = "for name in ('cd01_a', 'cd01_b'):\n    hou.node('/obj').createNode('null', name)\n"
-                problem = code_actions.run("cd01", code + ending, "Python")
-                self.assertEqual(messages.SNIPPET_RUN_FAILED % ("cd01", said), problem)
-                self.assertEqual(("Run cd01",), hou.undos.undoLabels())
-                hou.undos.performUndo()
+                self.click_run(code + ending)
+                shown = [messages.SNIPPET_RUN_FAILED % ("cd snippet", said)]    # on the status line
+                self.assertEqual((shown, ["cd-id", ""]), (self.refused, self.marks))
+                self.assertEqual(steps, hou.undos.undoLabels())
+                for _step in steps:
+                    hou.undos.performUndo()
                 self.assertEqual((None, None), (hou.node("/obj/cd01_a"), hou.node("/obj/cd01_b")))
 
     def test_cd20_run_gives_the_snippet_a_shelf_clicks_kwargs_as_one_named_undo_step(self):
@@ -81,10 +96,11 @@ class RunTest(_Snippets):
         sys.modules[probe.__name__] = probe
         hou.undos.clear()
         code = "import sys\nsys.modules['_amaze_cd20'].seen = dict(kwargs)\nhou.node('/obj/cd_geo').setComment('ran')"
-        self.assertEqual("", code_actions.run("cd20", code, "Python", KEYS.ShiftModifier))
+        self.click_run(code, KEYS.ShiftModifier)
+        self.assertEqual((["cd-id", ""], []), (self.marks, self.refused))    # marked running, then not
         self.assertEqual(SHELF_KEYS, set(probe.seen))
-        self.assertEqual(("cd20", True), (probe.seen["toolname"], probe.seen["shiftclick"]))
-        self.assertEqual(("Run cd20",), hou.undos.undoLabels())
+        self.assertEqual(("cd snippet", True), (probe.seen["toolname"], probe.seen["shiftclick"]))
+        self.assertEqual(("Run cd snippet",), hou.undos.undoLabels())
         for held, mac, swapped, flags in ((KEYS.ControlModifier, False, True, {"ctrlclick"}),
                                           (KEYS.ControlModifier, True, True, {"cmdclick"}),
                                           (KEYS.MetaModifier, True, True, {"ctrlclick"}),
@@ -131,10 +147,6 @@ class SetTest(_Snippets):
         with mock.patch.object(hou, "ui", create=True) as asked:
             self.assertTrue(section.drop_code_at_release(index, self.wrangle))
         self.assertEqual((saved, []), (self.wrangle.parm("snippet").eval(), asked.mock_calls))
-        before = set(self.geo.children())
-        self.assertTrue(section.create_code_node_in(index, self.geo))
-        made, = set(self.geo.children()) - before
-        self.assertEqual(("attribwrangle", saved), (made.type().name(), made.parm("snippet").eval()))
         objects = set(hou.node("/obj").children())
         self.assertFalse(section.create_code_node_in(index, hou.node("/obj")))
         self.assertEqual(objects, set(hou.node("/obj").children()))
@@ -150,31 +162,31 @@ class SetTest(_Snippets):
                 del said[:]
                 self.assertEqual(made_there, click._apply_click_rule(section, rule, index))
             self.assertEqual(not made_there, bool(said), "a refusal shown though the node was made")
-        with self.subTest("a code parameter known by its node type"):
-            from amaze.helpers import helpers
-            tops, cops = hou.node("/obj").createNode("topnet"), hou.node("/obj").createNode("copnet")
-            for network in (tops, cops):
-                self.addCleanup(test_support.drop_node, network)
-            made = (tops.createNode("pythonscript"), cops.createNode("wrangle"))
-            parms = [helpers.find_code_parm(node) for node in made]
-            self.assertEqual([("script", "Python"), ("vexsnippet", "VEX")], [
-                (parm.name() if parm else None, helpers.code_parm_language(parm)) for parm in parms])
-        python, index = self.section("print('kept')\n", "Python")
-        lopnet = hou.node("/stage").createNode("lopnet", "cd_lopnet")
-        self.addCleanup(test_support.drop_node, lopnet)
-        with self.subTest("a Python snippet in Solaris"):
-            self.assertTrue(python.create_code_node_in(index, lopnet))
-            made, = lopnet.children()
-            self.assertEqual(("pythonscript", "Python Code", "print('kept')\n"), (
-                made.type().name(), made.parm("python").parmTemplate().label(),
-                made.parm("python").eval()))
-        with self.subTest("a Python snippet in a TOP network"):
-            topnet = hou.node("/obj").createNode("topnet", "cd_topnet")
-            self.addCleanup(test_support.drop_node, topnet)
-            before = set(topnet.children())
-            self.assertTrue(python.create_code_node_in(index, topnet))
-            made, = set(topnet.children()) - before
-            self.assertEqual(("pythonscript", "print('kept')\n"), (made.type().name(), made.parm("script").eval()))
+        from amaze.helpers import helpers
+        networks = {"Lop": hou.node("/stage").createNode("lopnet", "cd_lopnet"),
+                    "Cop": hou.node("/obj").createNode("copnet"), "Top": hou.node("/obj").createNode("topnet")}
+        for network in networks.values():
+            self.addCleanup(test_support.drop_node, network)
+        networks["Sop"] = self.geo
+        holders = (    # language, network kind, the node made there, the parameter that holds the code
+            ("VEX", "Sop", "attribwrangle", "snippet"), ("VEX", "Lop", "attribwrangle", "snippet"),
+            ("VEX", "Cop", "wrangle", "vexsnippet"),
+            ("OpenCL", "Sop", "opencl", "kernelcode"), ("OpenCL", "Cop", "opencl", "kernelcode"),
+            ("Python", "Sop", "python", "python"), ("Python", "Lop", "pythonscript", "python"),
+            ("Python", "Top", "pythonscript", "script"))
+        for language, kind, type_name, parm_name in holders:
+            with self.subTest(language=language, kind=kind):
+                section, index = self.section(saved, language)
+                before = set(networks[kind].children())
+                self.assertTrue(section.create_code_node_in(index, networks[kind]))
+                made, = set(networks[kind].children()) - before
+                parm = helpers.find_code_parm(made)
+                self.assertEqual((type_name, parm_name, language, saved), (
+                    made.type().name(), parm.name(), helpers.code_parm_language(parm), parm.eval()))
+        self.assertEqual(    # every pair the section lists was made above
+            {(language.lower(), kind): made for language, kind, made, _parm in holders},
+            {(language, kind): made for language, kinds in section.CODE_HOLDER_NODE_TYPES.items()
+             for kind, made in kinds.items()})
 
 
 if __name__ == "__main__":

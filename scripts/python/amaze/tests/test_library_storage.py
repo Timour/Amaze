@@ -504,9 +504,19 @@ class LibraryFilesTest(_Library):
         self.clock.forward(hours=1)
         self.save(MATERIALS, assets(2))
         self.assertEqual((2, 12), self.guard.read(MATERIALS).shrunk)
-        self.clock.forward(hours=1)
-        self.save(MATERIALS, assets(11))
-        self.assertIsNone(self.guard.read(MATERIALS).shrunk)
+        prefs = types.SimpleNamespace(dir=self.dir, library_user="u1")
+        self.addCleanup(library_db.release, prefs)
+        told = messages.DATABASE_SHRUNK % ("Materials", 2, "materials", 12, "materials")
+        with mock.patch.object(library_db.debug, "alert") as alert:
+            library_db.document(prefs, MATERIALS)    # the library in use: its user is told, once
+            library_db.refresh(prefs)
+            self.assertEqual([told], [one.args[0] for one in alert.call_args_list])
+            self.clock.forward(hours=1)
+            self.save(MATERIALS, assets(11))
+            self.assertIsNone(self.guard.read(MATERIALS).shrunk)
+            library_db.refresh(prefs)
+            self.assertIsNone(library_db.document(prefs, MATERIALS).shrunk)
+        self.assertEqual(1, alert.call_count, "told again after the database grew back")
 
         def locations(count):    # a per-user section: one user's table holds the locations
             return {"locations": {"u1": {"L%02d" % n: {"path": "/p%d" % n} for n in range(count)}}}
@@ -765,6 +775,21 @@ class TwoSessionsTest(_TwoUsers):
         self.assertEqual(
             [documents.Collision(MATERIALS, "comments", "A1", "items", ANNA, "Anna's text")],
             self.erik.take_collisions(), "one field of one comment item lost a text without a word")
+        roster = self.open(ANNA).document(library_files.MASTER)
+        for user, name in ((ANNA, "Anna B."), (ERIK, "Erik S.")):
+            roster.put("users", user, {"name": name})
+        self.assertTrue(roster.save())
+        prefs = types.SimpleNamespace(dir=self.dir, library_user=ERIK)    # Erik in the panel
+        self.addCleanup(library_db.release, prefs)
+        with mock.patch.object(library_db.debug, "alert") as alert:
+            with library_db.library_for(prefs).holding():    # saved below, not at once
+                library_db.document(prefs, MATERIALS).edit(ASSETS, "A2", name="Erik's oak")
+            self.anna.edit(ASSETS, "A2", name="Anna's oak")
+            self.assertTrue(self.anna.save())
+            self.assertTrue(library_db.save(prefs, MATERIALS))
+        self.assertEqual("Erik's oak", self.on_disk()[ASSETS]["A2"]["name"])
+        self.assertEqual([messages.EDIT_CONFLICT_KEPT_YOURS_BY % ("Anna B.", "Erik's oak")],
+                         [told.args[0] for told in alert.call_args_list])
 
     def test_ls30_with_no_user_selected_the_library_takes_no_change(self):
         nobody = self.open("").document(MATERIALS)
@@ -934,6 +959,36 @@ class ThroughThePreferencesTest(_Settings):
         self.assertFalse(library_settings.policy_readable(self.prefs))
         self.assertFalse(library_settings.allow_overwrite(self.prefs))
         self.assertFalse(library_settings.set_allow_overwrite(self.prefs, True))
+        import hou
+        from amaze.actions import materials as material_actions
+        from amaze.core import library
+        from amaze.pane import saving
+        test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it; nothing renders
+        prefs = test_support.fixture_prefs(self)
+        prefs.render_on_import = 0
+        model = library.MaterialLibrary(preferences=prefs)
+        row = next(row for row, asset in enumerate(model.assets) if asset.name == "gold")
+        ok, reason, created = material_actions.import_asset_to_scene(
+            model, model.index(row, 0), target="mat")
+        self.assertTrue(ok, reason)
+        for node in created:
+            self.addCleanup(test_support.drop_node, node)
+        node = next(node for node in created if node.userData("assetlib_id"))
+        put(prefs.dir, library_files.MASTER, "{ ruined")    # while the library is open
+        asked = []
+        ui = types.SimpleNamespace(displayMessage=lambda text, **how: asked.append(
+            (text, how["buttons"])) or how["close_choice"])
+        with mock.patch.object(library_db.debug, "alert"), \
+                mock.patch.object(hou, "ui", ui, create=True):
+            library_db.refresh(prefs)
+            before = state(prefs.dir)
+            saving.Saving(types.SimpleNamespace(material_model=model)).save_asset([node])
+            with self.assertRaises(material_actions.UpdateRefused) as refused:
+                material_actions.update_asset_content(model, row, node)
+        self.assertEqual(messages.UPDATE_REFUSED_LIBRARY_UNREADABLE, str(refused.exception))
+        self.assertEqual([(messages.MATERIAL_ALREADY_IN_LIBRARY % "gold"
+                           + messages.LIBRARY_UNREADABLE_SAVES_NEW, messages.BUTTONS_SAVE_NEW)], asked)
+        self.assertEqual(before, state(prefs.dir), "a save over wrote without the policy")
 
     def test_ls34_the_library_records_this_amazes_format_and_shows_it_as_3_x(self):
         self.assertEqual((library_policy.LIBRARY_VERSION, branding.LIBRARY_FORMAT,

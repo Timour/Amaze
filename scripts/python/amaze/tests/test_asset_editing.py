@@ -16,7 +16,7 @@ from amaze.core import grid_columns, library_files, locations, material, sidebar
 from amaze.pane import asks, customize
 from amaze.tests import test_support
 
-try:    # without Houdini the tests of the Name window, the palette menu and a refused Apply skip
+try:    # without Houdini the tests through the pane, the Name window and the palette menu skip
     import hou
     from amaze.dialogs import customize_window, name_window
     from amaze.pane import assets as pane_assets
@@ -64,38 +64,66 @@ class _Edits(unittest.TestCase):
 class AssetEditingTest(_Edits):
     """Requirements on editing assets in the grid and the sidebar."""
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_ed10_an_edit_star_icon_or_delete_acts_on_exactly_the_tiles_chosen(self):
         chosen = {self.key("gold"), self.key("glass")}
         self.assertEqual(1, self.model.remove_rows([self.row("glass")]))    # gone since chosen
-        self.model.set_tile_name(self.row("plastic"), "Aaa")    # rows move: it now sorts first
         picked = self.cat("Picked")
         self.assertTrue(self.model.edit_tiles(chosen, category=picked))
-        gold = self.row("gold")
-        self.model.toggle_favs([gold, -1, self.model.rowCount()])
-        self.assertEqual(1, self.model.set_tile_icons([gold, -1], {"face": "generic"}))
+        proxy, opened = QtCore.QSortFilterProxyModel(), []
+        proxy.setSourceModel(self.model)
+        pane = types.SimpleNamespace(
+            prefs=self.prefs, material_model=self.model, category_model=self.sidebar,
+            material_sorted_model=proxy, ui=types.SimpleNamespace(
+                open_customize=lambda question, apply: opened.append((question, apply))))
+        section = material_section.MaterialSection(pane)
+        pane.active_section = lambda: section
+        grid = pane_assets.Assets(pane)
+
+        def asked() -> list:
+            """Gold as the grid hands it to the pane: its row in the proxy, as it is now."""
+            return [proxy.mapFromSource(self.model.index(self.row("gold"), 0))]
+
+        def rows_move(*_said, **_how) -> int:
+            """The first row goes while a question is open, so gold's row is one less; answers Delete."""
+            before = self.row("gold")
+            self.model.remove_rows([0])
+            self.assertEqual(before - 1, self.row("gold"), "gold's row did not move")
+            return 0
+        grid.edit_tile_icon(self.model, proxy, asked())
+        window = customize.Customize(*opened[0], ask_colour=None)
+        window.set_face("generic")
+        rows_move()
+        window.commit()
+        grid.toggle_favourite(asked() + [QtCore.QModelIndex()])
+        self.model.toggle_favs([-1, self.model.rowCount()])
+        self.assertEqual(1, self.model.set_tile_icons([-1], {"face": "generic"}))
         self.assertEqual(0, self.model.remove_rows([-1, self.model.rowCount()]))
         picked = [a.name for a in self.model.assets if a.categories == [picked]]
         starred = [a.name for a in self.model.assets
                    if locations.is_favourite(self.prefs, a.mat_id, MATERIALS)]
         faced = [a.name for row, a in enumerate(self.model.assets) if self.model.tile_icon(row)]
-        self.assertEqual((["gold"], ["gold"], ["gold"], 6),
+        self.assertEqual((["gold"], ["gold"], ["gold"], 5),
                          (picked, starred, faced, self.model.rowCount()))
-        if hou is None:
-            return    # the delete prompt is Houdini's
-        section = types.SimpleNamespace(
+        kept = [asset.name for asset in self.model.assets[1:] if asset.name != "gold"]
+        with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=rows_move), create=True):
+            grid.delete(asked())
+        self.assertEqual(kept, [asset.name for asset in self.model.assets],
+                         "Delete took another tile than the one asked about")
+        section = types.SimpleNamespace(    # the same in a section with no proxy over its rows
             deletes_rows=True, proxy_attr="", delete_prompt=lambda count, name: name,
             delete_rows=lambda indexes: self.model.remove_rows([index.row() for index in indexes]))
-        self.assertLess(0, self.row("gold"), "premise: a row above gold can go")
-        before = {a.name for a in self.model.assets[1:]}
+        last = self.model.rowCount() - 1
+        self.assertLess(1, last, "premise: a row above the last can go, and one stays")
+        kept = [asset.name for asset in self.model.assets[1:last]]
 
-        def asked(_text, **_how) -> int:
+        def first_row_goes(_text, **_how) -> int:
             """Delete pressed, after the rows moved under the open prompt."""
             self.model.remove_rows([0])    # every row below moves up one
             return 0
-        with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=asked), create=True):
-            pane_assets.Assets(types.SimpleNamespace(active_section=lambda: section)).delete(
-                [self.model.index(self.row("gold"), 0)])
-        self.assertEqual(before - {"gold"}, {a.name for a in self.model.assets},
+        with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=first_row_goes), create=True):
+            grid.delete([self.model.index(last, 0)])
+        self.assertEqual(kept, [asset.name for asset in self.model.assets],
                          "rows moved under the delete prompt: another tile was deleted")
 
     def test_ed20_a_rename_to_a_blank_or_unchanged_name_changes_nothing(self):
@@ -358,28 +386,33 @@ class AssetEditingTest(_Edits):
         def shown() -> tuple:
             asset = self.model.assets[self.model.find_asset_row_by_id(gold)]
             return asset.name, list(asset.tags)
-        before, self.prefs.library_user = shown(), ""
-        with mock.patch.object(debug, "refuse"):
-            window.commit("Other", "probe")
-        refused, self.prefs.library_user = shown(), test_support.FIXTURE_USER
-        window.commit("Other", "probe")
-        self.assertEqual((before, ("Other", ["probe"])), (refused, shown()))
         from amaze.core import file_library
-        folder = test_support.scratch_dir("amaze_refused_icon_")
+        folder = test_support.scratch_dir("amaze_ed36_")
         self.addCleanup(shutil.rmtree, folder, True)
-        QtGui.QImage(8, 8, QtGui.QImage.Format.Format_RGB32).save(os.path.join(folder, "a.png"))
-        files = file_library.FileFiles(self.prefs)    # a tile with an icon and no other field
+        for name in ("plate.png", "still.png"):
+            test_support.put(folder, name, "png")
+        files = file_library.FileFiles(self.prefs)
         files.set_folder(folder)
         test_support.listed(files)
-        pane_assets.Assets(pane).edit_tile_icon(files, None, [files.index(0, 0)])
-        window = customize.Customize(*opened[1], ask_colour=None)
-        window.set_face("custom")
-        self.prefs.library_user = ""
-        with mock.patch.object(pane_assets.rc_calls, "warn") as warned:
-            window.commit()
+        plates = []    # File tiles, an icon is all they edit: one picked, one left as the window offers it
+        for row, icon in enumerate(("layers", None)):
+            pane_assets.Assets(pane).edit_tile_icon(files, None, [files.index(row, 0)])
+            plate = customize.Customize(*opened[-1], ask_colour=None)
+            plate.set_face("custom")
+            if icon:
+                plate.choose_icon(icon)
+            plates.append(plate)
+        before, self.prefs.library_user = shown(), ""
+        with mock.patch.object(debug, "refuse"), mock.patch.object(pane_assets.rc_calls, "warn") as told:
+            window.commit("Other", "probe")
+            counts = [plate.commit() and told.call_count for plate in plates]
+        refused = shown(), [files.tile_icon(row) for row in (0, 1)], counts
         self.prefs.library_user = test_support.FIXTURE_USER
-        window.commit()
-        self.assertEqual((1, window.icon), (warned.call_count, files.tile_icon(0).get("name")),
+        window.commit("Other", "probe")
+        for plate in plates:
+            plate.commit()
+        self.assertEqual(((before, [{}, {}], [1, 2]), ("Other", ["probe"])), (refused, shown()))
+        self.assertEqual(["layers", plates[1].icon], [files.tile_icon(row).get("name") for row in (0, 1)],
                          "an icon the library refused was not written by the next commit")
 
     @unittest.skipUnless(hou, "Houdini is not loaded")

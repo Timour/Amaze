@@ -1,6 +1,7 @@
 """File section: one test per requirement in docs/requirements/file-section.md."""
 
 import contextlib
+import json
 import os
 import shutil
 import stat
@@ -31,7 +32,7 @@ try:    # without Houdini the tests that need it skip
     import OpenImageIO as oiio
     import soptoolutils
     from amaze.actions import files as files_actions
-    from amaze.core import debug, scene_captures
+    from amaze.core import captures, debug, scene_captures
     from amaze.helpers import helpers
     from amaze.pane import drag_session, drop_placement, files as pane_files, loading
     from amaze.render import nodes
@@ -368,19 +369,39 @@ class LocationsTest(_Folders):
         self.assertIn(c + "notes.txt", self.prefs.file_favorites)
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
-    def test_fi23_removing_a_location_asks_first(self):
+    def test_fi23_removing_a_location_asks_first_then_sweeps_its_tile_pictures_and_keeps_captures(self):
         sidebar = file_library.FileFolders(self.prefs)
-        sidebar.add_folder(self.key(self.a))
+        beside = test_support.put(self.root, "a2/top.png", "png")    # no location's: a name starting as `a`'s
+        for path in (self.a, self.at("a", "sub")):    # `a/sub` stays: it covers its own file
+            sidebar.add_folder(self.key(path))
+        files = (self.at("a", "top.png"), beside, self.at("a", "sub", "buried.txt"))
+        cache = texture_library.ThumbnailCache(64)
+        for path in files:
+            test_support.write_text(cache.png_path(path), "picture")
+            self.assertTrue(cache.record_png(path, cache.png_path(path)), "premise: no picture was cached")
+        cache.save()
+        capture = captures.file_path(self.prefs, captures.file_key(self.prefs, self.at("a", "shot.hip")))
+        test_support.write_text(capture, "capture")
+
+        def cached() -> list:
+            """Per file: its picture is in the cache folder, and the manifest on disk lists it."""
+            with open(cache.manifest_path, encoding="utf-8") as handle:
+                manifest = json.load(handle)
+            return [(os.path.exists(cache.png_path(path)), cache._key(path) in manifest) for path in files]
         row = sidebar.row_of(self.key(self.a))
         pane = types.SimpleNamespace(file_folders_model=sidebar, sidebar=types.SimpleNamespace(
             rows=lambda: [sidebar.index(row, 0)]))
         asked = []
-        for answer, removed in ((1, []), (0, [self.key(self.a)])):
+        for answer, removed, pictures in ((1, [], [(True, True)] * 3),
+                                          (0, [self.key(self.a)], [(False, False), (True, True), (True, True)])):
             ui = types.SimpleNamespace(displayMessage=lambda text, **k: asked.append(text) or answer)
             with mock.patch.object(hou, "ui", ui, create=True):
                 self.assertEqual(removed, pane_files.Files(pane).remove_locations())
+            self.assertEqual(pictures, cached(), "(picture, manifest entry) of a's, a2's and a/sub's file")
         self.assertEqual([messages.REMOVE_LOCATION_CONFIRM % '"a"'] * 2, asked)
         self.assertNotIn(self.key(self.a), self.prefs.file_folders)
+        self.assertEqual([None, cache.png_path(beside)], [cache.valid_path(path) for path in files[:2]])
+        self.assertTrue(captures.exists(capture), "the capture went with the location")
 
 
 @unittest.skipUnless(hou, "Houdini is not loaded")
@@ -491,6 +512,22 @@ class IntoTheSceneTest(_Folders):
                 self.assertEqual([("file", self.pane.drop_placement.scene_path(self.at("a", "top.png")))],
                                  [(node.type().name(), node.parm(parm).rawValue())
                                   for node in network.children()])
+        with self.subTest("an image double-clicked with a node that reads images selected"):
+            matnet = hou.node("/obj").createNode("matnet")
+            self.addCleanup(test_support.drop_node, matnet)
+            matnet.createNode("mtlximage").setSelected(True, clear_all_selected=True)
+            with shown(matnet):
+                section.double_click(image)
+            self.assertEqual([("mtlximage", self.pane.drop_placement.scene_path(self.at("a", "top.png")))],
+                             [(node.type().name(), node.parm("file").rawValue()) for node in matnet.children()])
+        self.pane.files = pane_files.Files(self.pane)
+        scene, other = self.rows(self.at("a", "shot.hip"), self.at("a", "notes.txt"))
+        with mock.patch.object(hou.hipFile, "load") as load, shown(self.geo):
+            section.double_click(scene)
+            section.double_click(other)
+        self.assertEqual([self.at("a", "shot.hip")], [call.args[0] for call in load.call_args_list])
+        self.assertEqual(self.pane.drop_placement.scene_path(self.at("a", "notes.txt")),
+                         QtGui.QGuiApplication.clipboard().text())
 
     def test_fi47_a_new_image_node_is_the_networks_own(self):
         import voptoolutils
@@ -595,17 +632,22 @@ class IntoTheSceneTest(_Folders):
 
     def test_fi26_the_hip_row_follows_save_open_and_new(self):
         self.addCleanup(hou.hipFile.clear, suppress_save_prompt=True)
-        shown = []
-        watch = files_actions.watch_scene(types.SimpleNamespace(set_scene_folder=shown.append),
-                                          lambda: None)
+        sidebar = file_library.FileFolders(self.prefs)
+        sidebar.add_folder(self.key(self.a))
+        hou.hipFile.clear(suppress_save_prompt=True)    # a scene not yet saved
+        watch = files_actions.watch_scene(sidebar, lambda: None)
         self.addCleanup(files_actions.unwatch_scene, watch)
         path = os.path.join(self.c, "shot.hip")
-        for step, folder in ((lambda: hou.hipFile.save(path, save_to_recent_files=False), lambda: self.c),
+        for step, folder in ((lambda: None, lambda: hou.getenv("HIP")),
+                             (lambda: hou.hipFile.save(path, save_to_recent_files=False), lambda: self.c),
                              (lambda: hou.hipFile.clear(suppress_save_prompt=True), lambda: hou.getenv("HIP")),
                              (lambda: hou.hipFile.load(path, suppress_save_prompt=True), lambda: self.c)):
             step()
             self.assertTrue(folder(), "premise: Houdini named no folder")
-            self.assertEqual(self.key(folder()), shown[-1])    # an unsaved scene's row stays, at its $HIP
+            self.assertEqual(    # an unsaved scene's row stays, at its $HIP; the location is under it
+                [("$HIP", self.key(folder())), ("a", self.key(self.a))],
+                [(sidebar.index(row, 0).data(QtCore.Qt.ItemDataRole.DisplayRole),
+                  sidebar.index(row, 0).data(sidebar.BrowseRole)) for row in range(sidebar.rowCount())])
 
     def test_fi27_new_folder_and_save_scene_act_on_the_folder_shown_and_are_off_without_one(self):
         grid = file_library.FileFiles(self.prefs)

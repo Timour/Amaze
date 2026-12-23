@@ -243,6 +243,24 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
             prefs.showHelpTip("", "", "sidebar_counts")
             self.assertTrue(houdini_tip.called, "Control held, the row's tip did not show")
 
+        show_as_a_window(panel)
+        scene = panel.view.quickWindow().contentItem()
+
+        def tips() -> list:    # a tip is a popup's item in the window's overlay
+            return [item for item in drawn_below(scene)
+                    if item.isVisible() and "PopupItem" in item.metaObject().className()]
+
+        button = next(item for item in drawn_below(panel.view.rootObject())
+                      if item.property("node") == "btn_prefs")
+        at = button.mapToScene(QtCore.QPointF(button.width() / 2, button.height() / 2)).toPoint()
+        panel.state.tipDelay = 0    # a tip that is asked for shows at once
+        QtTest.QTest.mouseMove(panel.window().windowHandle(), panel.view.mapTo(panel.window(), at))
+        QtWidgets.QApplication.processEvents()
+        self.assertEqual([], tips(), "Show Tooltips off, the Preferences button under the pointer tipped")
+        panel.state.tipsShown = True
+        self.assertTrue(test_support.pump_until(tips, 5.0),
+                        "premise: Show Tooltips on, the button under that same pointer tips")
+
     def test_qm18_a_menu_rows_art_takes_its_text_colour_and_its_own_box(self):
         """The art at its file's box, centred in the row's 16 px icon slot, in the text's colour."""
         from PySide6 import QtQml

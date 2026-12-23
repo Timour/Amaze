@@ -249,6 +249,19 @@ class SavingTest(unittest.TestCase):
             material_actions.update_asset_content(
                 late, late.find_asset_row_by_id(asset_id), self.node)
         self.assertEqual(theirs, read(own["mat"]))
+        self.fresh()    # the same for an asset another session saved, then saved over
+        other = library.MaterialLibrary(preferences=self.prefs)
+        material_actions.add_asset(other, self.node, "", "")
+        self.assertTrue(self.model.apply_refresh())
+        self.change()
+        self.assertTrue(material_actions.update_asset_content(
+            other, other.find_asset_row_by_id(self.saved()[0]), self.node))
+        before = state(self.prefs.dir)
+        self.change()
+        with self.assertRaises(material_actions.UpdateRefused) as refused:
+            self.save_over()
+        self.assertEqual((messages.UPDATE_REFUSED_CHANGED_ON_DISK, before),
+                         (str(refused.exception), state(self.prefs.dir)))
 
     def test_sl04_an_unreadable_record_is_never_written_over(self):
         self.add()
@@ -381,6 +394,11 @@ class SavingTest(unittest.TestCase):
         self.assertEqual(sorted(child.name() for child in self.node.children()),
                          sorted(child.name() for child in loaded.children()))
         again = loaded.node("surface")
+
+        def wires(node) -> list:
+            return sorted((node.inputNames()[wire.inputIndex()], wire.inputNode().name())
+                          for wire in node.inputConnections())
+        self.assertEqual([("base_color", "texture"), ("specular_color", "plate")], wires(again))
         self.assertEqual(("0.25 + 0.5", [1.2, 1.8], 0.75, True), (
             again.parm("metalness").expression(),
             [key.value() for key in again.parm("specular_IOR").keyframes()],
@@ -391,13 +409,19 @@ class SavingTest(unittest.TestCase):
             collect = hou.node("/mat").createNode("collect", "sl_collect")
             collect.setInput(0, loose)
             collect.setInput(1, hou.node("/mat").createNode("mtlxdisplacement", "sl_height"))
-        for made in [loose] + list(collect.inputs()[1:]) + [collect]:
+            dot = hou.node("/mat").createNetworkDot()    # on the wire of an image into the surface
+            dot.setInput(hou.node("/mat").createNode("mtlximage", "sl_dotted"))
+            loose.setInput(loose.inputIndex("base_color"), dot)
+        for made in [dot, loose, dot.inputItem()] + list(collect.inputs()[1:]) + [collect]:
             self.addCleanup(test_support.drop_node, made)
         self.node = loose
         self.add()
         loaded = self.imported(target="mat")
         self.assertIn("mtlxdisplacement", [child.type().name() for child in loaded.children()],
                       "the displacement branch was not saved")
+        self.assertEqual(([("base_color", "sl_dotted")], 1, True), (
+            wires(loaded.node("sl_loose")), len(loaded.networkDots()), nodes.surface_terminal_wired(loaded)),
+            "(the wire through the dot, the dot, the surface output wired)")
         with self.subTest("a builder control keyed once comes back with its frame and value"):
             builder = self.karma("sl_keyed")
             group = builder.parmTemplateGroup()
@@ -743,6 +767,20 @@ class SavingTest(unittest.TestCase):
             prim, values, _assets, unresolved = self.usd()[1]
             self.assertEqual(("sl_copper", 0.321, []),
                              (prim, round(values["surface.specular_roughness"], 4), unresolved))
+        with hou.undos.disabler():    # a loose surface: the writer is handed its nodes, not a builder
+            loose = hou.node("/mat").createNode("mtlxstandard_surface", "sl_loose")
+            loose.parm("specular_roughness").set(0.123)
+            image = hou.node("/mat").createNode("mtlximage", "sl_loose_texture")
+            image.parm("file").set(self.texture)
+            loose.setNamedInput("base_color", image, 0)
+            collect = loose.createOutputNode("collect", "sl_collect")
+        for made in (image, loose, collect):
+            self.addCleanup(test_support.drop_node, made)
+        self.node = loose
+        self.add()
+        prim, values, assets, unresolved = self.usd()[1]
+        self.assertEqual(("sl_loose", 0.123, {"./textures/brick.png"}, []), (
+            prim, round(values["sl_loose.specular_roughness"], 4), set(assets), unresolved))
 
     def test_sl30_an_older_material_gets_its_usd_only_when_it_is_asked_for(self):
         from amaze.render import material_usd
@@ -894,27 +932,36 @@ class SavingTest(unittest.TestCase):
             setup.createNode("box")
             setup.parmTuple("t").set((3.0, 0.5, -2.0))
             setup.parm("ry").setExpression("$F * 2")
+            group = setup.parmTemplateGroup()    # the parameter layout: one no geo has of its own
+            group.append(hou.FloatParmTemplate("sl_spare", "Spare", 1))
+            setup.setParmTemplateGroup(group)
+            setup.parm("sl_spare").set(0.4)
             loose = hou.node("/obj").createNode("geo", "sl_loose")
         for made in (setup, loose):
             self.addCleanup(test_support.drop_node, made)
+
+        def spare(node):
+            return None if node.parm("sl_spare") is None else round(node.parm("sl_spare").eval(), 3)
         node_actions.add_asset(model, setup, "", "")
         index = model.index(model.find_asset_row_by_id(setup.userData("assetlib_id")), 0)
         ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=hou.node("/obj"))
         self.assertTrue(ok, reason)
         self.addCleanup(test_support.drop_node, created[0])
-        self.assertEqual(((3.0, 0.5, -2.0), ["$F * 2"]), (
-            created[0].parmTuple("t").eval(), [key.expression() for key in created[0].parm("ry").keyframes()]))
+        self.assertEqual(((3.0, 0.5, -2.0), ["$F * 2"], 0.4), (
+            created[0].parmTuple("t").eval(), [key.expression() for key in created[0].parm("ry").keyframes()],
+            spare(created[0])))
         ok, reason, _created = node_actions.import_asset_to_scene(model, index, context_node=loose)
         self.assertTrue(ok, reason)
-        self.assertEqual((0.0, 0.0, 0.0), loose.parmTuple("t").eval(), "a network already there took the values")
+        self.assertEqual(((0.0, 0.0, 0.0), None), (loose.parmTuple("t").eval(), spare(loose)),
+                         "a network already there took the values or the parameter layout")
         box = setup.children()[0]
         node_actions.add_asset(model, box, "", "", items=[box])
         index = model.index(model.find_asset_row_by_id(box.userData("assetlib_id")), 0)
         ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=hou.node("/obj"))
         self.assertTrue(ok, reason)
         self.addCleanup(test_support.drop_node, created[0])
-        self.assertEqual((3.0, 0.5, -2.0), created[0].parmTuple("t").eval(),
-                         "a selection's new network lacks the values of the one it was saved from")
+        self.assertEqual(((3.0, 0.5, -2.0), 0.4), (created[0].parmTuple("t").eval(), spare(created[0])),
+                         "a selection's new network lacks the values or layout of the one it was saved from")
 
 
 class ImportIsTheDoubleClickTest(unittest.TestCase):

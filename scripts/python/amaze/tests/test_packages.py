@@ -6,12 +6,14 @@ import runpy
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 import zipfile
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtWidgets  # noqa: E402
+import hou  # noqa: E402
 
 from amaze import messages  # noqa: E402
 from amaze.core import (addons, asset_record, category, gradient_library, guard, library,  # noqa: E402
@@ -125,16 +127,21 @@ class PackageTest(_Library):
     def test_pk02_an_import_writes_only_into_its_new_folders_and_import(self):
         escaping, members = brick(2, textures=["$AMAZEASSET/../../x.png"])
         escaping["textures"] = {"$AMAZEASSET/../../x.png": list(members)[1]}
+        pasted, held = brick(3)    # its comment picture's name leaves `comments/`
+        pasted["comment_pictures"] = {"$AMAZEASSET/comments/../x.png": list(held)[2]}
+        plain = {"type": "file", "kind": "text", "name": "../materials/x.mat", "arc": "files/0_x"}
         before = self.state()
-        summary = self.bring(self.package(brick(), (escaping, members)))
-        self.assertEqual((1, 1), (summary["imported"], summary["refused"]))
+        summary = self.bring(self.package(brick(), (escaping, members), (pasted, held),
+                                          (plain, {"files/0_x": b"from the package"})))
+        self.assertEqual((1, 2, 1), (summary["imported"], summary["refused"], summary["files"]))
         changed = [name for name, data in self.state().items() if before.get(name) != data
                    and not name.endswith(".json") and not name.startswith("backup/")]
         new = {name.split("/")[1] for name in changed if name.startswith("materials/Brick 1__")}
         self.assertEqual(1, len(new))
         own = "materials/%s/" % new.pop()
         self.assertEqual([], [name for name in changed if not name.startswith((own, "import/"))])
-        self.assertEqual([], self.folders("Brick 2"))
+        self.assertEqual(["import/x.mat"], [name for name in changed if name.startswith("import/")])
+        self.assertEqual([], self.folders("Brick 2") + self.folders("Brick 3"))
 
     def attempt(self, package, disk) -> tuple:
         """Import into a new library over `disk`, then open it again: its rows, files and folders."""
@@ -373,19 +380,6 @@ class PackageTest(_Library):
         self.assertEqual((1, 1), (summary["imported"], summary["refused"]))
         self.assertEqual(1, len(summary["problems"]))
 
-    def test_pk27_the_user_is_told_which_comments_were_not_written(self):
-        with mock.patch.object(notes, "set_notes", return_value=False):
-            summary = self.bring(self.package(brick()))
-        self.assertEqual(1, summary["imported"])
-        self.assertIn(messages.PACKAGE_COMMENTS_NOT_WRITTEN % "Brick 1", summary["problems"])
-        told = messages.PACKAGE_IMPORT_SUMMARY % (summary["imported"], summary["files"])
-        self.assertNotIn("category", told, "the asset went to Walls: no import makes an Import category")
-        before, self.prefs.library_user = self.state(), ""    # the databases take no change now
-        summary = self.bring(self.package(brick(2), name="q.amazepkg"))
-        self.assertEqual((0, 1, ["Brick 2: " + messages.NO_USER_PICKED]),
-                         (summary["imported"], summary["refused"], summary["problems"]))
-        self.assertEqual(before, self.state(), "a refused asset was unpacked")
-
     def test_pk28_an_amaze_that_cannot_read_a_packages_textures_refuses_it_as_too_new(self):
         self.exported()
         before = self.state()
@@ -477,6 +471,33 @@ class InThePaneTest(unittest.TestCase):
         self.pane.prefs.set_file_folder_name(key, "Packages")
         self.pane.package_import.import_file(path)
         self.assertEqual("Packages", self.pane.prefs.file_folder_names.get(key))
+
+    def test_pk27_the_user_is_told_the_counts_each_refusal_and_the_comments_not_written(self):
+        refused = [brick(n) for n in (2, 3)]
+        for entry, members in refused:
+            entry["textures"] = {"x": list(members)[1]}    # not a texture of its own: refused
+        plain = {"type": "file", "kind": "text", "name": "notes.txt", "arc": "files/0_notes.txt"}
+        path = _Library.package(self, brick(), *refused, (plain, {plain["arc"]: b"a file"}))
+        told = []
+        ui = types.SimpleNamespace(selectFile=lambda **how: path, displayMessage=lambda text, **how:
+                                   told.append((text, how["details"].split("\n"), how["severity"])))
+        with mock.patch.object(hou, "ui", ui, create=True), \
+                mock.patch.object(notes, "set_notes", return_value=False):
+            self.pane.package_import.import_package()
+        (text, details, severity), = told
+        self.assertEqual(messages.PACKAGE_IMPORT_SUMMARY % (1, 1), text)
+        self.assertEqual(["Brick %d: not a texture of the material's own: 'x'" % n for n in (2, 3)]
+                         + [messages.PACKAGE_COMMENTS_NOT_WRITTEN % "Brick 1"], details)
+        self.assertEqual(hou.severityType.Warning, severity)
+        self.assertNotIn("category", text, "the asset went to Walls: no import makes an Import category")
+        prefs = self.pane.prefs
+        before, prefs.library_user = test_support.library_state(prefs.dir), ""    # no change is taken now
+        path = _Library.package(self, brick(2), name="q.amazepkg")
+        with mock.patch.object(hou, "ui", ui, create=True):
+            self.pane.package_import.import_package()
+        self.assertEqual((messages.PACKAGE_IMPORT_SUMMARY % (0, 0), ["Brick 2: " + messages.NO_USER_PICKED],
+                          hou.severityType.Warning), told[-1])
+        self.assertEqual(before, test_support.library_state(prefs.dir), "a refused asset was unpacked")
 
     def test_pk29_each_export_packs_what_was_picked(self):
         materials = self.pane.sections["material"]

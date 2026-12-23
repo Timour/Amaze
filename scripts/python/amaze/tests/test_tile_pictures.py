@@ -247,11 +247,12 @@ class PicturesTest(_Library):
 
     @needs_houdini
     def test_tp11_a_render_leaves_the_users_scene_as_it_found_it(self):
+        from pxr import Usd, UsdGeom
         from amaze import preview
         from amaze.actions import nodes as node_actions
         from amaze.core import cop_library, library, renderers
         from amaze.helpers import wording
-        from amaze.render import thumbs
+        from amaze.render import nodes, thumbs
         test_support.reset_database_singletons()
         self.addCleanup(test_support.reset_database_singletons)
         prefs = test_support.fixture_prefs(self)
@@ -271,26 +272,52 @@ class PicturesTest(_Library):
         with hou.undos.disabler():
             box = hou.node("/obj").createNode("geo", "user_box")
             box.createNode("box").setDisplayFlag(True)
-        held = test_support.asset_ids(nodes_model)
-        node_actions.add_asset(nodes_model, box, "", "", name="user_box")
-        sop, = test_support.arrived(nodes_model, held)
+            cops = hou.node("/obj").createNode("copnet", "user_cops")
+            cops.createNode("constant").setDisplayFlag(True)
+        saved = {}
+        for kind, node in (("SOP", box), ("COP", cops)):
+            held = test_support.asset_ids(nodes_model)
+            node_actions.add_asset(nodes_model, node, "", "", name=node.name())
+            saved[kind], = test_support.arrived(nodes_model, held)
+        crate = Usd.Stage.CreateNew(os.path.join(prefs.path, "crate.usda"))    # a USD file of the File section
+        UsdGeom.Cube.Define(crate, "/crate")
+        crate.Save()
         with hou.undos.disabler():
             own = hou.node("/mat").createNode("subnet", wording.sanitize_usd_path(material.name))
             own.createNode("null", "keep_me")
             hou.node("/stage").createNode("materiallibrary", "user_materials")
-        for node in (own, box, hou.node("/stage/user_materials")):
+        for node in (own, box, cops, hou.node("/stage/user_materials")):
             self.addCleanup(test_support.drop_node, node)
         box.setSelected(True, clear_all_selected=True)
         scene = {node.path(): node.sessionId() for node in hou.node("/").allSubChildren()}
         hou.undos.clear()
-        for render in (lambda: thumbs.ThumbNailRenderer.render_assets(prefs, [material]),
-                       lambda: thumbs.ThumbNailRenderer(prefs).create_thumb_sop(str(sop.mat_id))):
-            self.assertIsNot(False, render(), "premise: the SOP did not render")
+        thumber = thumbs.ThumbNailRenderer(prefs)
+
+        def into_mat():    # as a classic Redshift or Octane container: imported into /mat, then removed
+            with mock.patch.object(nodes.NodeHandler, "import_targets", lambda *a, **k: {"mat"}):
+                return thumbs.ThumbNailRenderer.render_assets(prefs, [material])
+
+        def frame_done() -> bool:    # husk ended a frame: its EXR becomes the picture, in a COP network
+            job = submitted[0]
+            picture, old = job.frames[0][1], self.shown(job.frames[0][1])
+            shutil.copy(os.path.join(test_support.FILES_FIXTURE_DIR, "ramp.exr"), job.exr(1))
+            husk_job.Jobs()._frame_done(job, 1)
+            return self.shown(picture) != old
+        for what, render in (
+                ("material", lambda: thumbs.ThumbNailRenderer.render_assets(prefs, [material])),
+                ("material by /mat", into_mat),
+                ("SOP", lambda: thumber.render_network_thumbnail("SOP", str(saved["SOP"].mat_id))),
+                ("COP", lambda: thumber.render_network_thumbnail(
+                    "COP", str(saved["COP"].mat_id), saved["COP"].cop_net["thumb_node"])),
+                ("USD file", lambda: thumber.render_usd_file(
+                    prefs, crate.GetRootLayer().realPath, "crate", os.path.join(prefs.path, "crate.png"))),
+                ("frame done", frame_done)):
+            self.assertIn(render(), ("", True), "premise: the %s did not render" % what)
             self.assertEqual(scene, {node.path(): node.sessionId()
-                                     for node in hou.node("/").allSubChildren()})
-            self.assertEqual((), hou.undos.undoLabels(), "the render is on the undo list")
-            self.assertEqual([box], list(hou.selectedNodes()), "the selection changed")
-        self.assertEqual(1, len(submitted), "premise: the material did not render")
+                                     for node in hou.node("/").allSubChildren()}, what)
+            self.assertEqual((), hou.undos.undoLabels(), "the %s render is on the undo list" % what)
+            self.assertEqual([box], list(hou.selectedNodes()), "the %s render changed the selection" % what)
+        self.assertEqual(3, len(submitted), "premise: a material or the USD file did not render")
 
     def test_tp12_no_render_process_outlives_houdini_or_its_cancel(self):
         deaf = ("import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
@@ -493,11 +520,11 @@ class PicturesTest(_Library):
 
     @needs_houdini
     def test_tp34_render_image_on_a_lop_setup_renders_its_usd_file_through_husk(self):
-        from pxr import Usd, UsdGeom, UsdLux
+        from pxr import Usd, UsdGeom, UsdLux, UsdShade
         from amaze import preview
         from amaze.actions import nodes as node_actions
         from amaze.core import cop_library
-        from amaze.preview import usd_scene
+        from amaze.preview import thumbnail_scene, usd_scene
         from amaze.render import thumbs
         test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it
         prefs = test_support.fixture_prefs(self)
@@ -534,8 +561,38 @@ class PicturesTest(_Library):
             return (job.frames == [(asset_id, tile_icons.thumbnail_path(prefs, asset_id, library_files.NODES))],
                     job.renderer, bool(job.batch.get("ball")),
                     stage.GetPrimAtPath(usd_scene.FILE_CAMERA).IsA(UsdGeom.Camera), lights)
+
+        def framing(up) -> tuple:    # how the last job's camera sees its file, whose up axis is `up`
+            stage, when = Usd.Stage.Open(submitted[-1].batch["usd"]), Usd.TimeCode.EarliestTime()
+            camera = UsdGeom.Camera(stage.GetPrimAtPath(usd_scene.FILE_CAMERA))
+            lens, seen = camera.GetCamera(when), camera.ComputeLocalToWorldTransform(when).GetInverse()
+            box = UsdGeom.BBoxCache(when, [UsdGeom.Tokens.default_]).ComputeWorldBound(
+                stage.GetPseudoRoot()).ComputeAlignedRange()
+            corners = [seen.Transform(box.GetCorner(n)) for n in range(8)]
+            slope = lens.horizontalAperture * 0.5 / lens.focalLength    # the frame's edge
+            spans = [[c[axis] / -c[2] / slope for c in corners] for axis in (0, 1)]
+            return (round(max(max(span) for span in spans), 2),    # the widest corner, 1.0 the edge
+                    round(max(abs(max(span) + min(span)) for span in spans), 2),    # off the middle
+                    all(lens.clippingRange.min < -c[2] < lens.clippingRange.max for c in corners),
+                    [tuple(round(v, 3) for v in seen.TransformDir(axis)) for axis in (up, (1, 0, 0))])
+        turn = thumbnail_scene.view_rotation()    # the geometry picture's view
+        whole = (0.91, 0.0, True, [tuple(round(v, 3) for v in hou.Vector3(axis) * turn)
+                                   for axis in ((0, 1, 0), (1, 0, 0))])
         self.assertEqual((True, "Karma", False, True, [usd_scene.FILE_LIGHT]), asked(setup))
+        self.assertEqual(whole, framing((0, 1, 0)), "(widest corner, off centre, unclipped, up and right)")
         self.assertEqual(["/lights/lamp"], asked(lit)[4], "a file with a light of its own was given another")
+        tall = Usd.Stage.CreateNew(os.path.join(prefs.path, "tall.usda"))    # a Z-up file with a material
+        UsdGeom.SetStageUpAxis(tall, UsdGeom.Tokens.z)
+        post = UsdGeom.Cube.Define(tall, "/post")
+        post.AddScaleOp().Set((1.0, 1.0, 4.0))
+        UsdShade.MaterialBindingAPI.Apply(post.GetPrim()).Bind(UsdShade.Material.Define(tall, "/paint"))
+        tall.Save()
+        self.assertTrue(thumbs.ThumbNailRenderer.render_usd_file(
+            prefs, tall.GetRootLayer().realPath, "tall", os.path.join(prefs.path, "tall.png")))
+        self.assertEqual(whole, framing((0, 0, 1)), "a Z-up file does not stand upright in the frame")
+        written = Usd.Stage.Open(submitted[-1].batch["usd"])    # held in a name while its prim is read
+        bound = UsdShade.MaterialBindingAPI(written.GetPrimAtPath("/post")).GetDirectBinding()
+        self.assertEqual("/paint", str(bound.GetMaterialPath()), "the file's own material is not on it")
 
         def camera_of(name: str, sampled: tuple) -> list:    # where the file's picture is taken from
             path = os.path.join(prefs.path, name + ".usda")
@@ -653,23 +710,29 @@ class PicturesTest(_Library):
                     "other": hou.node("/obj").createNode("subnet", "tp_other")}
             made["SOP"].createNode("box")
             made["COP"].createNode("constant").setDisplayFlag(True)
+            made["other"].createNode("null")    # an Object network: saved, of no kind with a picture
         for node in made.values():
             self.addCleanup(test_support.drop_node, node)
 
         def save_each() -> dict:
-            """Each network saved anew: {kind: its id}; the empty one is refused."""
+            """Each network saved anew: {kind: its id}."""
             material_actions.add_asset(materials, made["material"], "", "")
-            for kind in ("SOP", "COP"):
+            for kind in ("SOP", "COP", "other"):
                 node_actions.add_asset(networks, made[kind], "", "")
-            with self.assertRaises(nodes.SaveRefused):
-                node_actions.add_asset(networks, made["other"], "", "")
             return {kind: node.userData("assetlib_id") for kind, node in made.items()}
+
+        def other_picture() -> str:
+            return tile_icons.thumbnail_path(prefs, saved["other"], library_files.NODES)
 
         for on in (1, 0):
             prefs.render_on_import, rendered[:] = on, []
-            saved = save_each()
+            with test_support.captured_log() as log:
+                saved = save_each()
             self.assertEqual([(kind, saved[kind]) for kind in ("material", "SOP", "COP")] if on
                              else [], rendered, "Render Thumbnails on Import is %d" % on)
+            self.assertLessEqual(0, networks.find_asset_row_by_id(saved["other"]), "premise: not saved")
+            self.assertEqual(([], False), (log.matching("thumbnail"), os.path.exists(other_picture())),
+                             "(what the save said of a picture, the other network's picture)")
         hosted = test_support.put(self.dir, "hosted.png", NEW)
         prefs.render_on_import, rendered[:] = 1, []
         before = test_support.asset_ids(materials)
@@ -680,11 +743,13 @@ class PicturesTest(_Library):
                                                              library_files.MATERIALS)).startswith(b"\x89PNG"))
         prefs.render_on_import = 0
         material_actions.render_thumbnails(materials, [materials.find_asset_row_by_id(online.mat_id)])
-        with test_support.captured_log():
-            node_actions.render_thumbnails(networks, [networks.find_asset_row_by_id(saved[kind])
-                                                      for kind in ("SOP", "COP", "other")])
+        with test_support.captured_log() as log:
+            said = node_actions.render_thumbnails(networks, [networks.find_asset_row_by_id(saved[kind])
+                                                             for kind in ("SOP", "COP", "other")])
         self.assertEqual([("material", str(online.mat_id)), ("SOP", saved["SOP"]),
                           ("COP", saved["COP"])], rendered, "Render Image did not render again")
+        self.assertEqual(("", [], False), (said, log.matching("could not"), os.path.exists(other_picture())),
+                         "(what Render Image showed, its error, the other network's picture)")
 
     @needs_houdini
     def test_tp24_a_files_capture_is_one_file_in_the_library_and_stays_through_a_save(self):
@@ -741,21 +806,57 @@ class PicturesTest(_Library):
                 scene_captures.capture_open_scene(self.prefs)
         self.assertEqual(os.path.join(self.dir, "files"), os.path.dirname(taken[0]))
 
+    @needs_houdini
     def test_tp26_a_new_picture_shows_and_a_late_one_never_replaces_it(self):
-        from amaze.core import captures, model_registry
-        test_support.reset_database_singletons()
-        self.addCleanup(test_support.reset_database_singletons)
-        prefs = test_support.fixture_prefs(self)
-        self.addCleanup(model_registry.release, prefs)
-        model = model_registry.shared(prefs).models["material_model"]
-        self.assertIs(model, model_registry.shared(prefs).models["material_model"],
+        from amaze import preview
+        from amaze.actions import nodes as node_actions
+        from amaze.core import captures
+        test_support.pin_env(self, "OCIO", "/dev/null")    # the save checks it
+        pane = test_support.fixture_pane(self)    # an open panel, and a second one on its library
+        prefs, model, networks = pane.prefs, pane.material_model, pane.cop_model
+        prefs.render_on_import = 0
+        self.assertIs(model, test_support.another_pane(self).material_model,
                       "a second panel has a model of its own, which no new picture reaches")
-        painted, shown = [], model._thumb_key(0)
-        model.dataChanged.connect(lambda first, last, roles=(): painted.append(first.row()))
+
+        def repaints(grid) -> list:
+            rows = []
+            grid.dataChanged.connect(lambda first, last, roles=(): rows.append(first.row()))
+            return rows
+        painted, shown = repaints(model), model._thumb_key(0)
         before = thumbnails.engine.generation(shown)
         captures.signal_capture_saved(model.tile_key(0))
         self.assertIn(0, painted, "the tile was not repainted")
         self.assertGreater(thumbnails.engine.generation(shown), before, "the old picture stays")
+        with hou.undos.disabler():
+            setup = hou.node("/stage").createNode("lopnet", "tp26_setup")
+            setup.createNode("sopcreate", "crate").node("sopnet/create").createNode("box").setDisplayFlag(True)
+        self.addCleanup(test_support.drop_node, setup)
+        node_actions.add_asset(networks, setup, "", "")
+        ocio, asked = {"display": "sRGB - Display", "view": "ACES 1.0 - SDR Video"}, []
+        with mock.patch.object(preview.thumbnail_scene, "ocio_from_viewer", lambda: ocio), \
+                mock.patch.object(preview, "ocio_from_viewer", lambda: ocio), \
+                mock.patch.object(husk_job.jobs, "submit", lambda job, **k: asked.append(job)):
+            node_actions.render_thumbnail(networks, networks.find_asset_row_by_id(
+                setup.userData("assetlib_id")))    # Render Image on a LOP setup: a background render
+        self.addCleanup(lambda: [job.discard() for job in asked])
+        self.assertEqual(1, len(asked), "premise: Render Image started no husk")
+        job_dir = test_support.scratch_dir("amaze_job_")
+        self.addCleanup(shutil.rmtree, job_dir, True)
+        gold = next(str(asset.mat_id) for asset in model.assets if asset.name == "gold")
+        material_job = husk_job.HuskJob(dict(batch(), user=prefs.library_user), job_dir, [(
+            gold, tile_icons.thumbnail_path(prefs, gold, library_files.MATERIALS))])
+        for grid, job in ((model, material_job), (networks, asked[0])):    # each background render ends
+            (asset_id, picture), painted = job.frames[0], repaints(grid)
+            row = grid.find_asset_row_by_id(asset_id)
+            before = thumbnails.engine.generation(grid._thumb_key(row))
+            test_support.put(job.job_dir, "f1.exr", b"exr")
+            with self.subTest(grid=type(grid).__name__), mock.patch.object(
+                    preview, "exr_to_png", lambda exr, out, *a: write(NEW)(out)):
+                husk_job.jobs._frame_done(job, 1)
+                self.assertEqual((NEW, True, True), (
+                    self.shown(picture), row in painted,
+                    thumbnails.engine.generation(grid._thumb_key(row)) > before),
+                    "(the picture on disk, its tile repainted, the old picture dropped)")
         engine = thumbnails.ThumbnailEngine()
         self.addCleanup(engine.shutdown)
         key, cached = ("tex", "A1"), os.path.join(self.dir, "cache", "A1.png")

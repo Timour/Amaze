@@ -424,7 +424,7 @@ def captured_log():
 
 @contextlib.contextmanager
 def row_moves_inside_a_layout_change(*models):
-    """Every row insert, removal or reset emitted while that model's layout change was open."""
+    """Every row insert, removal, move or reset emitted while that model's layout change was open."""
     caught = []
     wired = []
 
@@ -445,7 +445,7 @@ def row_moves_inside_a_layout_change(*models):
 
         slots = [(model.layoutAboutToBeChanged, opened),
                  (model.layoutChanged, closed)]
-        for name in ("rowsInserted", "rowsRemoved", "modelReset"):
+        for name in ("rowsInserted", "rowsRemoved", "rowsMoved", "modelReset"):
             slots.append((getattr(model, name),
                           recorder(model, name, depth)))
         for signal, slot in slots:
@@ -811,10 +811,15 @@ def another_pane(testcase):
 
 def fixture_qml_pane(testcase):
     """The Amaze pane over a private fixture library, shown off screen; a pane engine opens it first."""
+    fixture_pane(testcase)
+    return another_qml_pane(testcase)
+
+
+def another_qml_pane(testcase):
+    """An Amaze pane shown off screen, opened on the library the fixture's settings name now."""
     from PySide6 import QtCore, QtWidgets
     from amaze.qml import pane as qml_pane
 
-    fixture_pane(testcase)
     panel = qml_pane.QmlPanel()
     testcase.addCleanup(dispose_panel, panel)
     testcase.addCleanup(stop_panel_workers, panel)    # after deleteLater, so it runs first
