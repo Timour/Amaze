@@ -98,7 +98,9 @@ def list_versions(preferences, mat_id: str) -> list:
 
 
 def active_version(preferences, mat_id: str) -> int:
-    return int(read_ledger(preferences, mat_id).get("active", 0) or 0)
+    """The number of the version the material's files hold; 0 when no version holds them."""
+    row = _row_in_use(preferences, mat_id, read_ledger(preferences, mat_id))
+    return int(row.get("n", 0)) if row else 0
 
 
 def version_label(entry: dict) -> str:
@@ -107,13 +109,9 @@ def version_label(entry: dict) -> str:
 
 
 def active_version_name(preferences, mat_id: str) -> str:
-    """The name of the version in the base, empty for an asset with none; list mode shows it."""
-    ledger = read_ledger(preferences, mat_id)
-    entries = ledger.get("versions", [])
-    if not entries:
-        return ""
-    return version_label(_row_for(ledger, ledger.get("active", 0) or 0)
-                         or entries[-1])    # active matches no row: the newest
+    """The name of the version the material's files hold, empty for none; list mode shows it."""
+    row = _row_in_use(preferences, mat_id, read_ledger(preferences, mat_id))
+    return version_label(row) if row else ""
 
 
 def _base_paths(preferences, mat_id: str) -> dict:
@@ -246,6 +244,13 @@ def _base_is_archived(preferences, mat_id: str, ledger: dict, base: dict = None)
         except OSError:
             return False
     return True
+
+
+def _row_in_use(preferences, mat_id: str, ledger: dict) -> dict | None:
+    """The ledger row of the version the base holds; None when the base matches no active one."""
+    if not ledger.get("versions") or not _base_is_archived(preferences, mat_id, ledger):
+        return None
+    return _row_for(ledger, ledger.get("active", 0))
 
 
 def keep_base(preferences, mat_id: str, base_paths: dict = None, name: str = "") -> bool:
@@ -381,11 +386,11 @@ def rename_version(preferences, mat_id: str, number: int, name: str) -> bool:
 
 
 def delete_version(preferences, mat_id: str, number: int) -> bool:
-    """Trash version `number`'s files and take out its row as one commit; never the active one."""
+    """Trash version `number`'s files and take out its row as one commit; never the one in use."""
     def fill(change, held):
         ledger, raw = _ledger_read(_ledger_path(preferences, mat_id), mat_id)
         row = _row_for(ledger, number)
-        if row is None or int(number) == int(ledger.get("active", 0) or 0):    # unreadable: no row
+        if row is None or row is _row_in_use(preferences, mat_id, ledger):    # unreadable: no row
             raise guard.Refused("version %s is not one to delete" % number)
         ledger["highest"] = _highest(ledger)    # a deleted number is never given out again
         ledger["versions"].remove(row)

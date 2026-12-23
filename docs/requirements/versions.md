@@ -39,3 +39,4 @@ for tests are in the [README](README.md).
 - VS-32 Wrong output: A Delete that could not be done says so in a message that names the version, and the window lists the versions as they are.
 - VS-33 Wrong output: A material with two versions or more shows the versions mark on its tile; one with a single version does not.
 - VS-34 Wrong output: A render still running when another version is selected is not put on that version: the tile and the selected version keep that version's own picture.
+- VS-35 Wrong output: After a save-over that made no version, the Versions window and the Version column show no version as in use, and any version can be selected or deleted: Select first keeps the saved-over state as a new version.

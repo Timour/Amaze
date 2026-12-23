@@ -489,7 +489,7 @@ class SavedOverTest(unittest.TestCase):
             with self.assertRaises(material_actions.UpdateRefused) as refused:
                 self.save_over()
         self.assertEqual(messages.UPDATE_REFUSED_NOT_KEPT, str(refused.exception))
-        self.assertEqual((unkept, (3, 3)), (read(self.mat), self.count()))
+        self.assertEqual((unkept, (3, 0)), (read(self.mat), self.count()))    # VS-35: none in use
 
     def test_vs24_after_a_switch_saving_over_is_not_refused(self):
         self.change()
@@ -528,6 +528,39 @@ class SavedOverTest(unittest.TestCase):
         self.assertNotEqual(old, read(self.mat))
         self.assertEqual(kept, {path: data for path, data in test_support.library_state(
             self.prefs.dir).items() if "/versions/" in path})
+
+    def saved_over_with_versions_off(self) -> bytes:
+        """The material saved over with Preferences > Versions off: the network it now holds."""
+        self.assertTrue(library_settings.set_allow_overwrite(self.prefs, False))
+        self.change()
+        self.assertTrue(self.save_over())
+        return read(self.mat)
+
+    def shown(self) -> tuple:
+        """(the version numbers listed, the one in use, the Version column's text)."""
+        listed, active = self.model.version_list(self.row)
+        return ([entry["n"] for entry in listed], active, self.model.data(
+            self.model.index(self.row, 0), self.model.ActiveVersionRole))
+
+    def test_vs35_after_a_save_over_that_made_no_version_none_is_in_use(self):
+        self.change()
+        self.assertTrue(self.save_over())
+        self.assertEqual(([1, 2], 2, "Version 2"), self.shown())
+        second, unkept = read(self.mat), self.saved_over_with_versions_off()
+        self.assertEqual(([1, 2], 0, ""), self.shown())
+        asked = []
+        pane = types.SimpleNamespace(ui=types.SimpleNamespace(
+            open_versions=lambda *question: asked.append(question)))
+        assets.Assets(pane).open_versions(self.model.index(self.row, 0), types.SimpleNamespace(
+            mapToSource=lambda index: index), self.model)
+        self.assertEqual(0, asked[0][2], "the window was told a version is in use")
+        asked[0][3](2)    # Version 2 picked, then Select
+        self.assertEqual((second, unkept, ([1, 2, 3], 2, "Version 2")), (read(self.mat), read(
+            os.path.join(versions.versions_dir(self.prefs, GOLD), versions.file_stem(GOLD, 3)
+                         + library_files.NETWORK_SUFFIX)), self.shown()))
+        unkept = self.saved_over_with_versions_off()
+        self.assertTrue(self.model.delete_version(self.row, 2, USD))
+        self.assertEqual((unkept, ([1, 3], 0, "")), (read(self.mat), self.shown()))
 
 
 class WindowTest(unittest.TestCase):
