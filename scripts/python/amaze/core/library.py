@@ -708,6 +708,8 @@ class AssetLibrary(grid_engine.GridEngine,
         if not records:
             return
         self._put_rows(len(self._assets), records)
+        for record in records:    # each new row's .mat as it is now: a later change is seen
+            self.rebase_content(record.mat_id)
         self.rebuild_thumbs()
         self.resort()    # now: the save that added them may still hold its own rows
 
