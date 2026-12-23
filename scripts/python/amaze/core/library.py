@@ -560,30 +560,24 @@ class AssetLibrary(grid_engine.GridEngine,
             self._apply_field_changes(fields)
             self._drop_rows(gone)
             self._matched(held)
+        repainted = self.repaint_categories()
+        return bool(added or fields or gone or repainted)
+
+    def repaint_categories(self) -> bool:
+        """Repaint what the categories' names and colours changed since last seen; whether any did."""
         held, seen = self._categories_held(), self._categories_seen
         self._categories_seen = held
         recoloured = {key: one[1] for key, one in held.items()} != {
             key: one[1] for key, one in seen.items()}
         renamed = {key: one[0] for key, one in held.items()} != {
             key: one[0] for key, one in seen.items()}
-        if recoloured:
-            self.repaint_category_colours()
-        if renamed:
-            self.repaint_category_names()
-        return bool(added or fields or gone or recoloured or renamed)
-
-    def repaint_category_colours(self) -> None:
-        """Repaint every tile's category band, for that role only: a colour never resizes a column."""
-        if self.rowCount():
+        if recoloured and self.rowCount():    # that role only: a colour never resizes a column
             self.dataChanged.emit(
                 self.index(0, 0), self.index(self.rowCount() - 1, 0),
                 [self.CategoryColorRole])
-
-    def repaint_category_names(self) -> None:
-        """Repaint every row's Category column, once a category has another name."""
-        self._categories_seen = self._categories_held()
-        if self.rowCount():
+        if renamed and self.rowCount():
             self._repaint_rows(0, self.rowCount() - 1, [self.CategoryLabelRole])
+        return recoloured or renamed
 
     def _apply_field_changes(self, fields: list) -> None:
         """Apply other sessions' `(id, field, value)` changes to the records in place; notify views."""

@@ -57,7 +57,7 @@ def rename(model, sidebar, keys, typed) -> str:
             sidebar.join(key, target)
     if not change_categories(model, keys, assets, sidebar_row):
         return ""
-    model.repaint_category_names()
+    model.repaint_categories()    # the names, and the colour a join gave the kept category
     return target
 
 

@@ -656,7 +656,7 @@ class AssetSection(Section):
     def repaint_grid_colours(self) -> None:
         model = self._p(self.model_attr)
         if model is not None:
-            model.repaint_category_colours()    # the grid reads the colour from the same document
+            model.repaint_categories()    # the grid reads the colour from the same document
 
     offers_preview_update = True
 

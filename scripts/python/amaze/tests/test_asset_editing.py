@@ -256,6 +256,17 @@ class AssetEditingTest(_Edits):
         self.assertEqual(({"#4af2a1"}, "#4af2a1"),
                          (shown, self.on_disk()["categories"][usds]["color"]))
 
+    def test_ed43_a_join_that_colours_the_kept_category_repaints_its_tiles_colour(self):
+        usds, karma = self.cat("usds"), self.cat("Karma_Mats")
+        self.sidebar.set_color(usds, "#ff8000")
+        self.model.apply_refresh()    # the Label menu's colour is on the tiles before the rename
+        told = []
+        self.model.dataChanged.connect(lambda _top, _bottom, roles: told.extend(roles))
+        self.assertEqual(karma, category.rename(self.model, self.sidebar, [usds], "karma_mats"))
+        shown = {self.model.index(row, 0).data(self.model.CategoryColorRole)
+                 for row, asset in enumerate(self.model.assets) if asset.categories == [karma]}
+        self.assertEqual(({"#ff8000"}, True), (shown, self.model.CategoryColorRole in told))
+
     def test_ed27_a_tiles_face_is_kept_in_its_database_only(self):
         before = test_support.library_state(self.prefs.dir)
         self.assertEqual(0, self.model.set_tile_icons([self.row("gold")], {"face": "generic"}))
