@@ -74,15 +74,20 @@ class _Snippets(unittest.TestCase):
 class RunTest(_Snippets):
 
     def test_cd01_a_failing_snippet_shows_its_last_line_and_its_changes_are_one_undo_step(self):
-        for ending, said in (("1 / 0", "ZeroDivisionError: division by zero"),
-                             ("raise SystemExit(3)", "SystemExit: 3")):
+        ran = ("Run cd snippet",)    # a snippet that does not compile changes nothing: no undo step
+        for ending, said, steps in (("1 / 0", "ZeroDivisionError: division by zero", ran),
+                                    ("raise SystemExit(3)", "SystemExit: 3", ran),
+                                    ("def:", "line 3: invalid syntax", ())):
             with self.subTest(ending):
                 hou.undos.clear()
+                del self.refused[:]
                 code = "for name in ('cd01_a', 'cd01_b'):\n    hou.node('/obj').createNode('null', name)\n"
-                problem = code_actions.run("cd01", code + ending, "Python")
-                self.assertEqual(messages.SNIPPET_RUN_FAILED % ("cd01", said), problem)
-                self.assertEqual(("Run cd01",), hou.undos.undoLabels())
-                hou.undos.performUndo()
+                self.click_run(code + ending)
+                shown = [messages.SNIPPET_RUN_FAILED % ("cd snippet", said)]    # on the status line
+                self.assertEqual((shown, ["cd-id", ""]), (self.refused, self.marks))
+                self.assertEqual(steps, hou.undos.undoLabels())
+                for _step in steps:
+                    hou.undos.performUndo()
                 self.assertEqual((None, None), (hou.node("/obj/cd01_a"), hou.node("/obj/cd01_b")))
 
     def test_cd20_run_gives_the_snippet_a_shelf_clicks_kwargs_as_one_named_undo_step(self):
