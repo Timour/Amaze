@@ -799,10 +799,15 @@ def another_pane(testcase):
 
 def fixture_qml_pane(testcase):
     """The Amaze pane over a private fixture library, shown off screen; a pane engine opens it first."""
+    fixture_pane(testcase)
+    return another_qml_pane(testcase)
+
+
+def another_qml_pane(testcase):
+    """An Amaze pane shown off screen, opened on the library the fixture's settings name now."""
     from PySide6 import QtCore, QtWidgets
     from amaze.qml import pane as qml_pane
 
-    fixture_pane(testcase)
     panel = qml_pane.QmlPanel()
     testcase.addCleanup(dispose_panel, panel)
     testcase.addCleanup(stop_panel_workers, panel)    # after deleteLater, so it runs first

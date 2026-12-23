@@ -172,10 +172,10 @@ class PaneTest(_Models):
         self.addCleanup(test_support.stop_panel_workers, types.SimpleNamespace(pane=built))
         return built
 
-    def connected(self) -> dict:
+    def connected(self, shared=None) -> dict:
         """{(model, signal): how many connections} of the shared models' and their set's signals."""
-        found = {}
-        for attr, model in dict(self.models, set=model_registry.shared(self.prefs)).items():
+        found, shared = {}, shared or model_registry.shared(self.prefs)
+        for attr, model in dict(shared.models, set=shared).items():
             meta = model.metaObject()
             for method in map(meta.method, range(meta.methodCount())):
                 if method.methodType() == QtCore.QMetaMethod.MethodType.Signal:
@@ -202,6 +202,23 @@ class PaneTest(_Models):
                               if count != alone[key]}, "left connected by the closed pane")
         self.assertTrue(self.model.set_tile_name(self.row("gold"), "Golden"),
                         "a change after the close reached the closed pane's save timer")
+
+        shared = model_registry.shared(test_support.fixture_pane(self).prefs)
+        alone = self.connected(shared)
+        panel = test_support.another_qml_pane(self)    # the pane as Houdini shows it, on that library
+        for key, _label in panel.pane.ALL_SECTIONS:    # each section's rows on its views, File's too
+            panel.pane.choose_tab(key)
+        panel.pane.enter_online()
+        panel.pane.leave_online()
+        QtWidgets.QApplication.processEvents()
+        self.assertNotEqual(alone, self.connected(shared), "premise: the shown pane is connected")
+        test_support.stop_panel_workers(panel)
+        panel.close()
+        panel.deleteLater()
+        QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        QtWidgets.QApplication.processEvents()
+        self.assertEqual({}, {key: count for key, count in self.connected(shared).items()
+                              if count != alone[key]}, "left connected by the closed QML pane")
 
 
 if __name__ == "__main__":
