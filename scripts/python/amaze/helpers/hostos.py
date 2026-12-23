@@ -892,6 +892,11 @@ def why_failed(exc: OSError, path: str = "") -> tuple:
     return cause, sentence
 
 
+def why_not_there(folder: str) -> str:
+    """The sentence of `why_failed` for a library folder that is not there now."""
+    return why_failed(FileNotFoundError(errno.ENOENT, "", folder), os.path.join(folder, ""))[1]
+
+
 def why_not_read(exc: OSError, path: str) -> str:
     """The sentence for a read that raised: a permission names the file, else as `why_failed`."""
     cause, sentence = why_failed(exc, path)

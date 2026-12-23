@@ -173,7 +173,8 @@ class Library(QtCore.QObject):
     def open_library(self) -> bool:
         """Every library opening runs these steps in this order; False when it stays closed."""
         prefs = self.pane.prefs
-        refused = library_actions.index_unopenable(prefs.dir)
+        refused = (library_actions.known_but_gone(prefs, prefs.dir)
+                   or library_actions.index_unopenable(prefs.dir))
         if refused:    # first: every later step reads the library's database
             return self._stay_closed(refused)
         if self._library_too_new():

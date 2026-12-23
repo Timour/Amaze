@@ -467,7 +467,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         label = library_settings.version_label
         if not folder:
             return "", "", False
-        if not os.path.isdir(folder):
+        if not os.path.isdir(folder) or library_actions.known_but_gone(self._prefs, folder):
             return "", amazetheme.LABEL_LIBRARY_UNREACHABLE, False
         if not library_actions.index_present(folder):
             return amazetheme.LABEL_LIBRARY_FORMAT % label(known), "", True    # set up on Apply

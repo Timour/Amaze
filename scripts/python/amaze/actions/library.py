@@ -51,6 +51,16 @@ def index_present(lib_dir: str) -> bool:
     return bool(lib_dir) and os.path.isfile(os.path.join(lib_dir, library_files.MASTER))
 
 
+def known_but_gone(preferences, lib_dir: str) -> str:
+    """Why a library opened here before is not reachable: no database is in its folder; else ""."""
+    named = [str(preferences.dir or "")] if preferences.library_user else []
+    known = {hostos.comparable_path(folder) for folder in named + preferences.libraries if folder}
+    if (not lib_dir or not os.path.isdir(lib_dir) or guard.holds_database(lib_dir)
+            or hostos.comparable_path(lib_dir) not in known):
+        return ""
+    return hostos.why_not_there(lib_dir)
+
+
 def folder_not_empty_without_library(lib_dir: str) -> bool:
     """Whether the folder holds no library and is not empty: a new library needs an empty folder."""
     return (prefs_mod.can_hold_a_library(lib_dir) and not index_present(lib_dir)

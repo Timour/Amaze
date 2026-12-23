@@ -235,6 +235,11 @@ def _parse(raw: bytes, kind: Kind) -> tuple:
     return document, ""
 
 
+def holds_database(library_dir: str) -> bool:
+    """Whether any database of a library is in `library_dir`, readable or not."""
+    return any(os.path.isfile(os.path.join(library_dir, name)) for name in DATABASES)
+
+
 class Guard:
     """One library's files: every read, write, removal and verdict on them goes through here."""
 
@@ -243,6 +248,7 @@ class Guard:
         self.disk = disk or Disk()
         self._now = now or datetime.datetime.now
         self._lock = threading.RLock()
+        self._was_here = False    # a database was read: an empty folder now is a drive not mounted
         self._quietly(self.recover)    # a change still waiting on a file reads as HELD, never raises here
 
     def stamp(self) -> str:
@@ -257,11 +263,10 @@ class Guard:
         return self.path(*library_files.split(str(relative)))
 
     def unreachable(self) -> str:
-        """Why the library folder cannot be used: it is not there now; "" while it is."""
-        if os.path.isdir(self.dir):
+        """Why the library cannot be used: its folder, or every database read here, is gone; else ""."""
+        if os.path.isdir(self.dir) and (holds_database(self.dir) or not self._was_here):
             return ""
-        return hostos.why_failed(FileNotFoundError(errno.ENOENT, "", self.dir),
-                                 os.path.join(self.dir, ""))[1]
+        return hostos.why_not_there(self.dir)
 
     def inside(self, path: str) -> str:
         """`path` relative to the library, `/` separated; empty for one outside it."""
@@ -392,6 +397,7 @@ class Guard:
             raw = self.disk.read(path)
         except OSError as exc:
             return Reading(name, HELD, why=hostos.why_not_read(exc, path))
+        self._was_here = True
         document, why = _parse(raw, kind)
         if document is None:
             self._keep_unreadable(name, raw)
