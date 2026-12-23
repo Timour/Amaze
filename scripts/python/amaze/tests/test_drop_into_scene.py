@@ -67,11 +67,18 @@ HOUDINI_QT = types.SimpleNamespace(    # hou.qt, absent headless: what Houdini's
                                    galleryEntry="application/sidefx-houdini-gallery.entry.name"))
 
 
-def _nodegraph(insert=None):
-    """`nodegraphutils`, which needs `hou.ui`: no overlap moves, and `insert` for a wire splice."""
+def _nodegraph(insert=None, room=None):
+    """`nodegraphutils`, which needs `hou.ui`: `insert` for a wire splice, `room` for the overlap move."""
     module = types.ModuleType("nodegraphutils")
-    module.insertItemsIntoWire, module.moveNodesToAvoidOverlap = insert, lambda *args, **kwargs: None
+    module.insertItemsIntoWire, module.moveNodesToAvoidOverlap = insert, room or (lambda *args, **kwargs: None)
     return module
+
+
+def _make_room(editor, nodes, update_graph=True):
+    """Houdini's overlap move with no room: the nodes below move, by the editor's Make Room."""
+    if editor.make_room:
+        for below in {below for node in nodes for below in node.outputs()}:
+            below.move(hou.Vector2(0, -1))
 
 
 @functools.cache
@@ -166,8 +173,8 @@ class _Marks:
 class _Editor:
     """A network editor whose drop radius holds `found()`: (item, connector name, index) each."""
 
-    def __init__(self, found) -> None:
-        self.found = found
+    def __init__(self, found, make_room=False) -> None:
+        self.found, self.make_room = found, make_room    # its Tools ▸ Make Room for New Nodes
 
     @staticmethod
     def posToScreen(position):
@@ -692,14 +699,14 @@ class WhereADropGoesTest(_Drops):
             self.assertEqual({"nothing": viewer_tab, "a window of Houdini's": None, "another application": None},
                              found)
 
-    def released_by(self, found) -> bool:
+    def released_by(self, found, make_room=False) -> bool:
         """The snippet released into network space where the editor's drop radius holds `found()`."""
-        editor = _Editor(found)
+        editor = _Editor(found, make_room)
         with mock.patch.object(self.placement, "node_under_cursor", return_value=None), \
                 mock.patch.object(self.placement, "network_under_release", return_value=self.geo), \
                 mock.patch.object(self.placement, "release_position_in",
                                   return_value=hou.Vector2(0, -3)), \
-                mock.patch.dict(sys.modules, {"nodegraphutils": _nodegraph(_host_insert)}):
+                mock.patch.dict(sys.modules, {"nodegraphutils": _nodegraph(_host_insert, _make_room)}):
             return self.placement.release("code", "s1", editor, hou.paneTabType.NetworkEditor)
 
     def test_dd21_on_a_wire_or_by_a_free_connector_the_new_nodes_are_wired_never_to_themselves(self):
@@ -885,13 +892,28 @@ class WhereADropGoesTest(_Drops):
         self.assertEqual([("dd25_a", "mat"), ("dd25_b", "mat")], imported)
         self.assertEqual("/mat/dd25_a", self.geo.parm("shop_materialpath").eval())
 
-    def test_dd26_placing_dropped_nodes_never_moves_the_users_nodes(self):
+    def test_dd26_a_drop_on_a_wire_or_by_a_free_input_makes_room_as_houdini_does_and_one_undo_puts_it_back(self):
+        upstream, wired, free = [self.geo.createNode(kind) for kind in ("box", "null", "null")]
+        wired.setInput(0, upstream)
+        for below, found in ((wired, lambda: (wired.inputConnections()[0], "", 0)), (free, lambda: (free, "input", 0))):
+            below.setPosition(hou.Vector2(0, -3))    # where the tile is released: no room for the new node
+            for make_room in (True, False):
+                with self.subTest(below=below.name(), make_room=make_room):
+                    before = (below.position(), list(below.inputs()), self.names(self.geo))
+                    hou.undos.clear()
+                    self.assertTrue(self.released_by(lambda: [found()], make_room))
+                    made, = helpers.placed_nodes()
+                    self.assertEqual(([made], hou.Vector2(0, -1 if make_room else 0)),
+                                     (list(below.inputs()), below.position() - before[0]),
+                                     "(the new node wired above it, how far the node below moved)")
+                    hou.undos.performUndo()
+                    self.assertEqual(before, (below.position(), list(below.inputs()), self.names(self.geo)),
+                                     "one undo did not put the node below back, or left part of the drop")
         mine = [self.geo.createNode("null") for _ in range(4)]
         for count, node in enumerate(mine):
-            node.setPosition(hou.Vector2(count * 0.4, 0))
+            node.setPosition(hou.Vector2(count * 0.4, -3))
         before = [node.position() for node in mine]
-        self.placement.create_holder_node(self.geo, "attribwrangle", "dd26", hou.Vector2(0.2, 0),
-                                          helpers.find_code_parm, "", "Amaze Create Code Node")
+        self.assertTrue(self.released_by(lambda: [], make_room=True))    # on no wire and by no connector
         made = file_imports.FileImports(self.pane).into_network(CUBE, self.geo)
         self.assertIsNotNone(made)
         self.assertEqual(before, [node.position() for node in mine])
