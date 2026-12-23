@@ -210,33 +210,47 @@ class UpdateTest(_Install):
         shelf = os.path.join(os.path.dirname(__file__), *[os.pardir] * 4, "toolbar", "Amaze.shelf")
         script = [tool for tool in ET.parse(shelf).getroot().findall("tool")
                   if tool.get("name") == "amaze_check_updates"][0].find("script").text
-        library = os.path.join(self.dir, "library")
-        prefs_mod.create_library(library)
+        from amaze.dialogs import prefs_window
+        from amaze.pane import library as pane_library
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        self.assertIsNotNone(app)    # the Preferences state draws its busy button
+        shown = prefs_window.AmazePrefsState(test_support.fixture_prefs(self))
+        library = shown._prefs.dir
         found = updater.Update(updater.NEWER, version="9.9", url=URL, sentence="newer",
                                library_version=library_policy.LIBRARY_VERSION + 1,
                                library_since="9.9")
+
+        def install_update():
+            shown._last_update = found    # as a check that found the release left it
+            shown.pressUpdate()
+
+        starts = {"the shelf tool": lambda: exec(compile(script, "Amaze.shelf", "exec"), {}),
+                  "Install Update in Preferences": install_update,
+                  "Update Amaze in the pane": lambda: pane_library.Library._offer_amaze_update(
+                      types.SimpleNamespace(_update_for=library))}
         cases = {"Continue": (lambda default, close: 0, True),
                  "Cancel": (lambda default, close: 1, False),
                  "Esc": (lambda default, close: close, False),
                  "Return": (lambda default, close: default, False)}
         for name, (choice, installs) in cases.items():
-            warned = []
+            for where, start in starts.items():
+                warned = []
 
-            def display(text, buttons=(), default_choice=0, close_choice=-1, **how):
-                if text != messages.LIBRARY_UPDATE_WARNING % "9.9":
-                    return 0    # Install Update
-                warned.append(text)
-                return choice(default_choice, close_choice)
+                def display(text, buttons=(), default_choice=0, close_choice=-1, **how):
+                    if text != messages.LIBRARY_UPDATE_WARNING % "9.9":
+                        return 0    # Install Update, Update Amaze
+                    warned.append(text)
+                    return choice(default_choice, close_choice)
 
-            with self.subTest(name), \
-                    mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=display),
-                                      create=True), \
-                    mock.patch.object(updater, "check", return_value=found), \
-                    mock.patch.object(updater, "configured_library", return_value=library), \
-                    mock.patch.object(updater, "install") as install:
-                exec(compile(script, "Amaze.shelf", "exec"), {})
-                self.assertEqual([messages.LIBRARY_UPDATE_WARNING % "9.9"], warned)
-                self.assertEqual(installs, install.called)
+                with self.subTest(name, start=where), \
+                        mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=display),
+                                          create=True), \
+                        mock.patch.object(updater, "check", return_value=found), \
+                        mock.patch.object(updater, "configured_library", return_value=library), \
+                        mock.patch.object(updater, "install") as install:
+                    start()
+                    self.assertEqual([messages.LIBRARY_UPDATE_WARNING % "9.9"], warned)
+                    self.assertEqual(installs, install.called)
 
     def test_up07_an_older_amaze_reads_the_release_format_where_it_looks(self):
         here = os.path.join(os.path.dirname(os.path.dirname(__file__)), "core", "library_policy.py")
