@@ -867,6 +867,29 @@ class SavingTest(unittest.TestCase):
         self.assertEqual((False, [], before, messages.LINKED_NETWORK_MISSING % ("sl_pot", "/obj/sl_kit/shaders")),
                          (ok, created, scene(), str(reason)))
 
+    def test_sl41_a_setup_whose_linked_nodes_need_a_plugin_not_loaded_is_not_imported(self):
+        model = cop_library.CopLibrary(preferences=self.prefs)
+        vase = self.vase()
+        node_actions.add_asset(model, vase, "", "")
+        asset_id = vase.userData("assetlib_id")
+        index = model.index(model.find_asset_row_by_id(asset_id), 0)
+        links = model.asset_files(asset_id)["links"]
+        held = read(links)
+        self.assertIn(b"type = mtlxstandard_surface", held, "premise: the links file holds the material")
+        with open(links, "wb") as handle:    # as a session without the material's plugin reads it
+            handle.write(held.replace(b"type = mtlxstandard_surface", b"type = mtlxstandard_surfacQ"))
+        with hou.undos.disabler():
+            shown = hou.node("/obj").createNode("geo", "sl_shown")
+        self.addCleanup(test_support.drop_node, shown)
+        for where in (shown, hou.node("/obj")):
+            before = scene()
+            ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=where)
+            for path in sorted(scene() - before):
+                if os.path.dirname(path) in before:
+                    self.addCleanup(test_support.drop_node, hou.node(path))
+            self.assertEqual((False, [], before), (ok, created, scene()), where.path())
+            self.assertIn("mtlxstandard_surfacQ", str(reason))
+
     def test_sl36_a_new_node_gets_the_values_saved_from_the_node(self):
         model = cop_library.CopLibrary(preferences=self.prefs)
         with hou.undos.disabler():

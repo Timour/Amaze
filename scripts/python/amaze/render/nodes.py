@@ -479,23 +479,30 @@ def missing_node_type(warning) -> str:
     return next((line.strip() for line in str(warning).splitlines() if "Bad node type" in line), "")
 
 
+def load_items(node: hou.Node, file_name: str) -> str:
+    """Every load of a saved file into `node`: the node type it lacks here, or ""; a failure raises."""
+    try:
+        node.loadItemsFromFile(file_name)
+    except hou.LoadWarning as warning:    # before hou.Error, its base: loaded, with warnings ▸r/node-items
+        debug.event("import", "load warning", file=file_name, node=node.path(),
+                    warning=str(warning)[:300])
+        return missing_node_type(warning)    # a stand-in of another type was made, or nothing
+    return ""
+
+
 def load_items_strict(node: hou.Node, file_name: str) -> str:
     """Strict load: "" or the fatal reason. ▸r/node-items"""
     problem = empty_file_reason(file_name)
     if problem:
         return problem
     try:
-        node.loadItemsFromFile(file_name)
-    except hou.LoadWarning as warning:    # before hou.Error, its base class
-        missing = missing_node_type(warning)
-        if missing:
-            return missing
-        debug.event("import", "load warning (non-fatal)",
-                    file=file_name, warning=str(warning)[:300])
+        missing = load_items(node, file_name)
     except hou.Error as failure:
         return ("its material file could not be loaded (%s) - %s"
                 % (file_name, str(failure).strip()
                    or "Houdini gave no reason"))
+    if missing:
+        return missing
     clear_inherited_stamps(node)    # the file's inner nodes have stale stamps ▸r/inherited-asset-ids
     return ""
 
@@ -1534,11 +1541,7 @@ class NodeHandler:
         except hou.OperationFailed:
             pass
         try:
-            copnet.loadItemsFromFile(file_name)
-        except hou.LoadWarning as warning:    # a load that SUCCEEDED: destroying it would break the references
-            debug.event("import", "cop companion load warning (non-fatal)",
-                        material=mat.name, node=copnet.path(),
-                        warning=str(warning)[:300])
+            load_items(copnet, file_name)    # kept with a warning: destroying it would break the references
         except (OSError, hou.Error) as exc:
             debug.event("import", "cop companion load failed",
                         material=mat.name, error=str(exc))
@@ -1632,11 +1635,9 @@ class NodeHandler:
             return brought, ""
         with scratch_network("subnet") as scratch:
             try:
-                try:
-                    scratch.loadItemsFromFile(file_name)
-                except hou.LoadWarning as warning:    # before hou.Error: loaded, with warnings ▸r/node-items
-                    debug.event("import", "linked nodes load warning", file=file_name,
-                                warning=str(warning)[:300])
+                missing = load_items(scratch, file_name)
+                if missing:    # refused in the scratch network, before the scene gets a node
+                    return [], messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing)
                 holders = [(holder, network_at(holder.userData(LINKED_FROM) or "",
                                                linked_kinds(holder), brought))
                            for holder in scratch.children()]    # a missing network is made as it was
@@ -1759,13 +1760,8 @@ class NodeHandler:
             try:
                 stage = emptied(cop_nodes.load_target_in(scratch.createNode(
                     cop_nodes.container_type_in(scratch, context, net_type) or net_type), context))
-                own, missing = {item.path() for item in stage.allItems()}, ""
-                try:
-                    stage.loadItemsFromFile(file_name)
-                except hou.LoadWarning as warning:    # before hou.Error: loaded, with warnings ▸r/node-items
-                    missing = missing_node_type(warning)    # a stand-in of another type was made
-                    debug.event("import", "network load warning", file=file_name, node=dest.path(),
-                                warning=str(warning)[:300])
+                own = {item.path() for item in stage.allItems()}
+                missing = load_items(stage, file_name)
                 items = [item for item in stage.allItems() if item.path() not in own]
                 if missing or not any(isinstance(item, hou.Node) for item in items):
                     return (False, messages.NODE_TYPE_NOT_AVAILABLE % (mat.name, missing) if missing
