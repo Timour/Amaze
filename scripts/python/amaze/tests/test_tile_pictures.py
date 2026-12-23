@@ -247,11 +247,12 @@ class PicturesTest(_Library):
 
     @needs_houdini
     def test_tp11_a_render_leaves_the_users_scene_as_it_found_it(self):
+        from pxr import Usd, UsdGeom
         from amaze import preview
         from amaze.actions import nodes as node_actions
         from amaze.core import cop_library, library, renderers
         from amaze.helpers import wording
-        from amaze.render import thumbs
+        from amaze.render import nodes, thumbs
         test_support.reset_database_singletons()
         self.addCleanup(test_support.reset_database_singletons)
         prefs = test_support.fixture_prefs(self)
@@ -271,26 +272,52 @@ class PicturesTest(_Library):
         with hou.undos.disabler():
             box = hou.node("/obj").createNode("geo", "user_box")
             box.createNode("box").setDisplayFlag(True)
-        held = test_support.asset_ids(nodes_model)
-        node_actions.add_asset(nodes_model, box, "", "", name="user_box")
-        sop, = test_support.arrived(nodes_model, held)
+            cops = hou.node("/obj").createNode("copnet", "user_cops")
+            cops.createNode("constant").setDisplayFlag(True)
+        saved = {}
+        for kind, node in (("SOP", box), ("COP", cops)):
+            held = test_support.asset_ids(nodes_model)
+            node_actions.add_asset(nodes_model, node, "", "", name=node.name())
+            saved[kind], = test_support.arrived(nodes_model, held)
+        crate = Usd.Stage.CreateNew(os.path.join(prefs.path, "crate.usda"))    # a USD file of the File section
+        UsdGeom.Cube.Define(crate, "/crate")
+        crate.Save()
         with hou.undos.disabler():
             own = hou.node("/mat").createNode("subnet", wording.sanitize_usd_path(material.name))
             own.createNode("null", "keep_me")
             hou.node("/stage").createNode("materiallibrary", "user_materials")
-        for node in (own, box, hou.node("/stage/user_materials")):
+        for node in (own, box, cops, hou.node("/stage/user_materials")):
             self.addCleanup(test_support.drop_node, node)
         box.setSelected(True, clear_all_selected=True)
         scene = {node.path(): node.sessionId() for node in hou.node("/").allSubChildren()}
         hou.undos.clear()
-        for render in (lambda: thumbs.ThumbNailRenderer.render_assets(prefs, [material]),
-                       lambda: thumbs.ThumbNailRenderer(prefs).create_thumb_sop(str(sop.mat_id))):
-            self.assertIsNot(False, render(), "premise: the SOP did not render")
+        thumber = thumbs.ThumbNailRenderer(prefs)
+
+        def into_mat():    # as a classic Redshift or Octane container: imported into /mat, then removed
+            with mock.patch.object(nodes.NodeHandler, "import_targets", lambda *a, **k: {"mat"}):
+                return thumbs.ThumbNailRenderer.render_assets(prefs, [material])
+
+        def frame_done() -> bool:    # husk ended a frame: its EXR becomes the picture, in a COP network
+            job = submitted[0]
+            picture, old = job.frames[0][1], self.shown(job.frames[0][1])
+            shutil.copy(os.path.join(test_support.FILES_FIXTURE_DIR, "ramp.exr"), job.exr(1))
+            husk_job.Jobs()._frame_done(job, 1)
+            return self.shown(picture) != old
+        for what, render in (
+                ("material", lambda: thumbs.ThumbNailRenderer.render_assets(prefs, [material])),
+                ("material by /mat", into_mat),
+                ("SOP", lambda: thumber.render_network_thumbnail("SOP", str(saved["SOP"].mat_id))),
+                ("COP", lambda: thumber.render_network_thumbnail(
+                    "COP", str(saved["COP"].mat_id), saved["COP"].cop_net["thumb_node"])),
+                ("USD file", lambda: thumber.render_usd_file(
+                    prefs, crate.GetRootLayer().realPath, "crate", os.path.join(prefs.path, "crate.png"))),
+                ("frame done", frame_done)):
+            self.assertIn(render(), ("", True), "premise: the %s did not render" % what)
             self.assertEqual(scene, {node.path(): node.sessionId()
-                                     for node in hou.node("/").allSubChildren()})
-            self.assertEqual((), hou.undos.undoLabels(), "the render is on the undo list")
-            self.assertEqual([box], list(hou.selectedNodes()), "the selection changed")
-        self.assertEqual(1, len(submitted), "premise: the material did not render")
+                                     for node in hou.node("/").allSubChildren()}, what)
+            self.assertEqual((), hou.undos.undoLabels(), "the %s render is on the undo list" % what)
+            self.assertEqual([box], list(hou.selectedNodes()), "the %s render changed the selection" % what)
+        self.assertEqual(3, len(submitted), "premise: a material or the USD file did not render")
 
     def test_tp12_no_render_process_outlives_houdini_or_its_cancel(self):
         deaf = ("import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
