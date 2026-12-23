@@ -276,6 +276,31 @@ class SettingsFileTest(_Settings):
         self.assertEqual(128, library_settings.all_values(here)["rendersize"])
 
 
+@unittest.skipUnless(importlib.util.find_spec("hutil"), "Houdini is not loaded")
+class PreferencesWindowTest(_Settings):
+    """The Preferences window's Library page over settings of its own; no pane."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6 import QtWidgets
+        self.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])    # its pictures
+
+    def test_pr28_default_shows_this_computers_cache_folder_before_apply(self):
+        from amaze.dialogs import prefs_window    # Houdini's Preferences window is its base
+        own, custom = hostos.cache_root(), test_support.scratch_dir("amaze_custom_cache_")
+        self.addCleanup(shutil.rmtree, custom, True)
+        self.addCleanup(hostos.set_cache_override, hostos._cache_override)
+        p = self.prefs()
+        p.cache_dir = custom
+        hostos.set_cache_override(custom)    # as an Apply of that folder left it
+        shown = prefs_window.AmazePrefsState(p)
+        self.assertEqual(custom, shown.cachePath, "premise: the row shows the folder in use")
+        shown.resetCachePath()
+        self.assertEqual(own, shown.cachePath, "Default pressed, the row still shows the custom folder")
+        self.assertEqual(custom, hostos.cache_root(), "the cache moved before Apply")
+
+
 class UsersTest(_Settings):
     """Requirements on a library's users."""
 

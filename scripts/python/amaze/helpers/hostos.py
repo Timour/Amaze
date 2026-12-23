@@ -123,7 +123,12 @@ def set_cache_override(path: str) -> None:
 
 def cache_root() -> str:
     """The per-user cache directory: the user's override, then $AMAZE_CACHE_DIR, else the OS's."""
-    for candidate in (_cache_override,
+    return cache_root_for(_cache_override)
+
+
+def cache_root_for(override: str) -> str:
+    """The cache directory with `override` as the user's folder; empty is none chosen."""
+    for candidate in (str(override or "").strip(),
                       os.environ.get(CACHE_DIR_ENV, "").strip(),
                       _sandboxed_root("cache")):
         if not candidate:

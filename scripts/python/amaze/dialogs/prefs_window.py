@@ -492,7 +492,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         self.libraryOpen = self._is_open(folder)
         self.userEditable = uid.startswith(NEW_USER) or (self.libraryOpen and self.userPicked)
         self.libraryFormat, self.applyLine, _may_apply = self._library_note(folder)
-        self.cachePath = self.getPref(CACHE) or hostos.cache_root()
+        self.cachePath = hostos.cache_root_for(self.getPref(CACHE))    # where Apply will put it
 
     def refresh_library_version(self) -> None:
         """Re-read the picked library's format: an update can be installed while this is open."""
@@ -737,7 +737,7 @@ class AmazePrefsState(mainprefs.PrefsState):
     def changeCachePath(self) -> None:
         """Pick a folder for the preview cache, used from Apply; an empty pick keeps the current one."""
         import hou
-        start = _chooser_path(self.getPref(CACHE) or hostos.cache_root())
+        start = _chooser_path(self.cachePath)
         path = hou.ui.selectFile(start_directory=start, file_type=hou.fileType.Directory)
         if path:
             self.setPref(CACHE, _chooser_path(hou.text.expandString(path)))
