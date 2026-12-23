@@ -19,6 +19,7 @@ from amaze.core import debug
 from amaze.helpers import hostos
 from amaze.tests import test_support
 
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")    # the first app picks the platform
 STAMP = datetime.datetime(2026, 11, 24, 10, 0, 0)
 
 
@@ -160,7 +161,22 @@ class AlertTest(_Log):
                          self.shown["dialog"])
         self.assertEqual(4, len(self.records("alert")))
 
+    @unittest.skipUnless(importlib.util.find_spec("hutil"), "Houdini is not loaded")
     def test_lg23_a_failed_action_goes_to_the_status_line_and_damage_to_a_dialog(self):
+        from PySide6 import QtWidgets
+        from amaze.utils import rc_calls    # the UI a session has: its dialog waits for the loop
+        app, opened = QtWidgets.QApplication.instance() or QtWidgets.QApplication([]), []
+        ui = types.SimpleNamespace(displayMessage=lambda text, **how: opened.append(text))
+
+        def release():    # a mouse release in Amaze that refuses, then runs the event loop itself
+            debug.refuse(debug.Damage("The library's folder is gone."))
+            app.processEvents()
+        with mock.patch.object(rc_calls.hou, "ui", ui, create=True), \
+                mock.patch.object(debug, "_ui", rc_calls.HoudiniUI):
+            test_support.call_as_amaze(release)
+            self.assertEqual([], opened, "the dialog opened inside the mouse release")
+            test_support.settle(lambda: opened)
+        self.assertEqual(["The library's folder is gone."], opened)
         for _ in range(2):
             debug.refuse("Drop a material on a network.")
         debug.refuse(debug.Damage("The library's database cannot be read."))
