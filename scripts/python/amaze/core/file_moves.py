@@ -210,6 +210,16 @@ def move(pairs, tick=None, stopped=lambda: False, moved=None) -> Result:
     return _each(pairs, _move_one, tick, stopped, moved)
 
 
+def restore(pairs, tick=None, stopped=lambda: False, moved=None) -> Result:
+    """Each pair's file from its place in the system's trash back to where it was: `back`'s pairs."""
+    def one(held, dest, tick, stopped):
+        done = _move_one(held, dest, tick, stopped)
+        if done:
+            hostos.forget_trashed(held, dest)    # ▸r/qfile-move-to-trash
+        return done
+    return _each(pairs, one, tick, stopped, moved)
+
+
 def copy(pairs, tick=None, stopped=lambda: False, replace=False, sized=None) -> Result:
     """Copy each pair in turn, a folder whole; `sized(bytes)` is called before the first byte."""
     files, skipped, failed = unfold(pairs, stopped)
@@ -356,10 +366,12 @@ class _MoveWorker(QtCore.QThread):
     ticked = QtCore.Signal(object, object)    # (bytes copied, bytes to copy)
     move_finished = QtCore.Signal(object)    # the Result
 
-    def __init__(self, pairs, copying=False, replace=False, write=None, trashing=False) -> None:
+    def __init__(self, pairs, copying=False, replace=False, write=None, trashing=False,
+                 restoring=False) -> None:
         super().__init__()
         self.pairs = list(pairs)
         self.copying, self.replace, self.write, self.trashing = copying, replace, write, trashing
+        self.restoring = restoring
         self._canceled = False
         self.result = None    # the Result once run ends
         self.moved = []    # each pair as it moves: a quit re-keys from it, also when run never ends
@@ -390,7 +402,7 @@ class _MoveWorker(QtCore.QThread):
             else:
                 sized(sum(_size(source) for source, dest in self.pairs
                           if not same_drive(source, os.path.dirname(dest))))
-                result = move(self.pairs, tick, self._stopped, self.moved)
+                result = (restore if self.restoring else move)(self.pairs, tick, self._stopped, self.moved)
         except Exception as exc:                          # noqa: BLE001 - logged; `move_finished` is still emitted
             debug.event("move", "move failed", error=str(exc))
             result = Result([], [], [(source, str(exc)) for source, _dest in self.pairs])
@@ -410,16 +422,16 @@ class _MoveEngine(QtCore.QObject):
         return self._worker is not None
 
     def start(self, pairs, preferences, ticked, on_finished, copying=False, replace=False,
-              write=None, trashing=False) -> bool:
-        """Move, copy, trash or, given `write`, make `pairs` on a worker (see `make`); False if busy."""
+              write=None, trashing=False, restoring=False) -> bool:
+        """Move, copy, trash, restore or, given `write`, make `pairs` on a worker; False if busy."""
         if self._worker is not None:
             return False
-        worker = _MoveWorker(pairs, copying, replace, write, trashing)
+        worker = _MoveWorker(pairs, copying, replace, write, trashing, restoring)
         worker.ticked.connect(self._ticked)    # BOUND slots, so each call runs on this object's thread
         worker.move_finished.connect(self._on_move_finished)
         worker.finished.connect(self._finished)
         self._worker, self._job = worker, (preferences, ticked, on_finished,
-                                           copying or write is not None or trashing)
+                                           copying or write is not None or trashing or restoring)
         worker.start()
         return True
 
@@ -437,7 +449,7 @@ class _MoveEngine(QtCore.QObject):
             return    # still running, or already settled; a quit settles a running worker too
         self._job = None    # settled: a move_finished still in the queue finds nothing to do
         preferences, _ticked, on_finished, keys_stay = job
-        if not keys_stay:    # copied, made or trashed: what Amaze stores stays at the source's path
+        if not keys_stay:    # copied, made, trashed or restored: what Amaze stores stays at the source's path
             rekey_moved_files(preferences, list(worker.moved))    # on the GUI thread, where the stores are written
         if not report:
             return
