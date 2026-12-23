@@ -490,20 +490,20 @@ class TargetedRunTest(unittest.TestCase):
 class HoudiniSetupTest(unittest.TestCase):
     """`start_test.sh` against a stand-in Houdini whose setup script has a failing command."""
 
-    def _run(self, setup):
+    def _run(self, setup, hython_does="", **extra):
         root = tempfile.mkdtemp(prefix="amaze_setup_")
         self.addCleanup(shutil.rmtree, root, True)
         houdini = os.path.join(root, "hfs22.0.1")
         test_support.write_text(os.path.join(houdini, "houdini_setup"), setup)
         hython = os.path.join(houdini, "stub", "hython")
-        test_support.write_text(hython, "#!/bin/bash\necho HYTHON RAN\n")
+        test_support.write_text(hython, "#!/bin/bash\necho HYTHON RAN\n" + hython_does)
         os.chmod(hython, 0o755)
         bare = os.pathsep.join(folder for folder in os.environ["PATH"].split(os.pathsep)
                                if not os.path.exists(os.path.join(folder, "hython")))
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "start_test.sh")
         return subprocess.run([test_support.bash(), script, "test_dead_cover"],
                               capture_output=True, text=True, timeout=60,
-                              env=dict(os.environ, AMAZE_HOUDINI=houdini, PATH=bare))
+                              env=dict(os.environ, AMAZE_HOUDINI=houdini, PATH=bare, **extra))
 
     def test_gt88_a_failing_command_in_houdinis_setup_does_not_end_the_run(self):
         ran = self._run('found=$(false)\nPATH="$HFS/stub:$PATH"\n')    # as `which java` without Java
@@ -511,6 +511,23 @@ class HoudiniSetupTest(unittest.TestCase):
         none = self._run("found=$(false)\n")
         self.assertEqual(1, none.returncode, none.stdout)
         self.assertIn("gave no hython", none.stderr)
+
+    def test_gt92_the_test_map_is_replaced_only_when_the_whole_run_ends_green(self):
+        """hython writes its map when the tests pass; it can still crash as it closes."""
+        folder = tempfile.mkdtemp(prefix="amaze_map_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "map.json")
+        for ending, held in (("exit 139", "last green"), ("exit 0", "this run")):
+            with self.subTest(ending=ending):
+                test_support.write_text(path, "last green")
+                ran = self._run('PATH="$HFS/stub:$PATH"\n',
+                                'printf "this run" > "$AMAZE_IMPACT_MAP"\n%s\n' % ending,
+                                AMAZE_IMPACT_MAP=path)
+                self.assertIn("HYTHON RAN", ran.stdout, ran.stderr)
+                self.assertEqual(int(ending.split()[1]), ran.returncode, ran.stderr)
+                with open(path, encoding="utf-8") as handle:
+                    self.assertEqual(held, handle.read())
+                self.assertEqual(["map.json"], os.listdir(folder))
 
 
 class TheSuiteRunsOnTheProductionBuild(unittest.TestCase):
