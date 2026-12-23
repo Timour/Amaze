@@ -226,16 +226,37 @@ class NothingIsLostTest(_Library):
                          "a leftover trashed with its row's folder was trashed again")
 
     def test_cl04_nothing_is_trashed_while_the_check_is_incomplete(self):
-        put(self.dir, NODES, b"{ not a database")
-        shown = check_library.survey(self.dir)
-        self.assertTrue(shown["holding_back"])
-        keys = [key for key, _label in check_library.confirmable(shown)]
-        with self.assertRaises(check_library.Refused):
-            check_library.trash(self.dir, shown, keys, USER)
-        with self.assertRaises(check_library.Refused):
-            check_library.remove_rows(self.dir, keys, USER)
-        self.assertTrue(os.path.exists(self.at("materials", "notes.txt")))
-        self.assertIn("A2", self.rows())
+        def unlistable(folder: str) -> None:
+            path = os.path.join(folder, "materials", "Loose__A3")
+            os.chmod(path, 0)
+            self.addCleanup(os.chmod, path, 0o700)    # before the library is removed
+
+        incomplete = {
+            "a database that does not read": lambda folder: put(folder, NODES, b"{ not a database"),
+            "a database that is missing": lambda folder: os.remove(os.path.join(folder, NODES)),
+            "a database from a newer Amaze": lambda folder: put(folder, NODES, {
+                "format": guard.branding.LIBRARY_FORMAT + 1, "assets": {}}),
+            "an empty database beside asset folders": lambda folder: put(folder, MATERIALS, {}),
+            "a change still being written": lambda folder: put(folder, guard.JOURNAL, json.dumps(
+                {"steps": [{"op": "a step of a newer Amaze", "from": "a", "to": "b"}]}))}
+        if os.name != "nt" and os.geteuid():    # Windows and root list a folder whatever its mode
+            incomplete["an asset folder that cannot be listed"] = unlistable
+        keys = [("row", MATERIALS, "A2"), ("path", "materials/notes.txt")]
+        for why, damage in incomplete.items():
+            with self.subTest(why):
+                folder = tempfile.mkdtemp(prefix="amaze_check_incomplete_")
+                self.addCleanup(shutil.rmtree, folder, True)
+                lay_out(folder)
+                damage(folder)
+                shown = check_library.survey(folder)
+                self.assertTrue(shown["holding_back"])
+                self.assertTrue(shown["leftovers"], "premise: the check showed files to trash")
+                before = state(folder)
+                with self.assertRaises(check_library.Refused):
+                    check_library.trash(folder, shown, keys, USER)
+                with self.assertRaises(check_library.Refused):
+                    check_library.remove_rows(folder, keys, USER)
+                self.assertEqual(before, state(folder))
 
     def test_cl05_a_listed_or_recoverable_asset_folder_is_never_trashed(self):
         self.fix_all(named=True)
