@@ -15,6 +15,7 @@ for tests are in the [README](README.md).
 - PR-20 Wrong output: Every setting saved reads back the same.
 - PR-21 Wrong output: Two panes or two Houdini sessions on one computer saving settings keep each other's changes; neither undoes the other's library switch.
 - PR-22 Wrong output: A damaged or unknown settings.json never stops the pane: Amaze opens without a library, and keys it does not know stay in the file.
+- PR-48 Wrong output: While settings.json cannot be read, Apply says so with the reason, sets nothing and keeps the changes pending, and every other save of the settings says it on the status line. Once the file is repaired or removed, the next Apply or save works, and a repaired file keeps every value not changed here.
 - PR-23 Wrong output: View state is per user on this computer: each user gets their own back, a first pick keeps what is on screen, and with no user nothing per user is saved.
 - PR-24 Wrong output: A user is an id with a name: no two users of a library share a name, ignoring case, and a rename changes the name only.
 - PR-25 Wrong output: A deleted user's view state leaves this computer's settings at once and other computers' at their next save; a user of another library, or any user while the roster cannot be read, is never dropped.

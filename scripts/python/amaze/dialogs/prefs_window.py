@@ -274,7 +274,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         self._check_button = check_library.CHECK    # what the button does now, by the last check
         self._addons_found: list = []    # what the last add-on check found, until installed
         self._addon_rows: dict = {}    # an add-on switch's `pref` -> (root, folder, row)
-        self._refused: dict = {}    # the library pick the last Apply could not open, kept pending
+        self._refused: dict = {}    # what the last Apply could not apply, kept pending
         self._applied_names = frozenset()    # the settings the last Apply set
         self.shadingOptions = thumbs.shading_options()
         model_registry.refresh_all(prefs)    # other sessions' saves first, as the old dialog ▸r/peer-read
@@ -356,6 +356,11 @@ class AmazePrefsState(mainprefs.PrefsState):
                                  if self.getBool(renderer.switch)]
 
     def _apply(self) -> None:
+        refusal = self._prefs.save_refusal()
+        if refusal:    # nothing is set, and every change stays pending for the next Apply
+            self._refused, self._applied_names = dict(self._overlay), frozenset()
+            rc_calls.warn(refusal)
+            return
         pending = {name: value for (name, _registry), value in self._overlay.items()}
         self._applied_names = frozenset(pending)
         drawn_weight = self._prefs.icon_line_weight    # what the tiles were composed with
@@ -383,7 +388,7 @@ class AmazePrefsState(mainprefs.PrefsState):
 
     @QtCore.Slot()
     def apply(self) -> None:
-        """Houdini's Apply; a library pick that could not be opened stays pending, its line says why."""
+        """Houdini's Apply; what could not be applied, as a library not opened, stays pending."""
         super().apply()
         self._overlay.update(self._refused)
         self._updateFlags()
@@ -391,7 +396,7 @@ class AmazePrefsState(mainprefs.PrefsState):
 
     @QtCore.Slot()
     def accept(self) -> None:
-        """Houdini's Accept; it stays open on a library pick Apply could not open, as the old Accept."""
+        """Houdini's Accept; it stays open on what Apply could not apply, as the old Accept."""
         self.apply()
         if self._refused:
             return
