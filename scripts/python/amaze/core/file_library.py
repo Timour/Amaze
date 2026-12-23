@@ -314,6 +314,7 @@ class FileFiles(grid_engine.GridEngine,
         thumbnails.signals.convert_attempted.connect(
             self._on_convert_attempted)
         thumbnails.signals.converted.connect(self._on_converted)
+        texture_library.signals.cleared.connect(self.refresh_current_folder)    # its rows name deleted pictures
         captures.signals.tiles_changed.connect(self._on_tiles_changed)    # from any panel or the shelf
 
     def _get_image_cache(self):
@@ -581,12 +582,6 @@ class FileFiles(grid_engine.GridEngine,
     def colours_changed(self) -> None:
         """A location's colour changed: drop the paint-path cache; the caller emits the repaint."""
         self._colour_cache = {}
-
-    def clear_cache(self) -> None:
-        """Wipe the image and geometry thumbnail caches on disk; hip captures stay."""
-        self._get_image_cache().clear()
-        self._geo_cache = None  # the object too: clear() deletes the geo prefix on disk
-        self._geo_cache_key = None
 
     def capture_path(self, row: int) -> str:
         """Where this row's capture is stored in the library; `""` for a row that does not exist."""

@@ -61,6 +61,31 @@ def live_caches(cache_dir: str) -> list:
 THUMBNAIL_CACHES = ("texture_thumbnails_", "geo_thumbnails_")    # the File grid's cache folders
 
 
+class _CacheSignals(QtCore.QObject):
+    """Signals kept across reloads, as the thumbnail engine's: the File models connect here."""
+
+    cleared = QtCore.Signal()    # every thumbnail folder was deleted: a model lists its folder again
+
+
+signals = globals().get("signals")
+if signals is None or not hasattr(signals, "cleared"):
+    signals = _CacheSignals()
+
+
+def clear_caches() -> None:
+    """Delete every texture and geometry thumbnail folder: each live cache is empty, each model told."""
+    root = hostos.cache_root()
+    try:
+        for name in os.listdir(root):
+            if name.startswith(THUMBNAIL_CACHES):
+                shutil.rmtree(os.path.join(root, name), ignore_errors=True)
+    except OSError:
+        pass
+    for cache in list(_LIVE):
+        cache.emptied()
+    signals.cleared.emit()
+
+
 def _cache_dir_for(size: int, prefix: str = "texture_thumbnails") -> str:
     # a machine-local cache, one directory per prefix and render size
     return os.path.join(hostos.cache_root(), f"{prefix}_{size}")
@@ -301,19 +326,11 @@ class ThumbnailCache:
             del self._manifest[full_path]
             self._dirty = True
 
-    def clear(self) -> None:
-        """Delete every texture and geometry thumbnail directory and reset the manifest."""
-        parent = os.path.dirname(self.cache_dir)
-        try:
-            for name in os.listdir(parent):
-                if name.startswith(THUMBNAIL_CACHES):
-                    shutil.rmtree(os.path.join(parent, name), ignore_errors=True)
-        except OSError:
-            pass
-        os.makedirs(self.cache_dir, exist_ok=True)
-        self._manifest = {}
-        self._dirty = True
-        self.save()
+    def emptied(self) -> None:
+        """The cache's folder was deleted: it holds what a new cache over no folder holds."""
+        self._manifest = self._load_manifest()    # none on disk: empty, and readable again
+        self._session_failures = {}
+        self._dirty = False
 
 
 class TextureFilterProxyModel(grid_proxy.GridProxyModel):

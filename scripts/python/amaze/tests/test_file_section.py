@@ -446,6 +446,31 @@ class LocationsTest(_Folders):
         self.assertEqual((pictured, once), (self.shown(second, self.c), sorted(made)),
                          "(the second pane's pictures, every picture made)")
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi53_delete_cache_pictures_the_folder_shown_again_in_every_pane(self):
+        from amaze.dialogs import prefs_window
+        made = self.pictures_made()
+        shutil.copy(CUBE, self.at("c", "whole.bgeo"))
+        test_support.put(self.c, "whole.png", "a picture")
+        panes = [file_library.FileFiles(self.prefs) for _pane in range(2)]
+
+        def pictured() -> list:    # per pane: each file with a picture on its tile
+            return [sorted(os.path.basename(grid._full_path(row)) for row in range(grid.rowCount())
+                           if grid.picture_for_view(row)["url"]) for grid in panes]
+        for grid in panes:
+            self.shown(grid, self.c)
+        self.assertEqual([["whole.bgeo", "whole.png"]] * 2, pictured(), "premise: a file has no picture")
+        del made[:]
+        confirmed = types.SimpleNamespace(displayConfirmation=lambda *_args, **_named: True)
+        with mock.patch.object(hou, "ui", confirmed, create=True):
+            prefs_window.AmazePrefsState.deleteCache(None)    # the slot reads nothing of its window
+        for grid in panes:
+            test_support.listed(grid)
+        test_support.pump_until(lambda: pictured() == [["whole.bgeo", "whole.png"]] * 2, timeout=5.0)
+        self.assertEqual(([["whole.bgeo", "whole.png"]] * 2, ["whole.bgeo", "whole.png"]),
+                         (pictured(), sorted(set(made))),
+                         "(the files with a picture per pane after Delete Cache, the pictures made again)")
+
     def test_fi21_one_id_for_every_user_and_each_users_own_name_colour_and_place(self):
         second = prefs_mod.Prefs()
         second.dir, second.path = self.prefs.dir, test_support.scratch_dir("amaze_fi_second_")

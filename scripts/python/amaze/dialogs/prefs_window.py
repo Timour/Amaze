@@ -748,11 +748,7 @@ class AmazePrefsState(mainprefs.PrefsState):
                 messages.CONFIRM_CLEAR_THUMBNAIL_CACHE,
                 suppress=hou.confirmType.NoConfirmType):    # not `OverwriteFile`, Houdini's global flag
             return
-        files = getattr(self._pane, "file_files_model", None)
-        if files is not None:
-            files.clear_cache()
-        else:
-            texture_library.ThumbnailCache(self._prefs.rendersize).clear()
+        texture_library.clear_caches()    # every pane's File list then lists its folder again
 
     def _overwrite_confirmed(self) -> bool:
         """Enable Asset Versions switched on asks first; True on Turn On."""
