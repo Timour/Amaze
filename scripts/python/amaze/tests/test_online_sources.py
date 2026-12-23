@@ -470,6 +470,32 @@ class OnlineSourceTest(unittest.TestCase):
         self.assertEqual((None, True), (produce, error.startswith("The download could not be put in place")))
         self.assertEqual([], os.listdir(os.path.dirname(dest)), "the refused download left a folder")
 
+    def test_on31_download_sizes_are_known_whole_or_not_at_all(self):
+        down, labels = [True], {"a": "1k 8b", "b": "2k 8b", "c": "4k 8b"}
+
+        def answer(url, headers):
+            pid = url.rstrip("/").rsplit("/", 1)[-1]
+            if pid == "c" and down[0]:
+                return urllib.error.URLError("timed out")
+            return {"label": labels[pid], "file_url": "https://example.invalid/%s.zip" % pid}
+
+        test_support.serve(self, answer)
+        source, record = matx_sources.GPUOpenSource(), self.record(packages=["a", "b", "c"])
+        with mock.patch.object(debug, "note") as note:
+            self.assertEqual([], source.resolutions(record), "a part of the sizes passed for all")
+        self.assertIn(source.name, note.call_args.args[0])
+        down[0] = False    # the site answers again: the same record is looked up anew
+        self.assertEqual(["1k", "2k", "4k"], source.resolutions(record))
+
+    def test_on32_an_entry_without_a_name_is_left_out_and_the_rest_lists(self):
+        source = matx_sources.PhysicallyBasedSource()
+        named = [{"name": "Material %d" % n, "color": [0.5, 0.4, 0.3]} for n in range(400)]
+        nameless = [{"color": [0.1, 0.1, 0.1]}, {"name": None, "color": [0.2, 0.2, 0.2]}]
+        test_support.serve(self, lambda url, headers: named + nameless if url.endswith(
+            "/materials") else urllib.error.URLError("no previews"))
+        listed = source.list_materials(limit=1000)
+        self.assertEqual([m["name"] for m in named], [record.uid for record in listed])
+
     def test_on26_import_to_scene_keeps_its_download_in_hip_tex_as_write_paths_as_says(self):
         test_support.pin_env(self, "OCIO", "/dev/null")
         test_support.hip_in_scratch(self)
