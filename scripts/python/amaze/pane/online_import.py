@@ -18,7 +18,7 @@ class OnlineImport:
 
     @contextlib.contextmanager
     def download_operation(self, records):
-        """The interruptable operation around a multi-record import; yields progress_for(i, name)."""
+        """The operation around a multi-record import; yields progress_for(i, name), which can raise Esc."""
         total = max(len(records), 1)
         self.downloading = True
         try:
@@ -30,6 +30,7 @@ class OnlineImport:
                         frac = 0.0 if frac < 0.0 else (1.0 if frac > 1.0 else frac)
                         op.updateLongProgress((i + frac) / total,
                                               "%d/%d  %s" % (i + 1, total, name))
+                    on_progress(0.0)    # shows the record as started: one with no download says no more
                     return on_progress
                 yield progress_for
         finally:
@@ -44,10 +45,9 @@ class OnlineImport:
         before = {str(mat.mat_id) for mat in getattr(self.pane.material_model, "assets", ())}
         with self.download_operation(records) as progress_for:
             for i, rec in enumerate(records):
-                on_progress = progress_for(i, rec.title)
                 try:    # one bad record must not abandon the batch
                     ok, reason = self.import_material(
-                        rec, on_progress=on_progress, renderer=renderer, render=False
+                        rec, on_progress=progress_for(i, rec.title), renderer=renderer, render=False
                     )
                 except hou.OperationInterrupted:
                     debug.status(messages.ONLINE_IMPORT_STOPPED % (i, total))
@@ -137,12 +137,10 @@ class OnlineImport:
                     if error:
                         failures.append("%s: %s" % (rec.title, error))
                         continue
-                    on_progress = progress_for(i, rec.title)
-
                     try:
                         builder, reason = matx_import.build_in_scene(
                             rec, source, resolution, destination,
-                            progress=on_progress, renderer=renderer,
+                            progress=progress_for(i, rec.title), renderer=renderer,
                             path_style=self.pane.prefs.path_style,
                         )
                     except hou.OperationInterrupted:
