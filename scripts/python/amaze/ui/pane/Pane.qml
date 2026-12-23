@@ -313,13 +313,14 @@ PaneRoot {
         }
     }
 
-    ProgressBar {    // over the top edge of the sidebar and grid, so showing it moves nothing
+    AmazeProgressBar {    // over the top edge of the sidebar and grid, so showing it moves nothing
+        objectName: "progressBar"
         y: content.y
         width: parent.width
+        drawn: SharedState.progressBar
         visible: SharedState.progressShown
-        from: 0
-        to: Math.max(SharedState.progressTotal, 1)
-        value: SharedState.progressDone
+        done: SharedState.progressDone
+        total: SharedState.progressTotal
     }
     AmazeIcon {    // QML T27 at the pointer while a drag is over the sidebar or the tiles; T27B for several
         id: dragOutline

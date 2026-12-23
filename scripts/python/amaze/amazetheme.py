@@ -1017,6 +1017,10 @@ DIALOG_LAYOUT["QML V01B"] = {    # the histogram in the picture's place: four ba
               ("marker ▸ blue", 32, 62, 550, 0, None), ("marker ▸ green", 32, 185, 550, 0, None),
               ("marker ▸ red", 32, 308, 550, 0, None), ("marker ▸ brightness", 32, 431, 550, 0, None)),
 }
+DIALOG_LAYOUT["QML S03b"] = {    # the progress bar over the top of the grid, drawn 40% done
+    "frame": (1000, 6),
+    "nodes": (("track", 0, 0, 1000, 6, None), ("fill", 0, 1, 400, 4, None)),
+}
 
 SAVE_WIDTH = DIALOG_LAYOUT["D09"]["frame"][0]    # D09 and D13 alike, whatever their labels
 
@@ -1133,6 +1137,11 @@ def drawn_drag_outline() -> dict:
     if one[3:5] != many[3:5]:
         raise ValueError("QML T27 and T27B are drawn at two sizes")
     return {"width": one[3], "height": one[4], "art": drawn_name(one)[-1], "many": drawn_name(many)[-1]}
+
+
+def drawn_progress(frame_key: str = "QML S03b") -> dict:
+    """For `AmazeProgressBar`: the track's height and how far inside it the fill sits, above and below."""
+    return {"height": drawn_node(frame_key, "track")[4], "inset": drawn_node(frame_key, "fill")[2]}
 
 
 def _badge_edge(at, size, start, span):

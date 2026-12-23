@@ -9,6 +9,7 @@ import threading
 import time
 import types
 import unittest
+import urllib.parse
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -1037,6 +1038,33 @@ class FolderTilesTest(_Folders):
                           grid.info_header(row)),
                          "(Favorites only; its comment; its art with a custom icon stored; no Render Image; "
                          "its Info rows and heading)")
+
+    def test_fi49_undo_move_after_move_to_trash_takes_the_file_out_of_the_trash(self):
+        panel, state, section = self.pane_on(self.a)
+        text = self.tile(state, "notes.txt")
+        record = self.at("trash", "info", "notes.txt.trashinfo")
+        with mock.patch.object(file_moves, "to_trash", self._trashed):
+            section.menu_trash([text], text)
+            test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual((False, True), (os.path.exists(self.at("a", "notes.txt")), os.path.exists(record)),
+                         "premise: (the file still in its folder, the trash's record of it)")
+        section.menu_undo_move([], None)
+        test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual((True, False, False),
+                         (os.path.exists(self.at("a", "notes.txt")), os.path.exists(record),
+                          section.can_undo_move([], None)),
+                         "(the file back in its folder, the trash's record of it, Undo Move still offered)")
+
+    def _trashed(self, paths: list) -> dict:
+        """`file_moves.to_trash` into a trash under the scratch root, laid out as Linux lays its own."""
+        places = {}
+        for path in paths:
+            name = os.path.basename(path)
+            places[path] = test_support.put(self.root, "trash/files/" + name, "")
+            os.replace(path, places[path])
+            test_support.put(self.root, "trash/info/%s.trashinfo" % name,
+                             "[Trash Info]\nPath=%s\n" % urllib.parse.quote(path))
+        return places
 
 
 if __name__ == "__main__":

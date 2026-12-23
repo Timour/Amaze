@@ -318,6 +318,7 @@ class FolderSection(base.Section):
 
     takes_file_drops = True    # ▸r/cross-volume-move
     _last_move = ()    # (source, destination) per file of the last move, until it is undone
+    _last_trashed = False    # that move was Move To Trash: its undo restores from the trash
 
     def accepts_file_drop(self, index) -> bool:
         """Every sidebar row and every folder tile: each shows a folder."""
@@ -402,7 +403,8 @@ class FolderSection(base.Section):
         if not pairs or file_moves.mover.busy():
             return
         self._last_move = ()
-        self._start_moves(pairs, [], self._folder_name(os.path.dirname(pairs[0][1])), undo=True)
+        self._start_moves(pairs, [], self._folder_name(os.path.dirname(pairs[0][1])), undo=True,
+                          restoring=self._last_trashed)
 
     def menu_copy(self, indexes, current, payload=None) -> None:
         """The selected files go on the system clipboard, as files."""
@@ -472,7 +474,8 @@ class FolderSection(base.Section):
     def _start_job(self, pairs, kind: str, name: str, notices=(), undo=False, **start) -> None:
         """A move, paste or convert on the move worker; `name` is what its lines end with."""
         self._move_job = {"count": len(pairs), "name": name, "notices": list(notices),
-                          "undo": undo, "percent": -1, "kind": kind}
+                          "undo": undo, "percent": -1, "kind": kind,
+                          "trashed": bool(start.get("trashing"))}
         file_moves.mover.start(pairs, self.pane.prefs, self._move_progress, self._move_finished,
                                **start)
 
@@ -496,6 +499,7 @@ class FolderSection(base.Section):
         kind, name = job["kind"], job["name"]
         if kind == "move":    # a paste or a convert leaves the last move undoable
             self._last_move = () if job["undo"] else tuple(result.moved)
+            self._last_trashed = job["trashed"]
         lines = list(job["notices"])
         if result.moved:
             count = _file_count(len(result.moved))

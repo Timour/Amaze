@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import typing
+import urllib.parse
 
 APP_DIR = "Amaze"
 
@@ -333,6 +334,24 @@ def _finder_error(text: str) -> OSError:
         return OSError(int(code), why.rstrip("."))    # the message it goes into has its own
     except ValueError:
         return OSError(errno.EIO, text)
+
+
+def forget_trashed(place: str, restored: str) -> None:
+    """Remove a FreeDesktop trash's record of the file moved from `place` in it to `restored`."""
+    files, name = os.path.split(place)
+    trash = os.path.dirname(files)
+    record = os.path.join(trash, "info", name + ".trashinfo")
+    if os.path.basename(files) != "files" or not os.path.isfile(record):
+        return    # Windows and macOS keep their own records
+    tops = (os.path.dirname(trash), os.path.dirname(os.path.dirname(trash)))    # a drive's trash: from its top
+    try:
+        with open(record, encoding="utf-8") as held:
+            named = [urllib.parse.unquote(line[5:].strip()) for line in held if line.startswith("Path=")]
+        was = [os.path.join(top, path) for path in named[:1] for top in tops]    # joined, a whole path stays
+        if any(os.path.exists(path) and os.path.samefile(path, restored) for path in was):
+            os.unlink(record)
+    except OSError:
+        pass    # the record stays, and the trash keeps the name taken
 
 
 def _call(argv: list) -> int:

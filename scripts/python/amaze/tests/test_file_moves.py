@@ -377,13 +377,18 @@ class MoveToTrashTest(_Folders):
             file_moves.mover.start([(path, "") for path in files], prefs, lambda *_: None,
                                    done.append, trashing=True)    # elsewhere Qt's own trash
             _wait_for_the_mover()
-        (source, _place), = done[0].moved
+        (source, place), = done[0].moved
+        record = os.path.join(os.path.dirname(os.path.dirname(place)), "info",
+                              os.path.basename(place) + ".trashinfo")    # Linux: the trash's own record
         self.assertEqual(self.plate, source)
         self.assertFalse(os.path.exists(self.plate), "the file is still in its folder")
         if hostos.is_macos():
             self.assertEqual([(files[1], messages.TRASH_NOT_ALLOWED)], done[0].failed)
-        file_moves.move(file_moves.back(done[0].moved))
+        file_moves.mover.start(file_moves.back(done[0].moved), prefs, lambda *_: None, done.append,
+                               restoring=True)
+        _wait_for_the_mover()
         self.assertEqual("plate", _read(self.plate))
+        self.assertFalse(os.path.exists(record), "the trash still lists the file brought back")
 
     def _finder(self, argv, **_options):
         """The Finder's answer to `hostos.finder_trash`: the first file trashed, the next refused."""
