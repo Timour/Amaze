@@ -174,9 +174,13 @@ def claim_asset_dir(preferences, section: str, asset_id, name) -> str:
 def release_asset_dir(preferences, section: str, asset_id) -> None:
     """Remove the folder a first save claimed, once that save failed: its empty folders, no file."""
     try:
-        folder = asset_dir(preferences, section, asset_id)
+        release_folders(asset_dir(preferences, section, asset_id))
     except ValueError:
         return
+
+
+def release_folders(folder: str) -> None:
+    """Remove asset folder `folder` and the folders in it that are empty; one with a file stays."""
     for here, _folders, _files in os.walk(folder, topdown=False):    # the deepest first
         try:
             os.rmdir(here)    # only an empty folder goes

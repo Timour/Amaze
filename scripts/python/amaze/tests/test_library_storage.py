@@ -258,6 +258,30 @@ class ConversionTest(unittest.TestCase):
         self.assertTrue(prefs_mod.create_library(fresh))
         self.assertFalse(layout_conversion.needs_conversion(fresh), "a new library is 3.0")
 
+    def test_ls44_a_conversion_that_fails_leaves_no_copies_and_no_empty_folders(self):
+        def left(folder: str) -> tuple:    # its scratch files, and every folder it holds
+            walked = list(os.walk(folder))
+            return (sorted(name for _root, _dirs, names in walked for name in names
+                           if name.endswith(guard.SCRATCH)),
+                    sorted(os.path.relpath(os.path.join(root, name), folder)
+                           for root, dirs, _names in walked for name in dirs))
+        copy, copied = shutil.copyfile, []
+
+        def full_at_the_second(source, target):
+            copied.append(source)
+            if len(copied) == 2:
+                raise OSError(28, "No space left on device", target)
+            return copy(source, target)
+        for what, disk, copier in (("the commit", faults.FaultDisk(full_from=1), copy),
+                                   ("the second copy", None, full_at_the_second)):
+            folder = self.library()
+            before = left(folder)
+            with mock.patch.object(shutil, "copyfile", copier), self.assertRaises(OSError):
+                layout_conversion.convert(guard.Guard(folder, disk=disk, now=Clock()), "u1")
+            self.assertEqual(before, left(folder), "the disk was full at " + what)
+            self.assertEqual(self.files, {path: data for path, data in state(folder).items()
+                                          if path not in library_files.DATABASES})
+
 
 WOOD_RED = "#aa5500"
 BUILT = {"type": "subnet", "interface": "", "values": {}}

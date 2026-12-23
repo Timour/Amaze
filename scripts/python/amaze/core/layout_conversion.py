@@ -1,7 +1,9 @@
 """The only module that knows the 2.0 layout: flat asset files and `matX/`; it converts to 3.0."""
 
+import functools
 import os
 import shutil
+from typing import NamedTuple
 
 from amaze.core import asset_record, debug, guard, library_files, library_policy
 from amaze.core import library_settings, material, notes, texstore
@@ -17,19 +19,16 @@ def needs_conversion(library_dir: str) -> bool:
 
 def convert(held: guard.Guard, user: str = "") -> int:
     """Each asset's files into its folder, `matX/` into the materials using it; the count moved."""
-    change, copies, moved = held.change(user), [], 0
-    try:
+    change, staging, moved = held.change(user), Staging([], set()), 0
+    with asset_record.discarded_on_failure([change], staging.copies, staging.claimed):
         for section in library_files.SECTION_FOLDERS:
             moved += _assets_into_folders(held, change, section)
-        _store_into_materials(held, change, copies)
+        _store_into_materials(held, change, staging)
         kept = {section for section in library_files.SECTION_FOLDERS
-                if _comments_into_folders(held, change, copies, section)}
-        for _kind, target, scratch in copies:
+                if _comments_into_folders(held, change, staging, section)}
+        for _kind, target, scratch in staging.copies:
             change.take(held.inside(target), scratch)
         change.commit()    # from its journal on, the copies are the guard's to finish or remove
-    except (guard.Refused, ValueError) as exc:    # refused before anything was written
-        asset_record.discard(copies)
-        raise OSError(str(exc)) from exc
     leftover = held.change(user)    # second: a trash step runs before the moves of its own change
     for name in (texstore.OLD_STORE,) + tuple(
             "%s/%s" % (folder, sub) for section, folder in library_files.SECTION_FOLDERS.items()
@@ -48,6 +47,18 @@ def _reading(held, section: str):
     if not reading.writable:
         raise guard.Refused("%s does not read: %s" % (section, reading.why))
     return reading
+
+
+class Staging(NamedTuple):
+    """The copies a conversion staged, and the asset folders that staging may have made."""
+    copies: list
+    claimed: set
+
+    def copy(self, own: str, source: str, target: str) -> None:
+        """`source` copied to a scratch beside `target`, a file of the asset folder `own`."""
+        self.claimed.add(own)    # first: a copy that fails has made its folders all the same
+        self.copies.append(asset_record.staged_write(
+            target, functools.partial(shutil.copyfile, source)))
 
 
 def _rows(held, section: str) -> dict:
@@ -80,7 +91,7 @@ def _assets_into_folders(held, change, section: str) -> int:
     return len(owners)
 
 
-def _comments_into_folders(held, change, copies: list, section: str) -> bool:
+def _comments_into_folders(held, change, staging: Staging, section: str) -> bool:
     """Each comment picture into its asset's folder; True while a comment still names the old one."""
     reading = _reading(held, section)
     document = reading.document
@@ -101,14 +112,13 @@ def _comments_into_folders(held, change, copies: list, section: str) -> bool:
                     and os.path.isfile(source)):
                 kept = True    # an odd path, a page with no asset, a file not here yet: left as is
                 continue
-            target = os.path.join(_folder_of(held, section, asset_id, rows),
-                                  library_files.COMMENT_FOLDER, name)
+            own = _folder_of(held, section, asset_id, rows)
+            target = os.path.join(own, library_files.COMMENT_FOLDER, name)
             if source not in placed:
                 change.move(held.inside(source), held.inside(target))    # its first comment's
                 placed.add(source)
             else:
-                copies.append(asset_record.staged_write(
-                    target, lambda scratch, source=source: shutil.copyfile(source, scratch)))
+                staging.copy(own, source, target)
             item["src"] = texstore.OWN_PREFIX + library_files.COMMENT_FOLDER + "/" + name
             changed = True
     if changed:
@@ -116,7 +126,7 @@ def _comments_into_folders(held, change, copies: list, section: str) -> bool:
     return kept
 
 
-def _store_into_materials(held, change, copies: list) -> None:
+def _store_into_materials(held, change, staging: Staging) -> None:
     """Each `matX/` folder a material lists: moved into its first user, copied into the others."""
     rows, users = _rows(held, library_files.MATERIALS), {}
     for asset_id, row in sorted(rows.items()):
@@ -140,8 +150,7 @@ def _store_into_materials(held, change, copies: list) -> None:
                 if number == 0:
                     change.move(held.inside(path), held.inside(target))
                 else:
-                    copies.append(asset_record.staged_write(
-                        target, lambda scratch, path=path: shutil.copyfile(path, scratch)))
+                    staging.copy(own, path, target)
 
 
 def _files_under(folder: str) -> list:

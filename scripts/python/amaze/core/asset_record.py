@@ -1,9 +1,10 @@
 """The only module that reads and writes an asset's `<id>.json`: its metadata and its builder."""
 
+import contextlib
 import json
 import threading
 
-from amaze.core import category_conversion, debug, material
+from amaze.core import category_conversion, debug, guard, material
 from amaze.helpers import hostos
 
 FORMAT = 2
@@ -115,9 +116,24 @@ def discard(staged: list) -> None:
             hostos.discard_scratch(what)
 
 
+@contextlib.contextmanager
+def discarded_on_failure(changes: list, staged: list, claimed=()):
+    """Its body commits `staged` in the last of `changes`; failing, they and empty `claimed` go."""
+    try:
+        yield
+    except BaseException as exc:
+        if not (changes and changes[-1].journaled):    # a written journal finishes it at the next open
+            discard(staged)
+            for folder in claimed:    # the asset folders the staging made
+                material.release_folders(folder)
+        if isinstance(exc, (guard.Refused, ValueError)):    # a refusal reads as a failed write
+            raise OSError(str(exc)) from exc
+        raise
+
+
 def commit_staged_files(preferences, staged: list) -> None:
     """Commit an asset's staged files as one change, its row unchanged; OSError when it fails."""
-    from amaze.core import guard, library_db
+    from amaze.core import library_db
     held, made = library_db.guard_of(preferences), []
 
     def attempt():    # a record that moved under it is read again
@@ -125,14 +141,8 @@ def commit_staged_files(preferences, staged: list) -> None:
         with LOCK:
             add_staged(made[-1], held, staged)
             made[-1].commit()
-    try:
+    with discarded_on_failure(made, staged):
         guard.retried(attempt)
-    except BaseException as exc:
-        if not (made and made[-1].journaled):    # a written journal finishes it at the next open
-            discard(staged)
-        if isinstance(exc, (guard.Refused, ValueError)):
-            raise OSError(str(exc)) from exc
-        raise
 
 
 def builder_section(found: dict) -> dict:
