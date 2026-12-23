@@ -115,6 +115,11 @@ HEIGHT_FIELD = "0"    # redshift::BumpMap `inputType` is a STRING menu: this is 
 TANGENT_SPACE_NORMAL = "1"    # `2` is an object-space normal
 BUMP_MAP = "redshift::BumpMap"
 BUMP_SETTINGS = ("flipY", "unbiasedNormalMap", "factorInObjScale")    # its parms that are no input
+SRGB, RAW = "sRGB", "Raw"    # redshift::TextureSampler `tex0_colorSpace`; "" picks by the file
+RAW_COLOUR = "raw colour"    # the role of a colour map read untransformed: three channels, Raw
+SAMPLER_CARRIED = frozenset({"scale", "color_multiplier", "color_offset"})    # unless wired
+SAMPLER_SETTINGS = ("color_multiplier", "color_offset", "tex0_gamma",    # its parms checked by name
+                    "mirrorU", "mirrorV", "wrapU", "wrapV")
 DISPLACEMENT = "redshift::Displacement"
 CONTROL = "parameter"    # Houdini's Promote Parameter node, in every renderer's builder
 RENDERS = "Redshift"    # a Redshift shader's render mask ▸r/collect-render-mask
@@ -238,6 +243,7 @@ def _apply_image_colorspace(image_node, role: str, report, label: str) -> None:
         "color": ("color3", "srgb_texture"),
         "data": ("float", None),
         "normal": ("vector3", None),
+        RAW_COLOUR: ("vector3", None),
     }.get(role, ("color3", "srgb_texture"))
     for parm_name, value in (
         ("signature", signature),
@@ -255,8 +261,28 @@ def _apply_image_colorspace(image_node, role: str, report, label: str) -> None:
             )
 
 
+def _as_colour(w, image):
+    """A vector3 `image` typed as a colour through mtlxconvert: a colour map read untransformed."""
+    convert = w.make("mtlxconvert")
+    w.wire(convert, "in", (image, 0))
+    convert.parm("signature").set("vector3color3")    # after the wire, which picks an output type
+    return (convert, 0)
+
+
+def _tint(rs_node, fed: dict, name: str, neutral: float) -> tuple:
+    """The sampler's colour setting `name` as three values; `neutral` when it is wired or absent."""
+    held = rs_node.parmTuple(name)
+    if held is None or name in fed:
+        return (neutral,)
+    return tuple(float(value) for value in held.eval())[:3]
+
+
 def read_texture_sampler(w, rs_node, role):
-    """redshift::TextureSampler -> mtlximage on its UV chain; `role` picks the colour space."""
+    """redshift::TextureSampler -> mtlximage on its UV chain, then its multiplier and offset."""
+    space = rs_node.parm("tex0_colorSpace")
+    space = space.evalAsString() if space is not None else ""
+    if role == "color" and space == RAW:
+        role = RAW_COLOUR
     image = w.make("mtlximage")
     path_parm = rs_node.parm("tex0")
     if path_parm is not None:
@@ -274,7 +300,15 @@ def read_texture_sampler(w, rs_node, role):
         except hou.Error:
             pass
     w.wire(image, "texcoord", _uv_chain(w, scale))
-    return image
+    fed = walker.feeds(rs_node)
+    made = _multiply_add(w, _as_colour(w, image) if role == RAW_COLOUR else (image, 0),
+                         _tint(rs_node, fed, "color_multiplier", 1.0),
+                         _tint(rs_node, fed, "color_offset", 0.0), rs_node.name() + "'s colour")
+    w.shared((rs_node.path(), "settings"), lambda: walker.report_uncarried(
+        w.report, rs_node, SAMPLER_CARRIED - set(fed), image, SAMPLER_SETTINGS))
+    if space and (space == SRGB) != (role == "color"):    # the copy reads it the other way: named
+        walker.report_uncarried(w.report, rs_node, rs_node.inputNames(), image, ("tex0_colorSpace",))
+    return made
 
 
 def read_maxon_noise(w, rs_node, role):

@@ -919,6 +919,32 @@ class RedshiftReaderTest(unittest.TestCase):
             self.assertEqual(["mtlximage"], self.kinds(self.upstream(made, "in")))
             self.assertEqual([], self.named("opengl"))
 
+    def test_mc32_a_samplers_tint_offset_and_raw_choice_cross_and_the_rest_is_named(self):
+        tinted = _RedshiftNode("redshift::TextureSampler", "tinted", settings={
+            "tex0": ("albedo.png",), "color_multiplier": (0.5, 0.4, 0.3), "color_offset": (0.1, 0.0, 0.0),
+            "tex0_colorSpace": ("Raw",), "tex0_gamma": (1.8,)})
+        made = self.reader.read(tinted, "color")[0]
+        chain = [made] + self.upstream(made, "in1", "in1", "in")
+        self.assertEqual(["mtlxadd", "mtlxmultiply", "mtlxconvert", "mtlximage"], self.kinds(chain),
+                         self.report.summary_lines())
+        self.assertEqual(((0.1, 0.0, 0.0), (0.5, 0.4, 0.3), "vector3color3", "vector3"), (
+            self.held(chain[0], "in2"), self.held(chain[1], "in2"),
+            chain[2].parm("signature").evalAsString(), chain[3].parm("signature").evalAsString()))
+        self.reader.read(tinted, "data")
+        self.assertEqual((1, [], []), (len(self.named("tex0_gamma")), self.named("color_multiplier"),
+                                       self.named("tex0_colorSpace")), self.report.summary_lines())
+        with self.subTest("a sampler left as it comes is one sRGB image and no line"):
+            plain = _RedshiftNode("redshift::TextureSampler", "plain", settings={"tex0": ("albedo.png",)})
+            image = self.reader.read(plain, "color")[0]
+            self.assertEqual((["mtlximage"], "color3", "srgb_texture", []), (
+                self.kinds([image]), image.parm("signature").evalAsString(),
+                image.parm("filecolorspace").evalAsString(), self.named("plain")))
+        with self.subTest("sRGB chosen on a map the copy reads raw is named"):
+            rough = _RedshiftNode("redshift::TextureSampler", "rough", settings={
+                "tex0": ("rough.png",), "tex0_colorSpace": ("sRGB",)})
+            self.reader.read(rough, "data")
+            self.assertTrue(self.named("tex0_colorSpace"), self.report.summary_lines())
+
 
 if __name__ == "__main__":
     unittest.main()
