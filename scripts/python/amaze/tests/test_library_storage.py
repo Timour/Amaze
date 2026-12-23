@@ -872,6 +872,15 @@ class ThroughThePreferencesTest(_Settings):
             after["later"], after[ASSETS]["A1"]["later_field"], after[ASSETS]["A2"]["name"]))
         self.assertEqual((["t1", "s1", "t2"], newer, "12-01"),
                          (list(items), items.get("s1"), items["t2"].get("due")))
+        other = guard.Guard(self.dir)    # a newer Amaze in another session changes its own data
+        change = other.change(test_support.FIXTURE_USER)
+        change.put(other.read(MATERIALS).ticket, dict(after, later={"new": 2}))
+        change.commit()
+        library_db.document(self.prefs, MATERIALS).edit(ASSETS, "A2", name="Again")
+        library_db.flush(self.prefs)
+        after = library_db.guard_of(self.prefs).read(MATERIALS).document
+        self.assertEqual(({"new": 2}, "Again"), (after["later"], after[ASSETS]["A2"]["name"]),
+                         "a save wrote this session's older copy over the newer Amaze's data")
 
     def test_ls20_saving_over_an_asset_is_refused_when_the_policy_cannot_be_read(self):
         self.assertTrue(library_settings.allow_overwrite(self.prefs))

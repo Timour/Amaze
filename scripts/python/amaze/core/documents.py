@@ -328,8 +328,7 @@ class Document:
             else:
                 table = merge_table(ours, theirs[section], base, collide)
             merged[section] = table
-        self._data, self._base = merged, theirs
-        self._extra = dict(extra, **self._extra)
+        self._data, self._base, self._extra = merged, theirs, extra    # never edited here: the disk's
         self._count(self.kind.sections)
 
     def refresh(self) -> bool:
