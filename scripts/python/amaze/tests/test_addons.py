@@ -212,14 +212,20 @@ class AddOnTest(_AddOns):
 
     def test_ao22_off_moves_a_rows_files_and_an_update_keeps_it_off(self):
         pair = addons.rows(self.install(self.package()))[0]
+
+        def places(off):
+            """Whether each of Pair's two node files is in `off/`, or in the place Houdini loads."""
+            return [os.path.isfile(self.hda(kind, off)) for kind in ("one", "two")]
+
         addons.set_on(self.amaze, "example", pair, False)
-        self.assertTrue(all(os.path.isfile(self.hda(kind, off=True)) for kind in ("one", "two")))
+        self.assertEqual(([True, True], [False, False]), (places(True), places(False)))
         self.assertFalse(addons.is_on(self.amaze, "example", pair))
         self.install(self.package("1.3.0"))
-        self.assertTrue(os.path.isfile(self.hda("one", off=True)), "the update turned Pair on")
+        self.assertEqual(([True, True], [False, False]), (places(True), places(False)),
+                         "the update turned Pair on")
         self.assertTrue(os.path.isfile(self.hda("three")), "the update turned Three off")
         addons.set_on(self.amaze, "example", pair, True)
-        self.assertTrue(all(os.path.isfile(self.hda(kind)) for kind in ("one", "two")))
+        self.assertEqual(([False, False], [True, True]), (places(True), places(False)))
 
     def test_ao23_houdini_loads_each_add_on_once_through_its_package_file(self):
         self.install(self.package())
