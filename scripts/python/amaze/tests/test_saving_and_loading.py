@@ -237,6 +237,19 @@ class SavingTest(unittest.TestCase):
             self.save_over()
         self.assertEqual(messages.UPDATE_REFUSED_CHANGED_ON_DISK, str(refused.exception))
         self.assertEqual(theirs, read(own["mat"]))
+        self.fresh()    # the same for an asset another session saved, which this one took in
+        other = library.MaterialLibrary(preferences=self.prefs)
+        material_actions.add_asset(other, self.node, "", "")
+        self.assertTrue(self.model.apply_refresh())
+        self.change()
+        self.assertTrue(material_actions.update_asset_content(
+            other, other.find_asset_row_by_id(self.saved()[0]), self.node))
+        before = state(self.prefs.dir)
+        self.change()
+        with self.assertRaises(material_actions.UpdateRefused) as refused:
+            self.save_over()
+        self.assertEqual((messages.UPDATE_REFUSED_CHANGED_ON_DISK, before),
+                         (str(refused.exception), state(self.prefs.dir)))
 
     def test_sl04_an_unreadable_record_is_never_written_over(self):
         self.add()

@@ -702,6 +702,8 @@ class AssetLibrary(grid_engine.GridEngine,
                             file=self.DB_FILENAME, error=str(exc),
                             asset_id=str(row.get("id", "")))
         self._insert_records(parsed)
+        for record in parsed:    # read now: a save over it is checked against its files as they are
+            self.rebase_content(record.mat_id)
 
     def _insert_records(self, records: list) -> None:
         """Append records in one block with its row signals, then rebuild the maps, sort once."""
