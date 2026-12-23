@@ -44,7 +44,7 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-43 Wrong output: A new major version runs the whole suite.
 - GT-44 Wrong output: A change the map cannot answer, such as a new code file, runs the whole suite.
 - GT-45 Wrong output: With no map, a push runs the whole suite.
-- GT-46 Wrong output: Uncommitted files run the whole suite.
+- GT-46 Wrong output: A push with uncommitted or untracked files is refused before any test runs, and the refusal names them.
 - GT-47 Wrong output: A pushed ref that is not the checked-out commit runs the whole suite.
 - GT-48 Wrong output: A new branch runs the whole suite.
 - GT-49 Wrong output: A push with no refs runs the whole suite.

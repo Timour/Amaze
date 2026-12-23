@@ -95,14 +95,10 @@ if git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 \
     echo "sync-install: wired the pre-push gate (core.hooksPath)"
 fi
 
-# The real install receives committed code only, checked by content with `diff HEAD`.
-# Untracked files count too; only a scratch destination is exempt.
+# The real install receives committed code only; only a scratch destination is exempt.
 if [ -z "$scratch" ] \
    && git -C "$repo" rev-parse --git-dir >/dev/null 2>&1; then
-    dirty="$(
-        git -C "$repo" diff --name-only HEAD 2>/dev/null
-        git -C "$repo" ls-files --others --exclude-standard 2>/dev/null
-    )"
+    dirty="$(amaze_uncommitted "$repo")"
     if [ -n "$dirty" ]; then
         echo "sync-install: REFUSING - the repo has uncommitted changes," >&2
         echo "  so the install would hold code that exists in no commit." >&2

@@ -29,9 +29,20 @@ fi
 
 refs="$(cat)"
 
-# A git hook inherits almost no environment - resolve Houdini here.
 # shellcheck source=tools/houdini-env.sh
 . "$repo/tools/houdini-env.sh"
+
+# The tests run on the files in the folder, so with uncommitted ones they prove no commit.
+dirty="$(amaze_uncommitted "$repo")"
+if [ -n "$dirty" ]; then
+    echo "PUSH REFUSED - uncommitted files, so no test was run: the tests" >&2
+    echo "  would read these files, and the push does not carry them." >&2
+    printf '%s\n' "$dirty" | sed 's/^/    /' >&2
+    echo "  Commit them or set them aside with git stash -u, then push again." >&2
+    exit 1
+fi
+
+# A git hook inherits almost no environment - resolve Houdini here.
 if ! command -v hython >/dev/null 2>&1 && [ -z "${HFS:-}" ]; then
     HFS="$(amaze_houdini)"
     export HFS
@@ -61,9 +72,6 @@ while [ -z "$whole" ] && read -r _local_ref local_sha _remote_ref remote_sha; do
         whole="a new minor or major version"
     fi
 done <<< "$refs"
-if [ -z "$whole" ] && [ -n "$(git status --porcelain 2>/dev/null)" ]; then
-    whole="uncommitted files"
-fi
 selection=""
 if [ -z "$whole" ]; then
     if ! selection="$("$(amaze_python || echo python3)" "$repo/tools/select-tests.py")"; then

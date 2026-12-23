@@ -284,11 +284,18 @@ class PrePushSelectionTest(GateFixture):
         self._commit(os.path.join("scripts", "python", "amaze", "widget.py"))
         self.assertWhole(self.push("green"), "the map cannot answer")
 
-    def test_gt46_uncommitted_files_run_the_whole_suite(self):
+    def test_gt46_uncommitted_files_refuse_the_push_before_any_test_runs(self):
+        """The tests read the folder, not the commit; a whole run ended in a refused sync anyway."""
         self._mapped()
         self._change("return 1", "return 2")
-        _write(os.path.join(self.repo, "docs", "draft.md"), "draft\n")
-        self.assertWhole(self.push("green"), "uncommitted files")
+        for path, text in (("docs/draft.md", "draft\n"), (WIDGET, "VALUE = 3\n")):    # new, then edited
+            with self.subTest(path=path):
+                _write(os.path.join(self.repo, *path.split("/")), text)
+                result = self.push("green")
+                self.assertEqual(result.returncode, 1, self.both(result))
+                self.assertEqual([], self.suite_calls(), "tests ran before the refusal")
+                self.assertIn("PUSH REFUSED - uncommitted files", result.stderr)
+                self.assertIn(path, result.stderr, "the refusal did not name the file")
 
     def test_gt47_a_ref_that_is_not_head_runs_the_whole_suite(self):
         self._mapped()
