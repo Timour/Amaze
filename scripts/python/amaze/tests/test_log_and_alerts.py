@@ -217,18 +217,39 @@ class AlertTest(_Log):
         self.assertEqual([], os.listdir(refused), "a refused export wrote a file")
 
     @unittest.skipUnless(importlib.util.find_spec("hutil"), "Houdini is not loaded")
-    def test_lg25_open_log_on_windows_selects_the_log_file_in_a_folder_with_a_space_too(self):
+    def test_lg25_open_log_opens_the_file_else_shows_it_selected_else_opens_its_folder(self):
         from amaze.dialogs import prefs_window    # Houdini's Preferences window is its base
-        log, called = test_support.put(self.dir, "Amaze Logs/log.jsonl", b"{}\n"), []
-        with mock.patch.object(debug, "log_path", return_value=log), \
-                mock.patch.object(hostos, "is_macos", return_value=False), \
-                mock.patch.object(hostos, "is_windows", return_value=True), \
-                mock.patch.object(os, "startfile", side_effect=OSError("no program"), create=True), \
-                mock.patch.object(hostos.subprocess, "call", lambda argv: called.append(argv) or 0):
-            prefs_window.AmazePrefsState.openLog(None)    # .jsonl has no program: Explorer shows it
-        self.assertEqual(['explorer /select, "%s"' % os.path.normpath(log)],
-                         [subprocess.list2cmdline(argv) for argv in called],
-                         "Explorer was not given /select, and the log's path as two arguments")
+        log = os.path.normpath(test_support.put(self.dir, "Amaze Logs/log.jsonl", b"{}\n"))
+        folder = os.path.dirname(log)
+
+        def open_log(system: str, has_program: bool, path: str = log) -> list:
+            """The command lines Open Log runs on `system`, where .jsonl has a program or none."""
+            ran = []
+
+            def call(argv):
+                ran.append(subprocess.list2cmdline(argv))
+                return 0 if has_program else 1
+
+            def startfile(opened):
+                if call(["startfile", opened]):
+                    raise OSError("no program")
+            with mock.patch.object(debug, "log_path", return_value=path), \
+                    mock.patch.object(hostos, "is_macos", return_value=system == "macos"), \
+                    mock.patch.object(hostos, "is_windows", return_value=system == "windows"), \
+                    mock.patch.object(os, "startfile", startfile, create=True), \
+                    mock.patch.object(hostos.subprocess, "call", call):
+                prefs_window.AmazePrefsState.openLog(None)
+            return ran
+        for system, opens, shows in (
+                ("windows", 'startfile "%s"' % log, 'explorer /select, "%s"' % log),
+                ("macos", 'open "%s"' % log, 'open -R "%s"' % log),
+                ("linux", 'xdg-open "%s"' % log, 'xdg-open "%s"' % folder)):
+            self.assertEqual([opens], open_log(system, True), system)
+            self.assertEqual([opens, shows], open_log(system, False), system)
+            new = os.path.join(self.dir, "No Log %s" % system)
+            self.assertEqual([opens.replace(log, new)],
+                             open_log(system, True, os.path.join(new, "log.jsonl")),
+                             "%s: with no log file yet its folder was not opened" % system)
 
 
 if __name__ == "__main__":
