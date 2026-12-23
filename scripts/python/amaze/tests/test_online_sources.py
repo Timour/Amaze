@@ -1,5 +1,6 @@
 """Online sources: one test per requirement in docs/requirements/online-sources.md."""
 
+import collections
 import io
 import json
 import os
@@ -22,8 +23,8 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 import hou  # noqa: E402
 
 from amaze import messages  # noqa: E402
-from amaze.core import (debug, matx_import, matx_library, matx_sources,  # noqa: E402
-                        matx_translate, notes, packages)
+from amaze.core import (debug, downloads, material, matx_import, matx_library,  # noqa: E402
+                        matx_sources, matx_translate, notes, packages)
 from amaze.helpers import hostos  # noqa: E402
 from amaze.render import nodes, thumbs  # noqa: E402
 from amaze.sections import online  # noqa: E402
@@ -32,6 +33,7 @@ from amaze.utils import rc_calls  # noqa: E402
 
 SIMREADY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "simready")
 URL = "https://example.invalid/v9/Stone.zip"
+HAVEN = "https://example.invalid/%s/%s"    # a PolyHaven file, by its material's uid and its name
 BIG = 300 * 1024    # a texture over several blocks, so its download reports progress
 PARTS = """<?xml version="1.0"?>
 <materialx version="1.39">
@@ -894,6 +896,181 @@ class InThePaneTest(unittest.TestCase):
             with mock.patch.object(nodes.NodeHandler, "save_node", side_effect=nodes.SaveRefused("no")):
                 self.pane.online_import.import_records([refused])
             self.assertEqual(names, [categories.name_of(key) for key in categories.top_keys()])
+
+    def havens(self, *uids, **includes) -> list:
+        """A PolyHaven record per uid at 2k: its .mtlx and `a.png` and `b.png`, or the names given."""
+        self.pane.prefs.matx_resolution = "2k"
+        return [matx_sources.MatxRecord(source="PolyHaven", uid=uid, title=uid.title(), category="Stone", payload={
+            "_files": {"mtlx": {"2k": {"mtlx": {"url": HAVEN % (uid, uid + ".mtlx"), "include": {
+                name: {"url": HAVEN % (uid, os.path.basename(name))}
+                for name in includes.get(uid, ("a.png", "b.png"))}}}}}}) for uid in uids]
+
+    def transfers(self, during=lambda url, on_bytes: None):
+        """Each transfer replaced: `during(url, on_bytes)`, then a small file; notes what was asked."""
+        noted, others = types.SimpleNamespace(asked=[], folders=set()), set(threading.enumerate())
+        names = set()
+
+        def stream_into(url, path, on_bytes=None, ceiling=0):
+            names.add(threading.current_thread().name)
+            noted.asked.append(url)
+            noted.folders.add(os.path.dirname(path))
+            during(url, on_bytes)
+            body = (PARTS if url.endswith(".mtlx") else url).encode("utf-8")
+            with open(path, "wb") as handle:
+                handle.write(body)
+            on_bytes(len(body), len(body))
+            return len(body)
+
+        def workers():
+            return [each for each in threading.enumerate() if each not in others and each.name in names]
+
+        def ended():
+            for thread in workers():
+                thread.join(10)
+            return not workers()
+        noted.workers, noted.ended = workers, ended
+        patcher = mock.patch.object(matx_sources, "stream_into", stream_into)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return noted
+
+    def building(self, before_build):
+        """`before_build(name)` is called on the main thread as each material is about to be built."""
+        real = matx_translate.build_material
+
+        def build(path, builder, name):
+            before_build(name)
+            return real(path, builder, name)
+        return mock.patch.object(matx_translate, "build_material", build)
+
+    def test_on36_files_come_together_up_to_the_setting_and_the_next_ones_while_one_is_built(self):
+        self.pane.prefs.matx_parallel_downloads = 3
+        records = self.havens("ash", "birch", "cedar", "dogwood")
+        urls = [[url for url, _path in matx_sources.PolyHavenSource().files(record, "2k")] for record in records]
+        together, started = threading.Barrier(3), {url: threading.Event() for each in urls for url in each}
+        ahead, asked_ahead, seen = downloads.ahead, set(), []
+        two_queued, connections = threading.Event(), []
+
+        def during(url, on_bytes):
+            started[url].set()
+            together.wait(10)    # goes on only once three transfers are in it
+            if url in urls[0]:    # all three still in flight, with the next material's files queued
+                two_queued.wait(10)
+                connections.append(len(noted.workers()))
+
+        def queued(some):
+            some = list(some)
+            asked_ahead.update(some)
+            ahead(some)
+            if asked_ahead.issuperset(urls[1]):
+                two_queued.set()
+
+        def before_build(name):
+            coming = urls[[record.title for record in records].index(name) + 1:][:1]
+            seen.append(([started[url].wait(10) for each in coming for url in each], len(asked_ahead)))
+        noted, before = self.transfers(during), test_support.asset_ids(self.model)
+        with self.building(before_build), mock.patch.object(downloads, "ahead", queued):
+            self.pane.online_import.import_records(records)
+        self.assertEqual([], [text for text, _details in self.said if text])
+        made = test_support.arrived(self.model, before)
+        self.assertEqual([record.title for record in records], sorted(one.name for one in made))
+        self.assertEqual([([True] * 3, 6), ([True] * 3, 9), ([True] * 3, 12), ([], 12)], seen,
+                         "(the next material's files started before this one's build, files queued so far)")
+        self.assertEqual(sorted(url for each in urls for url in each), sorted(noted.asked), "not each file once")
+        self.assertEqual([3] * 3, connections, "not as many connections as the setting")
+        for one in made:
+            folder = material.asset_dir(self.pane.prefs, "materials.json", one.mat_id)
+            for name in ("a.png", "b.png"):
+                with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                    self.assertEqual(HAVEN % (one.name.lower(), name), handle.read(), "another file's bytes")
+        with self.subTest("a download the scene already holds is not fetched ahead"):
+            test_support.hip_in_scratch(self)
+            kept = self.havens("elm", "fir")
+            test_support.put(matx_import._scene_download(kept[1], "2k"), "fir.mtlx", PARTS)
+            noted.asked[:], started = [], collections.defaultdict(threading.Event)
+            nodes_before = set(hou.node("/mat").children())
+            self.pane.online_import.import_records_to_scene(kept)
+            built = set(hou.node("/mat").children()) - nodes_before
+            for node in built:
+                self.addCleanup(test_support.drop_node, node)
+            self.assertEqual((2, {"elm"}), (len(built), {url.split("/")[-2] for url in noted.asked}))
+
+    def test_on37_a_file_failing_ahead_fails_its_own_material_as_it_would_alone(self):
+        self.pane.prefs.matx_parallel_downloads = 3
+        bad = HAVEN % ("birch", "b.png")
+        for fail, why in (
+                (urllib.error.URLError("no route to host"), messages.ONLINE_SOURCES_NOT_REACHED % "PolyHaven"),
+                (matx_sources.ShortDownload(bad, 10, 99),
+                 "Download failed: truncated download: got 10 of 99 bytes from " + bad)):
+            failing = threading.Event()
+
+            def during(url, on_bytes, fail=fail, failing=failing):
+                if url == bad:
+                    failing.set()
+                    raise fail
+            noted, ahead = self.transfers(during), []
+            before, self.said[:] = test_support.asset_ids(self.model), []
+            with self.subTest(type(fail).__name__), self.building(
+                    lambda name, ahead=ahead, failing=failing: ahead.append((name, failing.wait(10)))):
+                self.pane.online_import.import_records(self.havens("ash", "birch", "cedar"))
+                self.assertEqual([("Ash", True), ("Cedar", True)], ahead, "it did not fail while Ash was built")
+                self.assertEqual(["Ash", "Cedar"], sorted(
+                    one.name for one in test_support.arrived(self.model, before)))
+                self.assertEqual(1, noted.asked.count(bad), "the failed file was asked for again")
+                self.assertEqual([(messages.AMAZE_COULD_NOT % (1, 3), "Birch: " + why)], self.said)
+                self.said[:] = []
+                self.pane.online_import.import_records(self.havens("birch"))
+                self.assertEqual([(messages.AMAZE_COULD_NOT % (1, 1), "Birch: " + why)], self.said)
+
+    def test_on38_after_esc_or_the_end_nothing_more_starts_and_the_unused_files_go(self):
+        self.pane.prefs.matx_parallel_downloads = 2
+        names = ("a.png", "b.png", "c.png", "d.png")
+        records = self.havens("ash", "birch", "cedar", ash=names, birch=names, cedar=names)
+        blocked = {HAVEN % ("birch", name): threading.Event() for name in names[:2]}
+        go, pressed, went_on = threading.Event(), [], []
+
+        def during(url, on_bytes):
+            if url in blocked:
+                on_bytes(1, 100)
+                blocked[url].set()
+                go.wait(30)
+                on_bytes(2, 100)    # its next chunk, after the batch is over
+                went_on.append(url)
+
+        class Bar:    # `hou.InterruptableOperation`, which reads Esc at each progress call
+            def __init__(self, *args, **how) -> None:
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc) -> bool:
+                return False
+
+            @staticmethod
+            def updateLongProgress(fraction, text) -> None:
+                if pressed:
+                    raise hou.OperationInterrupted()
+        self.addCleanup(go.set)
+        noted, before = self.transfers(during), test_support.asset_ids(self.model)
+        with mock.patch.object(hou, "InterruptableOperation", Bar), self.building(
+                lambda name: pressed.append([event.wait(10) for event in blocked.values()])):
+            self.pane.online_import.import_records(records)    # Esc while Birch's files are on their way
+        self.assertEqual([[True, True]], pressed)
+        self.assertEqual(2, len(noted.workers()), "Esc waited for the transfers")
+        self.assertEqual(["Ash"], [one.name for one in test_support.arrived(self.model, before)])
+        asked = [HAVEN % ("ash", name) for name in names + ("ash.mtlx",)] + [
+            HAVEN % ("birch", name) for name in names[:2] + ("birch.mtlx",)]
+        go.set()
+        self.assertEqual((True, []), (noted.ended(), went_on), "a transfer went on after the batch")
+        self.assertEqual(sorted(asked), sorted(noted.asked), "a download started after Esc")
+        self.assertEqual([False], [os.path.exists(folder) for folder in noted.folders], "its files stayed")
+        with self.subTest("a file fetched ahead that no material takes"):
+            noted = self.transfers()
+            with mock.patch.object(debug, "alert"):    # the path outside the download is reported
+                self.pane.online_import.import_records(self.havens("dogwood", dogwood=("a.png", "../../out.png")))
+            self.assertTrue(noted.ended())
+            self.assertEqual((3, [False]), (len(noted.asked), [os.path.exists(one) for one in noted.folders]))
 
     def test_on27_generate_builds_one_material_in_one_undo_step_and_adds_nothing(self):
         library = test_support.library_state(self.pane.prefs.dir)

@@ -130,6 +130,11 @@ def _scene_download(record, resolution: str = "") -> str:
                         package_dirname(record, resolution))
 
 
+def on_disk(dest: str) -> bool:
+    """Whether a record's download is already in the folder `dest`, where an import reuses it."""
+    return os.path.isdir(dest) and bool(os.listdir(dest))
+
+
 @contextlib.contextmanager
 def _download_folder(record):
     """A temporary folder for one record's download; it is removed with all it holds."""
@@ -197,7 +202,7 @@ def _producer_for(record, source, resolution, dest, progress=None):
 
         return (produce, note, "")
 
-    if os.path.isdir(dest) and os.listdir(dest):   # already downloaded: reused, never extracted over
+    if on_disk(dest):   # already downloaded: reused, never extracted over
         debug.event("import", "package already on disk - reusing",
                     dest=dest)
         found = matx_sources._find_mtlx(dest)    # the only function that finds the first .mtlx under a folder, also used after a new download

@@ -330,11 +330,16 @@ def report_unsafe(kind: str, paths) -> None:
                 key="online-unsafe-archive-paths")
 
 
+def download_ceiling() -> int:
+    """The most bytes one download may hold: the limit of one package import. ▸r/zip-declared-size"""
+    from amaze.core import packages
+    return packages.MAX_UNPACKED_BYTES
+
+
 def download(url: str, dest_path: str, on_bytes=None, ceiling=None) -> str:
     """Stream a URL to `dest_path` via a scratch file beside it; DownloadTooLarge past `ceiling`."""
     if ceiling is None:
-        from amaze.core import packages
-        ceiling = packages.MAX_UNPACKED_BYTES    # the same byte limit as one package import ▸r/zip-declared-size
+        ceiling = download_ceiling()
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
     with hostos.scratch_beside(dest_path) as tmp_path:    # a fixed .part name was shared by concurrent downloads
         stream_into(url, tmp_path, on_bytes, ceiling)
@@ -438,6 +443,10 @@ class MatxSource:
     def picks_resolution(self, record) -> bool:
         """Whether importing `record` downloads one of several resolutions; values and packages do not."""
         return getattr(record, "kind", "") not in ("values", "amazepkg")
+
+    def files(self, record, resolution) -> list:
+        """Each file an import of `record` will fetch, (url, path in its folder); [] when not known ahead."""
+        return []
 
     def fetch(self, record, resolution, dest_dir, progress=None) -> dict:
         """Fetch one record: {"mtlx": path} or {"values": {...}}; progress(0..1) over its download."""
@@ -720,7 +729,8 @@ class PolyHavenSource(MatxSource):
                 % (self.name, record.title), error=str(exc))
             return []
 
-    def fetch(self, record, resolution, dest_dir, progress=None):
+    def files(self, record, resolution) -> list:
+        """The .mtlx, then each texture it includes."""
         mtlx_all = self._files(record).get("mtlx") or {}
         if not mtlx_all:
             raise RuntimeError(
@@ -729,29 +739,23 @@ class PolyHavenSource(MatxSource):
         doc = entry.get("mtlx") if isinstance(entry, dict) else None
         if not doc:
             raise RuntimeError("no .mtlx for " + record.title)
+        name = os.path.basename(urllib.parse.urlparse(doc["url"]).path)
+        return [(doc["url"], name)] + [
+            (info["url"], rel) for rel, info in (doc.get("include") or {}).items()]
+
+    def fetch(self, record, resolution, dest_dir, progress=None):
+        from amaze.core import downloads    # it streams through this module
+        listed = self.files(record, resolution)
         os.makedirs(dest_dir, exist_ok=True)
-        mtlx_path = os.path.join(
-            dest_dir, os.path.basename(urllib.parse.urlparse(doc["url"]).path)
-        )
-        files = [(doc["url"], mtlx_path)]    # the .mtlx plus each referenced texture
-        unsafe = []
-        for rel, info in (doc.get("include") or {}).items():
+        pairs, unsafe = [], []
+        for url, rel in listed:
             try:
-                target = hostos.contained_join(dest_dir, rel)    # remote paths ▸r/matx-network-hardening
+                pairs.append((url, hostos.contained_join(dest_dir, rel)))    # remote paths ▸r/matx-network-hardening
             except hostos.PathOutsideBase:
                 unsafe.append(rel)
-                continue
-            files.append((info["url"], target))
         report_unsafe("include", unsafe)
-        n = len(files)
-        for i, (url, path) in enumerate(files):
-            def on_bytes(read, total, i=i):
-                if progress and total:
-                    progress((i + read / total) / n)
-            download(url, path, on_bytes=on_bytes)
-            if progress:
-                progress((i + 1) / n)
-        return {"mtlx": mtlx_path}
+        downloads.fetch(pairs, progress)
+        return {"mtlx": os.path.join(dest_dir, listed[0][1])}
 
 
 class PhysicallyBasedSource(MatxSource):

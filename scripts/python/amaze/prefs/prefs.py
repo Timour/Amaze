@@ -504,7 +504,7 @@ class Prefs(_Persistence):
 
     @property
     def matx_parallel_downloads(self) -> int:
-        """Concurrent preview downloads in the online browser, capped at 16."""
+        """Files downloaded at once, by the online previews and by an online import; 1 to 16."""
         return self._matx_parallel_downloads
 
     @matx_parallel_downloads.setter

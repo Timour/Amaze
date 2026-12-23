@@ -1,12 +1,64 @@
 """The online import: catalogue records into the library or the scene, for one pane."""
 
 import contextlib
+import functools
 
 import hou
 
 from amaze import messages
-from amaze.core import debug, matx_sources, renderers
+from amaze.core import debug, downloads, matx_sources, renderers
 from amaze.utils import rc_calls
+
+
+class _Lookups:
+    """A batch's records, each looked up once in order, the files of the next ones fetched ahead."""
+
+    def __init__(self, command, records, on_disk=None) -> None:
+        self.command, self.records = command, records
+        self.on_disk = on_disk    # on_disk(record, resolution): a download the import will reuse
+        self.found = {}    # by record number: `source_for`'s answer, or the exception it raised
+
+    def turn(self, i, on_progress):
+        """(source, resolution, error) of record `i`, its files and those of the next records queued."""
+        connections, beyond = self.command.pane.prefs.matx_parallel_downloads, 0
+        for number in range(i, len(self.records)):
+            if beyond >= connections:    # enough to keep each connection busy while `i` is built
+                break
+            if number not in self.found:
+                if number > i:
+                    on_progress(0.0)    # Esc is read before each lookup
+                self.found[number] = self._look_up(self.records[number])
+            files = self._files(number)
+            if files is None:    # it failed or lists none: the records past it wait for their turn
+                break
+            downloads.ahead(url for url, _path in files)
+            beyond += len(files) if number > i else 0
+        if isinstance(self.found[i], Exception):
+            raise self.found[i]
+        return self.found[i]
+
+    def _look_up(self, record):
+        try:
+            return self.command.source_for(record)
+        except hou.OperationInterrupted:
+            raise
+        except Exception as exc:                  # noqa: BLE001 - raised again at the record's own turn
+            return exc
+
+    def _files(self, number):
+        """What to fetch ahead for a record: [] when it is on disk, None when nothing is known."""
+        found, record = self.found[number], self.records[number]
+        if isinstance(found, Exception) or found[2]:
+            return None
+        source, resolution, _error = found
+        try:
+            files = source.files(record, resolution)
+        except Exception as exc:                  # noqa: BLE001 - its own fetch raises and reports it
+            debug.event("online", "files not listed ahead", title=record.title, error=str(exc))
+            return None
+        if files and self.on_disk is not None and self.on_disk(record, resolution):
+            return []
+        return files or None
 
 
 class OnlineImport:
@@ -32,7 +84,8 @@ class OnlineImport:
                                               "%d/%d  %s" % (i + 1, total, name))
                     on_progress(0.0)    # the record is named and Esc read before its lookup
                     return on_progress
-                yield progress_for
+                with downloads.pool(self.pane.prefs.matx_parallel_downloads):
+                    yield progress_for
         finally:
             self.downloading = False
 
@@ -43,12 +96,14 @@ class OnlineImport:
         total = len(records)
         failures, sequences = [], []
         before = {str(mat.mat_id) for mat in getattr(self.pane.material_model, "assets", ())}
+        lookups = _Lookups(self, records)
         with self.download_operation(records) as progress_for:
             for i, rec in enumerate(records):
                 try:    # one bad record must not abandon the batch
+                    on_progress = progress_for(i, rec.title)
                     ok, reason = self.import_material(
-                        rec, on_progress=progress_for(i, rec.title), renderer=renderer,
-                        render=False)
+                        rec, on_progress=on_progress, renderer=renderer, render=False,
+                        look_up=functools.partial(lookups.turn, i, on_progress))
                 except hou.OperationInterrupted:
                     debug.status(messages.ONLINE_IMPORT_STOPPED % (i, total))
                     break
@@ -65,12 +120,12 @@ class OnlineImport:
             messages.AMAZE_COULD_NOT % (len(failures), total) if failures else "", failures[:10], sequences)
 
     def import_material(self, record, on_progress=None,
-                        renderer=renderers.INTERMEDIATE.key, render=True):
+                        renderer=renderers.INTERMEDIATE.key, render=True, look_up=None):
         """Download and save one online material as `renderer`: (ok, why not, or the save's note)."""
         from amaze.core import matx_import
         if record is None or not self.pane.material_model:
             return (False, messages.NO_LIBRARY_TO_IMPORT_INTO)
-        source, resolution, error = self.source_for(record)
+        source, resolution, error = look_up() if look_up else self.source_for(record)    # a batch's own
         if error:
             return (False, error)
         if source is None:
@@ -132,10 +187,12 @@ class OnlineImport:
                 destination = self.pane.loading.scene_material_network()
                 if destination is None:
                     return
+                lookups = _Lookups(self, records, lambda record, resolution: matx_import.on_disk(
+                    matx_import._scene_download(record, resolution or "")))
                 for i, rec in enumerate(records):
                     try:
                         on_progress = progress_for(i, rec.title)
-                        source, resolution, error = self.source_for(rec)
+                        source, resolution, error = lookups.turn(i, on_progress)
                         if error:
                             failures.append("%s: %s" % (rec.title, error))
                             continue

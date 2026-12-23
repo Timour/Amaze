@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.22.0
+
+- An import from PolyHaven downloads several files at once: a material's files together, and the next materials' files while one is being saved. Before, each file waited for the one before it. **Parallel Downloads** in Preferences sets how many files; before, it set only how many previews.
+
 ## 2.21.3
 
 - A bug hunt across all of Amaze. About 110 fixes; the ones a user meets most:

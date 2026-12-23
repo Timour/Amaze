@@ -52,7 +52,7 @@ PREFS_CONVERSION_THREADS = 'How many EXR and HDR thumbnails are made at once.'
 
 PREFS_DOWNLOAD_RESOLUTION = 'The texture size to download, else the largest available.'
 
-PREFS_PARALLEL_DOWNLOADS = 'How many previews download at once.'
+PREFS_PARALLEL_DOWNLOADS = 'How many files download at once.'
 
 
 PREFS_RENDERER_SWITCH = 'Offer this renderer in Amaze.'   # ▸ Preferences - UI ▸ Renderer (P03a)

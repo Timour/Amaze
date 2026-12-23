@@ -1263,6 +1263,8 @@ render/material_conversion/octane_reader.py   Adapter: Octane -> MaterialX
 render/material_conversion/walker.py      the one node walker every reader and writer uses
 render/material_conversion/report.py      ConversionReport: what a conversion skipped
 core/matx_sources.py      Online source adapters (GPUOpen/PolyHaven/...)
+core/downloads.py         The download engine: an import's files fetched several at
+                          a time on threads, the next materials' files ahead
 core/matx_import.py       Online import orchestration + Values Adapter
 core/matx_library.py      Online Browser model
 core/{gradient,cop,code}_library.py   the other sections' models

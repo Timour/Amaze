@@ -40,7 +40,7 @@ MODULE_LAYER = {    # one row per module in core/, helpers/ and the top level
     "core.category_conversion": "library", "core.category_list": "library",
     "core.packages": "formats", "core.addons": "formats", "core.matx_sources": "formats",
     "core.matx_usd": "formats", "core.bsdf_reader": "formats", "core.conversion": "formats",
-    "core.image_convert": "formats",
+    "core.image_convert": "formats", "core.downloads": "formats",
     "core.geo_library": "formats", "core.scene_files": "formats", "core.material_files": "formats",
     "core.file_info": "formats", "core.image_preview": "formats", "core.houdini_tools": "formats",
     "core.library": "models", "core.category": "models", "core.cop_library": "models",
