@@ -1343,6 +1343,24 @@ class FolderTilesTest(_Folders):
                          "(Convert Image offered while a copy runs, what its OK said)")
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi61_a_move_in_which_no_file_moved_leaves_undo_move_for_the_move_before_it(self):
+        test_support.put(self.a, "plate.exr", "a second plate")    # `b` holds that name already
+        panel, state, section = self.pane_on(self.a)
+        for name in ("notes.txt", "plate.exr"):
+            state.clickTile(self.tile(state, name).row(), 0)
+            self.assertTrue(section.move_files_to(self.b), "premise: the move of %s did not start" % name)
+            test_support.pump_until(lambda: not file_moves.mover.busy())
+            test_support.listed(panel.pane.file_files_model)
+        self.assertEqual((["notes.txt", "plate.exr"], True),
+                         (sorted(os.listdir(self.b)), os.path.exists(self.at("a", "plate.exr"))),
+                         "premise: (the files in `b`, the refused file still in `a`)")
+        offered = section.can_undo_move([], None)
+        section.menu_undo_move([], None)
+        test_support.pump_until(lambda: not file_moves.mover.busy())
+        self.assertEqual((True, True), (offered, os.path.exists(self.at("a", "notes.txt"))),
+                         "(Undo Move offered after the refused move, the first move's file back in `a`)")
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fi60_locate_points_the_right_clicked_location_of_several_selected_at_the_folder(self):
         panel, state, section = self.pane_on(self.a)
         rows = panel.pane.file_folders_model

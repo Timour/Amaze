@@ -508,7 +508,7 @@ class FolderSection(base.Section):
         job = self._move_job
         self.refresh_shown()
         kind, name = job["kind"], job["name"]
-        if kind == "move" and not job["undo"]:    # a paste, a convert or an undo keeps what is undoable
+        if kind == "move" and result.moved and not job["undo"]:    # any other job keeps what is undoable
             self._last_move, self._last_trashed = tuple(result.moved), job["trashed"]
             self._last_library = job["library"]    # the one whose data an undo re-keys
         lines = list(job["notices"])

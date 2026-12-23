@@ -43,6 +43,7 @@ are in the [README](README.md).
 - FI-49 Wrong output: Undo Move after Move To Trash takes each file back out of the trash, and where the trash keeps a record of the file, that record goes too.
 - FI-56 Wrong output: A folder with no name of its own, a whole drive, is not pasted: Paste Folder is off while the clipboard holds nothing else.
 - FI-57 Wrong output: Undo Move is offered only while the library the move was made in is open, so a file moved back keeps its comments, tile picture, capture and hearts.
+- FI-61 Wrong output: A move or a Move To Trash in which no file moved leaves Undo Move offered for the move before it.
 - FI-58 Wrong output: Convert Image is off while a move, paste or conversion runs, and a format picked while one runs is refused with a message.
 - FI-27 Wrong output: New Folder and Save Scene act on the folder shown and are off while no folder is shown; the scene's extension follows the licence.
 - FI-28 Wrong output: Removing a location leaves every other location, one whose path starts the same included.
