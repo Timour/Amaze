@@ -308,9 +308,16 @@ class Guard:
             debug.event("guard", "journal holds a step this Amaze does not know - left in place")
             return False
         self._apply(steps)
-        self.disk.remove(journal)
+        self._drop_journal()
         debug.event("guard", "a change left half applied was finished", steps=len(steps))
         return True
+
+    def _drop_journal(self) -> None:
+        """Remove the journal of steps all applied; one already gone was finished by another run."""
+        try:
+            self.disk.remove(self.path(JOURNAL))
+        except FileNotFoundError:
+            pass    # another computer applied the same steps and removed it first
 
     def _runnable(self, steps) -> bool:
         """Whether `_apply` knows every step; ValueError for steps that are no steps at all."""
@@ -687,7 +694,7 @@ class Change:
                     self.journaled = True
                     try:
                         guard._apply(steps)
-                        disk.remove(journal)
+                        guard._drop_journal()
                     except OSError as exc:    # the journal is written, so the change stands: the next read finishes it
                         debug.event("guard", "a change waits on a file", error=str(exc))
                         self.waiting = str(exc)

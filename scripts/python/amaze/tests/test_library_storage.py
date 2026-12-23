@@ -662,6 +662,32 @@ class LibraryFilesTest(_Library):
             self.assertEqual(before, state(self.dir))
         self.assertFalse(os.path.exists(self.at("materials", "Oak__A7")), "a second folder was made")
 
+    def test_ls42_a_save_goes_through_when_another_computer_finished_the_waiting_change(self):
+        class Raced(guard.Disk):
+            """The other computer removes the journal just before this one does."""
+
+            def remove(self, path):
+                if os.path.basename(path) == guard.JOURNAL:
+                    os.unlink(path)
+                super().remove(path)
+        held = guard.Guard(self.dir, now=self.clock)
+        held.disk = Raced()
+        for own_steps in (1, 2):    # 2: this save's own journal is removed by the other computer too
+            put(self.dir, "materials/A005.mat.x" + guard.SCRATCH, b"the other computer's A005")
+            self.journal([{"op": "swap", "from": "materials/A005.mat.x" + guard.SCRATCH,
+                           "to": "materials/A005.mat"},
+                          {"op": "remove", "to": "materials/A002.mat"}])
+            change = held.change("u1")
+            for name in ("A009", "A010")[:own_steps]:
+                change.put_file("materials/%s.mat" % name, b"nodes of " + name.encode())
+            change.commit()
+            self.assertEqual("", change.waiting)
+            self.assertEqual((b"the other computer's A005", b"nodes of A009"),
+                             (self.bytes_of("materials", "A005.mat"),
+                              self.bytes_of("materials", "A009.mat")))
+            self.assertFalse(os.path.exists(self.at(guard.JOURNAL)))
+        self.assertTrue(held.recover() is False and guard.FINE == held.read(MATERIALS).verdict)
+
 
 class _TwoUsers(unittest.TestCase):
     """One library folder opened by two users, each in a session of their own."""
