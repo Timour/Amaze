@@ -180,6 +180,10 @@ class Section:
         """The model row of the library asset with this id, -1 where this section holds none."""
         return -1
 
+    def why_hidden(self, row: int) -> str:
+        """Why the switches in Preferences hide this model row's tile, "" when they do not."""
+        return ""
+
     def _model_and_rows(self, indexes):
         """(tile model, SOURCE rows) behind proxy indexes; one that no longer maps is skipped."""
         model, proxy = self.tile_models()

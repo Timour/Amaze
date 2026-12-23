@@ -180,6 +180,14 @@ class MaterialSection(base.AssetSection):
         offered = renderers.offered(self.pane.prefs)
         return None if len(offered) == len(renderers.ALL) else tuple(r.key for r in offered)
 
+    def why_hidden(self, row: int) -> str:
+        """A material whose renderer is switched off has no tile under any Filter entry."""
+        material = self.pane.material_model.assets[row]
+        renderer = renderers.get(material.renderer)
+        if renderer is None or renderer in renderers.offered(self.pane.prefs):
+            return ""
+        return messages.RENDERER_SWITCHED_OFF % (material.name, renderer.label, renderer.label)
+
     def filter_entries(self) -> tuple:
         """Rebuilt, never hidden: the pane uses All for a saved choice no longer offered."""
         return (base.FilterEntry(self.ALL_ID, self.ALL_LABEL, self._offered_kinds(), base.ALL_GLYPH),

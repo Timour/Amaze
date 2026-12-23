@@ -4,7 +4,7 @@ import contextlib
 
 from PySide6 import QtCore
 
-from amaze import amazetheme
+from amaze import amazetheme, messages
 from amaze.core import debug, matx_sources, section_list
 from amaze.helpers import hostos
 from amaze.pane import (assets, comments, drop_placement, empty_state, files, image_view, info, library,
@@ -255,13 +255,14 @@ class Pane(QtCore.QObject):
     def scroll_grid_to_top(self) -> None:
         self.grid_to_top.emit()
 
-    def show_asset(self, asset_id: str) -> bool:
-        """Select the tile of the library asset with this id, every filter cleared; False for none."""
+    def show_asset(self, asset_id: str, name: str) -> str:
+        """Select the tile of node `name`'s asset, every filter cleared: "", or why it cannot be shown."""
         held = ((self.sections[key], self.sections[key].asset_row(asset_id)) for key, _label in self.ALL_SECTIONS
                 if key in self.sections and key in self.prefs.enabled_sections)
         section, row = next((found for found in held if found[1] >= 0), (None, -1))
-        if section is None:
-            return False
+        why = messages.NOT_IN_OPEN_LIBRARY % name if section is None else section.why_hidden(row)
+        if why:    # before anything changes: the pane stays as it was
+            return why
         self.leave_online()
         if self.current_section != section.key:
             self.choose_tab(section.key)
@@ -279,7 +280,7 @@ class Pane(QtCore.QObject):
         section.grid_selection_model().setCurrentIndex(
             proxy.mapFromSource(model.index(row, 0)), flag.ClearAndSelect | flag.Rows)
         self.asset_shown.emit()
-        return True
+        return ""
 
     def type_search(self, text: str) -> None:
         """The search box was typed in: the shown context is filtered once typing pauses."""

@@ -551,6 +551,8 @@ CONVERT_ASK_MANY = 'Convert %d materials to %s?'
 
 NOT_IN_OPEN_LIBRARY = '"%s" is not in the open library.'
 
+RENDERER_SWITCHED_OFF = '"%s" is a %s material, and %s is switched off in Preferences. Switch it on to see its tile.'
+
 CHANGE_TO_LIBRARY_ASK = 'Replace "%s" with the library version?'
 
 CHANGE_TO_LIBRARY_ASK_MANY = 'Replace %d materials with their library versions?'
