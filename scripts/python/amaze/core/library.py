@@ -282,11 +282,12 @@ class AssetLibrary(grid_engine.GridEngine,
             return False
         keys = {str(key) for key in keys}
         rows = [row for row, asset in enumerate(self._assets) if str(asset.mat_id) in keys]
+        single = len(keys) == 1    # as Settings was opened: a tile gone since leaves it on several
         edited = set()
-        if name and len(rows) == 1 and "name" in self.TILE_FIELDS:
+        if name and single and rows and "name" in self.TILE_FIELDS:
             edited.update(rows if self.set_tile_name(rows[0], name, save=False) else ())
         if tags is not None and "tags" in self.TILE_FIELDS:
-            tag = self.set_tile_tags if len(rows) == 1 else self.add_tile_tags    # several: added
+            tag = self.set_tile_tags if single else self.add_tile_tags    # several: added
             edited.update(row for row in rows if tag(row, tags, save=False))
         if category and "category" in self.TILE_FIELDS:
             edited.update(row for row in rows if self.set_tile_category(row, category, save=False))

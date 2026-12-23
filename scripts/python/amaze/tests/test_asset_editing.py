@@ -96,6 +96,9 @@ class AssetEditingTest(_Edits):
         self.model.edit_tiles({gold, glass}, tags="metal, new")
         self.assertEqual((["rough", "metal", "new"], ["metal", "new"]),
                          (self.field("gold", "tags"), self.field("glass", "tags")))
+        self.model.edit_tiles({gold, "a tile deleted since Settings opened"}, tags="late")
+        self.assertEqual(["rough", "metal", "new", "late"], self.field("gold", "tags"),
+                         "Settings opened on several tiles replaced the tags of the one left")
         self.model.edit_tiles({gold}, tags="")
         self.assertEqual(([], ["metal", "new"]), (self.on_disk()["assets"][gold]["tags"],
                                                   self.on_disk()["assets"][glass]["tags"]))
