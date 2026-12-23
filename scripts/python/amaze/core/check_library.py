@@ -275,6 +275,11 @@ def _copy_kept(library_dir: str, copy: str, original: str) -> str:
     return "" if same else "differs"
 
 
+def _gone(path: str, there=os.path.exists) -> bool:
+    """`path` is not there though its drive is connected: only then may a fix give it up."""
+    return not there(path) and not hostos.volume_unreachable(path)
+
+
 def _files_section(preferences) -> dict:
     """Locations whose folder is gone or on a drive not connected, and favorites of gone files."""
     found = {"files_checked": False, "locations_gone": [], "locations_unreachable": [],
@@ -287,8 +292,7 @@ def _files_section(preferences) -> dict:
             found["locations_unreachable" if hostos.volume_unreachable(path)
                   else "locations_gone"].append(path)
     found["favorites_gone"] = [path for path in locations.favourite_paths(preferences)
-                               if not os.path.exists(path)
-                               and os.path.isdir(os.path.dirname(path))]
+                               if _gone(path) and os.path.isdir(os.path.dirname(path))]
     return found
 
 
@@ -683,8 +687,7 @@ def rewrite_records(library_dir: str, user: str = "", walked=None):
 
 def set_aside(preferences, shown: dict) -> int:
     """Each location still gone, out of this user's sidebar, its id and annotations kept."""
-    going = [path for path in shown["locations_gone"]
-             if not os.path.isdir(path) and not hostos.volume_unreachable(path)]
+    going = [path for path in shown["locations_gone"] if _gone(path, os.path.isdir)]
     for path in going:
         preferences.remove_file_folder(path)
     return len(going)
@@ -692,7 +695,7 @@ def set_aside(preferences, shown: dict) -> int:
 
 def drop_favorites(preferences, shown: dict) -> int:
     """This user's favorites of files still gone, removed; no other section's favorite."""
-    going = [path for path in shown["favorites_gone"] if not os.path.exists(path)]
+    going = [path for path in shown["favorites_gone"] if _gone(path)]
     if going and not locations.set_favourites(preferences, {path: False for path in going}):
         raise Refused(messages.CHECK_FAVORITES_NOT_SAVED)
     return len(going)

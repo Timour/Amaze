@@ -562,6 +562,19 @@ class WhatTheReportSaysTest(_Library):
             self.named()["A1"], self.named()["A3"], asset_record.read(self.at(
                 "materials", "Brick__A1", "A1.json"))[asset_record.NAMES]))
 
+    def test_cl33_a_favorite_on_a_drive_not_connected_is_kept(self):
+        prefs = self.prefs()
+        stub = hostos.canonical_path_key(self.at("stub"))    # the folder an unmounted drive leaves
+        os.makedirs(stub)
+        star = os.path.join(stub, "a.png")
+        self.assertTrue(locations.register(prefs, stub))
+        self.assertTrue(locations.set_favourites(prefs, {star: True}))
+        with mock.patch.object(check_library.hostos, "volume_unreachable",
+                               lambda path: path.startswith(stub)):
+            self.assertEqual([], check_library.survey(self.dir, prefs)["favorites_gone"])
+            check_library.drop_favorites(prefs, {"favorites_gone": [star]})
+        self.assertTrue(locations.is_favourite(prefs, star), "the favorite was removed")
+
     def test_cl28_the_audit_tool_lists_what_does_not_belong_by_kind_and_changes_nothing(self):
         def whole():    # scratch files and backups too
             return {path: path.read_bytes() for path in pathlib.Path(self.dir).rglob("*")
