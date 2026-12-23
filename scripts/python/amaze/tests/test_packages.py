@@ -378,6 +378,8 @@ class PackageTest(_Library):
             summary = self.bring(self.package(brick()))
         self.assertEqual(1, summary["imported"])
         self.assertIn(messages.PACKAGE_COMMENTS_NOT_WRITTEN % "Brick 1", summary["problems"])
+        told = messages.PACKAGE_IMPORT_SUMMARY % (summary["imported"], summary["files"])
+        self.assertNotIn("category", told, "the asset went to Walls: no import makes an Import category")
         before, self.prefs.library_user = self.state(), ""    # the databases take no change now
         summary = self.bring(self.package(brick(2), name="q.amazepkg"))
         self.assertEqual((0, 1, ["Brick 2: " + messages.NO_USER_PICKED]),
