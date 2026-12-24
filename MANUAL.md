@@ -299,7 +299,6 @@ listed and again while their pictures load.
 
 | Source | Content | License |
 |---|---|---|
-| **GPUOpen** | AMD's MaterialX library with textures | MIT Public Domain |
 | **PolyHaven** | Photoscanned PBR materials with textures | CC0 |
 | **SimReady** | NVIDIA's OpenPBR materials with textures | MIT-0 |
 | **PhysicallyBased** | 86 measured reference materials, such as copper, water and skin | CC0 1.0 |
@@ -313,7 +312,7 @@ The right-click menu acts on one material or a selection:
   the library, with a preview when renders are on. The progress reads
   in Houdini's status line, and Esc stops the batch after the current
   material. A MaterialX import
-  from SimReady, PhysicallyBased, RGL, PolyHaven or GPUOpen keeps the
+  from SimReady, PhysicallyBased, RGL or PolyHaven keeps the
   tile's picture as its preview instead. A renderer is available when its
   plugin is loaded.
 - **Import to Scene ▸ MaterialX**, **Redshift** or **Octane** builds the
@@ -1182,7 +1181,6 @@ dblodorn/sanzo-wada), Paul Klee, Josef Albers and Johannes Itten
 Tile icons are [Feather](https://feathericons.com) by Cole Bemis (MIT).
 
 Online material sources: [Poly Haven](https://polyhaven.com/) (CC0),
-[AMD GPUOpen](https://matlib.gpuopen.com/) (MIT Public Domain),
 [NVIDIA PhysicalAI-SimReady-Materials](https://github.com/NVIDIA-Omniverse/PhysicalAI-SimReady-Materials) (MIT-0),
 [Physically Based](https://physicallybased.info/) by Anton Palmqvist
 (CC0 1.0) and [EPFL RGL](https://rgl.epfl.ch/materials) measured

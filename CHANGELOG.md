@@ -7,6 +7,7 @@
 - **Import to Scene** downloads in the background and then builds every material as one undo step, in the network that was open when it was started.
 - A second import starts when the first has ended. Opening another library or user, **Reload** in Preferences, a fix or repair in **Check Library**, and closing the panel it was started in stop a running import.
 - Houdini's progress window names the item in work and shows the share done, as `3/15  Oak`, when several scene materials are saved, a gallery is imported or geometry pictures render.
+- **GPUOpen** is no longer one of the online sources. Its site refuses Amaze's requests.
 
 ## 2.21.6
 

@@ -832,6 +832,20 @@ class OnlineSourceTest(unittest.TestCase):
         self.listed(model)
         self.assertEqual([["Brick Works"], ["Brick Works", "Gone Site"]], changes, "its tab did not come back")
 
+    def test_on63_gpuopen_has_no_tab_and_nothing_is_asked_of_its_site(self):
+        model = self.catalogue(matx_sources.all_sources())
+        with self.subTest("nothing saved, so every source offered has a tab"):
+            tabs = [source.name for source in model.shown_sources()]
+            self.assertEqual(("PolyHaven", False), (tabs[0], "GPUOpen" in tabs))
+        with self.subTest("a list saved while it was offered"):
+            model._save_cache([matx_sources.MatxRecord(source=name, uid=name, title=name)
+                               for name in ("GPUOpen", "PolyHaven")])
+            self.assertEqual(["PolyHaven"], [source.name for source in model.shown_sources()])
+        with self.subTest("a listing"), test_support.captured_log():
+            asked = test_support.serve(self, lambda url, headers: urllib.error.URLError("timed out"))
+            self.listed(model)
+            self.assertEqual((True, []), (bool(asked), [url for url in asked if "gpuopen" in url]))
+
 
 class _Measured(matx_sources.MatxSource):
     """Measured materials: uid `fails` cannot be had, `down` gets no answer."""

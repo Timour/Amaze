@@ -7,7 +7,7 @@
 
 Amaze is an asset manager for SideFX Houdini. It stores materials, colour palettes, node groups and code snippets in a personal library on disk, and brings them back into the scene when needed.
 
-Drag a material onto an object in the viewport to assign it. Save a group of nodes from any network — SOP, Copernicus, LOP and more — and import it back into a matching one. Drop code snippets into wrangles, apply palettes to ramp and colour parameters, and drag files from registered folders onto file parameters. Free online material libraries — PolyHaven, AMD GPUOpen and more — are built in.
+Drag a material onto an object in the viewport to assign it. Save a group of nodes from any network — SOP, Copernicus, LOP and more — and import it back into a matching one. Drop code snippets into wrangles, apply palettes to ramp and colour parameters, and drag files from registered folders onto file parameters. Free online material libraries — PolyHaven, NVIDIA SimReady and more — are built in.
 
 [![Interface](docs/images/interface.png)](docs/images/interface.png)
 
@@ -26,7 +26,7 @@ Everything saved to the library appears as a tile in the grid — a picture and 
 
 ## Highlights
 
-- **Online material libraries, built in** — browse free CC0/MIT materials from PolyHaven, AMD GPUOpen, NVIDIA SimReady, PhysicallyBased and EPFL RGL, plus Amaze's own packages, behind the toolbar's Online button. Import into the library, or directly into the scene.
+- **Online material libraries, built in** — browse free CC0/MIT materials from PolyHaven, NVIDIA SimReady, PhysicallyBased and EPFL RGL, plus Amaze's own packages, behind the toolbar's Online button. Import into the library, or directly into the scene.
 - **Drag and drop everywhere** — drop a material onto an object in the viewport: in OBJ it is assigned; in Solaris you pick the prim and it imports into that stage's `materiallibrary`. Drag a tile onto a sidebar category to refile it, and files onto parameter fields.
 - **Versions** — re-saving a node that matches a library entry offers Save Version / Save New; previous states are kept as versions.
 - **Converters** — **Convert** rebuilds a material for MaterialX, Redshift or Octane on the same textures, through one conversion engine with MaterialX in the middle, with a report of everything that could not be translated.

@@ -186,7 +186,6 @@ CREDITS_TEXT = (    # credit, not obligation: every online source is CC0 or MIT,
     "egMatLib by Elmar Glaubauf <a href='https://github.com/eglaubauf/egMatLib'>"
     "github.com/eglaubauf/egMatLib</a><br>"
     "<a href='https://polyhaven.com/'>Poly Haven</a> (CC0)<br>"
-    "<a href='https://matlib.gpuopen.com/'>AMD GPUOpen</a> (MIT Public Domain)<br>"
     "<a href='https://github.com/NVIDIA-Omniverse/PhysicalAI-SimReady-Materials'>"
     "NVIDIA SimReady</a> (MIT-0)<br>"
     "<a href='https://physicallybased.info/'>Physically Based</a> by Anton Palmqvist "
