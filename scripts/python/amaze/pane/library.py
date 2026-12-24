@@ -486,8 +486,6 @@ class Library(QtCore.QObject):
     def _grid_proxy(self, proxy, model) -> tuple:
         """`proxy` set up over `model` the one way grid proxies are, and its selection model."""
         proxy.setSourceModel(model)
-        proxy.setFilterCaseSensitivity(QtCore.Qt.CaseSensitivity.CaseInsensitive)
-        proxy.setDynamicSortFilter(False)    # the base class re-filters ▸r/proxy-invariant
         proxy.layoutChanged.connect(self.pane.grid_reordered)    # another pane may sort the model
         return proxy, QtCore.QItemSelectionModel(proxy, self.pane)
 

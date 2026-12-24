@@ -1,6 +1,7 @@
 """The Amaze pane builds on the main thread and Qt deletes all of it when it closes."""
 import os
 import re
+import tempfile
 import time
 import unittest
 
@@ -11,7 +12,7 @@ import shiboken6
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 import hou  # noqa: E402,F401
-from amaze.core import matx_sources  # noqa: E402
+from amaze.core import grid_columns, matx_sources  # noqa: E402
 from amaze.qml import pane as qml_pane  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
 
@@ -790,6 +791,72 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertEqual(({True}, {True}), (tile, cell),
                          "(the tile's name, the list's cell): narrower than the name typed, its tag is gone")
 
+    def test_qm39_the_grid_and_the_list_keep_their_place_when_their_rows_are_sorted_again(self):
+        panel = test_support.fixture_qml_pane(self)
+        state, model = panel.state, panel.pane.material_model
+
+        def add(*names) -> None:
+            model._insert_records([model._asset_from_row({"id": name.replace(" ", "_"), "name": name}) for name in names])
+
+        def in_view(view, owner) -> list:
+            """(row, its name now, the texts drawn, whether it is lit) of each tile or Name cell drawn."""
+            place = "index" if owner == "Tile_" else "row"
+            return sorted((item.property(place), state.gridModel.index(item.property(place), 0).data(),
+                           {below.property("text") for below in drawn_below(item)}, item.property("selected"))
+                          for item in drawn_below(view)
+                          if owner in item.metaObject().className() and item.isVisible()
+                          and (owner == "Tile_" or item.property("column") == by_name))
+        add(*("Tile %02d" % number for number in range(60)))
+        show_as_a_window(panel)
+        by_name = grid_columns.KEYS.index("name")
+        steps = (("a heading's click", lambda: state.sortList(by_name)),
+                 ("new rows", lambda: add("Aaa " + state.viewMode, "Zzz " + state.viewMode)),
+                 ("a rename", lambda: model.set_tile_name(model.find_asset_row_by_id(
+                     {"grid": "Tile_02", "list": "Tile_03"}[state.viewMode]), "Zzy " + state.viewMode)))
+        folder = tempfile.mkdtemp(dir=panel.pane.prefs.dir)
+        for number in range(60):
+            test_support.put(folder, "m%02d.txt" % number, "x")
+
+        def read_again() -> None:    # a file came and one is gone
+            test_support.put(folder, "a_%s.txt" % state.viewMode, "x")
+            test_support.put(folder, "b_%s.txt" % state.viewMode, "x")
+            os.remove(os.path.join(folder, {"grid": "m00.txt", "list": "m01.txt"}[state.viewMode]))
+            panel.pane.sections["file"].refresh_shown()
+            test_support.listed(panel.pane.file_files_model)
+        shown = (("grid", "QQuickGridView", "Tile_", steps), ("list", "QQuickTableView", "RowGround_", steps),
+                 ("grid", "QQuickGridView", "Tile_", (("a folder read again", read_again),)),
+                 ("list", "QQuickTableView", "RowGround_", (("a folder read again", read_again),)))
+        for mode, view_name, owner, steps in shown:
+            if steps[0][1] is read_again and panel.pane.active_section() is not panel.pane.sections.get("file"):
+                test_support.file_section_on(panel.pane, folder)
+            state.setViewMode(mode)
+            QtWidgets.QApplication.processEvents()
+            panel.view.grabFramebuffer()    # a frame lays the tiles out
+            view = next(item for item in drawn_below(panel.view.rootObject())
+                        if view_name in item.metaObject().className() and item.isVisible()
+                        and any(owner in below.metaObject().className() for below in drawn_below(item)))
+            for what, change in steps:
+                view.setProperty("contentY", 400.0)
+                panel.view.grabFramebuffer()
+                drawn = in_view(view, owner)
+                row, chosen = drawn[len(drawn) // 2][:2]    # in view: its highlight has to move with it
+                state.clickTile(row, 0)
+                panel.view.grabFramebuffer()
+                change()
+                QtWidgets.QApplication.processEvents()    # a rename sorts on the next turn
+                panel.view.grabFramebuffer()
+                drawn = in_view(view, owner)
+                wrong = [(row, name, lit) for row, name, texts, lit in drawn
+                         if name not in texts or lit != (name == chosen)]
+                with self.subTest(mode=mode, after=what):
+                    self.assertGreater(len(drawn), 3, "premise: tiles are drawn")
+                    self.assertNotEqual(chosen, state.gridModel.index(row, 0).data(), "premise: its row changed")
+                    self.assertEqual((400.0, [], [chosen]),
+                                     (view.property("contentY"), wrong,
+                                      [index.data() for index in state.gridSelection.selectedRows()]),
+                                     "(the scroll position, the tiles drawn with another row's name or "
+                                     "selection, the rows selected)")
+
 
 class FavouriteIconsOverATile(unittest.TestCase):
     """The favourite icons a right-click on a tile's heart opens, drawn as QML T28."""
@@ -895,6 +962,18 @@ class FavouriteIconsOverATile(unittest.TestCase):
         self.assertEqual(((["bookmark_red", "bookmark_red", ""], 0), [(0, [0, 1], "", []), (0, [3]), 0, (0, None)]),
                          (picked, closes), "((icons of rows 0-2 after a pick on row 1, icons shown), after a drag "
                          "between the icons, a press on another tile, Escape, a tab switch and back)")
+
+    def test_qm40_the_favourite_icons_close_when_the_rows_are_sorted_again(self):
+        state = self.panel.state
+        names = [state.gridModel.index(row, 0).data() for row in range(state.gridModel.rowCount())]
+        self.heart(0)
+        opened = len(self.icons())
+        state.sortList(grid_columns.KEYS.index("name"))    # as another pane on the library sorts it
+        QtWidgets.QApplication.processEvents()
+        now = [state.gridModel.index(row, 0).data() for row in range(state.gridModel.rowCount())]
+        self.assertGreater(opened, 0, "premise: the icons opened")
+        self.assertNotEqual(names[0], now[0], "premise: another asset is the first tile")
+        self.assertEqual(0, len(self.icons()), "the icons stayed open over another asset")
 
 
 if __name__ == "__main__":

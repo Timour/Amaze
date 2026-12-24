@@ -35,3 +35,6 @@ The levels and the rules for tests are in the [README](README.md).
 - QM-34 Wrong output: Every text on every page of Preferences asks for the font definition's interface family: Amaze's own texts there, and Houdini's Preferences parts, which write theirs inside themselves.
 - QM-35 Wrong output: The font definition's interface and code families are the ones Houdini's `Typography` names, and on Linux Houdini ships both.
 - QM-36 Wrong output: A snippet's painted tile is drawn in the font definition's code family, and the name tag of a drag in its interface family.
+- QM-39 Wrong output: The grid and the list keep their scroll position when their rows are sorted again: by a click on a heading, or after a new row, a rename or a folder read again. The tiles show the new order, and the selected one stays selected.
+- QM-40 Severe: The favourite icons open over a tile close when the rows are sorted again, so a pick never reaches another asset.
+- QM-41 Severe: However a section's rows change, the grid shows exactly the rows its filter lets through, in the model's order, and an index held through a sort stays on its asset.

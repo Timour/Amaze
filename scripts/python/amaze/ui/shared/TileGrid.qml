@@ -13,7 +13,7 @@ ScrollArea {
     property var badges: []    // `badge_rows`
     property var placed: ({})    // {a row's `tileMarks`: those marks placed}, asked for as each is first met
     property int dropRow: -1    // the tile a dragged tile would drop on, lit as the selected tiles are
-    property Item iconsTile: null    // the one tile whose favourite icons are open, by its item: rows move
+    property Item iconsTile: null    // the tile item whose favourite icons are open; a sort closes them
     property string iconsBadge: ""    // the button they were opened from
     readonly property bool hotkeysFirst: true    // Amaze's hotkeys before this ScrollView's own arrow scrolling
     readonly property real rowsTop: 0    // the tiles begin at the top, as the list's rows below its headings
@@ -78,7 +78,7 @@ ScrollArea {
     GridView {
         id: view
 
-        property int selectionChanges: 0    // counted, so every tile reads its selected state again
+        property int selectionChanges: 0    // counted, sorts too, so every tile reads its selected state again
         // each line in whole px, as QFontMetrics measures a line
         readonly property int nameHeight: Math.round(nameFont.ascent) + Math.round(nameFont.descent)
         readonly property int subtitleHeight: Math.round(subtitleFont.ascent) + Math.round(subtitleFont.descent)
@@ -119,6 +119,13 @@ ScrollArea {
             target: root.selectionModel
             function onSelectionChanged() {
                 view.selectionChanges++
+            }
+        }
+        Connections {    // the rows sorted: Qt keeps each tile item in its place and gives it another row
+            target: view.model
+            function onLayoutChanged() {
+                view.selectionChanges++    // the selected rows are at other places
+                root.iconsTile = null
             }
         }
         FontMetrics {    // the two lines as `Tile`'s AmazeText draws them, the name bold

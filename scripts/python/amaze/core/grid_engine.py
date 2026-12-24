@@ -17,6 +17,11 @@ NAME = grid_columns.KEYS.index("name")
 ASCENDING = QtCore.Qt.SortOrder.AscendingOrder
 DESCENDING = QtCore.Qt.SortOrder.DescendingOrder
 
+LAYOUT_CHANGE = ("QList<QPersistentModelIndex>", "QAbstractItemModel::LayoutChangeHint")    #: a layout signal's arguments
+ROWS_MOVED = QtCore.QAbstractItemModel.LayoutChangeHint.VerticalSortHint    #: the same rows in another order
+_signals = QtCore.QAbstractItemModel.staticMetaObject    # asked for the type once: Qt registers it, PySide needs that
+_signals.method(_signals.indexOfSignal("layoutChanged(%s,%s)" % LAYOUT_CHANGE)).parameterMetaType(0)
+
 
 def role_name(attr: str) -> str:
     """The name a view reads a role by: `TileSubtitleRole` is `tileSubtitle`."""
@@ -432,14 +437,14 @@ class GridEngine:
         if order == list(range(len(order))):
             return None
         moved = {old: new for new, old in enumerate(order)}
-        self.layoutAboutToBeChanged.emit()    # PySide takes no hint here; never around an insert ▸r/node-graph
+        self.layoutAboutToBeChanged[LAYOUT_CHANGE].emit([], ROWS_MOVED)    # never around an insert ▸r/node-graph
         held = self.persistentIndexList()
         self._take_order(order)
         self.rows_reordered()
         self.changePersistentIndexList(
             held, [self.index(moved.get(index.row(), index.row()),
                               index.column()) for index in held])
-        self.layoutChanged.emit()
+        self.layoutChanged[LAYOUT_CHANGE].emit([], ROWS_MOVED)    # a QML view keeps its place ▸r/sort-hint-through-proxy
         return moved
 
     def rows_reordered(self) -> None:
