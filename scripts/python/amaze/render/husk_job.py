@@ -12,7 +12,7 @@ import types
 import hou
 from PySide6 import QtCore
 
-from amaze.core import debug, guard, library_files, versions
+from amaze.core import debug, guard, library_files, versions, workers
 from amaze.helpers import hostos
 
 DELEGATES ={"Karma": "BRAY_HdKarma", "Octane": "HdOctaneRendererPlugin",
@@ -138,7 +138,7 @@ class HuskJob(QtCore.QObject):
                     frames=len(self.frames), pid=self._proc.pid)
         self._last_line = time.monotonic()
         self._reader = threading.Thread(target=self._read, daemon=True)
-        self._reader.start()
+        workers.start(self._reader)
 
     def _read(self) -> None:
         """The reader thread: each line husk writes onto the queue, then None once husk has exited."""

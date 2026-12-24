@@ -1,16 +1,21 @@
 """Qt model contracts: one test per requirement in docs/requirements/qt-models.md."""
 
 import contextlib
+import gc
 import os
+import threading
 import types
 import unittest
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")    # the first app picks the platform ▸p/first-app-picks-the-platform
 from PySide6 import QtCore, QtWidgets  # noqa: E402
+import hou  # noqa: E402
 
-from amaze.core import category, documents, grid_columns, library_files, material, model_registry
+from amaze.core import (category, debug, documents, grid_columns, library_files, material,
+                        model_registry, workers)
 from amaze.tests import test_support
+from amaze.utils import rc_calls
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 MATERIALS = library_files.MATERIALS
@@ -222,6 +227,105 @@ class PaneTest(_Models):
         QtWidgets.QApplication.processEvents()
         self.assertEqual({}, {key: count for key, count in self.connected(shared).items()
                               if count != alone[key]}, "left connected by the closed QML pane")
+
+
+class _QtWorker(QtCore.QThread):
+    """A QThread running `work`, as Amaze's engines have theirs."""
+
+    def __init__(self, work) -> None:
+        super().__init__()
+        self._work = work
+
+    def run(self) -> None:
+        self._work()
+
+    def join(self, seconds: int) -> None:
+        self.wait(seconds * 1000)
+
+
+class CleanupThreadTest(unittest.TestCase):
+    """Python's cleanup deletes a Qt object nobody holds on the thread that runs it."""
+
+    def setUp(self):
+        self.turns = []    # what Houdini's loop calls every turn
+        ui = types.SimpleNamespace(addEventLoopCallback=self.turns.append,
+                                   removeEventLoopCallback=self.turns.remove)
+        self.enterContext(mock.patch.object(hou, "ui", ui, create=True))
+        self.enterContext(mock.patch.object(hou, "isUIAvailable", lambda: True))
+        self.enterContext(mock.patch.object(debug, "_ui"))
+        self.enterContext(mock.patch.object(workers, "_loop"))
+        rc_calls.start()    # as the pane and every shelf tool do first
+        self.addCleanup(gc.set_threshold, *gc.get_threshold())
+        self.addCleanup(self.until_quiet)
+        gc.set_threshold(2000, 2, 2)
+        self.stop = threading.Event()
+        self.addCleanup(self.stop.set)
+
+    def until_quiet(self) -> None:
+        """Houdini's loop, turning, until nothing is left for it to do."""
+        self.stop.set()
+        test_support.pump_until(lambda: [call() for call in list(self.turns)] == [])
+
+    def left_over(self) -> list:
+        """A Qt object only its own cycle holds, as a closed window can be: True once main deletes it."""
+        deleted, held = [], QtCore.QObject()
+        held.destroyed.connect(lambda *_: deleted.append(threading.current_thread() is threading.main_thread()),
+                               QtCore.Qt.ConnectionType.DirectConnection)
+        held.itself = held.objectName
+        gc.collect()    # as old as a window that was open for a while
+        for _ in range(3):
+            gc.collect(1)    # the full cleanup, the only one that reaches it, is now due
+        return deleted
+
+    def test_qm37_a_qt_object_nobody_holds_is_never_deleted_on_a_thread_of_amaze(self):
+        for kind in (lambda work: threading.Thread(target=work, daemon=True), _QtWorker):
+            made = threading.Event()
+
+            def work():
+                self.lists = [[] for _ in range(len(gc.get_objects()) // 2)]    # Python cleans up by a share
+                made.set()
+                self.stop.wait(20)
+            self.stop.clear()
+            thread = kind(work)
+            with self.subTest(type(thread).__name__), contextlib.ExitStack() as ends:
+                ends.callback(thread.join, 20)    # a running QThread that is let go ends the process
+                ends.callback(self.stop.set)
+                deleted = self.left_over()
+                workers.start(thread)
+                self.assertTrue(made.wait(20), "premise: the thread ran")
+                self.assertEqual(([], 1), (deleted, len(self.turns)), "deleted while the thread ran")
+                self.turns[0]()
+                self.assertEqual(([True], False), (deleted, gc.isenabled()),
+                                 "(deleted by the main loop, the cleanup left to any thread)")
+                self.until_quiet()
+                self.assertEqual((True, []), (gc.isenabled(), self.turns), "not given back at the end")
+
+    def test_qm38_the_cleanup_is_given_back_when_the_last_thread_has_ended(self):
+        first, second = threading.Event(), threading.Event()
+        for ends in (first, second):
+            self.addCleanup(ends.set)
+        threads = [threading.Thread(target=ends.wait, args=(20,), daemon=True) for ends in (first, second)]
+        for thread in threads:
+            workers.start(thread)
+        self.assertEqual(1, len(self.turns), "asked for more than one call a turn")
+        first.set()
+        threads[0].join(20)
+        self.turns[0]()
+        self.assertFalse(gc.isenabled(), "given back with a thread still running")
+        second.set()
+        threads[1].join(20)
+        self.turns[0]()
+        self.assertEqual((True, []), (gc.isenabled(), self.turns))
+        with self.subTest("turned off by someone else: it stays theirs"):
+            self.addCleanup(gc.enable)
+            gc.disable()
+            workers.start(threading.Thread(target=int))
+            self.assertEqual((False, []), (gc.isenabled(), self.turns))
+            gc.enable()
+        with self.subTest("a session without a UI has no loop to call it"), \
+                mock.patch.object(hou, "isUIAvailable", lambda: False):
+            workers.start(threading.Thread(target=int))
+            self.assertTrue(gc.isenabled())
 
 
 if __name__ == "__main__":

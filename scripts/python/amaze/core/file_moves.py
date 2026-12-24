@@ -455,7 +455,7 @@ class _MoveEngine(QtCore.QObject):
             dir=preferences.dir, library_user=preferences.library_user)
         self._worker, self._job = worker, (began_in, ticked, on_finished,
                                            copying or write is not None or trashing or restoring)
-        worker.start()
+        workers.start(worker)
         return True
 
     def _ticked(self, done, total) -> None:

@@ -1,5 +1,6 @@
 """The gate scripts' slower cases, each a hook in a throwaway git repo. ▸p/gate-fixture-safety"""
 
+import ast
 import importlib.util
 import json
 import os
@@ -352,6 +353,25 @@ class CheckCodeFilesTest(GateFixture):
         with mock.patch.object(check_code, "ROOT", self.repo):
             self.assertEqual(["new.py", "tracked.py"],
                              [line.split(":")[0] for line in check_code.comment_length()])
+
+    def test_gt96_a_thread_started_without_the_shared_function_is_refused(self):
+        spec = importlib.util.spec_from_file_location(
+            "check_code", os.path.join(REPO, "tools", "check-code.py"))
+        check_code = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(check_code)
+        worker = "class _Worker(QtCore.QThread):\n    pass\n"
+        for refused, text in (
+                (True, "threading.Thread(target=work).start()"),
+                (True, "self._reader = threading.Thread(target=read)\nself._reader.start()"),
+                (True, worker + "worker = _Worker()\nworker.start()"),
+                (True, worker + "def start(worker: _Worker):\n    worker.start()"),
+                (False, worker + "worker = _Worker()\nworkers.start(worker)"),
+                (False, "workers.start(threading.Thread(target=work))"),
+                (False, "self._timer = QtCore.QTimer()\nself._timer.start()")):
+            with self.subTest(text.splitlines()[-1]):
+                tree = ast.parse(text)
+                found = check_code.threads_of_their_own({"core.some": ("core/some.py", tree, list(ast.walk(tree)))})
+                self.assertEqual(refused, bool(found), found)
 
 
 class RunTestsWrapperTest(GateFixture):

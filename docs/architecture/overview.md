@@ -1244,7 +1244,10 @@ render/node_paths.py      node paths written in parameters: found, and set to wh
                           their nodes are now; used for a material's COP network
                           and for a node setup's linked nodes
 core/debug.py             DEBUG ENGINE
-core/workers.py           how every engine stops its QThreads (one shared
+core/workers.py           how every thread of Amaze starts (while one runs,
+                          Python's cleanup runs in Houdini's main loop only,
+                          as it deletes the Qt objects nobody holds), how
+                          every engine stops its QThreads (one shared
                           timeout, then terminate, then kept until exit) and
                           is replaced on a reload; base layer
 core/grid_engine.py       GRID ENGINE (every grid model's cells and row order)

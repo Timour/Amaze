@@ -76,7 +76,7 @@ class _FolderReads(QtCore.QObject):
         worker.finished.connect(    # bound here, never sender(): ordering is per sender ▸r/model-contracts
             functools.partial(self._finished, worker, ended))
         self._threads.append(worker)
-        worker.start()
+        workers.start(worker)
         return worker
 
     def _finished(self, worker, ended) -> None:

@@ -200,7 +200,7 @@ class ThumbnailEngine(QtCore.QObject):
             loader.finished.connect(    # the finished loader is passed explicitly
                 functools.partial(self._prune_threads, loader))
             self._threads.append(loader)
-            loader.start()
+            workers.start(loader)
 
     def _on_convert_attempted(self, key, token) -> None:
         if self._generations.get(key, 0) == token:    # an attempt for an older request is ignored

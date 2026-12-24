@@ -24,7 +24,7 @@ import hou  # noqa: E402
 
 from amaze import messages  # noqa: E402
 from amaze.core import (background, check_library, debug, downloads, material, matx_import,  # noqa: E402
-                        matx_library, matx_sources, matx_translate, notes, packages)
+                        matx_library, matx_sources, matx_translate, notes, packages, workers)
 from amaze.dialogs import check_dialog, prefs_window  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.render import nodes, thumbs  # noqa: E402
@@ -138,7 +138,8 @@ class BackgroundWorkTest(unittest.TestCase):
             displayMessage=lambda text, **how: self.said.append((text, threading.current_thread())))
         for target, name, value, how in (
                 (hou, "ui", ui, {"create": True}), (hou, "isUIAvailable", lambda: True, {}),
-                (debug, "_ui", rc_calls.HoudiniUI, {})):
+                (debug, "_ui", rc_calls.HoudiniUI, {}),
+                (workers, "_loop", None, {})):    # a thread's cleanup is a requirement of qt-models.md
             patcher = mock.patch.object(target, name, value, **how)
             patcher.start()
             self.addCleanup(patcher.stop)
