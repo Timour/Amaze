@@ -130,6 +130,10 @@ amaze_app_version() {
 }
 
 # The files of a checkout that are in no commit, compared by content with HEAD; untracked ones too.
+amaze_maintainer_hooks() {    # repo: the folder the hooks in tools/git-hooks look for their checks in
+    printf '%s\n' "${AMAZE_PRIVATE_HOOKS:-$1/../AmazeNotes/tools/git-hooks}"
+}
+
 amaze_uncommitted() {
     git -C "${1:-}" diff --name-only HEAD 2>/dev/null
     git -C "${1:-}" ls-files --others --exclude-standard 2>/dev/null

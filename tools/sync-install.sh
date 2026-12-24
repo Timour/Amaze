@@ -89,7 +89,10 @@ fi
 # The push gate is per-CLONE config, so a fresh clone silently has no
 # gate until someone runs one command. Anything that syncs or tests
 # passes through here, so wire it here rather than trusting a doc.
+# Only where the maintainer's checks are: without them every hook refuses, and a
+# contributor's clone could then neither commit nor push.
 if git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 \
+   && [ -x "$(amaze_maintainer_hooks "$repo")/pre-push-gate" ] \
    && [ "$(git -C "$repo" config --get core.hooksPath 2>/dev/null)" != "tools/git-hooks" ]; then
     git -C "$repo" config core.hooksPath tools/git-hooks
     echo "sync-install: wired the pre-push gate (core.hooksPath)"

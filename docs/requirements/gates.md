@@ -27,7 +27,7 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-27 Wrong output: A scratch sync copies the working tree as it is, uncommitted files included, and leaves the real install untouched.
 - GT-86 Wrong output: A sync leaves the test suite and its test library out of the install, and removes one an install already holds.
 - GT-29 Wrong output: A committed change syncs without being pushed.
-- GT-30 Wrong output: A sync in a fresh clone sets `core.hooksPath` to the repository's hooks, and says so only the first time.
+- GT-30 Wrong output: A sync in a fresh clone that has the maintainer's checks sets `core.hooksPath` to the repository's hooks, and says so only the first time; a clone without them is left with no hooks.
 - GT-31 Wrong output: The maintainer's checks run before the tests; when they refuse, the push is refused and no test runs.
 - GT-32 Wrong output: When the maintainer's checks cannot be found, the push is refused.
 - GT-33 Wrong output: A push whose tests fail is refused, and the refusal names the failing tests.

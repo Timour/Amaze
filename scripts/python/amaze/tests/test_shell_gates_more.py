@@ -95,6 +95,12 @@ class SyncInstallGateTest(GateFixture):
                             "core.hooksPath"), capture_output=True, text=True,
                            env=self.git_env).returncode, 1,
             "the fixture already had a hooksPath")
+        absent = os.path.join(self.tmp, "no-checks-here")    # a contributor's clone has none
+        result = self.sync("green", AMAZE_PRIVATE_HOOKS=absent)
+        self.assertEqual(result.returncode, 0, self.both(result))
+        self.assertNotIn("wired the pre-push gate", result.stdout)
+        self.assertEqual("", self._git("config", "--default", "", "--get", "core.hooksPath"),
+                         "hooks that can only refuse were set in a clone without the checks")
         result = self.sync("green")
         self.assertIn("wired the pre-push gate", result.stdout)
         self.assertEqual(self._git("config", "--get", "core.hooksPath"),
