@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.22.2
+
+- The grid and the list keep their scroll position when their rows are sorted again: after a click on a heading, a new asset, a rename or a folder read again. Before, the view jumped to the top.
+- Removing a File location that another user of the library also has keeps the comments, icons and favorites of its files, and the question says so. Before, they were removed for every user.
+- A File location on the same folder as `$HIP` stays selected when File is opened again or its rows are sorted. Before, the `$HIP` row was selected instead.
+- **Locate** onto a folder that is already a location of another user is refused, and nothing moves. Before, the folder ended up with two locations.
+- A snippet set on a parameter Houdini will not write shows Houdini's own reason, and a double-click no longer makes a new node instead.
+- A file named like one of the library's databases, such as `colors.json`, is imported as a plain file into `import/`.
+- A capture for an asset that was deleted meanwhile no longer makes a folder for it.
+- **Check Library** no longer lists a comment's picture as a leftover when it lies outside the comment folder.
+- A database whose file is gone still shows as missing after `DataBase.json` was lost and written new. Before, it could start again empty.
+
 ## 2.22.1
 
 - All text in the Amaze panel, its menus, tooltips and windows is in Lato, the typeface of Houdini's Preferences and node info windows. Before, controls that named no typeface took Qt's default, which on Linux drew the section tabs in Courier.
