@@ -39,7 +39,7 @@ in `core/material.py`, `core/texstore.py` and the comment pictures in `core/note
 ## Wrong output
 
 - LS-30 Wrong output: With no user selected, no library opens or converts, and the library takes no change at all; the only exceptions are setting up a new library's `DataBase.json` and Check Library restoring `DataBase.json`, which holds the users, from its backup.
-- LS-31 Wrong output: A user's favorites and folder list are their own: one user's change never alters another user's, except that a file's favorites go the same way as its comments, for everyone: moved with it, and dropped when it is deleted or its folder is removed.
+- LS-31 Wrong output: A user's favorites and folder list are their own: one user's change never alters another user's, except that a file's favorites go the same way as its comments, for everyone: moved with it, and dropped when it is deleted or the last user who has its folder removes it.
 - LS-32 Wrong output: Every shared entry records which user changed it last, and when.
 - LS-33 Wrong output: What another session saved appears here without a restart.
 - LS-34 Wrong output: The library records the format this Amaze writes, and shows its format as 3.x.

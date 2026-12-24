@@ -276,27 +276,45 @@ class CommentsTest(unittest.TestCase):
                  for path, words in ((top, "top"), (deep, "deep"))}
         self.assertTrue(notes.set_notes(self.prefs, {notes.note_key("file", ident): items
                                                      for ident, items in pages.items()}))
-        held, moving = library_db.guard_of(self.prefs), locations.rekey_to_covering_location
-
-        def full_at_the_move(*args):
-            held.disk = faults.FaultDisk(full_from=1)
-            try:
-                return moving(*args)
-            finally:
-                held.disk = guard.Disk()
-
-        with mock.patch.object(locations, "rekey_to_covering_location", full_at_the_move), \
-                test_support.captured_log():
+        held = library_db.guard_of(self.prefs)
+        held.disk = faults.FaultDisk(full_from=1)
+        with test_support.captured_log():
             folders.remove_folder(folders.row_of(sub))
+        held.disk = guard.Disk()
         self.assertEqual(pages, {page: [text(item["text"]) for item in found["items"]] for page, found
                                  in self.on_disk(library_files.FILES)[notes.SECTION].items()},
-                         "a failed move dropped a comment")
+                         "a failed removal dropped a comment")
         self.assertTrue(folders.add_folder(sub))
         self.assertTrue(folders.remove_folder(folders.row_of(sub)))
         self.assertEqual(["deep"], [item["text"] for item in notes.note_for(
             self.prefs, key(deep)).get("items", [])], "a comment still covered was not moved")
         self.assertTrue(folders.remove_folder(folders.row_of(a)))
         self.assertEqual({}, self.on_disk(library_files.FILES).get(notes.SECTION) or {})
+
+        for path in (hostos.canonical_path_key(root), a):    # one above it, which would cover its files
+            self.assertTrue(folders.add_folder(path))
+        page = locations.file_ident(self.prefs, top)
+        self.assertTrue(self.page(notes.note_key("file", page), text("shared")))
+        self.assertTrue(locations.set_favourites(self.prefs, {top: True}))
+        record = locations.LOC_PREFIX + locations.location_id(self.prefs, a)
+        other = documents.Library(self.prefs.dir, "u-other").document(library_files.FILES)
+        other.put_mine(locations.LOCATIONS, record, {"registered": True})
+        other.put_mine(locations.FAVORITES, page, True)
+        other.put(locations.ICONS, page, {"icon": "theirs"})
+        self.assertTrue(other.save())    # not read in this session yet
+
+        def under_it() -> tuple:
+            disk = self.on_disk(library_files.FILES)
+            return (page in disk[notes.SECTION], page in disk[locations.ICONS],
+                    sorted(user for user, own in disk[locations.FAVORITES].items() if page in own),
+                    sorted(user for user, own in disk[locations.LOCATIONS].items() if record in own))
+        me = self.prefs.library_user
+        self.assertTrue(folders.remove_folder(folders.row_of(a)))
+        self.assertEqual((True, True, sorted([me, "u-other"]), ["u-other"]), under_it(),
+                         "(comment, icon, whose favorite, whose location) while another user has it")
+        self.assertTrue(folders.add_folder(a))
+        self.assertEqual((page, True), (locations.file_ident(self.prefs, top),
+                                        locations.is_favourite(self.prefs, top)), "added again")
 
     def test_cm27_an_exported_asset_takes_its_comment_and_pictures_and_shows_them_imported(self):
         written = [text("gold"), self.picture(self.key)]

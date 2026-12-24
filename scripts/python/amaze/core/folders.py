@@ -102,7 +102,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
     has_all = False    # every row is a folder; the files of several are never shown together
     PathRole = QtCore.Qt.ItemDataRole.UserRole    # a REGISTERED location's path; None on the others
     BrowseRole = QtCore.Qt.ItemDataRole.UserRole + 1    # the folder a row shows
-    SCENE_LABEL = "$HIP"    # the fixed scene row's label, and the token saved as the last folder for it
+    SCENE_LABEL = "$HIP"    # the fixed scene row's label and its key; saved as the last folder for it
     scene_folder_changed = QtCore.Signal(str, str)    # (old, new) once the scene row shows another folder
     scene_folder_left = QtCore.Signal(str)    # (old) once the scene row is gone: the scene has no file
     COUNT_ROLE = category.SIDEBAR_COUNT_ROLE    # the ONE definition, shared by every sidebar model
@@ -344,8 +344,8 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         return found
 
     def top_of(self, path: str) -> str:
-        """The innermost top row's folder a folder is in, the scene's included, else the folder itself."""
-        if not path:
+        """The innermost top row's folder a folder is in, the scene's included, else the key itself."""
+        if not path or path == self.SCENE_LABEL:    # the scene row's own key is no path
             return path
         return locations.innermost(self.top_keys(), path) or path
 
@@ -448,19 +448,17 @@ class FolderTreeModel(sidebar_model.SidebarModel):
     def _join(folder: str, name: str) -> str:
         return folder.rstrip("/") + "/" + name
 
-    def index_of(self, path) -> QtCore.QModelIndex:
-        """The row showing `path`, with or without its trailing slash, a top row first."""
-        if not path:
-            return super().index_of("")
-        key = str(path).rstrip("/")
-        return super().index_of(next(    # a top row keeps its slash, a subfolder's key has none
-            (folder for folder in self.top_keys() if folder.rstrip("/") == key), key))
+    def index_of(self, key) -> QtCore.QModelIndex:
+        """The row keyed `key`: a top row as `row_of` finds it, else the subfolder's."""
+        key = str(key or "")
+        row = self.row_of(key)
+        return super().index_of(key.rstrip("/")) if row is None else self.index(row, 0)
 
     def data(self, index, role: int = 0):
         if role not in self.ROW_ROLES:
             return None    # the style asks for six more roles per row on every repaint
-        if role == category.SIDEBAR_KEY_ROLE:
-            return super().data(index, role)    # the folder the row shows, as BrowseRole
+        if role == category.SIDEBAR_KEY_ROLE:    # what `index_of` finds this row by
+            return self.SCENE_LABEL if self.is_scene_row(index) else super().data(index, role)
         if not index.isValid():
             return None
         node = self._nodes.get(index.internalId())
@@ -498,12 +496,20 @@ class FolderTreeModel(sidebar_model.SidebarModel):
             return amazetheme.SCENE_ROW_COLOR
         return None
 
-    def row_of(self, path: str):
-        """The first TOP row showing this folder, the scene's first, or None."""
-        tops = self.top_keys()
-        if path in tops:
-            return tops.index(path) + self.first_top
-        return None
+    def _location_at(self, path: str):
+        """The top row of the registered location at `path`, with or without its slash, or None."""
+        wanted = locations.path_identity(path)
+        return next((row for row, folder in enumerate(self._folders(), self._offset())
+                     if locations.path_identity(folder) == wanted), None)
+
+    def row_of(self, key: str):
+        """The TOP row keyed `key`, or None: SCENE_LABEL is the scene's, a path its location's."""
+        if not key or key == self.SCENE_LABEL:
+            return self.scene_row() if key else None
+        row = self._location_at(key)
+        if row is None and locations.path_identity(self._scene) == locations.path_identity(key):
+            return self.scene_row()    # no location there: the one top row that shows the folder
+        return row
 
     def color_of(self, path: str) -> str:
         """This location's colour, "" for none - ONE record: this runs per row."""
@@ -520,13 +526,9 @@ class FolderTreeModel(sidebar_model.SidebarModel):
             self.dataChanged.emit(index, index)
 
 
-    def is_location(self, path: str, but: str = "") -> bool:
-        """Is this folder a registered location already, however it is spelled? `but` is left out."""
-        if not path:
-            return False
-        wanted = locations.path_identity(hostos.canonical_path_key(path).rstrip("/") + "/")
-        return any(locations.path_identity(folder) == wanted
-                   for folder in self._folders() if folder != but)
+    def is_location(self, path: str) -> bool:
+        """Is this folder a registered location already, however it is spelled?"""
+        return bool(path) and self._location_at(hostos.canonical_path_key(path)) is not None
 
     def add_folder(self, path: str) -> bool:
         """Register a folder; True when its row was added, False if already registered."""
@@ -626,26 +628,29 @@ class FolderTreeModel(sidebar_model.SidebarModel):
             new_path += "/"
         if new_path == old_path:
             return 0
-        if self.is_location(new_path, but=old_path):
-            return ALREADY_A_LOCATION    # two ids would point at one folder
         old_prefix = old_path if old_path.endswith("/") else old_path + "/"    # COUNTED here ▸p/folder-sidebar
         rewritten = sum(1 for fav in self._favorites()
                         if fav.startswith(old_prefix))
 
-        def write():
+        def show_new():
+            self._held = self._rows_key = self._records_key = None
+        self._held = list(self._folders())    # the views keep the old rows while the change is written
+        try:
             getattr(self.preferences, self.relocate_folder_method)(    # a NAMED call ▸p/folder-sidebar
                 old_path, new_path)
             if getattr(self.preferences, self.last_folder_attr) == old_path:
                 setattr(self.preferences, self.last_folder_attr, new_path)
             self._on_folder_relocated(old_path, new_path)    # everything else keyed on the old path is updated too
             self.preferences.save()
-            self._rows_key = None
-            self._records_key = None
-        self._replace_top_row_folder(row, None, old_path, new_path, write)
+            self._replace_top_row_folder(row, None, old_path, new_path, show_new)
+        except locations.AlreadyALocation:    # the shared table's answer: nothing was changed
+            return ALREADY_A_LOCATION
+        finally:
+            self._held = None
         return rewritten
 
-    def _replace_top_row_folder(self, row: int, parent_id, old_path: str, new_path: str, write) -> None:
-        """One top row shows another folder IN PLACE: its subfolder rows go, `write` saves the change."""
+    def _replace_top_row_folder(self, row: int, parent_id, old_path: str, new_path: str, show_new) -> None:
+        """One top row shows another folder IN PLACE: its subfolder rows go, then `show_new()`."""
         old_id = self._id(parent_id, old_path)
         kids = self._kids.get(old_id)
         if kids:    # the old folder's subfolders are removed first, while their parent still exists
@@ -654,7 +659,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
                 self._forget_row(self._node_ids.get((old_id, child)))
             kids.clear()
             self.endRemoveRows()
-        write()
+        show_new()
         self._out_of_date((old_path, new_path), keep=False)    # this row only; the rest are still valid
         new_id = self._id(parent_id, new_path)
         self._kids[new_id] = []    # its subfolders are added by the next read's inserts, never without signals

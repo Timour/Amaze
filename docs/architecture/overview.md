@@ -459,8 +459,10 @@ change of several files is being applied.
   (`locations.file_ident`).
 - **A file's comments, icon and favorites go the same way for every user**:
   a move, a location that changes a file's key, a delete, or a location
-  removed from one user's sidebar moves or drops them for everyone
-  (`Document.rekey_everyones`, `take_everyones`).
+  its last user removes moves or drops them for everyone
+  (`Document.rekey_everyones`, `take_everyones`). While another user has the
+  location (`locations.held_by_another`), `locations.remove` takes only the
+  removing user's own record.
 - **Check Library never removes a location's file data**: a folder absent from
   this machine is no longer registered in this user's `locations`
   (`check_library.set_aside`); its name, its colour and its per-file keys stay

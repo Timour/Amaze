@@ -60,7 +60,7 @@ class FolderSection(base.Section):
 
     def _scene_left(self, old: str) -> None:
         """The scene row was removed: a grid showing its folder calls `activate` again."""
-        shown = self.shown_sidebar_key()
+        shown = self.shown_folder()
         active = self.pane.active_section() is self
         if active and shown and (shown.rstrip("/") + "/").startswith(old):
             self.activate()
@@ -72,7 +72,7 @@ class FolderSection(base.Section):
             return
         if folders.is_scene_row(sidebar_model.top_level(self.pane.sidebar.selection.currentIndex())):
             self.pane.sidebar.highlight(folders.index(folders.scene_row(), 0))
-            self._browse(new, remember=folders.SCENE_LABEL)
+            self._browse(new, key=folders.SCENE_LABEL)
 
     def filter_text(self, text: str) -> None:
         proxy = self._p(self.proxy_attr)
@@ -98,10 +98,7 @@ class FolderSection(base.Section):
         pane = self.pane
         folders = self._p(self.sidebar_attr)
         last = getattr(pane.prefs, self.last_folder_pref, "")
-        if last == folders.SCENE_LABEL:
-            target_row = folders.scene_row()
-        else:
-            target_row = folders.row_of(last) if last else None
+        target_row = folders.row_of(last)
         inside = ""    # a remembered subfolder: the grid shows it, the sidebar expands to it
         if target_row is None and last:
             owner = folders.top_of(last)    # the path itself when no row holds it
@@ -122,20 +119,26 @@ class FolderSection(base.Section):
     def library_switched(self) -> None:
         self.activate()    # the files model lists a folder, not the library
 
-    def _browse(self, path, remember=None) -> None:
-        """Point the files model at a folder path, remember it, and persist."""
-        setattr(self.pane.prefs, self.last_folder_pref, path if remember is None else remember)
+    _shown_key = ""    # the key of the sidebar row the grid shows: `$HIP`'s own, else its folder
+
+    def _browse(self, path, key=None) -> None:
+        """Point the files model at a folder path, remember its row's key, and persist."""
+        self._shown_key = path if key is None else key
+        setattr(self.pane.prefs, self.last_folder_pref, self._shown_key)
         self._p(self.files_attr).set_folder(path)
         self.pane.prefs.save()
 
     def select_category(self, index) -> None:
         folders = self._p(self.sidebar_attr)
-        remember = folders.SCENE_LABEL if folders.is_scene_row(index) else None    # by SCENE_LABEL: the scene's folder can change
-        self._browse(index.data(folders.BrowseRole), remember)    # a location's path, or a subfolder's
+        self._browse(index.data(folders.BrowseRole), self.sidebar_key(index))    # `$HIP`'s folder can change
 
-    def shown_sidebar_key(self) -> str:
+    def shown_folder(self) -> str:
+        """The folder the grid lists, "" before one is chosen."""
         files = self._p(self.files_attr)
         return files.browsing() if files is not None else ""
+
+    def shown_sidebar_key(self) -> str:
+        return self._shown_key
 
     def select_sidebar_key(self, key: str) -> None:
         """A rowless subfolder selects its location: until its row is read, or always if deleted."""
@@ -273,11 +276,11 @@ class FolderSection(base.Section):
 
     def menu_new_enabled(self, indexes, current) -> bool:
         """New Folder and Save Scene act on the folder shown: none while no folder is shown."""
-        return bool(self.shown_sidebar_key())
+        return bool(self.shown_folder())
 
     def _ask_new_name(self, title: str, make) -> None:
         """`make(folder shown, typed name)`, its refusal shown; a cancel or a cleared field makes nothing."""
-        folder = self.shown_sidebar_key()
+        folder = self.shown_folder()
         if not folder:
             return
 
@@ -416,12 +419,12 @@ class FolderSection(base.Section):
 
     def menu_paste_enabled(self, indexes, current) -> bool:
         """A folder is shown, the clipboard holds a file, and no move or paste is running."""
-        return bool(self.shown_sidebar_key() and self._clipboard(folders=False)
+        return bool(self.shown_folder() and self._clipboard(folders=False)
                     and not file_moves.mover.busy())
 
     def menu_paste(self, indexes, current, payload=None) -> None:
         """The clipboard's files into the folder shown: the grid pastes what it shows."""
-        self._paste(self._clipboard(folders=False), self.shown_sidebar_key())
+        self._paste(self._clipboard(folders=False), self.shown_folder())
 
     def can_paste_folder(self, indexes, current) -> bool:
         """A row with a folder, the clipboard holds a folder, and no move or paste is running."""
@@ -787,7 +790,7 @@ class FileSection(FolderSection):
         folders = self._p(self.sidebar_attr)
         if folders is None:
             return
-        shown = self.shown_sidebar_key()    # the grid's folder: a right press moved only the sidebar
+        shown = self.shown_sidebar_key()    # the grid's row: a right press moved only the sidebar
         if not folders.sort_folders():    # a model reset, which clears the sidebar's selection
             return
         folders.commit_order()    # one write, as on a drag's release

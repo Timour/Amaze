@@ -27,7 +27,7 @@ to the trash (LS-39). The levels and the rules for tests are in the [README](REA
 - CM-23 Wrong output: A pasted picture is copied into the library under a name of its own before the comment names it, so two pictures never share a file; the original is only read.
 - CM-24 Wrong output: A picture whose file is not here, still syncing or gone, shows its fallback text, and the picture the next time the comment opens after the file arrives.
 - CM-25 Wrong output: A file's comment stays with it when its location is renamed or relocated, when a location is added above or inside it, and when two ids of one folder become one, whose pages are joined.
-- CM-26 Wrong output: Removing a File location drops the comments under it, except files a remaining location covers, whose comments move to it; a failed move drops nothing.
+- CM-26 Wrong output: Removing a File location drops the comments under it, except files a remaining location covers, whose comments move to it; a failed removal drops nothing. While another user has the location too, only the removing user's own record of it goes: every comment, icon and favorite under it stays, and their own favorites show again when they add the folder again.
 - CM-27 Wrong output: An exported asset takes its comment and its pictures; imported, the comment shows them.
 - CM-28 Wrong output: A comment that comes with new assets (an import, a starter set, a download's credit) is written only for assets that were saved.
 - CM-29 Wrong output: A page of any shape is read without an error; a broken item is left out, and a picture path never names a file outside the library.

@@ -219,13 +219,8 @@ class FileFolders(folders.FolderTreeModel):
 
     def remove_folder(self, row: int) -> bool:
         path = self.registered_at(row)
-        if not path:
-            return False    # All and the scene row are not locations
         if not super().remove_folder(row):
-            return False    # a failed removal keeps the location, so every key under it stays
-        if not locations.rekey_to_covering_location(self.preferences, path):
-            return True    # a failed move removes no keys, so no file a remaining location lists loses its key
-        locations.retire_prefix(self.preferences, path)    # what is still keyed under it, then its path row
+            return False
         sweep_folder_cache(path, list(self._folders()))    # its thumbnails, but a remaining location's; captures stay
         return True
 

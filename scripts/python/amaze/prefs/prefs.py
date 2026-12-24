@@ -249,7 +249,7 @@ class Prefs(_Persistence):
 
     def remove_file_folder(self, path: str) -> None:
         from amaze.core import locations
-        locations.unregister(self, path)
+        locations.remove(self, path)
 
     def relocate_file_folder(self, old: str, new: str) -> bool:
         """Change a location's path, KEEPING ITS ROW: its name and colour stay."""

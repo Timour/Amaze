@@ -99,15 +99,24 @@ class Files:
         rows = [row for row in rows if paths[row]]    # the scene row is not a location
         if not rows:
             return []
-        names = wording.and_list('"%s"' % folders_model.display_name(paths[row])
-                                 for row in reversed(rows))
         ui = getattr(hou, "ui", None)
         if ui is None or ui.displayMessage(
-                messages.REMOVE_LOCATION_CONFIRM % names, buttons=messages.BUTTONS_REMOVE,
-                default_choice=1, close_choice=1,
+                self._removal_question([paths[row] for row in reversed(rows)]),
+                buttons=messages.BUTTONS_REMOVE, default_choice=1, close_choice=1,
                 title=messages.TITLE_AMAZE, severity=hou.severityType.Warning) != 0:
             return []
         return [paths[row] for row in rows if folders_model.remove_folder(row)]
+
+    def _removal_question(self, paths) -> str:
+        """Remove these locations? With what becomes of the comments, icons and favorites under them."""
+        model = self.pane.file_folders_model
+        shared = [path for path in paths if locations.held_by_another(model.preferences, path)]
+        names, kept = (wording.and_list('"%s"' % model.display_name(path) for path in listed)
+                       for listed in (paths, shared))
+        if not shared:
+            return messages.REMOVE_LOCATION_CONFIRM % names
+        return (messages.REMOVE_SHARED_LOCATION_CONFIRM % names if len(shared) == len(paths)
+                else messages.REMOVE_SOME_SHARED_CONFIRM % (names, kept))
 
     def locate_folder(self, folders_model, row: int) -> None:
         """Sidebar "Locate Folder...": re-point the location at top row `row` at a new folder."""
@@ -118,10 +127,12 @@ class Files:
         path = ui.selectFile(file_type=hou.fileType.Directory) if ui else ""
         if not path:
             return
-        rewritten = folders_model.relocate_folder(
-            row, hou.text.expandString(path))    # favorites moved; negative: not a folder
+        picked = hou.text.expandString(path)
+        rewritten = folders_model.relocate_folder(row, picked)    # favorites moved; negative: refused
         if rewritten < 0:
-            rc_calls.warn(messages.LOCATION_ALREADY_ADDED if rewritten == folders.ALREADY_A_LOCATION
+            taken = (messages.LOCATION_ALREADY_ADDED if folders_model.is_location(picked)
+                     else messages.LOCATION_OF_ANOTHER_USER)    # in this user's list, or not
+            rc_calls.warn(taken if rewritten == folders.ALREADY_A_LOCATION
                           else messages.RELOCATE_TARGET_NOT_A_FOLDER)
             return
         if rewritten:

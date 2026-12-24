@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import uuid
 
 from amaze import amazetheme
@@ -58,12 +57,6 @@ def _files(preferences):
     return library_db.document(preferences, FILES)
 
 
-def library_present(preferences) -> bool:
-    """Does the library folder exist? Checked on the filesystem."""
-    directory = str(getattr(preferences, "dir", "") or "")
-    return bool(directory) and os.path.isdir(directory)
-
-
 def ready(preferences) -> bool:
     """Whether file keys can be read and written now: files.json is readable and a user is selected."""
     if not str(getattr(preferences, "library_user", "") or ""):
@@ -103,6 +96,29 @@ def _id_table(preferences) -> dict:
     return table
 
 
+def _read_latest(preferences) -> None:
+    """Read in what other sessions saved to the shared table since it was last read."""
+    global _generation
+    if _files(preferences).refresh():
+        _generation += 1
+
+
+def _ids_at(held, path: str) -> list:
+    """Every id whose stored path is the folder `path`: one, or two until they are folded."""
+    wanted = path_identity(hostos.storage_path_key(str(path)))
+    return [lid for lid, row in held.table(PATHS).items()
+            if path_identity(str((row or {}).get("path") or "")) == wanted]
+
+
+def held_by_another(preferences, path: str) -> bool:
+    """Whether another user has a record of the location at `path`, as the library is saved now."""
+    _read_latest(preferences)
+    held = _files(preferences)
+    keys = {LOC_PREFIX + lid for lid in _ids_at(held, path)}
+    return any(keys & set(own or {}) for user, own in held.everyones(LOCATIONS).items()
+               if user != held.user())
+
+
 def location_id(preferences, path: str, mint: bool = False) -> str:
     """The id of the location at `path`, empty for none; `mint=True` creates one, shared by all users."""
     global _generation
@@ -110,11 +126,10 @@ def location_id(preferences, path: str, mint: bool = False) -> str:
     best = _id_table(preferences).get(path_identity(wanted), "")
     if best or not mint:
         return best
-    if _files(preferences).refresh():    # another session may have added this path since the read
-        _generation += 1
-        best = _id_table(preferences).get(path_identity(wanted), "")
-        if best:
-            return best
+    _read_latest(preferences)    # another session may have added this path since the read
+    best = _id_table(preferences).get(path_identity(wanted), "")
+    if best:
+        return best
     lid = uuid.uuid4().hex
     if not _files(preferences).put(PATHS, lid, {"path": wanted}):
         return ""
@@ -304,11 +319,6 @@ def register(preferences, path: str) -> bool:
     return set_record(preferences, path, current)
 
 
-def unregister(preferences, path: str) -> bool:
-    """Remove this user's record of a location; `retire_prefix` removes the keys under it."""
-    return set_record(preferences, path, {})
-
-
 def set_field(preferences, path: str, field: str, value) -> bool:
     """Set one field of one location, read-modify-write through the whole record."""
     if field not in FIELDS:
@@ -321,24 +331,38 @@ def set_field(preferences, path: str, field: str, value) -> bool:
     return set_record(preferences, path, current)
 
 
+class AlreadyALocation(ValueError):
+    """A folder that has an id already was to get a second one."""
+
+
+def _relocated(held, old: str, new: str) -> dict:
+    """`{id: its path}` once the location at `old` is at `new`: its own and each one inside it."""
+    old_edge, new_edge, moves = _boundary(old), _boundary(new), {}
+    for lid, row in held.table(PATHS).items():
+        path = str((row or {}).get("path") or "")
+        if path_identity(path) == path_identity(old):
+            moves[lid] = new
+        elif path.startswith(old_edge):
+            moves[lid] = new_edge + path[len(old_edge):]
+    return moves
+
+
 def relocate_record(preferences, old: str, new: str) -> bool:
-    """Move ONE location: its path row and every row under it are updated for every user."""
+    """Move ONE location and those inside it for every user; onto another id, AlreadyALocation."""
     global _generation
     old, new = hostos.storage_path_key(old), hostos.storage_path_key(new)
     if not old or not new or old == new or not ready(preferences):
         return False
-    held = _files(preferences)
-    old_edge, new_edge = _boundary(old), _boundary(new)
+    _read_latest(preferences)    # another session may have made `new` a location
+    held, ids = _files(preferences), _id_table(preferences)
+    moves = _relocated(held, old, new)
+    if any(ids.get(path_identity(path), lid) != lid for lid, path in moves.items()):
+        raise AlreadyALocation(new)
     order = _copy_order(preferences)
     moved = False
     with library_db.saving(preferences, FILES) as done:
-        for lid, row in list(held.table(PATHS).items()):
-            path = str((row or {}).get("path") or "")
-            if path_identity(path) == path_identity(old):
-                moved = held.put(PATHS, lid, dict(row, path=new)) or moved
-            elif path.startswith(old_edge):
-                moved = held.put(PATHS, lid, dict(row, path=new_edge + path[len(old_edge):])) \
-                    or moved
+        for lid, path in moves.items():
+            moved = held.put(PATHS, lid, dict(held.get(PATHS, lid), path=path)) or moved
     _generation += 1
     if moved and done.saved:
         _keep_order(preferences, [new if path_identity(p) == path_identity(old) else p
@@ -482,43 +506,48 @@ def _under(key: str, lid: str, prefix: str) -> bool:
     return not key.startswith(LOC_PREFIX) and (key == bare or key.startswith(bare + "/"))
 
 
-def retire_prefix(preferences, path: str) -> bool:
-    """A location was removed: drop its comments, icons, every user's favorites, its unused path row."""
+def remove(preferences, path: str) -> bool:
+    """Remove this user's location; the last user's removal takes its files' data with it, in ONE save."""
     global _generation
-    held = _files(preferences)
-    if not held.writable or not held.user():
+    if not ready(preferences):
         return False
-    prefix = hostos.storage_path_key(str(path))
-    lids = [lid for lid, row in held.table(PATHS).items()
-            if path_identity(str((row or {}).get("path") or "")) == path_identity(prefix)]
+    shared, held = held_by_another(preferences, path), _files(preferences)
+    lids = _ids_at(held, path)
+    moves = {} if shared else _keys_still_covered(preferences, path, lids)
     with library_db.saving(preferences, FILES) as done:
-        for lid in lids or [""]:
-            for section in (COMMENTS, ICONS):
-                for key in [k for k in held.table(section) if _under(k, lid, prefix)]:
-                    held.drop(section, key)
-            for key in [k for k in _everyones_favorite_keys(held) if _under(k, lid, prefix)]:
-                held.take_everyones(FAVORITES, key)
-            for key in [k for k in held.mine(LOCATIONS) if _under(k, lid, prefix)]:
-                held.put_mine(LOCATIONS, key, None)
-            others = [own for user, own in held.everyones(LOCATIONS).items()
-                      if user != held.user() and LOC_PREFIX + lid in (own or {})]
-            if lid and not others:
-                held.drop(PATHS, lid)
+        for lid in lids:
+            held.put_mine(LOCATIONS, LOC_PREFIX + lid, None)
+        if not shared:
+            for old, new in moves.items():
+                _rekey(held, old, new)
+            _drop_under(held, hostos.storage_path_key(str(path)), lids)
     _generation += 1
+    _keep_order(preferences)
+    if moves:
+        if done.saved:
+            _move_captures(preferences, moves)
+        debug.event("file", "a removed location's keys moved to the one still covering them",
+                    moved=len(moves), saved=bool(done.saved))
     return bool(done.saved)
 
 
-def rekey_to_covering_location(preferences, path: str) -> bool:
-    """Move keys under the location at `path` to a REMAINING location covering them; False on failure."""
-    if not library_present(preferences) or not ready(preferences):
-        return True
-    held = _files(preferences)
+def _drop_under(held, prefix: str, lids: list) -> None:
+    """Drop every comment, icon and favorite under a location no user has, then its path rows."""
+    for lid in lids or [""]:
+        for section in (COMMENTS, ICONS):
+            for key in [k for k in held.table(section) if _under(k, lid, prefix)]:
+                held.drop(section, key)
+        for key in [k for k in _everyones_favorite_keys(held) if _under(k, lid, prefix)]:
+            held.take_everyones(FAVORITES, key)
+        held.drop(PATHS, lid)
+
+
+def _keys_still_covered(preferences, path: str, leaving: list) -> dict:
+    """`{old: new}` of the keys under the location at `path` that a REMAINING location covers."""
     gone = path_identity(hostos.storage_path_key(str(path)))
-    leaving = {lid for lid, row in held.table(PATHS).items()
-               if path_identity(str((row or {}).get("path") or "")) == gone}
     owners = {base: lid for base, lid in _id_table(preferences).items() if base != gone}
     moves = {}
-    for key in _file_keys(held):
+    for key in _file_keys(_files(preferences)):
         if key.startswith(LOC_PREFIX):
             head, _, rel = key[len(LOC_PREFIX):].partition("/")
             full = gone + "/" + rel if head in leaving and rel else ""
@@ -527,15 +556,7 @@ def rekey_to_covering_location(preferences, path: str) -> bool:
         fresh = _ident_under(owners, full) if full else ""
         if fresh:
             moves[key] = fresh
-    if not moves:
-        return True
-    moved = files_moved(preferences, moves)
-    if moved:
-        _move_captures(preferences, moves)
-    if moves:
-        debug.event("file", "a removed location's keys moved to the one still covering them",
-                    moved=len(moves))
-    return moved
+    return moves
 
 
 def forget() -> None:

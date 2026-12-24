@@ -11,6 +11,7 @@ import time
 import types
 import unittest
 import urllib.parse
+import uuid
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -20,7 +21,8 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 import amaze  # noqa: E402
 from amaze import amazetheme, messages  # noqa: E402
-from amaze.core import category, file_library, file_moves, folders, grid_columns, grid_engine  # noqa: E402
+from amaze.core import category, documents, file_library, file_moves, folders, grid_columns  # noqa: E402
+from amaze.core import grid_engine, guard  # noqa: E402
 from amaze.core import image_convert, image_preview, locations, notes, texture_library, tile_icons, users  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.prefs import persistence, prefs as prefs_mod  # noqa: E402
@@ -229,7 +231,7 @@ class LocationsTest(_Folders):
         a, a2 = self.key(self.a), self.key(near)
         for path, name in ((a, "one"), (a2, "two")):
             self.assertTrue(locations.set_record(self.prefs, path, {"registered": True, "name": name}))
-        locations.retire_prefix(self.prefs, a)
+        self.prefs.remove_file_folder(a)
         self.assertEqual(({}, "two"), (locations.record(self.prefs, a),
                                        locations.record(self.prefs, a2).get("name")))
 
@@ -574,6 +576,38 @@ class LocationsTest(_Folders):
         self.assertEqual((lid, "Shots"), (locations.location_id(self.prefs, c), self.prefs.file_folder_names.get(c)))
         self.assertIn(c + "notes.txt", self.prefs.file_favorites)
 
+        sidebar.add_folder(self.key(self.at("c", "sub")))
+        theirs = [self.key(self.at(*parts)) for parts in (("d",), ("e", "sub"))]    # another user's
+        for path in theirs + [self.at("c", "sub")]:
+            os.makedirs(path)
+        self.locations_of_another_user(theirs)
+        before = (self.prefs.file_folders, self.paths_on_disk())
+        for name in "de":    # another user's location, and a folder where `sub` inside it would meet one
+            self.assertEqual((folders.ALREADY_A_LOCATION, before), (
+                sidebar.relocate_folder(sidebar.row_of(c), self.at(name)),
+                (self.prefs.file_folders, self.paths_on_disk())), "Locate at %s: its answer, the locations" % name)
+        said, pane = [], types.SimpleNamespace(sidebar=types.SimpleNamespace(show_row=lambda index: None))
+        for picked in (self.at("c", "sub"), self.at("d")):    # this user's location, then another user's
+            ui = types.SimpleNamespace(selectFile=lambda picked=picked, **k: picked,
+                                       displayMessage=lambda text, **k: said.append(text))
+            with mock.patch.object(hou, "ui", ui, create=True):
+                pane_files.Files(pane).locate_folder(sidebar, sidebar.row_of(c))
+        self.assertEqual([messages.LOCATION_ALREADY_ADDED, messages.LOCATION_OF_ANOTHER_USER], said)
+
+    def locations_of_another_user(self, paths) -> None:
+        """`paths` made locations of another user, in a session this one has not read."""
+        other = documents.Library(self.prefs.dir, "u-other").document(locations.FILES)
+        for path in paths:
+            lid = locations.location_id(self.prefs, path) or uuid.uuid4().hex
+            other.put(locations.PATHS, lid, {"path": hostos.storage_path_key(path)})
+            other.put_mine(locations.LOCATIONS, locations.LOC_PREFIX + lid, {"registered": True})
+        self.assertTrue(other.save())
+
+    def paths_on_disk(self) -> list:
+        """The path of every location id in the library's file."""
+        table = guard.Guard(self.prefs.dir).read(locations.FILES).document[locations.PATHS]
+        return sorted(row["path"] for row in table.values())
+
     @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fi23_removing_a_location_asks_first_then_sweeps_its_tile_pictures_and_keeps_captures(self):
         sidebar = file_library.FileFolders(self.prefs)
@@ -609,6 +643,19 @@ class LocationsTest(_Folders):
         self.assertNotIn(self.key(self.a), self.prefs.file_folders)
         self.assertEqual([None, cache.png_path(beside)], [cache.valid_path(path) for path in files[:2]])
         self.assertTrue(captures.exists(capture), "the capture went with the location")
+        for path in (self.a, self.b, self.c):
+            sidebar.add_folder(self.key(path))
+        self.locations_of_another_user([self.key(self.a), self.key(self.b)])
+        said = []
+        for names in ("a", "ab", "abc"):
+            rows = [sidebar.index(sidebar.row_of(self.key(self.at(name))), 0) for name in names]
+            pane.sidebar.rows = lambda rows=rows: rows
+            ui = types.SimpleNamespace(displayMessage=lambda text, **k: said.append(text) or 1)
+            with mock.patch.object(hou, "ui", ui, create=True):
+                pane_files.Files(pane).remove_locations()
+        self.assertEqual([messages.REMOVE_SHARED_LOCATION_CONFIRM % '"a"',
+                          messages.REMOVE_SHARED_LOCATION_CONFIRM % '"a" and "b"',
+                          messages.REMOVE_SOME_SHARED_CONFIRM % ('"a", "b" and "c"', '"a" and "b"')], said)
 
 
 @unittest.skipUnless(hou, "Houdini is not loaded")
@@ -1431,6 +1478,43 @@ class FolderTilesTest(_Folders):
         self.assertEqual(["a", "c"], [name for name in "abc" if self.key(self.at(name))
                                       in panel.pane.prefs.file_folders],
                          "which of a, b and c are locations after Locate on `b`, picked to be `c`")
+
+    def test_fi63_a_location_at_the_scenes_folder_and_the_hip_row_each_stay_selected(self):
+        panel, _state, section = self.pane_on(self.a)
+        pane, rows = panel.pane, panel.pane.file_folders_model
+        a, b = self.key(self.a), self.key(self.b)
+        self.assertTrue(rows.add_folder(b))
+        rows.set_scene_folder(a)
+        again = {"read again": section.reselect_sidebar_row,
+                 "sorted": lambda: (rows.restore_order([b, a]), section.menu_sort_locations([], None)),
+                 "File opened again": section.restore_sidebar_selection}
+        kept = {}
+        for picked in ("$HIP", "a"):
+            for name, step in again.items():
+                pane.sidebar.highlight(next(index for index in (rows.index(row, 0) for row in range(3))
+                                            if index.data() == picked))
+                pane.sidebar.show_row()
+                step()
+                kept[picked, name] = [index.data() for index in pane.sidebar.rows()]
+        with self.subTest("the row picked stays selected"):
+            self.assertEqual({(picked, name): [picked] for picked in ("$HIP", "a") for name in again}, kept)
+
+        def order() -> list:    # `files` is the fixture's own location
+            return [os.path.basename(path.rstrip("/")) for path in pane.prefs.file_folders]
+        section.select_sidebar_key(a)
+        by_path, sorted_first = [index.data() for index in pane.sidebar.rows()], order()
+        dragged = rows.mimeData([index for index in (rows.index(row, 0) for row in range(3))
+                                 if index.data() == "a"])
+        rows.dropMimeData(dragged, QtCore.Qt.DropAction.MoveAction, -1, 0, QtCore.QModelIndex())
+        dropped, painted = order(), []
+        rows.dataChanged.connect(lambda first, *_rest: painted.append(first.data()))
+        rows.set_color(a, "#123456")
+        coloured = "a" in painted
+        with mock.patch.object(hou, "ui", types.SimpleNamespace(selectFile=lambda **_k: self.c), create=True):
+            pane.files.locate_unreadable(a)
+        self.assertEqual((["a"], ["a", "b", "files"], ["b", "files", "a"], True, ["b", "files", "c"]),
+                         (by_path, sorted_first, dropped, coloured, order()), "(selected by its path; the order "
+                         "sorted, then dragged last; its row painted; located from the empty state)")
 
 
 if __name__ == "__main__":
