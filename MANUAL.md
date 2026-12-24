@@ -1045,8 +1045,8 @@ the report is sent with **Submit** on that page.
 **Check Database** (Preferences ▸ Library) checks the open library;
 when the check finds something it can fix, **Repair** opens Check
 Library. Check Library reads every database and folder in the library
-and shows a report, with a button for each fix that applies. The report
-covers:
+and shows a report. When it found something, the report has **Fix All**,
+**Fix Safe** and **Cancel**. The report covers:
 
 - **The databases.** The library keeps six: one for each section
   (`materials.json`, `nodes.json`, `code.json`, `colors.json` and
@@ -1058,7 +1058,7 @@ covers:
   newest backup holds is named as well.
 - **Missing files.** A material or node setup in a database whose
   `.mat` or `.json` file is not in the library is named and stays in the
-  database; **Delete** removes it.
+  database; **Fix All** removes it after a confirmation that names it.
 - **Orphaned files.** Asset folders that no database lists, and version
   files that no version list names.
 - **Leftovers.** Files Amaze made that nothing needs any more:
@@ -1078,42 +1078,42 @@ covers:
 - **The trash.** The library's `trash` folder: what it holds, and when
   its oldest files are deleted.
 
-The fixes, each shown only when it applies:
+**Fix Safe** runs the fixes that remove nothing. It is shown when one of
+them applies:
 
-- **Recover *N* Materials and *N* Nodes** puts each orphaned folder in
-  `materials` or `nodes` back in the database of its section. Each keeps
-  the metadata saved in its folder: name, category and tags. One whose
-  metadata cannot be read is recovered in a category called Recovered,
-  named Recovered followed by its id. It writes a new database when
-  there is none.
-- **Restore Backup** restores a database from its newest backup. The
-  confirmation says how many items the backup holds and how many the
-  database holds now, and **Older Backups...** lists the earlier ones.
-  The database you have now is kept in the library's `backup` folder
-  first, and the next check offers that backup. For the Material and Node
-  databases, items saved after the backup come back from the metadata
-  saved beside their files, and items changed after it are brought up
-  to date.
-- **Move *N* Files to Trash** moves the orphaned files and the leftovers
-  into the trash. Orphaned files stay while a database that may own
-  them is corrupt or holds nothing, and so do files whose metadata means
-  they can still be recovered.
-- **Move *N* Unknown Files to Trash** moves the unknown files and
-  folders into the trash, after a confirmation that names each one.
-- **Set Aside *N* Folders** takes the File locations whose folder is not
-  on this computer out of the sidebar. Their comments, tile icons and
-  favorites are kept and come back when the folder is added again.
-  Favorites of files that are gone are removed with them; when
-  no location is set aside, **Remove *N* Favorites of Missing Files**
-  removes those alone.
-- **Put *N* in Uncategorized** puts the materials and node setups with
-  no category in Uncategorized.
-- **Show Trash** opens the trash folder.
+- Each orphaned folder in `materials` or `nodes` goes back in the
+  database of its section, with the metadata saved in its folder: name,
+  category and tags. One whose metadata cannot be read is recovered in a
+  category called Recovered, named Recovered followed by its id.
+- A version file that its version list does not name is put back in the
+  list.
+- An asset whose metadata file is missing gets it written again from
+  the database.
+- Materials and node setups with no category go in Uncategorized.
+- File locations whose folder is not on this computer are taken out of
+  the sidebar. Their comments, tile icons and favorites are kept and
+  come back when the folder is added again.
 
-With more than five fixes, **Choose an Action...** lists them instead.
-Each fix asks for confirmation. After it, Amaze reads the library again,
-so the panel shows the change without a restart, and the report opens
-again with what is left. **Close** ends the check.
+**Fix All** runs those fixes and these:
+
+- A corrupt database is restored from its newest backup that reads.
+  With no such backup, the Material and Node databases are rebuilt from
+  the metadata saved beside each asset, and any other database starts
+  empty. The file it replaces is kept in the library's `backup` folder
+  first. For a database that is missing, Fix All asks first, since a
+  synced file may still be on its way: **Write Them** writes it,
+  **Leave Them** does the other fixes.
+- One confirmation names each asset whose files are missing, each
+  unknown file and folder, and each favorite of a file that is gone.
+  **Move to Trash** removes the assets from their databases, moves the
+  files to the trash and removes the favorites. **Skip These** keeps
+  them and does the other fixes.
+- Orphaned files and leftovers move to the trash. Orphaned files stay
+  while a database that may own them is corrupt or holds nothing.
+
+**Cancel** changes nothing. After a fix, a message says what was done,
+and Amaze reads the library again, so the panel shows the change without
+a restart.
 
 Moved files go to the library's `trash` folder, in one folder per day,
 each file under the path it had in the library. Each day's files are
