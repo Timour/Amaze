@@ -73,8 +73,8 @@ Code and File. Each tab shows the section's icon before its name. Each
 section keeps its own category, view mode and scroll position. Preferences ▸ General ▸ Sections sets which sections are
 shown.
 
-At the right end of the tab row, **Cancel** stops a thumbnail render or
-conversion while its progress bar shows. The File section adds two
+At the right end of the tab row, **Cancel** stops an online import, a
+thumbnail render or a conversion while its progress bar shows. The File section adds two
 buttons there: one shows the selected image across the grid area and
 the grid again, as **G** does (see [Image view](#image-view)), and
 **Refresh** lists the folder again.
@@ -309,15 +309,18 @@ The right-click menu acts on one material or a selection:
 
 - **Import to Materials ▸ MaterialX**, **Redshift** or **Octane**
   downloads the material, builds it for that renderer and saves it to
-  the library, with a preview when renders are on. The progress reads
-  in Houdini's status line, and Esc stops the batch after the current
-  material. A MaterialX import
+  the library, with a preview when renders are on. The import runs in the
+  background. The bar in the panel shows its progress, and Houdini's
+  status line names the material in work. **Cancel**, at the right end of
+  the tab row, stops it after the current material and keeps the
+  materials already saved. A MaterialX import
   from SimReady, PhysicallyBased, RGL or PolyHaven keeps the
   tile's picture as its preview instead. A renderer is available when its
   plugin is loaded.
 - **Import to Scene ▸ MaterialX**, **Redshift** or **Octane** builds the
   material in the Material Library, `/mat` or Material Network the
-  network editor shows. Its textures
+  network editor shows. A selection is built once every material is
+  downloaded, as one undo step; after **Cancel** none is built. Its textures
   download into `$HIP/tex`, the `tex` folder beside the scene file, and
   their paths follow **Write Paths As**.
 - **Restore**, on Amaze packages, puts Amaze's presets back as the
