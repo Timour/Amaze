@@ -55,7 +55,7 @@ def show(library_dir: str, preferences=None, changed=None, report_only: bool = F
             named = check_library.confirmable(findings)
             keys = [key for key, _label in named]
             if named:
-                answer = _ask(messages.CONFIRM_FIX_ALL_TRASH, messages.BUTTONS_FIX_ALL_TRASH,
+                answer = _ask(check_library.fix_all_question(keys), messages.BUTTONS_FIX_ALL_TRASH,
                               "\n".join(label for _key, label in named))
                 if answer == 2:
                     return False
