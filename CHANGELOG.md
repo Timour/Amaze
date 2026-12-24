@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.21.6
+
+- **Check Library:** **Fix All** removes a favorite whose file is gone, and its question names each one. Before, no fix removed such a favorite.
+- **Install Update:** the message shown while another Houdini has Amaze open now says to quit that Houdini.
+
 ## 2.21.5
 
 - An online source that cannot be reached has no tab and shows no materials until it answers again. The other sources show what they list now. Before, its tiles stayed as last listed and could not be imported.
