@@ -223,6 +223,7 @@ class PicturesTest(_Library):
                     scene_captures.capture_tile(self.picture, "A1", user)
                 self.assertEqual(NEW, self.shown(), "a refused capture changed the picture")
 
+    @needs_houdini    # its capture part goes through the pane, which loads only in Houdini
     def test_tp10_a_picture_goes_only_to_the_asset_it_was_made_for(self):
         target = tile_icons.thumbnail_path(self.prefs, "A1", library_files.MATERIALS)
         self.assertEqual(self.picture, target)
