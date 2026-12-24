@@ -129,16 +129,25 @@ class SetTest(_Snippets):
         self.assertEqual({"snippet": "@Cd = 0.5;"},
                          {name: value for name, value in after.items() if before[name] != value})
         self.assertEqual((other, ("Amaze Apply Code Snippet",)), (self.values(self.other), hou.undos.undoLabels()))
-        real = hou.Parm.set
-
-        def refused(parm, *args, **kwargs):
-            if parm.name() == "snippet":
-                raise hou.PermissionError("the parameter is locked")
-            return real(parm, *args, **kwargs)
-        with mock.patch.object(hou.Parm, "set", refused):
-            self.assertFalse(section.drop_code_at_release(self.section("@P = 0;")[1], self.wrangle))
+        self.wrangle.parm("snippet").lock(True)
+        with self.assertRaises(hou.PermissionError) as locked:
+            self.wrangle.parm("snippet").set("@P = 0;")
+        section, index = self.section("@P = 0;")
+        placement, click = section.pane.drop_placement, loading.Loading(section.pane)
+        section.pane.sections = {"code": section}
+        nodes = set(self.geo.children())
+        with mock.patch.object(placement, "tile_index", lambda *_a: index), \
+                mock.patch.object(placement, "node_under_cursor", lambda *_a: self.wrangle), \
+                mock.patch.object(click, "_visible_selected_nodes", lambda: [self.wrangle]), \
+                mock.patch.object(click, "_view_create_networks", lambda: [self.geo]):
+            for how, act in (("drop", lambda: placement.release("code", "cd-id")),
+                             ("double-click", lambda: click.click_on_row(section, index))):
+                with self.subTest(how):
+                    del self.refused[:]
+                    act()
+                    self.assertEqual(nodes, set(self.geo.children()), "a node was made instead")
+                    self.assertEqual([str(locked.exception)], self.refused)
         self.assertEqual("@Cd = 0.5;", self.wrangle.parm("snippet").eval())
-        self.assertIn("the parameter is locked", self.refused[-1])
 
     def test_cd22_a_snippet_replaces_a_nodes_code_or_makes_a_node_for_its_language(self):
         saved = "  // kept as saved\n@Cd = {1, 0, 0};\n\n"

@@ -15,7 +15,7 @@ levels and the rules for tests are in the [README](README.md).
 
 ## Severe
 
-- TP-10 Severe: A picture goes only to the asset it was made for, as `<id>.png` in that asset's folder: an asset renamed during its render gets it in its new folder, a deleted one gets nothing and no folder is made for it, and an id that leads anywhere else writes nothing.
+- TP-10 Severe: A picture goes only to the asset it was made for, as `<id>.png` in that asset's folder: an asset renamed during its render gets it in its new folder, a deleted one gets nothing and no folder is made for it, by a render or a capture, and an id that leads anywhere else writes nothing. A snippet's or color's first capture makes its folder; one that fails leaves none.
 - TP-11 Severe: A render leaves the user's scene as it found it: no node left behind, nothing on the undo list, nothing imported into the user's own networks, the selection as it was, and a user's node with the same name untouched.
 - TP-12 Severe: No render process outlives Houdini or its Cancel: one that ignores the stop is killed after 5 seconds, one silent for 10 minutes is stopped, and no job folder is left. A conversion is stopped as CV-10 says: Houdini never waits more than half a second for a converter that will not die, and a stuck one is set aside.
 - TP-13 Severe: A capture is taken only when the user asks for one, never when a scene opens, and never while a renderer other than Houdini's own draws the viewport; then the user is asked to stop the render.

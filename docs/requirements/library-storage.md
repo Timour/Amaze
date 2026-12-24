@@ -14,7 +14,7 @@ in `core/material.py`, `core/texstore.py` and the comment pictures in `core/note
 - LS-04 Catastrophe: When two users change the same field at once, one value is kept and the other user is named in an alert; no change is lost without a word.
 - LS-05 Catastrophe: A database that cannot be read is never written over or removed: it shows as damaged, takes no change, and one copy of it is kept in `backup/`.
 - LS-06 Catastrophe: A database, or a change waiting in the library, from a newer Amaze is never written or applied by this one.
-- LS-07 Catastrophe: A database that existed and is now gone shows as missing; it is never quietly started again empty.
+- LS-07 Catastrophe: A database that existed and is now gone shows as missing; it is never quietly started again empty. While `DataBase.json` is gone or cannot be read, a backup of the database, or an asset folder of Materials or Nodes, shows that it existed, and a `DataBase.json` restored or written new keeps it listed.
 - LS-08 Catastrophe: Each database keeps backups of what its saves replaced: the newest 3, at least 30 minutes apart, and one a day for 30 days.
 - LS-09 Catastrophe: A database that holds less than half of its newest backup is reported, so a mass loss is noticed.
 - LS-10 Catastrophe: Restoring a backup keeps the file it replaces as an undo copy.

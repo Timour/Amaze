@@ -48,7 +48,7 @@ def run(name: str, code: str, language: str,
 
 
 def apply_to_node(model, row: int, node) -> tuple:
-    """Set `row`'s snippet on `node`'s code parm: (ok, reason), the reason naming what's missing."""
+    """Set `row`'s snippet on `node`'s code parm: (ok, what is missing); Houdini's refusal raises."""
     if not 0 <= row < len(model.assets):
         return (False, "No snippet selected.")
     if node is None:
@@ -59,8 +59,5 @@ def apply_to_node(model, row: int, node) -> tuple:
             False,
             '"%s" has no code/snippet parameter to set.' % node.name(),
         )
-    try:
-        parm.set(model.assets[row].code)
-    except hou.Error as exc:    # a locked parm raises PermissionError, not OperationFailed ▸r/hou-errors
-        return (False, "Could not set the parameter: %s" % exc)
+    parm.set(model.assets[row].code)    # a locked one raises: the drop or the click shows why
     return (True, "")

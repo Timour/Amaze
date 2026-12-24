@@ -234,7 +234,8 @@ class PicturesTest(_Library):
         self.assertFalse(guard.put_rendered(target, write(NEW), ANNA))
         self.assertEqual([], os.listdir(os.path.join(self.dir, "materials")),
                          "a deleted asset got a picture, or a folder")
-        outside = test_support.scratch_dir("amaze_outside_")
+        self.captures_go_only_to_a_tile_that_is_there()
+        outside =test_support.scratch_dir("amaze_outside_")
         self.addCleanup(shutil.rmtree, outside, True)
         try:
             os.symlink(outside, os.path.join(self.dir, "materials", "Away__A3"))
@@ -244,6 +245,34 @@ class PicturesTest(_Library):
         for asset_id in unsafe:
             with self.subTest(asset_id), self.assertRaises(hostos.PathOutsideBase):
                 tile_icons.thumbnail_path(self.prefs, asset_id, library_files.MATERIALS)
+
+    def captures_go_only_to_a_tile_that_is_there(self) -> None:
+        """Capture Image on a tile with no folder: a deleted material or node, a new snippet or color."""
+        from amaze.pane import tile_capture
+        icons = []
+        pane = types.SimpleNamespace(assets=types.SimpleNamespace(
+            apply_icon_spec=lambda *_args: icons.append(1)))
+        index = types.SimpleNamespace(isValid=lambda: True, row=lambda: 0)
+        for section, made, kept in (
+                (library_files.MATERIALS, write(NEW), False), (library_files.NODES, write(NEW), False),
+                (library_files.CODE, write(FLAT), False), (library_files.CODE, write(NEW), True),
+                (library_files.COLORS, write(NEW), True)):
+            base = os.path.join(self.dir, library_files.SECTION_FOLDERS[section])
+            os.makedirs(base, exist_ok=True)
+            model = types.SimpleNamespace(
+                DB_FILENAME=section, preferences=self.prefs, tile_key=lambda row: "Z1",
+                capture_path=lambda row, section=section: tile_icons.thumbnail_path(
+                    self.prefs, "Z1", section, "Tile"))
+            context = types.SimpleNamespace(key="", tile_models=lambda model=model: (model, None))
+            patcher, _calls = capturing(made)
+            del icons[:]
+            with self.subTest(section, kept=kept), patcher, mock.patch.object(
+                    scene_captures, "scene_viewer", lambda: Viewer()), \
+                    mock.patch.object(tile_capture.rc_calls, "warn"):
+                tile_capture.TileCapture(pane).onto_tile(context, index)
+                self.assertEqual((["Tile__Z1"], [1]) if kept else ([], []), (os.listdir(base), icons))
+                if kept:
+                    self.assertEqual(NEW, self.shown(os.path.join(base, "Tile__Z1", "Z1.png")))
 
     @needs_houdini
     def test_tp11_a_render_leaves_the_users_scene_as_it_found_it(self):

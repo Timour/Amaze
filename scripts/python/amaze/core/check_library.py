@@ -6,7 +6,7 @@ import time
 
 from amaze import messages
 from amaze.core import asset_record, category_list, debug, documents, guard, library_db
-from amaze.core import layout_conversion, library_files, library_policy, locations, material
+from amaze.core import layout_conversion, library_files, library_policy, locations, material, notes
 from amaze.helpers import hostos, wording
 
 SCRATCH_MIN_AGE = 60 * 60    # a younger scratch may be another session's live write
@@ -52,14 +52,15 @@ def survey(library_dir: str, preferences=None, walked=None) -> dict:
                     unlisted)
         else:
             _inline_folders(findings, section, unlisted)
-    findings.update(_out_of_place(library_dir, out_of_place, spent))
+    shown = set().union(*(entry["pictures"] for entry in databases))
+    findings.update(_out_of_place(library_dir, out_of_place, spent, _with_folders(shown)))
     findings.update(_files_section(preferences))
     findings["holding_back"] = _holding_back(findings)
     return findings
 
 
 def _databases(held) -> list:
-    """Each database as read now: its state, rows, categories and backups."""
+    """Each database as read now: its state, rows, categories, comments' pictures and backups."""
     return [_database(held, reading) for reading in held.health()]
 
 
@@ -73,7 +74,14 @@ def _database(held, reading) -> dict:
     return {"name": reading.name, "state": state, "count": count, "why": reading.why,
             "backups": held.backups(reading.name), "shrunk": reading.shrunk,
             "rows": dict((document or {}).get("assets") or {}) if reading.name in LISTS else {},
-            "listed": set((document or {}).get("categories") or {})}
+            "listed": set((document or {}).get("categories") or {}),
+            "pictures": notes.pictures_shown(held, reading.name, document or {})}
+
+
+def _with_folders(paths: set) -> set:
+    """Library paths, and every folder they are in."""
+    parts = [library_files.split(path) for path in paths]
+    return {library_files.join(one[:depth]) for one in parts for depth in range(1, len(one) + 1)}
 
 
 def _walk(library_dir: str) -> tuple:
@@ -254,12 +262,14 @@ def _ledger_numbers(folder: str):
         return None
 
 
-def _out_of_place(library_dir: str, out: list, spent: dict) -> dict:
-    """Leftovers to trash, conflict copies kept, and what matches no name Amaze writes."""
+def _out_of_place(library_dir: str, out: list, spent: dict, in_use: set) -> dict:
+    """Leftovers to trash, conflict copies kept, and what has no name Amaze writes and no use."""
     now, found = time.time(), {"leftovers": [], "conflicts": [], "unknown": []}
     found["leftover_folders"] = sorted(folder for folder, when in spent.items()
                                        if now - when >= SCRATCH_MIN_AGE)
     for relative, kind, detail, info in out:
+        if relative in in_use:
+            continue
         if library_files.join(library_files.split(relative)[:2]) in spent:
             continue    # its folder goes whole, once its newest change is an hour old
         when = info.st_mtime if info is not None else now
@@ -597,11 +607,8 @@ def start_empty(library_dir: str, name: str, user: str = "") -> None:
     if held.read(name).verdict not in (guard.CORRUPT, guard.MISSING):
         raise Refused(messages.CHECK_REBUILD_REFUSED % library_files.section_label(name))
     document = {}
-    if name == library_files.MASTER:    # what a new library has, and the databases that are here
-        document = {"policy": {"library": {"version": library_policy.LIBRARY_VERSION}},
-                    guard.MANIFEST: {other: {"created": held.stamp(), "by": ""}
-                                     for other in guard.DATABASES if other != name
-                                     and os.path.lexists(held.path(other))}}
+    if name == library_files.MASTER:    # what a new library has; the guard names its databases
+        document = {"policy": {"library": {"version": library_policy.LIBRARY_VERSION}}}
     change = held.change(user)
     change.replace(name, document)
     change.commit()

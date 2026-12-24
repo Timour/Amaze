@@ -13,7 +13,7 @@ from unittest import mock
 
 from amaze import branding, messages
 from amaze.actions import library as library_actions
-from amaze.core import asset_record, category_conversion, documents, guard, library_db
+from amaze.core import asset_record, category_conversion, check_library, documents, guard, library_db
 from amaze.core import layout_conversion, library_files, library_policy, library_settings
 from amaze.core import material, texstore, tile_icons
 from amaze.core import versions
@@ -471,7 +471,8 @@ class LibraryFilesTest(_Library):
         os.remove(self.at(guard.MASTER))
         self.assertEqual(guard.MISSING, self.guard.read(guard.MASTER).verdict,
                          "the master is known to have existed beside the other databases")
-        older = tempfile.mkdtemp(prefix="amaze_storage_old_")
+        self.shown_missing_without_the_master()
+        older =tempfile.mkdtemp(prefix="amaze_storage_old_")
         self.addCleanup(shutil.rmtree, older, True)
         put(older, "code.json", {"format": 3, "assets": [{"id": "C1"}], "categories": ["_All"]})
         self.assertEqual(guard.FRESH, guard.Guard(older, now=Clock()).read(guard.MASTER).verdict,
@@ -499,6 +500,38 @@ class LibraryFilesTest(_Library):
         self.assertTrue(library_db.takes_change(model), "the folder is back and takes changes")
         self.assertTrue(library_db.save(prefs, MATERIALS).ok)
         self.assertEqual("mine", json.loads(self.bytes_of(library, MATERIALS))[ASSETS]["A9"]["name"])
+
+    def shown_missing_without_the_master(self) -> None:
+        """No `DataBase.json` that reads: what a gone database left in the library shows it existed."""
+        left = {MATERIALS: "materials/Brick__A1/A1.mat", NODES: "nodes/Rig__N1/N1.mat",
+                CODE: "backup/%s.2026-11-01_090000.bak" % CODE,
+                library_files.FILES: "backup/%s.2026-11-01_090000.bak" % library_files.FILES,
+                COLORS: "colors/Sunset__K1/K1.png"}    # a color's folder proves no database
+        shown = dict.fromkeys(left, guard.MISSING)
+        shown[COLORS] = guard.FRESH
+        old_master = "%s.2026-11-01_090000.bak" % guard.MASTER
+
+        def verdicts(folder: str) -> dict:
+            held = guard.Guard(folder, now=Clock())
+            return {name: held.read(name).verdict for name in left}
+        for master in (None, "{ ruined"):
+            for how in ("left", "written new", "restored"):
+                folder = tempfile.mkdtemp(prefix="amaze_storage_left_")
+                self.addCleanup(shutil.rmtree, folder, True)
+                self.assertEqual({guard.FRESH}, set(verdicts(folder).values()), "an empty folder")
+                for relative in left.values():
+                    put(folder, relative, b"{}")
+                put(folder, "backup/" + old_master, {"users": {"u1": {"name": "Anna"}}})
+                if master:
+                    put(folder, guard.MASTER, master)
+                with self.subTest(master=master, how=how):
+                    self.assertEqual(guard.CORRUPT if master else guard.MISSING,
+                                     guard.Guard(folder).read(guard.MASTER).verdict)
+                    if how == "written new":
+                        check_library.start_empty(folder, guard.MASTER, "u1")
+                    elif how == "restored":
+                        guard.Guard(folder, now=Clock()).restore(guard.MASTER, old_master, "u1")
+                    self.assertEqual(shown, verdicts(folder))
 
     def test_ls08_backups_keep_the_newest_three_and_one_a_day_for_thirty_days(self):
         old = self.bytes_of(MATERIALS)

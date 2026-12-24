@@ -505,6 +505,21 @@ class NothingIsLostTest(_Library):
                      "materials/Brick__A1/versions/A1_1.mat",
                      "materials/Brick__A1/versions/versions.json"] + FOLDER_ICONS:
             self.assertNotIn(kept, flagged)
+        named = {"materials": ("materials/comments/old shot.png", MATERIALS, "A1"),    # a 2.0 place
+                 "nodes": ("nodes/comments/%s.png" % ("c" * 32), NODES, "deleted"),
+                 "files": ("files/comments/old shot.png", library_files.FILES, "loc/plate.exr")}
+        for relative, _database, _ident in named.values():
+            put(self.dir, relative, b"pasted before the conversion")
+        offered = {"materials/comments", "nodes/comments", "files/comments/old shot.png"}
+        self.assertLessEqual(offered, set(check_library.survey(self.dir)["unknown"]),
+                             "a picture no comment names is still offered")
+        for relative, database, ident in named.values():
+            document = {} if database == library_files.FILES else guard.Guard(self.dir).read(database).document
+            put(self.dir, database, dict(document, comments={ident: {"items": [
+                {"t": "text", "text": "see"}, {"t": "image", "src": relative}]}}))
+        found = check_library.survey(self.dir)
+        self.assertEqual(set(), offered & set(found["unknown"]), "a picture a comment names was offered")
+        self.assertIn("materials/notes.txt", found["unknown"])
 
     def test_cl16_code_and_colors_rows_are_never_checked_or_changed(self):
         found = check_library.survey(self.dir)

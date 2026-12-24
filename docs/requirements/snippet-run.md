@@ -7,7 +7,7 @@ tests are in the [README](README.md).
 ## Severe
 
 - CD-01 Severe: A snippet that fails, by an error or by calling exit, never stops Houdini: its error's last line is shown, and what it changed before the error is one undo step.
-- CD-02 Severe: Setting a snippet changes only that node's code parameter, as one undo step; a parameter Houdini will not write is left as it was, with the reason.
+- CD-02 Severe: Setting a snippet changes only that node's code parameter, as one undo step; a parameter Houdini will not write is left as it was, Houdini's own reason is shown, and a double-click makes no new node instead.
 
 ## Wrong output
 

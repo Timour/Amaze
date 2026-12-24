@@ -28,7 +28,7 @@ the [README](README.md).
 - PK-22 Wrong output: An imported asset gets a new id, no favorite, and every other field of its row, even ones this Amaze does not know. Its folder is `<name>__<new id>`, and its network finds every texture in it.
 - PK-23 Wrong output: An imported asset keeps its comments under its new id, with the pictures pasted into them.
 - PK-24 Wrong output: Import Package refuses a package made by an Amaze older than 2.0.6, with the reason, and changes nothing.
-- PK-25 Wrong output: A plain file goes into `<library>/import/`, numbered when the name is taken, and the Import location shows in the File sidebar, keeping a name the user gave it.
+- PK-25 Wrong output: A plain file, one named like a database of the library such as `colors.json` included, goes into `<library>/import/`, numbered when the name is taken, and the Import location shows in the File sidebar, keeping a name the user gave it.
 - PK-26 Wrong output: An asset that fails is refused alone; the others still import.
 - PK-27 Wrong output: After an import the user is told how many assets and files arrived, why each refused one was refused, and which comments could not be written.
 - PK-28 Wrong output: An Amaze that cannot read a package's textures refuses it as too new; it never imports it in part.

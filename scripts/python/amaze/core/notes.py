@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import uuid
 
@@ -165,16 +166,22 @@ def set_notes(preferences, pages: dict, read=None) -> bool:
     return taken
 
 
-def _shown(held, ident: str, page) -> set:
+def _shown(library: guard.Guard, database: str, ident: str, page) -> set:
     """The library-relative path of each picture `page` shows; none outside the library."""
-    prefix = next((name for name, database in DATABASE_OF.items() if database == held.name), "")
+    prefix = next((name for name, one in DATABASE_OF.items() if one == database), "")
     found = set()
     for item in normalise_items(page.get("items")) if isinstance(page, dict) else ():
-        path = image_path(held.guard.dir, note_key(prefix, ident), item["src"]) \
+        path = image_path(library.dir, note_key(prefix, ident), item["src"]) \
             if item["t"] == "image" else ""
-        if path and held.guard.inside(path):
-            found.add(held.guard.inside(path))
+        if path and library.inside(path):
+            found.add(library.inside(path))
     return found
+
+
+def pictures_shown(library: guard.Guard, database: str, document: dict) -> set:
+    """The library-relative path of each picture the comments in one database's document show."""
+    return set().union(*(_shown(library, database, ident, page)
+                         for ident, page in (document.get(SECTION) or {}).items()))
 
 
 def pictures_follow(held):
@@ -186,15 +193,17 @@ def pictures_follow(held):
     if not pages:
         return None
 
+    shown_on = functools.partial(_shown, held.guard, held.name)
+
     def follow(change):
-        now = {ident: _shown(held, ident, held.get(SECTION, ident)) for ident in pages}
+        now = {ident: shown_on(ident, held.get(SECTION, ident)) for ident in pages}
         shown = set().union(*now.values())
-        dropped = set().union(*(_shown(held, ident, held.was(SECTION, ident))
+        dropped = set().union(*(shown_on(ident, held.was(SECTION, ident))
                                 for ident in pages)) - shown
         for ident, page in held.table(SECTION).items():    # read only while a picture was dropped
             if not dropped:
                 break
-            dropped -= _shown(held, ident, page)    # another page still shows it: kept
+            dropped -= shown_on(ident, page)    # another page still shows it: kept
         for relative in sorted(dropped):
             if os.path.isfile(held.guard._relative(relative)):
                 change.trash(relative)

@@ -20,7 +20,7 @@ own folder. The levels and the rules for tests are in the [README](README.md).
 - CL-12 Catastrophe: Repairing a library other than the open one never writes to the open one.
 - CL-13 Catastrophe: Only the File section's favorites are checked against the disk; a material, node, code or color favorite is never removed. A favorite of a missing file, which another computer may still have, is never removed by Fix Safe, and by Fix All only after a confirmation that names it.
 - CL-14 Catastrophe: A File location whose folder is not on this computer is set aside, keeping its id, comments, tile pictures and favorites, which come back with the folder; a location on a drive that is not connected is left as it is.
-- CL-15 Catastrophe: The user's files in `import/`, comment pictures, version stores, a material's `<id>.usd` and the pictures baked beside it, and the system's folder-icon files are never leftovers or unknown.
+- CL-15 Catastrophe: The user's files in `import/`, comment pictures, wherever in the library the comment names them, version stores, a material's `<id>.usd` and the pictures baked beside it, and the system's folder-icon files are never leftovers or unknown.
 - CL-16 Catastrophe: Code and Colors rows are never checked for files, and never changed.
 
 ## Wrong output

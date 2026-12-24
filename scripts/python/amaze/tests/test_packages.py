@@ -516,18 +516,26 @@ class InThePaneTest(unittest.TestCase):
             return json.loads(self.bundle[packages.MANIFEST])["entries"]
 
     def test_pk25_a_plain_file_goes_into_import_numbered_and_its_location_keeps_a_users_name(self):
-        plain = {"type": "file", "kind": "text", "name": "notes.txt", "arc": "files/0_notes.txt"}
+        plain = [{"type": "file", "kind": "text", "name": name, "arc": "files/0_" + name}
+                 for name in ("colors.json", "notes.txt")]    # the first named like a database
         path = os.path.join(self.out, "plain.amazepkg")
         with zipfile.ZipFile(path, "w") as bundle:
             bundle.writestr(packages.MANIFEST, json.dumps({"format": packages.FORMAT,
-                                                           "entries": [plain]}))
-            bundle.writestr(plain["arc"], b"from the package")
-        folder = os.path.join(self.pane.prefs.dir, "import")
+                                                           "entries": plain}))
+            for entry in plain:
+                bundle.writestr(entry["arc"], b"from the package")
+        library = self.pane.prefs.dir
+        folder = os.path.join(library, "import")
         key = hostos.canonical_path_key(folder)
         for _time in range(2):
             self.pane.package_import.import_file(path)
         listed = [hostos.canonical_path_key(one) for one in self.pane.prefs.file_folders]
-        self.assertEqual((["notes.txt", "notes_1.txt"], True, "Import"), (
+        change = guard.Guard(library).change("u1")
+        for database in ("colors.json", "import/../colors.json", "./colors.json"):    # at the root
+            for write in (change.put_file, change.take):
+                with self.subTest(database), self.assertRaises(guard.Refused):
+                    write(database, b"")
+        self.assertEqual((["colors.json", "colors_1.json", "notes.txt", "notes_1.txt"], True, "Import"), (
             sorted(os.listdir(folder)), key in listed,
             self.pane.prefs.file_folder_names.get(key)))
         self.assertIsNotNone(self.pane.file_folders_model.row_of(key), "not in the File sidebar")

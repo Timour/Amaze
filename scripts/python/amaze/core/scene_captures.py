@@ -170,11 +170,6 @@ def capture_viewport(out: str, viewer=None, user: str = "") -> str:
     debug.event("hip", "capture starting", file=out,
                 renderer=renderer, res=(width, height))
     started = time.time()
-    folder = os.path.dirname(out)
-    try:
-        material.make_folders(out)    # a snippet's or color's first file makes its folder
-    except OSError as exc:
-        raise CaptureRefused(messages.CAPTURE_FOLDER_FAILED % (folder, exc))
 
     def write(scratch):
         try:
@@ -237,8 +232,8 @@ def capture_open_scene(preferences, target: str = "") -> str:
         raise CaptureRefused(messages.CAPTURE_SCENE_UNSAVED)
 
     key = captures.file_key(preferences, target)
-    return capture_tile(captures.file_path(preferences, key), key,
-                        library_db.user(preferences))
+    return capture_first(captures.file_path(preferences, key), key,
+                         library_db.user(preferences))
 
 
 def capture_tile(out: str, key: str, user: str = "") -> str:
@@ -246,6 +241,21 @@ def capture_tile(out: str, key: str, user: str = "") -> str:
     path = capture_viewport(out, _viewer_for_capture(), user)
     captures.signal_capture_saved(key)    # the engine serves a decoded copy until the model drops it
     return path
+
+
+def capture_first(out: str, key: str, user: str = "") -> str:
+    """`capture_tile` for a snippet, color or file: its first capture makes its folder, or leaves none."""
+    folder = os.path.dirname(out)
+    try:
+        if out:
+            material.make_folders(out)
+    except OSError as exc:
+        raise CaptureRefused(messages.CAPTURE_FOLDER_FAILED % (folder, exc))
+    try:
+        return capture_tile(out, key, user)
+    except BaseException:
+        material.release_folders(folder)
+        raise
 
 
 def _viewer_for_capture():

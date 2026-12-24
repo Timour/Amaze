@@ -1,6 +1,6 @@
 """The tile capture: the Scene View as a tile's picture, for one pane."""
 
-from amaze.core import debug, library_db, scene_captures
+from amaze.core import debug, library_db, library_files, scene_captures
 from amaze.utils import rc_calls
 
 
@@ -20,11 +20,12 @@ class TileCapture:
         scene = self.pane.files.hip_path_for(proxy_index) if getattr(context, "key", "") == "file" else ""
         if scene:
             captured = self.capture_and_report(scene)    # raises CaptureRefused unless `scene` is open
-        else:
+        else:    # a material or node has its folder from its first save: one with none was deleted
+            capture = (scene_captures.capture_tile if model.DB_FILENAME in library_files.ASSET_SECTIONS
+                       else scene_captures.capture_first)
             captured = self.run(
-                lambda: scene_captures.capture_tile(
-                    model.capture_path(row), model.tile_key(row),
-                    library_db.user(model.preferences)),
+                lambda: capture(model.capture_path(row), model.tile_key(row),
+                                library_db.user(model.preferences)),
                 model.tile_key(row))
         if captured:
             self.pane.assets.apply_icon_spec(model, [row], {"face": "image"})

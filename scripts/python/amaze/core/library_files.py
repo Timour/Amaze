@@ -1,6 +1,7 @@
 """The file and folder names of a library folder; stdlib only, the audit tool loads it by path."""
 
 import os
+import posixpath
 import re
 
 MASTER = "DataBase.json"    # policy, shared settings, users, the manifest, the starter marks
@@ -148,6 +149,11 @@ def is_scratch(name: str) -> bool:
 
 def is_os_noise(name: str) -> bool:
     return name in OS_NOISE or name.startswith(OS_NOISE_STARTS)
+
+
+def is_database(relative) -> bool:
+    """Whether a path in the library is one of its databases: they are files at its root."""
+    return posixpath.normpath(join(split(str(relative)))) in DATABASES
 
 
 def _root(name: str):

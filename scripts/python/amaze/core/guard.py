@@ -405,7 +405,7 @@ class Guard:
             return Reading(name, HELD, why="a change is waiting on a file that is in use")
         path = self.path(name)
         if not self.disk.exists(path):
-            if self._known(name):
+            if self.known(name):
                 return Reading(name, MISSING, why="it was here before and is gone")
             return Reading(name, FRESH, {}, Ticket(name, None))
         try:
@@ -438,15 +438,23 @@ class Guard:
         except OSError:
             return False
 
-    def _known(self, name: str) -> bool:
-        """Whether an absent database is known to have existed: the manifest names it."""
-        if name == MASTER:    # known if another database reads; a same-named older file alone does not count
-            return any(self._reads(other) for other in DATABASES if other != MASTER)
-        try:
-            document, _why = _parse(self.disk.read(self.path(MASTER)), DATABASES[MASTER])
-        except OSError:
-            return False
-        return name in ((document or {}).get(MANIFEST) or {})
+    def known(self, name: str) -> bool:
+        """Whether this library has or had a database: the one place that decides an absent one existed."""
+        if self.disk.exists(self.path(name)):
+            return True
+        if name == MASTER:    # another database reads; a same-named older file alone does not count
+            if any(self._reads(other) for other in DATABASES if other != MASTER):
+                return True
+        else:
+            try:
+                master, _why = _parse(self.disk.read(self.path(MASTER)), DATABASES[MASTER])
+            except OSError:
+                master = None
+            if master is not None:    # its manifest names every database made
+                return name in (master.get(MANIFEST) or {})
+        return bool(self.backups(name)) or (    # no manifest to ask: what the database left
+            name in library_files.ASSET_SECTIONS and bool(library_files.asset_folders(
+                self.path(library_files.SECTION_FOLDERS[name]))))
 
     def _keep_unreadable(self, name: str, raw: bytes) -> None:
         """One copy of an unreadable database in `backup/`, once per content; never of an empty one."""
@@ -653,7 +661,7 @@ class Change:
 
     def put_file(self, relative: str, data: bytes, was=UNCHECKED) -> None:
         """Any other file, written whole; `was`: the bytes `data` was made from, None: no file."""
-        if str(relative).replace("\\", "/").split("/")[-1] in DATABASES:
+        if library_files.is_database(relative):
             raise Refused("a database is written with `put`")
         self._files[str(relative)] = bytes(data)
         self._read_as.pop(str(relative), None)    # the last put of a path is the one written
@@ -662,7 +670,7 @@ class Change:
 
     def take(self, relative: str, written: str) -> None:
         """A file already written whole at `written` (Houdini's own save) put at `relative`."""
-        if str(relative).replace("\\", "/").split("/")[-1] in DATABASES:
+        if library_files.is_database(relative):
             raise Refused("a database is written with `put`")
         self._taken[str(relative)] = str(written)
 
@@ -766,7 +774,7 @@ class Change:
     def _changed_databases(self) -> dict:
         """{name: (old bytes or None, new bytes)} for each database that really changes."""
         guard, disk = self.guard, self.guard.disk
-        writes, created = {}, []
+        writes, listed = {}, []
         for name, (ticket, data) in self._documents.items():
             path = guard.path(name)
             current = disk.read(path) if disk.exists(path) else None
@@ -775,18 +783,18 @@ class Change:
             if data != current:
                 writes[name] = (current, data)
                 if current is None and name != MASTER:
-                    created.append(name)
+                    listed.append(name)
         for name, data in self._forced.items():
             path = guard.path(name)
             writes[name] = (disk.read(path) if disk.exists(path) else None, data)
-            if name != MASTER:
-                created.append(name)
-        if created:
-            self._list_in_manifest(created, writes)
+            listed += [name] if name != MASTER else [    # a new manifest forgets no database
+                other for other in DATABASES if other != MASTER and guard.known(other)]
+        if listed:
+            self._list_in_manifest(listed, writes)
         return writes
 
-    def _list_in_manifest(self, created: list, writes: dict) -> None:
-        """List each database being created in the DataBase.json manifest, in this same change."""
+    def _list_in_manifest(self, listed: list, writes: dict) -> None:
+        """Name each database of `listed` in the DataBase.json manifest, in this same change."""
         guard = self.guard
         if MASTER in writes:
             old, data = writes[MASTER]
@@ -798,7 +806,7 @@ class Change:
                               % (MASTER, reading.verdict))
             old, document = reading.ticket.raw, dict(reading.document)
         manifest = dict(document.get(MANIFEST) or {})
-        fresh = [name for name in created if name not in manifest]
+        fresh = [name for name in listed if name not in manifest]
         if not fresh:
             return
         for name in fresh:
@@ -822,9 +830,10 @@ def put_rendered(target: str, write, user: str = "") -> bool:
     """A new picture put whole at `target` in its library; `write(scratch)` makes it."""
     scratch = ""
     try:
-        target = library_files.where_now(target)    # its asset renamed meanwhile: there; deleted: nowhere
-        if not target:
-            return False
+        now = library_files.where_now(target)    # its asset renamed meanwhile: there; deleted: nowhere
+        if not now:
+            raise FileNotFoundError(errno.ENOENT, "its asset has no folder", target)
+        target = now
         scratch = hostos.render_scratch(target)
         if write(scratch) is False or not os.path.isfile(scratch) or not os.path.getsize(scratch):
             return False
