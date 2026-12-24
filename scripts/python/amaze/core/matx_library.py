@@ -293,7 +293,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         worker.progressed.connect(self._on_catalogue_progress)
         worker.finished.connect(lambda w=worker: self._retire(w))
         self._workers.append(worker)
-        worker.start()
+        workers.start(worker)
 
     def shown_sources(self) -> list:
         """The sources that get a tab: each with materials in the list held, or all while it is empty."""
@@ -475,7 +475,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         worker.finished.connect(lambda w=worker: self._preview_batch_done(w))
         self._workers.append(worker)
         self._preview_workers.append(worker)
-        worker.start()
+        workers.start(worker)
 
     def _fetched(self, key, fetch, path: str, hosted: bool = False,
                  face: str = ONLINE_FACE) -> grid_engine.Picture:

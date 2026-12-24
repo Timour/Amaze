@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtGui
 
 from amaze import branding
 from amaze import messages
-from amaze.core import debug, updater
+from amaze.core import debug, updater, workers
 from amaze.helpers import helpers, hostver
 
 updater.hold_session_lock()    # the pane, the shelf and the node menu all import this module
@@ -105,9 +105,26 @@ class HoudiniUI:
             )
 
 
+class HoudiniLoop:
+    """Houdini's main loop, which calls a function about every 50 ms while it is idle."""
+
+    @staticmethod
+    def add(call) -> bool:
+        """False in a session without a UI, which has no loop."""
+        if not hou.isUIAvailable():
+            return False
+        hou.ui.addEventLoopCallback(call)
+        return True
+
+    @staticmethod
+    def remove(call) -> None:
+        hou.ui.removeEventLoopCallback(call)
+
+
 def start() -> None:
-    """The first call of the pane and every shelf tool: the log shows its messages in Houdini."""
+    """The first call of the pane and every shelf tool: gives the log and the threads their Houdini."""
     debug.set_ui(HoudiniUI)
+    workers.set_loop(HoudiniLoop)
 
 
 def _find_panel():

@@ -225,13 +225,6 @@ def _stage_material(lib, curr_nodes, asset_id, prim_path: str) -> str:
                 mat_node = n
                 break
 
-    if debug.is_on():
-        debug.event(
-            "thumb", "karma material content",
-            asset_id=str(asset_id),
-            textures=(texture_snapshot(curr_nodes[0])
-                      if curr_nodes else None),    # guarded: a diagnosis aid never changes the outcome
-        )
     debug.event(
         "thumb", "karma material node chosen",
         asset_id=str(asset_id),
@@ -313,8 +306,11 @@ def write_batch(scaffold, items, out_dir: str) -> dict:
                     lib = net.createNode("materiallibrary")
                     lib.setFirstInput(upstream)
                     libs.append(lib)
-                    prims.append(_stage_material(lib, _placed(lib, source, asset_id), asset_id,
-                                                 BATCH_MATERIAL % i))
+                    placed = _placed(lib, source, asset_id)
+                    if debug.is_on():
+                        debug.event("thumb", "karma material content", asset_id=str(asset_id),
+                                    textures=texture_snapshot(placed))
+                    prims.append(_stage_material(lib, placed, asset_id, BATCH_MATERIAL % i))
                     upstream = lib
                 render_props.setFirstInput(upstream)
                 rop.parm("runcommand").set(0)    # the caller starts husk, in the background
@@ -479,35 +475,17 @@ def image_stats(path: str) -> dict:
     return info
 
 
-def texture_snapshot(root) -> list:
-    """Every file reference under a network and whether it resolves; a missing one renders black."""
+def texture_snapshot(placed) -> list:
+    """Each file or COP node named under the nodes `placed`, and whether it is there."""
+    from amaze.render import node_paths    # late, as above
     out = []
-    if root is None:
-        return out
     try:
-        stack = [root]
-        while stack:
-            node = stack.pop()
-            if node.isNetwork():
-                stack.extend(node.children())
-            for parm in node.parms():
-                try:
-                    template = parm.parmTemplate()
-                    if not isinstance(template, hou.StringParmTemplate):
-                        continue
-                    if template.stringType() != hou.stringParmType.FileReference:
-                        continue
-                except Exception:
-                    continue
-                value = parm.eval()
-                if not value:
-                    continue
-                out.append({
-                    "node": node.name(),
-                    "parm": parm.name(),
-                    "path": value,
-                    "exists": os.path.exists(value),
-                })
-    except Exception as exc:
+        for parm in (each for node in placed for each in texstore.file_parms(node)):
+            path = parm.eval()
+            if path:
+                there = (hou.node(path[len(node_paths.OP):]) if path.startswith(node_paths.OP)
+                         else texstore.files_of(path))
+                out.append({"node": parm.node().name(), "parm": parm.name(), "path": path, "exists": bool(there)})
+    except Exception as exc:    # a diagnosis aid never changes the outcome
         out.append({"snapshot_failed": str(exc)})
     return out

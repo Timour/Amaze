@@ -472,7 +472,7 @@ class _ReadEngine(QtCore.QObject):
         worker.finished.connect(    # bound here, never sender(): ordering is per sender ▸r/model-contracts
             functools.partial(self._finished, worker))
         self._threads.append(worker)
-        worker.start()
+        workers.start(worker)
 
     def _finished(self, worker) -> None:
         self._threads = [t for t in self._threads if t is not worker and not workers.gone(t)]

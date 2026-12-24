@@ -17,7 +17,7 @@ from amaze.core import asset_record, guard, library, library_db, library_files, 
 from amaze.core import cop_library, debug, material, renderers
 from amaze.pane import asks, menus, node_drop, pane as pane_mod
 from amaze.prefs import prefs as prefs_mod
-from amaze.render import nodes, thumbs
+from amaze.render import husk_job, nodes, thumbs
 from amaze.tests import faults, test_support
 from amaze.utils import rc_calls
 
@@ -802,6 +802,38 @@ class SavingTest(unittest.TestCase):
         asset_id, _row, own = self.saved()
         self.assertIn(asset_id, self.rows())
         self.assertTrue(os.path.isfile(own["mat"]))
+
+    def test_lg26_the_log_says_which_textures_of_a_rendered_material_are_there(self):
+        ocio, submitted = {"display": "sRGB - Display", "view": "ACES 1.0 - SDR Video"}, []
+        for patcher in (
+                mock.patch.object(preview.thumbnail_scene, "ocio_from_viewer", lambda: ocio),
+                mock.patch.object(preview, "ocio_from_viewer", lambda: ocio),
+                mock.patch.object(husk_job.jobs, "submit", lambda job, **k: submitted.append(job))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(lambda: [job.discard() for job in submitted])
+
+        def logged(work) -> list:
+            """{node: whether its texture is there} of each material the log names in `work`."""
+            with test_support.captured_log() as log:
+                work()
+            return [{one["node"]: one["exists"] for one in record["data"]["textures"]}
+                    for record in log.records("thumb") if "textures" in record["data"]]
+
+        def render():
+            self.assertEqual("", thumbs.ThumbNailRenderer.render_assets(
+                self.prefs, [self.model.assets[self.saved()[1]]]))
+        self.assertEqual([], logged(self.add), "a save, whose textures are not in place yet, named them")
+        self.assertEqual([{"texture": True, "plate": True}], logged(render))
+        os.remove(os.path.join(os.path.dirname(self.saved()[2]["mat"]), "textures", "brick.png"))
+        self.assertEqual([{"texture": False, "plate": True}], logged(render))
+        with self.subTest("a texture of several tiles"):
+            folder = os.path.dirname(self.texture)
+            test_support.put(folder, "bark.1001.png", b"bark")
+            self.texture = os.path.join(folder, "bark.<UDIM>.png")
+            self.node = self.karma("sl_bark")
+            self.add()
+            self.assertEqual([{"texture": True, "plate": True}], logged(render))
 
     def usd(self) -> tuple:
         """(the saved material's USD file, what `test_support.usd_material` reads in it)."""

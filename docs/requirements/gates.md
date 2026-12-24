@@ -45,7 +45,8 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-44 Wrong output: A change the map cannot answer, such as a new code file, runs the whole suite.
 - GT-45 Wrong output: With no map, a push runs the whole suite.
 - GT-46 Wrong output: A push with uncommitted or untracked files is refused before any test runs, and the refusal names them.
-- GT-47 Wrong output: A pushed ref that is not the checked-out commit runs the whole suite.
+- GT-47 Wrong output: A push of a commit that is not the checked-out one is refused before any test runs, also with `AMAZE_SKIP_TESTS` set: the tests read the files in the folder.
+- GT-94 Wrong output: A push that only deletes a remote branch runs no test and goes through.
 - GT-48 Wrong output: A new branch runs the whole suite.
 - GT-49 Wrong output: A push with no refs runs the whole suite.
 - GT-50 Wrong output: A selection that fails runs the whole suite.
@@ -81,6 +82,7 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-80 Wrong output: The selection reads the suite's modules from `start_test.sh`, each once.
 - GT-81 Wrong output: The map covers the files git tracks, and no bytecode cache.
 - GT-91 Wrong output: The code rules read the files git tracks and new ones, never a file git ignores.
+- GT-96 Severe: The code rules refuse a thread that Amaze starts any other way than with `workers.start()`, which keeps Python's cleanup off it.
 - GT-82 Wrong output: A def run by two test modules is charged to both.
 - GT-83 Wrong output: A file a test reads is charged to it; a read by an import or a traceback, or after the recorder stops, is not.
 - GT-84 Wrong output: A def run while the suite loads is charged to the statement that ran it.
@@ -89,4 +91,4 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-92 Wrong output: The map is replaced only when the run ends green, after Houdini has closed and the log check has passed.
 - GT-87 Wrong output: `run-tests.sh` removes every temporary folder it made when it ends, with `--all-versions` too, and runs when the temp folder's path holds a space.
 - GT-88 Wrong output: A command that fails inside Houdini's own setup script does not end the suite. When that setup gives no hython, the run stops and says so.
-- GT-94 Wrong output: The code rules refuse a typeface named outside the font definition: in QML a bare `Text` or `Button`, a family of Houdini's `Typography` or any family that is not `AmazeFont`'s, in Python a family written as text.
+- GT-95 Wrong output: The code rules refuse a typeface named outside the font definition: in QML a bare `Text` or `Button`, a family of Houdini's `Typography` or any family that is not `AmazeFont`'s, in Python a family written as text.

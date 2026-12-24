@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 
-from amaze.core import debug, matx_sources
+from amaze.core import debug, matx_sources, workers
 from amaze.helpers import hostos
 from amaze.prefs.prefs import DOWNLOADS_RANGE
 
@@ -70,7 +70,7 @@ class _Pool:
                     self.queue.remove(file)
                     self.queue.appendleft(file)
             for _new in range(min(self.parallel - self.workers, len(self.queue))):
-                threading.Thread(target=self._work, name=WORKER_NAME, daemon=True).start()
+                workers.start(threading.Thread(target=self._work, name=WORKER_NAME, daemon=True))
                 self.workers += 1
             return wanted
 

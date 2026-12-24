@@ -325,6 +325,35 @@ def progress_pop_ups(code) -> list:
             or (isinstance(node, ast.alias) and node.name == "InterruptableOperation")]
 
 
+def threads_of_their_own(code) -> list:
+    """Only workers.py starts a thread: it keeps Python's cleanup off that thread. ▸r/qml-gc-abort"""
+    kinds = {"Thread", "QThread"} | {
+        node.name for _path, _tree, nodes in code.values() for node in nodes
+        if isinstance(node, ast.ClassDef)
+        and {"Thread", "QThread"} & {ast.unparse(base).split(".")[-1] for base in node.bases}}
+
+    def is_kind(node) -> bool:
+        return ast.unparse(node).split(".")[-1] in kinds
+    found = []
+    for path, _tree, nodes in code.values():
+        if path == "core/workers.py":
+            continue
+        threads = {ast.unparse(target) for node in nodes if isinstance(node, ast.Assign)
+                   and isinstance(node.value, ast.Call) and is_kind(node.value.func)
+                   for target in node.targets}
+        threads |= {node.arg for node in nodes if isinstance(node, ast.arg)
+                    and node.annotation is not None and is_kind(node.annotation)}
+        for node in nodes:
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "start"):
+                continue
+            made = node.func.value
+            if ast.unparse(made) in threads or (isinstance(made, ast.Call) and is_kind(made.func)):
+                found.append("%s:%d starts a thread itself, not with workers.start()"
+                             % (path, node.lineno))
+    return found
+
+
 def text_of(module) -> dict:
     """{name: value} of what messages.py or tooltips.py binds at its top."""
     found = {}
@@ -636,8 +665,8 @@ def test_modules() -> list:
 
 
 RULES = (layers, engine_widgets, preview_api, host_checks, unbound_names, defined_twice,
-         event_pumps, unowned_styles, colour_pickers, progress_pop_ups, text_names, placeholders,
-         text_literals)
+         event_pumps, unowned_styles, colour_pickers, progress_pop_ups, threads_of_their_own,
+         text_names, placeholders, text_literals)
 CHECKS = (comment_length, doc_pictures, tips_are_amaze_tooltips, clicks_take_the_press,
           typefaces_come_from_the_definition, suite_lists, test_runner, tool_scripts, test_modules)
 

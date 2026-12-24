@@ -429,7 +429,7 @@ def trash_line(library_dir: str) -> str:
 def summary(findings: dict) -> dict:
     """For Preferences: the light's state, the button's job, the line shown, every line."""
     lists_ok = not any(entry["state"] == "held" for entry in findings["databases"])
-    refs = len(findings["locations_gone"])    # a gone favorite is reported, and Repair keeps it
+    refs = len(findings["locations_gone"]) + len(findings["favorites_gone"])
     parts = (    # (what Repair can fix, whether that part could be checked)
         (sum(1 for entry in findings["databases"] if entry["state"] in MENDS), True),
         (sum(len(rows) for rows in findings["missing_files"].values())
@@ -456,14 +456,22 @@ def _light_work(findings: dict) -> int:
 
 
 def confirmable(findings: dict) -> list:
-    """(key, label) of each thing Fix All removes only once named: rows, unknown, unlisted files."""
+    """(key, label) of each thing Fix All removes only once named: rows, files, favorites."""
     named = [(("row", section, asset_id), "%s (%s)" % (name, library_files.section_label(section)))
              for section, rows in findings["missing_files"].items() for asset_id, name in rows]
     kept = recoverable(findings)
     named += [(("path", one["folder"]), one["folder"]) for one in findings["unlisted"]
               if one not in kept]
     named += [(("path", path), path) for path in findings["unknown"] + findings["orphans"]]
+    named += [(("favorite", path), messages.CHECK_FAVORITE_LABEL % path)
+              for path in findings["favorites_gone"]]
     return named
+
+
+def fix_all_question(keys: list) -> str:
+    """What Fix All asks before it removes what `keys` name: a favorite among them is explained."""
+    favorite = any(key[0] == "favorite" for key in keys)
+    return messages.CONFIRM_FIX_ALL_TRASH + (" " + messages.CONFIRM_FIX_ALL_FAVORITE if favorite else "")
 
 
 def recoverable(findings: dict) -> list:

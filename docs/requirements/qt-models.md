@@ -12,6 +12,8 @@ The levels and the rules for tests are in the [README](README.md).
 - QM-13 Severe: A closed panel leaves nothing connected to the shared models or to their set, and nothing it scheduled runs after it is gone.
 - QM-14 Severe: A sort never moves a row's data to another row, even when the grid's row lists are out of step.
 - QM-15 Severe: The Amaze QML pane is built on Houdini's main thread, and closing it deletes the pane, its view, its state and its engine.
+- QM-37 Severe: While a thread of Amaze runs, Python's cleanup runs only in Houdini's main loop, so a Qt object that nobody holds, such as a closed Houdini window, is never deleted on a thread of Amaze, which makes Qt end Houdini.
+- QM-38 Wrong output: Once the last thread of Amaze has ended, Python runs its cleanup by itself again. A cleanup something else turned off stays off, and a session without a UI is left as it is.
 - QM-16 Wrong output: Qt's tree acts once on a click on a sidebar row: no view of the QML pane scrolls by dragging. A click on a section tab switches the section, also when Houdini gives the pane the keyboard between the press and the release: keyboard focus given to the pane's frame goes to its QML view.
 - QM-17 Wrong output: With Show Tooltips off in Preferences, the pane and its windows show no tip; in Preferences, a row's tip shows only while Control is held. Tooltip Delay in Preferences sets how long the pointer rests before the first tip shows in the pane and its windows: 500 to 5000 milliseconds in steps of 500, 2500 by default.
 - QM-18 Wrong output: A menu row draws its ui/ icon at the icon file's own size, centred in the row's 16 px icon slot, in the colour of the row's text: at rest, under the pointer and greyed.

@@ -409,6 +409,15 @@ class NothingIsLostTest(_Library):
         self.assertEqual((True, True, True), kept(), "Fix Safe removed a favorite")
         check_library.fix_all(self.dir, prefs, shown, [], USER)
         self.assertEqual((True, True, True), kept(), "Fix All removed a favorite it did not name")
+        named = check_library.confirmable(shown)
+        self.assertEqual([(("favorite", gone), gone + " (Favorite)"), (("favorite", other), other + " (Favorite)")],
+                         [one for one in named if one[0][0] == "favorite"],
+                         "Fix All's question does not name the favorites")
+        self.assertEqual(
+            "Fix All moves these to the trash. An asset named here is removed from its database. "
+            "A favorite named here is only removed from your favorites; its file may still be on "
+            "another computer.", check_library.fix_all_question([key for key, _label in named]))
+        self.assertEqual(messages.CONFIRM_FIX_ALL_TRASH, check_library.fix_all_question([("path", "x")]))
         check_library.fix_all(self.dir, prefs, shown, [("favorite", gone)], USER)
         self.assertEqual((False, True, True), kept())
 
@@ -738,14 +747,18 @@ class WhatTheReportSaysTest(_Library):
         self.assertEqual((check_library.UNCHECKED, check_library.CHECK, []),
                          (shown["state"], shown["button"], shown["lines"]), "a part went unchecked")
         put(light, "materials/Brick__A1/A1 2.mat", b"other nodes")    # a sync copy that differs: kept
+        shown = check_library.summary(check_library.survey(light, prefs))
+        self.assertEqual((check_library.UNCHECKED, check_library.CHECK, [messages.CHECK_CONFLICTS_KEPT % "1 copy"]),
+                         (shown["state"], shown["button"], shown["lines"]), "no fix puts it right")
         os.makedirs(os.path.join(light, "import"))
         self.assertTrue(locations.register(prefs, os.path.join(light, "import")))
         self.assertTrue(locations.set_favourites(prefs, {os.path.join(light, "import", "gone.png"): True}))
         shown = check_library.summary(check_library.survey(light, prefs))
-        self.assertEqual((check_library.UNCHECKED, check_library.CHECK,
+        self.assertEqual((check_library.FOUND, check_library.REPAIR,
                           [messages.CHECK_CONFLICTS_KEPT % "1 copy",
                            messages.CHECK_FAVORITES_GONE % "1 favorite"]),
-                         (shown["state"], shown["button"], shown["lines"]), "no fix puts them right")
+                         (shown["state"], shown["button"], shown["lines"]),
+                         "Fix All can remove the favorite once it is named")
         found = check_library.survey(self.dir, self.prefs())
         shown = check_library.summary(found)
         self.assertEqual((check_library.FOUND, check_library.REPAIR, check_library.report_lines(found)),

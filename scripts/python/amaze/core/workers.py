@@ -1,6 +1,8 @@
-"""How every engine stops its QThreads, and is replaced on a reload. ▸r/model-contracts"""
+"""How Amaze's threads start and stop, and how an engine is replaced. ▸r/model-contracts"""
 
 import atexit
+import gc
+import threading
 import time
 
 from amaze.core import debug
@@ -10,6 +12,15 @@ TERMINATE_MS = 500    # the timeout after terminate(), also shared by all thread
 
 _unstoppable: list = globals().get("_unstoppable", [])    # kept until exit, across reloads ▸r/module-reload
 _installed: dict = globals().get("_installed", {})    # name -> the engine install() made last
+_loop = globals().get("_loop")    # Houdini's main loop, as `set_loop` was given it
+_running: list = globals().get("_running", [])    # what `start` started, until it has ended
+_turn = globals().get("_turn")    # what the loop calls while a thread runs, None with none running
+
+
+def set_loop(loop) -> None:
+    """`loop.add(call)`: Houdini calls it every turn, False with no UI; `loop.remove(call)` ends it."""
+    global _loop
+    _loop = loop
 
 
 def gone(thread) -> bool:
@@ -27,6 +38,37 @@ def finished(thread) -> bool:
         return thread.isFinished()
     except RuntimeError:
         return True
+
+
+def start(thread) -> None:
+    """Start any thread of Amaze; until it ends Python's cleanup runs in the main loop. ▸r/qml-gc-abort"""
+    global _turn
+    if _turn is None and _loop is not None and gc.isenabled() and _loop.add(_clean_up):
+        _turn = _clean_up    # a reload makes another `_clean_up`: this one is what the loop holds
+        gc.disable()    # from here no thread runs the cleanup by itself
+    thread.start()
+    if _turn is not None:
+        _running.append(thread)    # after its start: a thread that starts another still runs here
+
+
+def _clean_up() -> None:
+    """One turn of the main loop: the cleanup that is due; given back once no thread runs."""
+    global _turn
+    for thread in [t for t in _running if _ended(t)]:
+        _running.remove(thread)
+    counts, limits = gc.get_count(), gc.get_threshold()
+    due = [age for age, limit in enumerate(limits) if limit and counts[age] > limit]
+    if due:
+        gc.collect(due[-1])
+    if not _running and _turn is not None:
+        _loop.remove(_turn)
+        _turn = None
+        gc.enable()
+
+
+def _ended(thread) -> bool:
+    """Whether a QThread or a Python thread has run its last line."""
+    return not thread.is_alive() if isinstance(thread, threading.Thread) else finished(thread)
 
 
 def stop(threads, label: str, cancel: bool = True) -> None:

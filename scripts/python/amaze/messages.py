@@ -233,7 +233,7 @@ AMAZE_NOT_IMPORTABLE = "Amaze can't be imported in this session (%s).\n\nCheck t
 NO_RELEASE_TO_INSTALL = "No release to install — check for updates first."
 INSTALL_LOCATION_UNKNOWN = "Amaze can't tell where it's installed, so it can't replace itself. Check that $AMAZE points at the install."
 UPDATE_ALREADY_RUNNING = "Another Houdini on this computer is installing an add-on or an Amaze update. Try again once it has finished."
-UPDATE_AMAZE_OPEN_ELSEWHERE = "Another Houdini on this computer has Amaze open. Close it, then install the update."
+UPDATE_AMAZE_OPEN_ELSEWHERE = "Another Houdini on this computer has Amaze open. Quit that Houdini, then install the update."
 UPDATE_OFFER = "%s\n\nRestart Houdini after installing."
 UPDATE_LIBRARY_AVAILABLE = "Amaze v%s is available. The library will be updated to v%s."
 LIBRARY_UPDATE_WARNING = "The library will be updated and won't work with Amaze versions older than %s."
@@ -377,6 +377,8 @@ FIXED_REBUILT = "%s rebuilt from the assets' own files."
 FIXED_EMPTIED = '%s starts empty.'
 
 CONFIRM_FIX_ALL_TRASH = 'Fix All moves these to the trash. An asset named here is removed from its database.'
+CONFIRM_FIX_ALL_FAVORITE = "A favorite named here is only removed from your favorites; its file may still be on another computer."
+CHECK_FAVORITE_LABEL = "%s (Favorite)"
 
 BUTTONS_FIX_ALL_TRASH = ('Move to Trash', 'Skip These', 'Cancel')
 

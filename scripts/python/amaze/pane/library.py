@@ -15,7 +15,7 @@ from amaze.actions import library as library_actions
 from amaze.actions import materials as material_actions
 from amaze.core import (background, category, debug, documents, file_library, gradient_library, library_db,
                         library_files, locations, matx_library, model_registry,
-                        multifilterproxy_model, texstore, texture_library, users)
+                        multifilterproxy_model, texstore, texture_library, users, workers)
 from amaze.helpers import hostos
 from amaze import sections
 from amaze.utils import rc_calls
@@ -214,7 +214,7 @@ class Library(QtCore.QObject):
             prefs.save()    # the Library list, the most recently opened first
         if hou.isUIAvailable() and prefs.dir not in _FOLDERS_GIVEN_ICONS:    # once a session, off the UI thread
             _FOLDERS_GIVEN_ICONS.add(prefs.dir)
-            threading.Thread(target=_give_folder_icons, daemon=True, args=(prefs.dir,)).start()
+            workers.start(threading.Thread(target=_give_folder_icons, daemon=True, args=(prefs.dir,)))
         return True
 
     def reread_settings(self) -> bool:

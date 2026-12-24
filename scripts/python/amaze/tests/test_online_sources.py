@@ -24,7 +24,7 @@ import hou  # noqa: E402
 
 from amaze import messages  # noqa: E402
 from amaze.core import (background, check_library, debug, downloads, material, matx_import,  # noqa: E402
-                        matx_library, matx_sources, matx_translate, notes, packages)
+                        matx_library, matx_sources, matx_translate, notes, packages, workers)
 from amaze.dialogs import check_dialog, prefs_window  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.render import nodes, thumbs  # noqa: E402
@@ -138,7 +138,8 @@ class BackgroundWorkTest(unittest.TestCase):
             displayMessage=lambda text, **how: self.said.append((text, threading.current_thread())))
         for target, name, value, how in (
                 (hou, "ui", ui, {"create": True}), (hou, "isUIAvailable", lambda: True, {}),
-                (debug, "_ui", rc_calls.HoudiniUI, {})):
+                (debug, "_ui", rc_calls.HoudiniUI, {}),
+                (workers, "_loop", None, {})):    # a thread's cleanup is a requirement of qt-models.md
             patcher = mock.patch.object(target, name, value, **how)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -831,6 +832,20 @@ class OnlineSourceTest(unittest.TestCase):
         gone.reached = True
         self.listed(model)
         self.assertEqual([["Brick Works"], ["Brick Works", "Gone Site"]], changes, "its tab did not come back")
+
+    def test_on63_gpuopen_has_no_tab_and_nothing_is_asked_of_its_site(self):
+        model = self.catalogue(matx_sources.all_sources())
+        with self.subTest("nothing saved, so every source offered has a tab"):
+            tabs = [source.name for source in model.shown_sources()]
+            self.assertEqual(("PolyHaven", False), (tabs[0], "GPUOpen" in tabs))
+        with self.subTest("a list saved while it was offered"):
+            model._save_cache([matx_sources.MatxRecord(source=name, uid=name, title=name)
+                               for name in ("GPUOpen", "PolyHaven")])
+            self.assertEqual(["PolyHaven"], [source.name for source in model.shown_sources()])
+        with self.subTest("a listing"), test_support.captured_log():
+            asked = test_support.serve(self, lambda url, headers: urllib.error.URLError("timed out"))
+            self.listed(model)
+            self.assertEqual((True, []), (bool(asked), [url for url in asked if "gpuopen" in url]))
 
 
 class _Measured(matx_sources.MatxSource):

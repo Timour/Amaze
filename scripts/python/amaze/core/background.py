@@ -122,7 +122,7 @@ class Works(QtCore.QObject):
         debug.event("background", "work started", title=work.title, items=len(work.items))
         self._thread = threading.Thread(
             target=self._work, args=(work,), name="amaze background work", daemon=True)
-        self._thread.start()
+        workers.start(self._thread)
         self._tell_progress()
         self._schedule()    # names the first item
 

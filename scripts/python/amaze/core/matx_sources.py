@@ -1589,8 +1589,8 @@ class SimReadySource(MatxSource):
         return {"mtlx": mtlx}
 
 
-SOURCES = (GPUOpenSource, PolyHavenSource, SimReadySource,    # the Online tabs' order
-           PhysicallyBasedSource, RGLSource, AmazeSource)
+SOURCES = (PolyHavenSource, SimReadySource, PhysicallyBasedSource,    # the Online tabs' order
+           RGLSource, AmazeSource)    # GPUOpenSource is not offered: its site refuses every request
 
 
 def all_sources():

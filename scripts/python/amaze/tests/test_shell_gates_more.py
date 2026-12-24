@@ -1,5 +1,6 @@
 """The gate scripts' slower cases, each a hook in a throwaway git repo. ▸p/gate-fixture-safety"""
 
+import ast
 import importlib.util
 import json
 import os
@@ -297,11 +298,22 @@ class PrePushSelectionTest(GateFixture):
                 self.assertIn("PUSH REFUSED - uncommitted files", result.stderr)
                 self.assertIn(path, result.stderr, "the refusal did not name the file")
 
-    def test_gt47_a_ref_that_is_not_head_runs_the_whole_suite(self):
+    def test_gt47_a_commit_that_is_not_checked_out_is_refused_before_any_test(self):
         self._mapped()
         self._change("return 1", "return 2")
-        self.assertWhole(self.push("green", stdin=self.ref_line(self.base_sha)),
-                         "a pushed ref is not the checked-out commit")
+        for extra in ({}, {"AMAZE_SKIP_TESTS": self._git("rev-parse", "HEAD")}):
+            with self.subTest(extra=sorted(extra)):
+                result = self.push("green", stdin=self.ref_line(self.base_sha), **extra)
+                self.assertEqual(result.returncode, 1, self.both(result))
+                self.assertEqual([], self.suite_calls(), "tests ran on files the push does not carry")
+                self.assertIn("PUSH REFUSED - a pushed commit is not the checked-out one", result.stderr)
+                self.assertIn(self.base_sha, result.stderr, "the refusal did not name the commit")
+
+    def test_gt94_a_push_that_only_deletes_a_branch_runs_no_test(self):
+        result = self.push("red", stdin=self.ref_line("0" * 40, local_ref="(delete)"))
+        self.assertEqual(result.returncode, 0, self.both(result))
+        self.assertEqual([], self.suite_calls(), "a deletion ran the tests")
+        self.assertIn("pre-push: DONE", result.stdout)
 
     def test_gt48_a_new_branch_runs_the_whole_suite(self):
         self._mapped()
@@ -332,7 +344,7 @@ class CheckCodeFilesTest(GateFixture):
         spec.loader.exec_module(module)
         return module
 
-    def test_gt94_a_typeface_named_outside_the_font_definition_is_refused(self):
+    def test_gt95_a_typeface_named_outside_the_font_definition_is_refused(self):
         check_code = self.check_code()
         cases = {    # a file under the package: its lines, and whether each is refused
             "ui/pane/Bad.qml": (("Text { text: 'x' }", True), ("component Label: Text {", True),
@@ -376,6 +388,25 @@ class CheckCodeFilesTest(GateFixture):
         with mock.patch.object(check_code, "ROOT", self.repo):
             self.assertEqual(["new.py", "tracked.py"],
                              [line.split(":")[0] for line in check_code.comment_length()])
+
+    def test_gt96_a_thread_started_without_the_shared_function_is_refused(self):
+        spec = importlib.util.spec_from_file_location(
+            "check_code", os.path.join(REPO, "tools", "check-code.py"))
+        check_code = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(check_code)
+        worker = "class _Worker(QtCore.QThread):\n    pass\n"
+        for refused, text in (
+                (True, "threading.Thread(target=work).start()"),
+                (True, "self._reader = threading.Thread(target=read)\nself._reader.start()"),
+                (True, worker + "worker = _Worker()\nworker.start()"),
+                (True, worker + "def start(worker: _Worker):\n    worker.start()"),
+                (False, worker + "worker = _Worker()\nworkers.start(worker)"),
+                (False, "workers.start(threading.Thread(target=work))"),
+                (False, "self._timer = QtCore.QTimer()\nself._timer.start()")):
+            with self.subTest(text.splitlines()[-1]):
+                tree = ast.parse(text)
+                found = check_code.threads_of_their_own({"core.some": ("core/some.py", tree, list(ast.walk(tree)))})
+                self.assertEqual(refused, bool(found), found)
 
 
 class RunTestsWrapperTest(GateFixture):
