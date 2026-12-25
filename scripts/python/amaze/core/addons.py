@@ -9,6 +9,7 @@ import zipfile
 import zlib
 
 from amaze import branding, messages
+from amaze.conversion import stored
 from amaze.core import debug, guard, packages
 from amaze.helpers import hostos, wording
 
@@ -20,6 +21,8 @@ SHOWN = ("addon_icon", "short_description")    #: what a group's row shows; its 
 PICTURES = (".svg", ".png")    #: what the Add-On tab draws; a node's Houdini icon stays in its .hda
 OFF = "off"    #: a switched-off row's files are moved here, where Houdini does not load them
 BETA = "-beta"    #: a beta's version ends in it, `1.2.4-beta`, and may exist beside the release `1.2.4`
+_LACKS = "no %s"    # a required field that is missing
+NO_LICENSE = _LACKS % "license"    #: what an add-on from before packages stated one shows
 _FOLDER = re.compile(r"[a-z0-9_]+$")
 _STORE_NAME = re.compile(r"(?P<name>.+)-(?P<version>\d+\.\d+\.\d+(?:-beta)?)\.amazepkg$")
 _VERSION = re.compile(r"\d+\.\d+\.\d+(?:-beta)?$")
@@ -43,7 +46,7 @@ def problems(manifest) -> list:
         if value is not None and not isinstance(value, str):
             found.append(messages.ADDON_FIELD_NOT_TEXT % key)
         elif not (value or "").strip():
-            found.append("no %s" % key)
+            found.append(_LACKS % key)
     text = {key: value for key, value in manifest.items() if isinstance(value, str) and value}
     if "version" in text and not _VERSION.match(text["version"]):
         found.append("version %r is not X.Y.Z or X.Y.Z-beta" % text["version"])
@@ -233,15 +236,38 @@ def package_file(amaze_root: str, folder: str) -> str:
     return os.path.join(amaze_root, ROOT, folder + ".json")
 
 
-def installed(amaze_root: str, folder: str):
-    """The manifest of the add-on installed as `<amaze_root>/addons/<folder>`, or None."""
+def _manifest_of(amaze_root: str, folder: str) -> tuple:
+    """An installed add-on's manifest (as its file has it, in this Amaze's form); Nones if unread."""
     try:
         with open(os.path.join(amaze_root, ROOT, folder, packages.MANIFEST),
                   encoding="utf-8") as handle:
             manifest = json.load(handle)
     except (OSError, ValueError):
-        return None
-    return manifest if isinstance(manifest, dict) else None
+        return None, None
+    return (manifest, stored.brought(stored.ADDON, manifest)) if isinstance(manifest, dict) else (None, None)
+
+
+def installed(amaze_root: str, folder: str):
+    """The manifest of the add-on installed as `<amaze_root>/addons/<folder>`, or None."""
+    return _manifest_of(amaze_root, folder)[1]
+
+
+def _convert_manifest(amaze_root: str, folder: str) -> None:
+    """An older manifest's file in this Amaze's form; not while an install or an update runs."""
+    with install_lock(amaze_root) as locked:
+        kept, manifest = _manifest_of(amaze_root, folder) if locked else (None, None)
+        if manifest == kept:
+            return
+        try:
+            hostos.write_json_atomic(
+                os.path.join(amaze_root, ROOT, folder, packages.MANIFEST), manifest, indent=2)
+        except OSError as exc:    # a read-only install: read in this form each time
+            debug.event("addons", "manifest not updated", folder=folder, error=str(exc))
+
+
+def license_line(manifest) -> str:
+    """The Add-On tab's line for an add-on's license, or that it states none."""
+    return messages.ADDON_LICENSE % manifest["license"] if manifest.get("license") else NO_LICENSE
 
 
 def installed_all(amaze_root: str) -> list:
@@ -256,8 +282,13 @@ def installed_all(amaze_root: str) -> list:
         except OSError as exc:
             debug.event("addons", "swap not finished", folder=aside, error=str(exc))
     folders = sorted(os.listdir(os.path.join(amaze_root, ROOT)))
-    found = [(folder, installed(amaze_root, folder)) for folder in folders if _FOLDER.match(folder)]
-    found = [(folder, manifest) for folder, manifest in found if manifest and not problems(manifest)]
+    found = []
+    for folder in filter(_FOLDER.match, folders):
+        kept, manifest = _manifest_of(amaze_root, folder)
+        if manifest and problems(manifest) in ([], [NO_LICENSE]):
+            found.append((folder, manifest))
+            if manifest != kept:
+                _convert_manifest(amaze_root, folder)
     return sorted(found, key=lambda pair: str(pair[1]["name"]).lower())
 
 

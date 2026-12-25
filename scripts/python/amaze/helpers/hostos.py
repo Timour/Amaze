@@ -38,9 +38,6 @@ def _home(*parts: str) -> str:
     return os.path.join(os.path.expanduser("~"), *parts)
 
 
-_HOME_PREFIX_RE = re.compile(r"^(?:[A-Za-z]:)?/(?:Users|home)/[^/]+(?=/)")  # where each OS puts a user's home
-
-
 _DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")    # `C:\` or `C:/`, the Windows absolute
 
 _UNC_RE = re.compile(r"^[\\/]{2}[^\\/]")    # a Windows share, `\\server` or `//server` as the library stores it
@@ -92,19 +89,6 @@ def volume_unreachable(path: str) -> bool:
             return True    # its folder stays when its drive is not mounted
         path = os.path.dirname(path)
     return False
-
-
-def rehome(path: str) -> str:
-    """A foreign absolute path rebased onto this machine's home; unchanged if that is missing."""
-    clean = (path or "").replace("\\", "/")
-    match = _HOME_PREFIX_RE.match(clean)  # only homes under /Users or /home are recognised
-    home = os.path.expanduser("~").replace("\\", "/").rstrip("/")
-    if not match or not home:
-        return path
-    candidate = home + clean[match.end():]
-    if not os.path.exists(candidate):
-        return path  # usually, not always, keeps an unreachable shared mount under /home as is
-    return candidate
 
 
 def _ensure_dir(new_dir: str) -> str:

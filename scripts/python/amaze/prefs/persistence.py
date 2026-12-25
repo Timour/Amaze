@@ -18,17 +18,9 @@ def _encode_path(path):
 
 
 def _decode_path(path):
-    """A stored path decoded for this machine; a missing foreign absolute is rebased onto home."""
-    if not isinstance(path, str) or not path:
-        return path
-    if path.startswith("$AMAZE") or path.startswith("~"):
+    """A stored path decoded for this machine; an absolute one, and what is no path, as it is."""
+    if isinstance(path, str) and path.startswith(("$AMAZE", "~")):
         return hostos.expand_storage_path(path)    # the same decoding every reader uses
-    clean = path.replace("\\", "/")
-    rehomed = hostos.rehome(clean)  # checks the disk only for a path under a home folder
-    if rehomed != clean and not os.path.exists(clean):
-        debug.event("prefs", "path re-homed from another machine",
-                    stored=path, resolved=rehomed)
-        return rehomed
     return path
 
 
@@ -86,28 +78,15 @@ def _through_setter(target, name, value, default):
         setattr(target, name, default)
 
 
-def _set_shared(target, prop, attr, value, fallback) -> None:
-    """One shared setting: a key with no property set from a string only, else by its setter."""
-    if prop is None:    # the folder layout: paths are built from it, so only a string is set
-        setattr(target, attr, value if isinstance(value, str) else fallback)
-    else:
-        _through_setter(target, prop, value, fallback)
-
-
 RENDERER_DEFAULTS = {"_" + r.switch: True for r in renderers.ALL}  # every renderer offered at first
 
 RENDERER_KEYS = {"_" + r.switch: r.switch_stored for r in renderers.ALL}  # keys in files on disk: never rename them
-
-IMG_SUBDIR = "img/"  # with each asset section's folder, what a library needs ▸p/library-creation
 
 GEOMETRY_SHADING = "ghost"  # the flipbook ROP's Hidden Line Ghost token, the geometry pictures' default
 
 _NEVER_SYNCED = object()  # a shared key the library, once read, did not hold: the next push writes it
 
-SHARED_KEYS = {  # stored in the library's shared settings: stored key -> (property or None, attr, default)
-    "extension": (None, "_ext", ".mat"),    # these three are kept for an older Amaze; no path reads them
-    "img_extension": (None, "_img_ext", ".png"),
-    "img_dir": (None, "_img_dir", IMG_SUBDIR),
+SHARED_KEYS = {  # stored in the library's shared settings: stored key -> (property, attr, default)
     "rendersize": ("rendersize", "_rendersize", 256),
     "render_on_import": ("render_on_import", "_render_on_import", 1),
     "matx_resolution": ("matx_resolution", "_matx_resolution", "2k"),
@@ -237,7 +216,7 @@ class _Persistence:
                 continue
             if unchanged_only and getattr(self, attr) != seen.get(stored, _NEVER_SYNCED):
                 continue    # changed here since last read or written: the next push writes it
-            _set_shared(self, prop, attr, values[stored], getattr(self, attr, None))
+            _through_setter(self, prop, values[stored], getattr(self, attr, None))
             seen[stored] = getattr(self, attr)
 
     def apply_shared_changes(self) -> None:
@@ -268,7 +247,6 @@ class _Persistence:
         out = {stored: getattr(self, attr)
                for stored, (_prop, attr, _default) in USER_KEYS.items()}
         out["thumbsize"] = self._thumbsize
-        out["thumbsize_list"] = self._thumbsize_list
         out["last_file_folder"] = _encode_path(self._last_file_folder)
         out["section_filters"] = dict(self._section_filters)
         out["enabled_sections"] = list(self._enabled_sections)
@@ -292,9 +270,6 @@ class _Persistence:
                 stored_value("thumbsize", 128) or 128)))
         except (TypeError, ValueError):
             self._thumbsize = 128
-        _through_setter(self, "thumbsize_list",  # the list size defaults to the grid size until adjusted
-                        stored_value("thumbsize_list", self._thumbsize),
-                        self._thumbsize)
         self._last_file_folder = _decode_path(
             str(stored_value("last_file_folder", "") or ""))
         stored = stored_value("section_filters", None)
@@ -432,9 +407,8 @@ class _Persistence:
         if self._library_user:    # no user chosen: the current view state is the only copy and is kept
             self._apply_user_block(self._users_blocks.get(self._library_user, {}))
         self._directory = _decode_path(data.get("directory", ""))
-        for stored, (prop, attr, default) in SHARED_KEYS.items():
-            _set_shared(self, prop, attr, shared.get(stored, default), default)
+        for stored, (prop, _attr, default) in SHARED_KEYS.items():
+            _through_setter(self, prop, shared.get(stored, default), default)
         self._cache_dir = _decode_path(data.get("cache_dir", ""))
         self._libraries = _listed_libraries(data.get("libraries"))
-        self._directory = _normalised_dir(self._directory)    # a folder saved without its slash runs into the file names joined to it
         return True

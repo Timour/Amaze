@@ -83,8 +83,7 @@ class Prefs(_Persistence):
             setattr(self, attr, default)
         self._shared_seen = None  # stored key -> the value last read from or written to the library; None: never read
         self._section_filters: dict = {}  # the Filter menu's choice per section key, as the entry's id
-        self._thumbsize = 128  # the grid view; `_thumbsize_list` is the list view
-        self._thumbsize_list = 128
+        self._thumbsize = 128  # the grid view; list mode has one size
         self._library_user = ""  # who this is; blank = no user chosen yet, never filled in automatically ▸p/identity-is-chosen
         self._file_folders: list[str] = []  # the File section's one folder/favourite/last quartet, and since 2026-08-12 the only one
         self._file_favorites: list[str] = []
@@ -173,15 +172,6 @@ class Prefs(_Persistence):
     @thumbsize.setter
     def thumbsize(self, val: int) -> None:
         self._thumbsize = val
-
-    @property
-    def thumbsize_list(self) -> int:
-        """Icon size for LIST view - independent of the grid size."""
-        return self._thumbsize_list
-
-    @thumbsize_list.setter
-    def thumbsize_list(self, val: int) -> None:
-        self._thumbsize_list = val
 
     @property
     def render_on_import(self) -> int:

@@ -1,4 +1,4 @@
-"""Saved data: each store a library keeps, its format, and the steps from an older one."""
+"""Saved data: each store of a library and file of a computer, its format, the steps from an older."""
 
 from __future__ import annotations
 
@@ -12,6 +12,12 @@ STORES = {    # store: the format this Amaze writes; an older Amaze reads the nu
     VERSION: policy.LIBRARY_VERSION,    # which files a library holds, and where
     DATABASE: policy.DATABASE_FORMAT,    # each section's database
     RECORD: policy.RECORD_FORMAT,    # each asset's `<id>.json`
+}
+SETTINGS, ADDON, THUMBNAILS = "settings", "add-on", "thumbnails"
+FILES = {    # file outside a library, on one computer: the format this Amaze writes
+    SETTINGS: 1,    # `settings.json`
+    ADDON: 6,    # an installed add-on's `package.json`, and the package it came in
+    THUMBNAILS: 1,    # a thumbnail cache's `manifest.json`
 }
 CURRENT = policy.format_label(*STORES.values())
 FORMS = ("0", "2.0") + tuple(    # what a library is converted from; "0" records no format
@@ -43,21 +49,25 @@ STEPS = (    # in the order they run; each store's in the order of its formats
     Step(RECORD, 0, 4, "expression_keys", "record"),
     Step(RECORD, 0, 4, "old_rows", "record"),
     Step(RECORD, 0, 3, "version_textures", "material", MATERIAL),    # compares builders: after their steps
+    Step(SETTINGS, 0, 1, "old_settings", "settings"),
+    Step(ADDON, 0, 6, "addon_license", "manifest"),
+    Step(THUMBNAILS, 0, 1, "failure_tags", "entries"),
 )
 
 
 def standing(formats) -> tuple:
     """The steps a library of these format numbers, in the order of STORES, still needs."""
     found = dict(zip(STORES, formats))
-    return tuple(step for step in STEPS if step.since <= found[step.store] < step.to)
+    return tuple(step for step in STEPS
+                 if step.store in found and step.since <= found[step.store] < step.to)
 
 
 def function(step: Step):
     return getattr(importlib.import_module("amaze.conversion.stored." + step.module), step.function)
 
 
-def brought(store: str, document, section: str):
-    """A `section`'s database or record in this Amaze's format; one in it is returned as it is."""
+def brought(store: str, document, section: str = ""):
+    """A `section`'s database or record, or a file, in this Amaze's format; one in it as it is."""
     if isinstance(document, dict):
         was = format_of(document)
         for step in STEPS:

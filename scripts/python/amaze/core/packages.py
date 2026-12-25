@@ -14,7 +14,7 @@ from amaze.helpers import hostos, wording
 FORMAT = 5    # the newest this build reads, and what it writes for assets; 5: `$AMAZEASSET/` textures
 OLDEST_FORMAT = 5    # the oldest an import reads: 1.x and 2.0.0 to 2.0.5 wrote assets as 1 or 2
 ADDON_KIND = "houdini-package"    # the `kind` of an add-on package, which core/addons.py writes and installs
-ADDON_FORMAT = 6    # the newest add-on package this build reads, and what it writes; 6: `license` in place of `author`
+ADDON_FORMAT = stored.FILES[stored.ADDON]    # the newest add-on package this build reads, and what it writes; 6: `license` in place of `author`
 SUFFIX = ".amazepkg"
 MANIFEST = "package.json"
 RECORD_KIND = "json"    # `<id>.json` holding the builder alone: the row is stored in the manifest

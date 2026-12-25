@@ -105,8 +105,6 @@ class SettingsFileTest(_Settings):
         p.library_user, p.cache_dir = ANNA, hostos.canonical_path_key(self.home)    # as the file keeps a path
         table = dict(persistence.SHARED_KEYS, **persistence.USER_KEYS)
         for stored, (prop, _attr, default) in table.items():
-            if prop is None:
-                continue
             if isinstance(default, bool):
                 setattr(p, prop, not default)
             elif isinstance(default, int) and stored not in OTHER_VALUES:
@@ -116,12 +114,11 @@ class SettingsFileTest(_Settings):
             else:
                 setattr(p, prop, OTHER_VALUES[stored])
             self.assertNotEqual(default, getattr(p, prop), "%s took no other value" % stored)
-        p.thumbsize, p.thumbsize_list, p.enabled_sections = 200, 96, ["code", "material"]
+        p.thumbsize, p.enabled_sections = 200, ["code", "material"]
         p.set_section_filter("material", "Karma")
         p.note_library_opened(self.home)
-        names = [prop for prop, _attr, _default in table.values() if prop] + [
-            "thumbsize", "thumbsize_list", "enabled_sections", "cache_dir", "libraries",
-            "library_user"]
+        names = [prop for prop, _attr, _default in table.values()] + [
+            "thumbsize", "enabled_sections", "cache_dir", "libraries", "library_user"]
         saved = {name: getattr(p, name) for name in names}
         p.save()
         again = self.prefs()
@@ -193,6 +190,34 @@ class SettingsFileTest(_Settings):
         p.save()
         saved = self.stored()
         self.assertEqual(({"kept": 1}, 2), (saved["later"], saved["users"][ANNA]["later_field"]))
+
+    def test_pr49_an_older_settings_file_is_brought_to_this_form_as_it_is_read(self):
+        view = {"view_mode": "list", "thumbsize": 200, "library": "/libs/one"}
+        old = {"directory": "/libs/one", "libraries": ["/libs/one/"], "library_user": ANNA, "later": 1,
+               "shared_settings": {"extension": ".mat", "img_extension": ".png", "img_dir": "img/", "rendersize": 512},
+               "users": {ANNA: dict(view, thumbsize_list=96, last_file_folder="All"),
+                         ERIK: dict(view, thumbsize_list=64, last_file_folder="/pictures")}}
+        self.write(old)
+        p = self.prefs()
+        self.assertEqual(("/libs/one/", "", 512, 200, "list"), (
+            p.dir, p.last_file_folder, p.rendersize, p.thumbsize, p.view_mode))
+        self.assertEqual(old, self.stored(), "reading wrote the file")
+        p.save()
+        saved = self.stored()
+        self.assertEqual((settings_store.FORMAT, "/libs/one/", 1, 512), (
+            saved["format"], saved["directory"], saved["later"], saved["shared_settings"]["rendersize"]))
+        self.assertFalse({"extension", "img_extension", "img_dir"} & set(saved["shared_settings"]))
+        self.assertEqual(dict(view, last_file_folder="/pictures"), saved["users"][ERIK])
+        self.assertNotIn("thumbsize_list", saved["users"][ANNA])
+        self.write(dict(saved, format=settings_store.FORMAT + 1))    # a newer Amaze on this computer
+        newer = self.prefs()
+        newer.view_mode = "grid"
+        newer.save()
+        self.assertEqual((settings_store.FORMAT + 1, "grid"), (
+            self.stored()["format"], self.stored()["users"][ANNA]["view_mode"]))
+        os.remove(self.settings)
+        self.prefs().save()
+        self.assertEqual(settings_store.FORMAT, self.stored()["format"], "a new file says no format")
 
     def test_pr23_view_state_is_per_user_and_none_is_saved_without_one(self):
         self.write({"library_user": ANNA, "users": {ANNA: {"view_mode": "list"},

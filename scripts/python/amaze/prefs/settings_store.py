@@ -6,15 +6,17 @@ import copy
 import json
 import os
 
+from amaze.conversion import stored
 from amaze.core import debug
 from amaze.helpers import hostos
 
 FILENAME = "settings.json"    # machine-local: it holds the library's path and is never copied to another machine
+FORMAT = stored.FILES[stored.SETTINGS]    # its `format`; 1: the first with a number
 
 READ, FRESH, UNREADABLE = "read", "fresh", "blind"    # parsed; missing; present but unreadable: no writes
 LAYOUT = {  # the top-level keys and the type each must have; another type makes the file unreadable
     "directory": str, "libraries": list, "shared_settings": dict, "library_user": str,
-    "cache_dir": str, "users": dict,
+    "cache_dir": str, "users": dict, "format": int,
 }
 
 _GONE = object()    # a key a document does not hold
@@ -71,7 +73,7 @@ def _merged(ours, theirs, base, read, path: tuple = ()):
 
 
 def _document(raw: bytes) -> dict:
-    """The settings document in `raw`; ValueError when it is not in the layout this Amaze reads."""
+    """The settings in `raw`, in this Amaze's format; ValueError when they are not in its layout."""
     loaded = json.loads(raw.decode("utf-8-sig"))
     if not isinstance(loaded, dict):
         raise ValueError("settings hold %s, not a table" % type(loaded).__name__)
@@ -79,7 +81,7 @@ def _document(raw: bytes) -> dict:
                    if key in loaded and not isinstance(loaded[key], kind))
     if wrong:    # a newer Amaze's layout: a save would replace these keys with defaults
         raise ValueError("settings hold %s of another type" % ", ".join(wrong))
-    return loaded
+    return stored.brought(stored.SETTINGS, loaded)
 
 
 class _NotRead(OSError):
@@ -191,6 +193,7 @@ class SettingsFile:
             self._merge(staged, theirs)
         if before_write is not None:
             before_write(staged)
+        staged.setdefault("format", FORMAT)    # a new file; a newer Amaze's number stays
         try:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             raw = (json.dumps(staged, indent=1, sort_keys=True) + "\n").encode("utf-8")

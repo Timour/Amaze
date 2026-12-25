@@ -1,13 +1,14 @@
 """What counts as an image, the shared thumbnail disk cache, and the File grid's filter proxy."""
 
 import hashlib
-import json
 import os
 import shutil
 import weakref
 
 from PySide6 import QtCore
 
+from amaze import messages
+from amaze.conversion import stored
 from amaze.core import debug, grid_proxy, locations
 from amaze.helpers import hostos
 
@@ -59,6 +60,8 @@ def live_caches(cache_dir: str) -> list:
 
 
 THUMBNAIL_CACHES = ("texture_thumbnails_", "geo_thumbnails_")    # the File grid's cache folders
+MANIFEST = "manifest.json"    # a cache's list: source path -> entry, and its `format`
+FORMAT = stored.FILES[stored.THUMBNAILS]    # a converter that reads more files is a new one
 
 
 def save_live_caches() -> None:
@@ -97,19 +100,76 @@ def _cache_dir_for(size: int, prefix: str = "texture_thumbnails") -> str:
     return os.path.join(hostos.cache_root(), f"{prefix}_{size}")
 
 
+def picture_path(cache_dir: str, key: str) -> str:
+    """Where a cache keeps the picture of the file `key`; a name that is not UTF-8 has one too."""
+    name = hashlib.sha1(key.encode("utf-8", "surrogateescape")).hexdigest() + ".png"
+    return os.path.join(cache_dir, name)
+
+
+def _read_manifest(path: str, fingerprint=None) -> tuple:
+    """(the read, its document the entries in this form, whether the file's is older)."""
+    answer = hostos.peer_read(path, fingerprint)    # ▸r/peer-read
+    if answer.verdict != hostos.PEER_CHANGED:
+        return answer, False
+    written = stored.format_of(answer.document)
+    if written > FORMAT:
+        return answer._replace(verdict=hostos.PEER_UNREADABLE, document=None,
+                               error=messages.SAVED_BY_NEWER), False
+    entries = {key: entry for key, entry in stored.brought(stored.THUMBNAILS, answer.document).items()
+               if isinstance(entry, dict)}    # not `format`
+    return answer._replace(document=entries), written < FORMAT
+
+
+def _write_manifest(path: str, entries: dict) -> tuple:
+    """Write a cache's entries with their format; the fingerprint of the file written."""
+    return hostos.write_json_atomic(path, dict(entries, format=FORMAT), indent=None)
+
+
+def change_caches(change) -> int:
+    """`change(cache_dir, entries)` -> (count, after) on each cache; `after(cache)` per open cache."""
+    root, count = hostos.cache_root(), 0
+    try:
+        names = sorted(os.listdir(root), key=str.lower)
+    except OSError:
+        return 0
+    for name in (name for name in names if name.startswith(THUMBNAIL_CACHES)):
+        cache_dir = os.path.join(root, name)
+        live = live_caches(cache_dir)
+        for cache in live:
+            cache.save()    # an open cache writes its unsaved entries to the file first
+        manifest_path = os.path.join(cache_dir, MANIFEST)
+        answer, _older = _read_manifest(manifest_path)
+        if answer.verdict == hostos.PEER_ABSENT:
+            continue    # no picture is cached there yet
+        if answer.verdict != hostos.PEER_CHANGED:
+            debug.event("file", "thumbnail manifest unreadable, left as it is", dir=name,
+                        error=answer.error)
+            continue
+        changed, after = change(cache_dir, answer.document)
+        count += changed
+        if after is None:
+            continue
+        try:
+            _write_manifest(manifest_path, answer.document)
+        except OSError as exc:
+            debug.event("file", "thumbnail manifest not written", dir=name, error=str(exc))
+            continue
+        for cache in live:    # an open grid's cache would otherwise write the old entries back
+            after(cache)
+    return count
+
+
 class ThumbnailCache:
     """Thumbnails by canonical source path, kept 1:1 with the folder; the manifest is main-thread only."""
 
-    def __init__(self, size: int, prefix: str = "texture_thumbnails",
-                 failure_tag: str = "") -> None:
+    def __init__(self, size: int, prefix: str = "texture_thumbnails") -> None:
         self.size = size
-        self._failure_tag = failure_tag    # a failure kept only if this tag wrote it; a new tag retries once
         self.cache_dir = _cache_dir_for(size, prefix)
-        self.manifest_path = os.path.join(self.cache_dir, "manifest.json")
+        self.manifest_path = os.path.join(self.cache_dir, MANIFEST)
         os.makedirs(self.cache_dir, exist_ok=True)
         self._manifest: dict = self._load_manifest()
         self._session_failures: dict = {}    # path -> (mtime, size): failures never written to the manifest
-        self._dirty = False
+        self.save()    # an older manifest, in this form from now on; a current one is not written
         _LIVE.add(self)
 
     def forget(self, paths) -> None:
@@ -126,28 +186,22 @@ class ThumbnailCache:
         self._merge_entries_from_disk()
 
     def _load_manifest(self) -> dict:
-        """The manifest, or {}; one that exists but cannot be parsed sets `_unreadable`, blocking saves."""
+        """The manifest's entries, or {}; one that is there but not read blocks saves."""
+        answer, self._dirty = _read_manifest(self.manifest_path)    # an older one is to be written
+        self._disk_state = answer.fingerprint    # of the bytes parsed, never a second read
         self._unreadable = False
-        self._disk_state = None
-        if not os.path.exists(self.manifest_path):
-            return {}
-        try:
-            with open(self.manifest_path, "rb") as f:
-                raw = f.read()
-            self._disk_state = hostos.file_fingerprint(raw)    # of the bytes parsed, never a second read
-            loaded = json.loads(raw.decode("utf-8"))
-            if isinstance(loaded, dict):
-                return loaded
-            raise ValueError("manifest is %s, not an object"
-                             % type(loaded).__name__)
-        except Exception as exc:                         # noqa: BLE001
-            self._unreadable = True
-            debug.note(
-                "could not read the texture thumbnail manifest (%s). "
-                "Caching is disabled this session so the file is not "
-                "overwritten; the existing thumbnails are untouched."
-                % exc, path=self.manifest_path)
-            return {}
+        if answer.verdict in (hostos.PEER_UNREADABLE, hostos.PEER_IN_USE):
+            self._block_saves(answer.error)
+        return answer.document or {}
+
+    def _block_saves(self, why: str) -> None:
+        """Nothing is written over the manifest this session, and the log says why."""
+        self._unreadable = True
+        debug.note(
+            "could not read the texture thumbnail manifest (%s). "
+            "Caching is disabled this session so the file is not "
+            "overwritten; the existing thumbnails are untouched."
+            % why, path=self.manifest_path)
 
     def take_in(self) -> None:
         """Take in the pictures another pane or Houdini recorded since our read; one read of the manifest."""
@@ -155,15 +209,15 @@ class ThumbnailCache:
 
     def _merge_entries_from_disk(self) -> None:
         """Merge in entries another writer added since our read; only adds, and a key in both keeps ours."""
-        answer = hostos.peer_read(self.manifest_path,    # ▸r/peer-read
-                                  getattr(self, "_disk_state", None))
+        answer, _older = _read_manifest(self.manifest_path, self._disk_state)
         self._disk_state = answer.fingerprint    # the read just made, never a second one
+        if answer.verdict == hostos.PEER_UNREADABLE and not self._unreadable:
+            self._block_saves(answer.error)    # damaged, or a newer Amaze's, since our read
         if answer.verdict != hostos.PEER_CHANGED:
-            return      # unchanged, absent, or unreadable, which _load_manifest handles
+            return
         merged = 0
         for key, value in answer.document.items():
-            key = self._key(key)
-            if key not in self._manifest and isinstance(value, dict):
+            if key not in self._manifest:
                 self._manifest[key] = value
                 merged += 1
         if merged:
@@ -172,25 +226,17 @@ class ThumbnailCache:
                         merged=merged)
 
     def save(self) -> None:
-        if not self._dirty:
-            return
-        if getattr(self, "_unreadable", False):
-            return  # never overwrite a manifest that could not be read
-        if not self.ensure_dir():
+        if not self._dirty or self._unreadable or not self.ensure_dir():
             return
         try:
             self._merge_entries_from_disk()  # sessions share this path; write_json_atomic never leaves a partial file
-            self._disk_state = hostos.write_json_atomic(    # what we wrote, never a re-read
-                self.manifest_path, self._manifest, indent=None)
+            if self._unreadable:
+                return    # never over a manifest that could not be read
+            self._disk_state = _write_manifest(self.manifest_path, self._manifest)    # what we wrote, never a re-read
             self._dirty = False
         except Exception as exc:                         # noqa: BLE001
             debug.note("failed to save the texture thumbnail manifest: %s"
                        % exc, path=self.manifest_path)
-
-    @staticmethod
-    def _cache_filename(full_path: str) -> str:
-        """The picture's name: a sha1 of the path's bytes, a name that is not UTF-8 included."""
-        return hashlib.sha1(full_path.encode("utf-8", "surrogateescape")).hexdigest() + ".png"
 
     @staticmethod
     def _key(full_path: str) -> str:
@@ -198,7 +244,7 @@ class ThumbnailCache:
         return hostos.canonical_path_key(full_path)
 
     def _cache_path(self, full_path: str) -> str:
-        return os.path.join(self.cache_dir, self._cache_filename(full_path))
+        return picture_path(self.cache_dir, full_path)
 
     def png_path(self, full_path: str) -> str:
         """Where `full_path`'s thumbnail PNG is in this cache - what a convert worker writes."""
@@ -264,8 +310,6 @@ class ThumbnailCache:
         self._manifest[full_path] = {"mtime": seen.st_mtime,
                                      "size": seen.st_size,
                                      "failed": True}
-        if self._failure_tag:
-            self._manifest[full_path]["tag"] = self._failure_tag
         self._dirty = True
         return True
 
@@ -273,8 +317,7 @@ class ThumbnailCache:
         """True when this exact file already gave no thumbnail, in the manifest or this session."""
         key = self._key(full_path)
         entry = self._manifest.get(key)
-        lasting = bool(entry and entry.get("failed")
-                       and entry.get("tag", "") == self._failure_tag)
+        lasting = bool(entry and entry.get("failed"))
         session = self._session_failures.get(key)
         if not lasting and session is None:
             return False
@@ -288,7 +331,7 @@ class ThumbnailCache:
 
     def reconcile_many(self, by_folder: dict, stat=None) -> None:
         """Reconcile several directories in one pass over the manifest, with one flush."""
-        wanted = {}  # both sides through canonical_path_key
+        wanted = {}  # by canonical folder, as the manifest's keys are
         for folder, names in by_folder.items():
             key = hostos.canonical_path_key(folder)
             wanted[key] = {hostos.canonical_path_key(
@@ -296,8 +339,7 @@ class ThumbnailCache:
 
         stale = []
         for full_path, entry in self._manifest.items():
-            current_full = wanted.get(hostos.canonical_path_key(  # through the same canonical_path_key, so an entry written by an older build still matches
-                os.path.dirname(full_path)))
+            current_full = wanted.get(os.path.dirname(full_path))
             if current_full is None:
                 continue          # not a directory we were asked about
             if full_path not in current_full:
@@ -336,7 +378,6 @@ class ThumbnailCache:
         """The cache's folder was deleted: it holds what a new cache over no folder holds."""
         self._manifest = self._load_manifest()    # none on disk: empty, and readable again
         self._session_failures = {}
-        self._dirty = False
 
 
 class TextureFilterProxyModel(grid_proxy.GridProxyModel):

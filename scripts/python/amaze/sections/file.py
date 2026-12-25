@@ -106,7 +106,7 @@ class FolderSection(base.Section):
             if owner.rstrip("/") != last.rstrip("/") and os.path.isdir(last):
                 inside, target_row = last, folders.row_of(owner)
         if target_row is None:
-            target_row = 0    # a folder that is gone, or a stored All: the first row, `$HIP`
+            target_row = 0    # none, or a folder that is gone: the first row, `$HIP`
         if folders.rowCount() > 0:
             target_index = folders.index(target_row, 0)
             if pane.sidebar.selection is not None:

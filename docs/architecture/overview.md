@@ -400,6 +400,13 @@ Brings what a library holds to the format this Amaze writes.
   from and to, the function that does it). The numbers themselves are in
   `core/library_policy.py`, because an older Amaze reads them from that file of a release.
   A new format is a new number there and a new step here.
+- **Files outside a library** (`FILES` in the same module) are on one computer: `settings.json`,
+  an installed add-on's `package.json`, and a thumbnail cache's `manifest.json`. Each has its
+  number there and its steps in the same `STEPS`. The one module that reads such a file brings
+  it with `brought` before any other code sees it: `prefs/settings_store.py` (the next save
+  writes it), `core/addons.py` and `core/texture_library.py` (each writes it once).
+  A thumbnail list from a newer Amaze is not written over. A `settings.json` from a newer
+  Amaze is read and saved, and keeps its number and the keys this Amaze does not know.
 - **`standing(formats)`** gives the steps a library still needs, from its three stamped
   numbers alone. A step marked `asked` waits for the user's yes
   (`library_settings.needs_conversion`).
@@ -431,7 +438,11 @@ Brings what a library holds to the format this Amaze writes.
   beside it, **`stored/old_rows.py`** what earlier Amazes left in an asset's row (MaterialX and
   MtlX, a node without a context, a second category, a palette without a ramp, fields nothing
   reads), **`stored/version_numbers.py`** a version list without its highest number,
-  **`stored/version_textures.py`** a version without a texture list. An expression saved without
+  **`stored/version_textures.py`** a version without a texture list,
+  **`stored/old_settings.py`** a `settings.json` without a number, **`stored/addon_license.py`**
+  an add-on that states no license, **`stored/failure_tags.py`** a failed picture marked with
+  its converter: a converter that reads more files is a new step there, which drops the
+  failures of the one before, so those files are tried again. An expression saved without
   its language stays as it is: only Houdini knows the language, so `render/nodes.py` sets it.
 
 #### The picture part
@@ -442,7 +453,8 @@ picks Render Image on a file whose format OpenImageIO has no reader for. Qt only
 
 - **File:** `conversion/pictures/file_to_tile.py`: `convert_image(path, size, cancelled,
   hfs, render) -> (image or None, unfinished)`; its PNG is kept in the
-  thumbnail cache of `core/texture_library.py`.
+  thumbnail cache of `core/texture_library.py`, the only module that reads
+  or writes a cache's `manifest.json`.
 - **The reader is `core/image_preview.py`** (`read(path, width, cancelled, height,
   largest_mb)`): the smallest MIP level big enough, only the colour and alpha
   channels, made small with the box filter, turned upright by the photo's
@@ -869,7 +881,7 @@ one, and no text is left to Qt's default font.
 | **Right pane** | Comments and Info in one pane right of the grid, at one saved width. The toolbar's button at its right end, the sidebar's art turned round, opens and closes it on the pane it showed last; the switch at the left of its header, Houdini's button strip as the toolbar's list and grid, chooses Comments or Info. `I` and `C` open it on Info or Comments, or close it when it shows that one. The user settings `show_side_pane` and `side_pane` keep it. A pane reads only while it is the one shown. | `ui/shared/SidePane.qml`, `ui/shared/HeaderBand.qml`, `ui/shared/IconStrip.qml`, `showSidePane` and `showInSidePane` in `qml/pane.py` |
 | **Info** | A read-only table of facts about the selection (the Info pane, one of the right pane's two). WHAT it shows is the context's: `Section.info_subject(index)` for one row and `info_subject_for(indexes)` for several return a `file_info.Subject` - the header, the rows known at once, and at most one `Request` for rows that need a file read (a picture's facts from its header through `OpenImageIO`, or from Houdini's `iinfo` when OpenImageIO has no reader for the file, a geometry file's from `ginfo`, a USD stage's from `pxr`, the largest of a material's textures, the total size of several items). `file_info.Reader` runs that read on a worker thread and the pane puts its rows between the others; the table is a page that scrolls, with all its rows. An image file's picture is the Image View's, not the pane's. A file is read only while the pane is shown: hiding it stops the read. `takes_info` is the selection-free half the toolbar button reads. | `core/file_info.py`, `pane/info.py`, `ui/pane/InfoPane.qml` |
 | **Splitter panes** | Houdini's SplitView: sidebar \| grid \| side pane, with exactly ONE flexible pane, the grid. The sidebar keeps the width last dragged to (`sidebar_width`), never wider than frame G01. The Info and Comments panes are each a `SidePane` (a header band over its body), shown one at a time in the same place, so they share one width (`notes_panel_width`), never under `amazetheme.SIDE_PANE_MIN_WIDTH`. | `ui/pane/Pane.qml`, `ui/shared/SidePane.qml` |
-| **Prefs** | Settings, one shared instance injected into every model. `settings.json` is stored where the OS keeps preferences (`~/Library/Preferences/Amaze` on macOS, `%APPDATA%/Amaze` on Windows, `$XDG_CONFIG_HOME/Amaze` on Linux) — never in the install — and holds bootstrap, this machine's view state and last-known copies; the SHARED settings are the library's own, in `DataBase.json` ▸ `settings` (`core/library_settings.py`), read at load and written on save. Split in two 2026-08-09: `prefs.py` defines what a setting IS (64 property pairs plus the location, favourite and section-filter accessors), and `prefs/persistence.py` reads and writes it on disk — save, load, the field-wise merge between two panes of one session, and the portable path encoding. `_Persistence` is mixed into `Prefs`, so every call site still calls `prefs.save()` and the document's shape is untouched. | `prefs/prefs.py` → `Prefs`, from `settings.json` |
+| **Prefs** | Settings, one shared instance injected into every model. `settings.json` is stored where the OS keeps preferences (`~/Library/Preferences/Amaze` on macOS, `%APPDATA%/Amaze` on Windows, `$XDG_CONFIG_HOME/Amaze` on Linux) — never in the install — and holds its `format` number, bootstrap, this machine's view state and last-known copies; the SHARED settings are the library's own, in `DataBase.json` ▸ `settings` (`core/library_settings.py`), read at load and written on save. Split in two 2026-08-09: `prefs.py` defines what a setting IS (64 property pairs plus the location, favourite and section-filter accessors), and `prefs/persistence.py` reads and writes it on disk — save, load, the field-wise merge between two panes of one session, and the portable path encoding. `_Persistence` is mixed into `Prefs`, so every call site still calls `prefs.save()` and the document's shape is untouched. | `prefs/prefs.py` → `Prefs`, from `settings.json` |
 | **Database** | One of the six JSON documents of keyed sections, read and written through the guard (§4c). | `core/guard.py`, `core/documents.py`, `core/library_db.py` |
 
 ### The stamp every library carries
@@ -1355,6 +1367,9 @@ conversion/stored/category_ids.py       the only code that knows categories by n
 conversion/stored/old_rows.py           what earlier Amazes left in an asset's row: rewrites the row
 conversion/stored/expression_keys.py    an expression with its language beside it: makes it a key
 conversion/stored/version_numbers.py    a version list without its highest number: gives it one
+conversion/stored/old_settings.py       a settings.json without a number: drops what nothing reads
+conversion/stored/addon_license.py      an add-on that states no license: gives it an empty one
+conversion/stored/failure_tags.py       failed pictures marked with their converter: unmarks them
 core/guard.py             DATABASE ENGINE: the only module that reads and writes a library's files
 core/documents.py         each database as keyed sections, the merge
 core/library_db.py        one Library per open library, the save timer
@@ -1425,7 +1440,8 @@ core/packages.py          the .amazepkg container (library packages are
                           rejects a malformed package
 core/addons.py            add-on packages (format 6, a Houdini package;
                           6 holds `license`, the Houdini licence its nodes
-                          were built under, where 4 held `author`):
+                          were built under, where 4 held `author`; an
+                          installed 4 is listed with no license):
                           the one writer, the reader, the Add-On tab's
                           rows, the store's newest versions, the installer
                           into $AMAZE/addons/<folder> with the package file
@@ -1480,8 +1496,9 @@ render/thumbs.py          Thumbnail SCENE building (shaderball, flipbook)
 render/husk_job.py        ONE background husk per thumbnail batch:
                           its command, progress, Cancel, each PNG
 prefs/prefs.py            Prefs - what a setting IS (the property pairs)
-prefs/settings_store.py   settings.json on this computer: read, merge, write
-prefs/persistence.py      how it is STORED - save/load/merge/migrate,
+prefs/settings_store.py   settings.json on this computer: read, brought
+                          to this format, merge, write
+prefs/persistence.py      how it is STORED - save/load/merge,
                           mixed into Prefs, plus the portable paths
 core/folders.py           FolderTreeModel (shared Folder-archetype base over SidebarModel, locations and subfolders)
 core/file_moves.py        moves files between folders on a worker, never over an existing

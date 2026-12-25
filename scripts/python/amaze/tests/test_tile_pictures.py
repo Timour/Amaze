@@ -2,6 +2,7 @@
 
 import errno
 import importlib
+import json
 import os
 import shutil
 import sys
@@ -1145,6 +1146,38 @@ class PicturesTest(_Library):
         cache.remember_failure(broken, cache.seen(broken))
         test_support.put(self.dir, "user/broken.exr", b"a file that changed since")
         self.assertFalse(cache.known_failure(broken), "a changed file is not tried again")
+
+    def test_tp43_an_older_list_of_cached_pictures_is_brought_to_this_form_once(self):
+        made = texture_library.ThumbnailCache(size=65)
+        shown, unread, earlier = (test_support.put(self.dir, "user/%s.exr" % name, name.encode())
+                                  for name in ("shown", "unread", "earlier"))
+        test_support.put(made.cache_dir, os.path.basename(made.png_path(shown)), NEW)
+
+        def entry(path, **more) -> dict:
+            seen = made.seen(path)
+            return dict(more, mtime=seen.st_mtime, size=seen.st_size)
+        failed = {"failed": True, "tag": "openimageio"}
+        test_support.put(made.cache_dir, "manifest.json", json.dumps({
+            made._key(shown): entry(shown), made._key(unread): entry(unread, **failed),
+            made._key(earlier): entry(earlier, failed=True)}))
+
+        def on_disk() -> dict:
+            with open(made.manifest_path, encoding="utf-8") as handle:
+                return json.load(handle)
+        cache = texture_library.ThumbnailCache(size=65)
+        self.assertEqual((made.png_path(shown), True, False), (
+            cache.valid_path(shown), cache.known_failure(unread), cache.known_failure(earlier)))
+        whole = {"format": texture_library.FORMAT, made._key(shown): entry(shown),
+                 made._key(unread): entry(unread, failed=True)}
+        self.assertEqual(whole, on_disk())
+        with mock.patch.object(hostos, "write_json_atomic", side_effect=AssertionError("written twice")):
+            again = texture_library.ThumbnailCache(size=65)
+        newer = dict(whole, format=texture_library.FORMAT + 1)
+        test_support.put(made.cache_dir, "manifest.json", json.dumps(newer))
+        for held in (again, texture_library.ThumbnailCache(size=65)):    # open before it came, and after
+            held.remember_failure(earlier, held.seen(earlier))
+            held.save()
+            self.assertEqual(newer, on_disk())
 
     def test_tp30_a_colours_picture_runs_top_to_bottom_for_every_interpolation(self):
         from amaze.core import gradient_library, material

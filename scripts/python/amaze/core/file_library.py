@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import json
 import os
 import stat
 
@@ -82,8 +81,6 @@ def _stat_once(known: dict):
     return stat_of
 
 
-GEO_FAILURE_TAG = "png-scratch"  # untagged failures came from a scratch Qt could not read; retried once
-IMAGE_FAILURE_TAG = "openimageio"  # a failure stored before OpenImageIO read alone is retried once
 FACE_ART = {    # an ending's own generic file icon; any other file takes the plain file's
     ".rat": "face_rat", ".tex": "face_tex", ".vdb": "face_vdb", ".pdb": "face_pdb",
     ".bgeo.sc": "face_sc", ".bgeo.gz": "face_sc",
@@ -93,49 +90,6 @@ FACE_ART = {    # an ending's own generic file icon; any other file takes the pl
 }
 FOLDER_FACE = "face_folder"    # a folder tile's one picture
 FOLDER_TYPE = "Folder"    # a folder tile's second line, and its Type in the list
-
-
-def _cached_picture(cache_dir: str, path: str) -> str:
-    """Where a thumbnail cache keeps the picture of the file at `path`: the cache's own naming."""
-    return os.path.join(cache_dir, texture_library.ThumbnailCache._cache_filename(path))
-
-
-def _change_thumbnail_caches(change) -> int:
-    """`change(cache_dir, manifest)` -> (count, after) on each cache; `after(cache)` per open cache."""
-    root, count = hostos.cache_root(), 0
-    try:
-        names = sorted(os.listdir(root), key=str.lower)
-    except OSError:
-        return 0
-    for name in (name for name in names if name.startswith(texture_library.THUMBNAIL_CACHES)):
-        cache_dir = os.path.join(root, name)
-        live = texture_library.live_caches(cache_dir)
-        for cache in live:
-            cache.save()    # an open cache writes its unsaved entries to the file first
-        manifest_path = os.path.join(cache_dir, "manifest.json")
-        try:
-            with open(manifest_path, encoding="utf-8") as handle:
-                manifest = json.load(handle)
-            if not isinstance(manifest, dict):
-                raise ValueError("not a manifest")
-        except FileNotFoundError:
-            continue    # no picture is cached there yet
-        except (OSError, ValueError) as exc:
-            debug.event("file", "thumbnail manifest unreadable, left as it is", dir=name,
-                        error=str(exc))
-            continue
-        changed, after = change(cache_dir, manifest)
-        count += changed
-        if after is None:
-            continue
-        try:
-            hostos.write_json_atomic(manifest_path, manifest, indent=None)
-        except OSError as exc:
-            debug.event("file", "thumbnail manifest not written", dir=name, error=str(exc))
-            continue
-        for cache in live:    # an open grid's cache would otherwise write the old entries back
-            after(cache)
-    return count
 
 
 def sweep_folder_cache(folder: str, remaining) -> int:
@@ -149,14 +103,14 @@ def sweep_folder_cache(folder: str, remaining) -> int:
         for path in going:
             del manifest[path]
             try:
-                hostos.remove_file(_cached_picture(cache_dir, path))
+                hostos.remove_file(texture_library.picture_path(cache_dir, path))
             except FileNotFoundError:
                 pass
             except OSError as exc:
                 debug.event("file", "sweep could not remove", path=path, error=str(exc))
         return len(going), (lambda cache: cache.forget(going)) if going else None
 
-    removed = _change_thumbnail_caches(sweep)
+    removed = texture_library.change_caches(sweep)
     if removed:
         debug.event("file", "removed folder's cache swept", folder=folder, thumbnails=removed)
     return removed
@@ -173,7 +127,7 @@ def move_thumbnails(preferences, pairs) -> int:
         for old, new, entry in found:
             if not entry.get("failed"):    # a failure is an entry with no picture
                 try:
-                    os.replace(_cached_picture(cache_dir, old), _cached_picture(cache_dir, new))
+                    os.replace(*(texture_library.picture_path(cache_dir, path) for path in (old, new)))
                 except OSError:
                     continue    # no picture to move: the entry is dropped, and the file is rendered again
             manifest[new] = entry
@@ -187,7 +141,7 @@ def move_thumbnails(preferences, pairs) -> int:
                                           else ("tex", path, cache.size))
         return moved, after if found else None
 
-    return _change_thumbnail_caches(move) if moves else 0
+    return texture_library.change_caches(move) if moves else 0
 
 
 file_moves.move_hooks["thumbnails"] = move_thumbnails    # a file move also moves its cached pictures
@@ -319,8 +273,7 @@ class FileFiles(grid_engine.GridEngine,
         """The texture pipeline's cache, rebuilt when the cache generation or the size changes."""
         key = (self.preferences.rendersize, hostos.cache_generation())
         if self._image_cache is None or self._image_cache_key != key:
-            self._image_cache = texture_library.ThumbnailCache(
-                key[0], failure_tag=IMAGE_FAILURE_TAG)
+            self._image_cache = texture_library.ThumbnailCache(key[0])
             self._image_cache_key = key
         return self._image_cache
 
@@ -332,8 +285,7 @@ class FileFiles(grid_engine.GridEngine,
         key = (size, mode, bg, hostos.cache_generation())
         if self._geo_cache is None or self._geo_cache_key != key:
             self._geo_cache = texture_library.ThumbnailCache(
-                size, prefix="%s%s_%s" % (texture_library.THUMBNAIL_CACHES[1], mode, bg),
-                failure_tag=GEO_FAILURE_TAG)
+                size, prefix="%s%s_%s" % (texture_library.THUMBNAIL_CACHES[1], mode, bg))
             self._geo_cache_key = key
         return self._geo_cache
 
