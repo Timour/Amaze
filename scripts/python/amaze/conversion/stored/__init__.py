@@ -18,6 +18,9 @@ FORMS = ("0", "2.0") + tuple(    # what a library is converted from; "0" records
     "3.%d" % step for step in range(sum(STORES.values()) - sum(policy.FORMAT_3_0)))
 
 
+LIBRARY, MATERIAL, DOCUMENT = "library", "material", "document"    # what a step is given
+
+
 class Step(NamedTuple):
     """`store`, at a format from `since` up to `to`, brought to `to` by `function` of `module`."""
 
@@ -25,14 +28,17 @@ class Step(NamedTuple):
     since: int
     to: int
     module: str    # imported on first use: the guard, below these modules, asks for them too
-    function: str    # a VERSION one is given the guard and the user, the others one document
+    function: str
+    takes: str = DOCUMENT    # LIBRARY: the guard, the user; MATERIAL: its folder, its id, its records
     asked: bool = False    # only once the user said yes
 
 
 STEPS = (    # in the order they run; each store's in the order of its formats
-    Step(VERSION, policy.LAYOUT_2_0, 5, "layout", "convert", asked=True),
+    Step(VERSION, policy.LAYOUT_2_0, 5, "layout", "convert", LIBRARY, asked=True),
     Step(DATABASE, 0, 6, "category_ids", "database"),
     Step(RECORD, 0, 2, "category_ids", "record"),
+    Step(RECORD, 0, 3, "ramp_counts", "record"),
+    Step(RECORD, 0, 3, "version_textures", "material", MATERIAL),    # compares builders: after the ramps
 )
 
 
@@ -50,7 +56,7 @@ def brought(store: str, document):
     """A database or record in this Amaze's format; one already in it is returned as it is."""
     if isinstance(document, dict):
         for step in STEPS:
-            if step.store == store and format_of(document) < step.to:
+            if (step.store, step.takes) == (store, DOCUMENT) and format_of(document) < step.to:
                 document = dict(function(step)(document), format=step.to)
     return document
 

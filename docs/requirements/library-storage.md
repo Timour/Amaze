@@ -30,6 +30,9 @@ in `core/material.py`, `core/texstore.py` and the comment pictures in `core/note
 - LS-21 Catastrophe: Converting categories to ids keeps every asset in its category, and every category keeps its name, colour and place. The old lists are kept in `backup/`. If the conversion stops halfway, nothing is lost, and it finishes the next time the library opens.
 - LS-22 Catastrophe: An older Amaze does not open a library with category ids. It offers the update instead.
 - LS-23 Catastrophe: A list or record from an older Amaze, a sync or an old backup gets the same ids the conversion gave.
+- LS-45 Catastrophe: Bringing a library to this Amaze's format is one change, its new format number included: a full disk, a file in use, a database that cannot be read or a crash at any step leaves every file as it was, or the whole change is finished at the next open.
+- LS-46 Catastrophe: An Amaze of library format 3.7, the one before a version kept its own texture list and a ramp its point count, does not open a library that has them.
+- LS-47 Catastrophe: A `DataBase.json` that Check Library writes new does not say that the library's records are in this Amaze's format, which it has not read: the next open converts them. An older Amaze does not open the library.
 
 ## Severe
 
@@ -57,5 +60,5 @@ in `core/material.py`, `core/texstore.py` and the comment pictures in `core/note
 - LS-95 Wrong output: An Amaze that does not know the record of each computer's last saves keeps it as it is on disk when it saves.
 - LS-97 Wrong output: The record of each computer's last saves names a computer by a random id kept in that computer's settings folder, never by the computer's name.
 - LS-96 Wrong output: The record of each computer's last saves stays small: 10 saves for a computer, 50 computers, the one that saved longest ago dropped first.
-- LS-98 Wrong output: Bringing a library to this Amaze's format reads each asset's record once, however many steps apply to it, with one more read to check it before the write, and writes it at most once, only when its bytes change.
-- LS-99 Wrong output: Updating a library whose records are already in this Amaze's format opens none of them.
+- LS-98 Wrong output: Bringing a library to this Amaze's format reads each asset's record, and each version's, once, however many steps apply to it, with one more read to check it before the write, and writes it at most once, only when its bytes change.
+- LS-99 Wrong output: Updating a library whose records are already in this Amaze's format opens none of them, and a library in this Amaze's format is not updated again.

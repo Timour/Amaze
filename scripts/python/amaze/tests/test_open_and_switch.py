@@ -1,5 +1,7 @@
 """Open and switch library: one test per requirement in docs/requirements/open-and-switch.md."""
 
+import contextlib
+import errno
 import json
 import os
 import shutil
@@ -424,6 +426,44 @@ class OpenTest(_Pane):
         self.assertTrue(self.pane.material_model.set_tile_name(1, "renamed with the drive back"))
         library_db.flush()
         self.assertIn("renamed with the drive back", [row.get("name") for row in self.rows(other).values()])
+
+    def test_sw44_an_older_library_is_converted_before_it_is_read_or_stays_closed_and_says_why(self):
+        other, _made = self.library("Sage")
+        test_support.set_library_version(other, 10)    # as Amaze 2.22.2 left it
+        record = next(path for path in state(other) if path.startswith("materials/")
+                      and library_files.asset_id(os.path.basename(path), (library_files.RECORD_SUFFIX,)))
+        colors, read_only = library_files.COLORS, OSError(errno.EROFS, "Read-only file system", other)
+        held = PermissionError(errno.EACCES, "held")
+        held.winerror = 32    # Windows, for a file another program has open
+        for what, patch, damaged, why in (
+                ("in use", test_support.refused_at_open(os.path.join(other, record), held), None,
+                 "another program is holding the file open"),
+                ("read-only", mock.patch.object(guard.Disk, "write", side_effect=read_only), None,
+                 "its folder is read-only"),
+                ("damaged", contextlib.nullcontext(), b"{ ruined",
+                 messages.LIBRARY_INDEX_UNREADABLE % library_files.section_label(colors))):
+            kept = state(other).get(colors)
+            if damaged:
+                test_support.put(other, colors, damaged)
+            before = state(other)
+            with self.subTest(what), patch, mock.patch.object(debug, "refuse") as told, \
+                    test_support.captured_log():
+                self.assertFalse(self.apply(other, "Sage"))
+                said = str(told.call_args[0][0])
+                self.assertTrue(said.startswith((messages.LIBRARY_NOT_OPENED_SWITCHING
+                                                 % messages.LIBRARY_NOT_UPDATED).split("%s")[0]), said)
+                self.assertIn(why, said)
+            after = state(other)
+            self.assertEqual([], [path for path in set(before) | set(after)
+                                  if before.get(path) != after.get(path)], what)
+            self.assertEqual(self.first, self.pane.library.models_dir)
+            if damaged:
+                test_support.put(other, colors, kept)
+        opened, formats = self.pane.library._open_models, []
+        with mock.patch.object(self.pane.library, "_open_models", lambda: formats.append(
+                library_settings.library_formats(other)) or opened()):
+            self.assertTrue(self.apply(other, "Sage"))
+        self.assertEqual([library_settings.THIS_AMAZE], formats, "read before it was converted")
 
     def test_sw21_a_library_that_does_not_open_leaves_everything_as_it_was(self):
         other, _made = self.library("Sage")

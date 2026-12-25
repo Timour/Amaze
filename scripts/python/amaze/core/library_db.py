@@ -269,6 +269,32 @@ def save(preferences, name: str, also=None, report=True) -> documents.Saved:
     return _save_one(key_of(preferences), document(preferences, name), also, report)
 
 
+def readable(held, name: str) -> guard.Reading:
+    """Database `name` as it is on disk now; Refused, with the user's sentence, unless it reads."""
+    reading = held.read(name)
+    if not reading.writable:
+        raise guard.Refused(messages.LIBRARY_INDEX_UNREADABLE % library_files.section_label(name)
+                            if reading.verdict == guard.CORRUPT else reading.why)
+    return reading
+
+
+def commit(preferences, fill, why: str) -> str:
+    """`fill(change, guard)` committed whole, again if a file moves: "", or why nothing changed."""
+    held = guard_of(preferences)
+
+    def attempt():
+        change = held.change(user(preferences))
+        fill(change, held)
+        change.commit()
+    try:
+        guard.retried(attempt)
+    except (OSError, guard.Refused) as exc:    # Moved too, once the files kept moving
+        debug.event("library", "not written - nothing changed", why=why, error=str(exc))
+        return (hostos.why_failed(exc, exc.filename or "")[1] if getattr(exc, "errno", None)
+                else str(exc))
+    return ""
+
+
 @contextlib.contextmanager
 def saving(preferences, name: str):
     """The library held while the block edits, then `name` saved unless it raised; `.saved`."""

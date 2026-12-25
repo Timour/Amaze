@@ -116,18 +116,11 @@ def ensure_library_dirs(preferences) -> bool:
     return made
 
 
-def update(preferences) -> bool:
-    """Expire the old trash, stamp this Amaze's library version; True when the version changed."""
-    library_dir = str(preferences.dir or "")
-    if not library_dir or not os.path.isdir(library_dir) or older_than_2_0(library_dir):
-        return False
+def tidy(preferences) -> None:
+    """An opened library's housekeeping: the old trash expired, locations listed twice made one."""
     from amaze.core import library_db, locations
     library_db.guard_of(preferences).expire_trash()
     locations.fold_duplicate_ids(preferences)
-    before = library_settings.library_formats(library_dir)
-    if all(found >= ours for found, ours in zip(before, library_settings.THIS_AMAZE)):
-        return False
-    return library_settings.stamp_version(preferences)
 
 
 def seed_starters(code_model, code_categories, gradient_model, gradient_categories) -> None:

@@ -1,10 +1,10 @@
 """The library version this Amaze writes; an older Amaze's updater reads this file from a release."""
 
-LIBRARY_VERSION = 10    # 10: a node setup keeps its linked nodes in `<id>_links.mat`; 9: a LOP setup's USD
-LIBRARY_VERSION_SINCE = "2.17.0"    # the first released Amaze that reads it, quoted by Check for Updates
+LIBRARY_VERSION = 11    # 11: a version's texture list, a ramp's point count; 10: a node setup's `<id>_links.mat`
+LIBRARY_VERSION_SINCE = "2.23.0"    # the first released Amaze that reads it, quoted by Check for Updates
 LAYOUT_2_0 = 4    # the version of a 2.0 library, which is converted to 3.0 before it is opened
 DATABASE_FORMAT = 6    # `branding.LIBRARY_FORMAT`, the `format` of each database; a test holds them equal
-RECORD_FORMAT = 2    # the `format` of each `<id>.json`
+RECORD_FORMAT = 3   # the `format` of each `<id>.json`
 FORMAT_3_0 = (5, 5, 1)    # the three numbers at format 3.0; each step above one of them adds one to 3.x
 
 

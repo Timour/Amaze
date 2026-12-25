@@ -8,7 +8,7 @@ import os
 import time
 
 from amaze import messages
-from amaze.core import asset_files, asset_record, debug, guard, library_files, material, texstore, users
+from amaze.core import asset_files, asset_record, debug, guard, library_db, library_files, material, users
 from amaze.core.material import RECORD_SUFFIX
 from amaze.helpers import hostos
 
@@ -77,24 +77,6 @@ class NewVersion(int):
     why = ""
 
 
-def _commit(preferences, fill, why: str) -> str:
-    """`fill(change, guard)` committed whole, again if a file moves: "", or why nothing changed."""
-    from amaze.core import library_db
-    held = library_db.guard_of(preferences)
-
-    def attempt():
-        change = held.change(library_db.user(preferences))
-        fill(change, held)
-        change.commit()
-    try:
-        guard.retried(attempt)
-    except (OSError, guard.Refused) as exc:    # Moved too, once the files kept moving
-        debug.event("versions", "not written - nothing changed", why=why, error=str(exc))
-        return (hostos.why_failed(exc, exc.filename or "")[1] if getattr(exc, "errno", None)
-                else str(exc))
-    return ""
-
-
 def version_count(preferences, mat_id: str) -> int:
     """How many versions exist. The badge shows at > 1."""
     return len(read_ledger(preferences, mat_id).get("versions", []))
@@ -129,8 +111,12 @@ def _base_paths(preferences, mat_id: str) -> dict:
 
 
 def _archive_document(paths: dict) -> dict:
-    """The builder and NETWORK_FIELDS in the record of `paths`; an empty `cop_net` is left out."""
-    found = asset_record.read(paths.get(RECORD_SUFFIX) or "")
+    """`document_of` the record of `paths`."""
+    return document_of(asset_record.read(paths.get(RECORD_SUFFIX) or ""))
+
+
+def document_of(found: dict) -> dict:
+    """The builder and NETWORK_FIELDS of a record's sections; an empty `cop_net` is left out."""
     metadata = found[asset_record.METADATA]
     document = {"format": asset_record.FORMAT, asset_record.METADATA: {
         field: metadata[field] for field, kind in NETWORK_FIELDS.items()
@@ -146,15 +132,6 @@ def _base_document(paths: dict) -> dict:
     return document
 
 
-def _files_not_amazes(preferences, mat_id: str) -> list:
-    """Every file in the asset's folder that is not Amaze's own, as a texture list spells it."""
-    own = material.asset_dir(preferences, library_files.MATERIALS, mat_id)
-    library_dir = os.path.dirname(os.path.dirname(own))
-    paths = [os.path.join(here, name) for here, _folders, names in os.walk(own) for name in names]
-    return sorted(texstore.tokenize(path, preferences, own) for path in paths
-                  if library_files.came_with_asset(os.path.relpath(path, library_dir)))
-
-
 def file_stem(mat_id: str, number: int) -> str:
     """The name every file of version `number` has, without its suffix: `<id>_<n>`."""
     return "%s_%d" % (mat_id, int(number))
@@ -167,7 +144,7 @@ def _row_for(ledger: dict, number: int) -> dict | None:
     return None
 
 
-def _highest(ledger: dict) -> int:
+def highest(ledger: dict) -> int:
     """The highest number ever given out: the stored `highest`, else the largest row's."""
     return max([int(row.get("n", 0)) for row in ledger.get("versions", [])]
                + [int(ledger.get("highest", 0) or 0)])
@@ -184,8 +161,6 @@ def archived(preferences, mat_id: str, number: int) -> tuple:
     """({suffix: file}, {field: value} for the row's NETWORK_FIELDS) of version `number`."""
     paths = _archive_paths(preferences, mat_id, number)
     kept = _archive_document(paths)[asset_record.METADATA]
-    if TEXTURE_LIST not in kept:    # saved before versions kept it: more than it reads, never less
-        kept[TEXTURE_LIST] = _files_not_amazes(preferences, mat_id)
     return paths, {field: kept.get(field, kind()) for field, kind in NETWORK_FIELDS.items()}
 
 
@@ -217,7 +192,6 @@ def _author(preferences) -> str:
 
 def create_version(preferences, mat_id: str, name: str = "", source_paths: dict = None) -> NewVersion:
     """Archive the base, saved BEFORE the call, as a new active version."""
-    from amaze.core import library_db
     library_db.flush(preferences)    # the base's record gets its row's pending changes first
     sources, made = source_paths or _base_paths(preferences, mat_id), []
 
@@ -225,7 +199,7 @@ def create_version(preferences, mat_id: str, name: str = "", source_paths: dict 
         ledger, raw = _ledger_read(_ledger_path(preferences, mat_id), mat_id)
         if ledger.get("unreadable"):
             raise guard.Refused("the version list does not read")
-        number = _highest(ledger) + 1
+        number = highest(ledger) + 1
         while any(os.path.exists(path)    # a leftover file is never overwritten
                   for path in _archive_paths(preferences, mat_id, number).values()):
             debug.event("versions", "a version file is already on disk - taking "
@@ -240,7 +214,7 @@ def create_version(preferences, mat_id: str, name: str = "", source_paths: dict 
                         asset_record.encode(_base_document(sources)), was=None)
         _put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
         made[:] = [number]
-    why = _commit(preferences, fill, "version files")
+    why = library_db.commit(preferences, fill, "version files")
     if why:
         refused = NewVersion(0)
         refused.why = why
@@ -256,14 +230,14 @@ def _base_is_archived(preferences, mat_id: str, ledger: dict, base: dict = None)
         return False
     archive = _archive_paths(preferences, mat_id, row.get("n", 0))
     base = base or _base_paths(preferences, mat_id)
-    holds, kept = _base_document(base), _archive_document(archive)
-    kept[asset_record.METADATA].setdefault(    # a version without a texture list matches any
-        TEXTURE_LIST, holds[asset_record.METADATA][TEXTURE_LIST])
-    if holds != kept:
-        return False
+    return _base_document(base) == _archive_document(archive) and same_files(base, archive)
+
+
+def same_files(base: dict, archive: dict) -> bool:
+    """Whether two sets of files by suffix are the same bytes, the render and the record left out."""
     for kind, _required in _KINDS:
         if kind in (".png", RECORD_SUFFIX):    # the render is kept separately; the record is above
-            continue
+            continue    # the callers compare both
         base_path, archive_path = base.get(kind), archive.get(kind)
         in_base = bool(base_path) and os.path.exists(base_path)
         in_archive = bool(archive_path) and os.path.exists(archive_path)
@@ -316,7 +290,6 @@ def keep_base(preferences, mat_id: str, base_paths: dict = None, name: str = "")
 def switch_active(preferences, mat_id: str, number: int, base_paths: dict = None,
                   base_name: str = "", staged=()) -> bool:
     """Copy version `number` and the `staged` files over the base, marked active; the base kept first."""
-    from amaze.core import library_db
     library_db.flush(preferences)    # every pending change is saved to the base's record before it is read
     ledger = read_ledger(preferences, mat_id)
     if ledger.get("unreadable"):
@@ -341,7 +314,7 @@ def switch_active(preferences, mat_id: str, number: int, base_paths: dict = None
     with library_db.library_for(preferences).holding():    # saved below with the files, at once
         edited = held.edit("assets", mat_id, **{
             field: value for field, value in kept.items()
-            if (was.get(field) or NETWORK_FIELDS[field]()) != value})
+            if (was.get(field) or NETWORK_FIELDS[field]()) != value})    # a row leaves an empty one out
     saved = library_db.save(preferences, library_files.MATERIALS, also=lambda change: _restore(
         change, held, preferences, mat_id, int(number), base, staged), report=False)    # told below
     if not saved:
@@ -366,7 +339,6 @@ def _not_selected(entry: dict, why: str = "") -> bool:
 
 def _restore(change, held, preferences, mat_id: str, number: int, base: dict, staged) -> None:
     """`also` of a switch: the archive and `staged` over the base, the row's record, the list."""
-    from amaze.core import library_db
     ledger, raw = _ledger_read(_ledger_path(preferences, mat_id), mat_id)    # again on each try
     row = held.get("assets", mat_id)
     if ledger.get("unreadable") or _row_for(ledger, number) is None or not isinstance(row, dict):
@@ -406,7 +378,7 @@ def record_render(preferences, mat_id: str) -> bool:
             return True
         with open(source, "rb") as handle:
             data = handle.read()
-        if _commit(preferences, lambda change, held: change.put_file(
+        if library_db.commit(preferences, lambda change, held: change.put_file(
                 held.relative(target), data), "active slot"):
             return False
     except (OSError, hostos.PathOutsideBase) as exc:    # best-effort: it follows a save, never raises
@@ -431,7 +403,7 @@ def rename_version(preferences, mat_id: str, number: int, name: str) -> bool:
             raise guard.Refused("version %s is not in the version list" % number)
         row["name"] = name
         _put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
-    return not _commit(preferences, fill, "rename version")
+    return not library_db.commit(preferences, fill, "rename version")
 
 
 def delete_version(preferences, mat_id: str, number: int) -> bool:
@@ -441,13 +413,13 @@ def delete_version(preferences, mat_id: str, number: int) -> bool:
         row = _row_for(ledger, number)
         if row is None or row is _row_in_use(preferences, mat_id, ledger):    # unreadable: no row
             raise guard.Refused("version %s is not one to delete" % number)
-        ledger["highest"] = _highest(ledger)    # a deleted number is never given out again
+        ledger["highest"] = highest(ledger)    # a deleted number is never given out again
         ledger["versions"].remove(row)
         for path in _archive_paths(preferences, mat_id, number).values():
             if os.path.exists(path):
                 change.trash(held.relative(path))
         _put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
-    if _commit(preferences, fill, "delete version"):
+    if library_db.commit(preferences, fill, "delete version"):
         return False
     debug.event("versions", "version deleted", mat_id=str(mat_id), n=number)
     return True
@@ -476,6 +448,6 @@ def put_back(change, held, networks: list) -> int:
         if len(ledger["versions"]) > rows:
             added += len(ledger["versions"]) - rows
             ledger["versions"].sort(key=lambda row: int(row.get("n", 0)))    # oldest first
-            ledger["highest"] = _highest(ledger)
+            ledger["highest"] = highest(ledger)
             _put_ledger(change, held, os.path.join(folder, library_files.LEDGER), ledger, raw)
     return added

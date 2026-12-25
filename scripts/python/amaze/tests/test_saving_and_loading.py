@@ -1149,14 +1149,17 @@ class SavingTest(unittest.TestCase):
         return setup
 
     def loaded_again(self, setup, values=None):
-        """`setup` saved in the Node section and loaded; with `values`, from a record holding those."""
+        """`setup` saved in the Node section and loaded; with `values`, from an older record of those."""
         model = cop_library.CopLibrary(preferences=self.prefs)
         node_actions.add_asset(model, setup, "", "")
         asset_id = setup.userData("assetlib_id")
-        if values is not None:
+        if values is not None:    # a ramp without a count, as an Amaze before SL-45 wrote it
             record = model.asset_files(asset_id)["json"]
-            test_support.write_section(record, asset_record.BUILDER, dict(
-                asset_record.read(record)[asset_record.BUILDER], values=values))
+            found = asset_record.load(record)[0]
+            test_support.put(*os.path.split(record), asset_record.encode(dict(
+                found, format=2, builder=dict(found["builder"], values=values))))
+            test_support.updated(self, self.prefs)
+            self.assertEqual(3, asset_record.load(record)[0]["format"])
         ok, reason, created = node_actions.import_asset_to_scene(
             model, model.index(model.find_asset_row_by_id(asset_id), 0), context_node=hou.node("/obj"))
         self.assertTrue(ok, reason)

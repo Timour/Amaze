@@ -525,9 +525,8 @@ class StoreTest(unittest.TestCase):
         """The records of versions `numbers` as an Amaze before VS-36 wrote them: no texture list."""
         for number in numbers:
             record = asset_record.read(self.archive(number, ".json"))
-            test_support.put(os.path.dirname(self.archive(number, ".json")),
-                             os.path.basename(self.archive(number, ".json")), asset_record.encode(
-                {"format": asset_record.FORMAT, "builder": record[asset_record.BUILDER]}))
+            test_support.put(*os.path.split(self.archive(number, ".json")), asset_record.encode(
+                {"format": 2, "builder": record[asset_record.BUILDER]}))
 
     def listed(self, model) -> tuple:
         """The material's texture list: in the model, the database, its record and an export."""
@@ -549,7 +548,7 @@ class StoreTest(unittest.TestCase):
                              "version %d" % number)
         self.assertEqual([1, 2, 3, 4, 5], self.numbers(GOLD), "a switch made a version")
 
-    def test_vs37_a_version_that_does_not_say_its_textures_lists_every_file_not_amazes_own(self):
+    def test_vs37_an_update_lists_every_file_not_amazes_own_for_a_version_without_a_list(self):
         own = os.path.dirname(self.files["mat"])
         test_support.put(own, "4K/wood.png", b"in place")    # as a 2.0 library's conversion left it
         library_db.document(self.prefs, MATERIALS).edit("assets", GOLD, textures=[
@@ -563,9 +562,14 @@ class StoreTest(unittest.TestCase):
             test_support.put(own, name, b"no texture")
         self.from_an_earlier_amaze(1)
         os.remove(self.archive(2, ".json"))    # as Check Library may put one back in the list
+        test_support.put(*os.path.split(self.archive(3, ".json")), b"{ damaged")
+        test_support.updated(self, self.prefs)
+        self.assertEqual(b"{ damaged", read(self.archive(3, ".json")))
         model = library.MaterialLibrary(preferences=self.prefs)
         whole = [texstore.OWN_PREFIX + name
                  for name in ("4K/wood.png", "textures/brick.png", "textures/pack/oak.png")]
+        self.assertEqual([whole, whole, []], [asset_record.read(self.archive(number, ".json"))[
+            asset_record.METADATA]["textures"] for number in (1, 2, 4)])
         for number in (1, 4, 2, 1):
             self.assertTrue(model.switch_version(GOLD, number, USD))
             wanted = [] if number == 4 else whole
@@ -574,16 +578,24 @@ class StoreTest(unittest.TestCase):
 
     def test_vs38_a_material_that_still_is_an_earlier_amazes_version_gets_no_extra_one(self):
         self.with_textures(3, "brick.png")
-        self.with_textures(4, "oak.png")
+        oak = self.with_textures(4, "oak.png")
         self.from_an_earlier_amaze(1, 2, 3, 4)
-        model = library.MaterialLibrary(preferences=self.prefs)
+        test_support.updated(self, self.prefs)
         self.assertEqual(4, versions.active_version(self.prefs, GOLD), "as it was saved")
+        model = library.MaterialLibrary(preferences=self.prefs)
         whole = [texstore.OWN_PREFIX + "textures/" + name for name in ("brick.png", "oak.png")]
-        for number in (3, 4, 1):
+        for number in (3, 4, 1, 3):
             self.assertTrue(model.switch_version(GOLD, number, USD))
-            self.assertEqual(whole, self.listed(model)[0])
-            self.assertEqual(number, versions.active_version(self.prefs, GOLD), "as Select put it")
+            self.assertEqual(oak if number == 4 else whole, self.listed(model)[0])
+            self.assertEqual(number, versions.active_version(self.prefs, GOLD))
             self.assertTrue(versions.keep_base(self.prefs, GOLD))    # what a save over does first
+        library_db.document(self.prefs, MATERIALS).edit("assets", GOLD, textures=oak)
+        self.assertTrue(library_db.save(self.prefs, MATERIALS))    # an earlier Select left the last save's list
+        self.from_an_earlier_amaze(1, 2, 3, 4)
+        test_support.updated(self, self.prefs)
+        self.assertEqual(3, versions.active_version(self.prefs, GOLD), "as Select put it")
+        self.assertEqual((whole,) * 4, self.listed(library.MaterialLibrary(preferences=self.prefs)))
+        self.assertTrue(versions.keep_base(self.prefs, GOLD))
         self.assertEqual([1, 2, 3, 4], self.numbers(GOLD))
 
 

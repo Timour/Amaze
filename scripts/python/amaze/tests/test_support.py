@@ -686,6 +686,14 @@ def set_library_version(library, version: int) -> None:
     change.commit()
 
 
+def updated(testcase, preferences) -> None:
+    """The library marked as Amaze 2.22.2 left it, then brought to this format, as its open does."""
+    from amaze.core import library_db, library_settings
+    library_db.flush()
+    set_library_version(preferences.dir, 10)
+    testcase.assertEqual("", library_settings.bring_to_format(preferences))
+
+
 def write_section(path: str, section: str, data: dict) -> None:
     """One section of an asset record replaced as the fixture user, through the guard."""
     from amaze.core import asset_record, guard, library_files

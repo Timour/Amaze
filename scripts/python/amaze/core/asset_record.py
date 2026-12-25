@@ -22,7 +22,7 @@ def path_for(preferences, mat_id, section: str) -> str:
     return material.payload_path(preferences, mat_id, material.RECORD_SUFFIX, section)
 
 
-def _load(path: str) -> tuple:
+def load(path: str) -> tuple:
     """(document, error, bytes): absent is ({}, "", None); corrupt is logged; OSError when held."""
     found = hostos.peer_read(path)
     if found.verdict == hostos.PEER_IN_USE:
@@ -39,10 +39,15 @@ def _load(path: str) -> tuple:
 def read(path: str) -> dict:
     """{metadata, builder}, each a dict, empty where absent; never raises into an import."""
     try:
-        document = _load(path)[0]
+        document = load(path)[0]
     except OSError as exc:
         debug.event("library", "asset record held - read as empty", file=path, error=str(exc))
         document = {}
+    return sections_of(document)
+
+
+def sections_of(document: dict) -> dict:
+    """A record's sections, each a dict, empty where absent."""
     return {name: dict(document[name]) if isinstance(document.get(name), dict) else {}
             for name in SECTIONS}
 
@@ -57,7 +62,7 @@ def put_sections(change, held, path: str, sections: dict) -> bool:
     for section in sections:
         if section not in SECTIONS:
             raise ValueError("an asset record has no %r section" % section)
-    found, why, raw = _load(path)
+    found, why, raw = load(path)
     if why:    # an unreadable record is never written over: its metadata is the database's backup
         raise ValueError("%s does not read (%s), so it is not written over" % (path, why))
     document = dict(found)
@@ -66,27 +71,22 @@ def put_sections(change, held, path: str, sections: dict) -> bool:
             document[section] = data
         else:
             document.pop(section, None)
-    return _put(change, held, path, document, raw)
+    return put(change, path, document, raw)
 
 
-def put_converted(change, held, path: str) -> bool:
-    """The record at `path` in this Amaze's format; False for one that is, or that is damaged."""
-    found, why, raw = _load(path)
-    return not why and _put(change, held, path, found, raw)
-
-
-def _put(change, held, path: str, document: dict, raw) -> bool:
+def put(change, path: str, document: dict, raw) -> bool:
+    """The whole record at `path`, checked against `raw`, the bytes it was read as; False if same."""
     data = encode(dict(document, format=FORMAT))
     if data == raw:
         return False
-    change.put_file(held.relative(path), data, was=raw)
+    change.put_file(change.guard.relative(path), data, was=raw)
     return True
 
 
 def unreadable(path: str) -> str:
     """Why an existing record is damaged; `""` when it reads, is absent, or is held a moment."""
     try:
-        return _load(path)[1]
+        return load(path)[1]
     except OSError:    # held: a write of it raises, so its change waits for the next save
         return ""
 

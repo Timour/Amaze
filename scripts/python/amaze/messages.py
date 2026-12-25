@@ -46,6 +46,8 @@ LIBRARY_NOT_OPENED = 'The library could not be opened because %s\n\nAmaze will o
 
 LIBRARY_NOT_OPENED_SWITCHING = 'The library could not be opened because %s\n\nAmaze keeps the library you have open.'
 
+LIBRARY_NOT_UPDATED = 'it could not be updated for this Amaze: %s\n\nOnce that is solved, open the library again.'
+
 LIBRARY_LIST_NOT_LOADED = 'one of its databases could not be loaded (%s).'
 
 LIBRARY_FOLDER_NOT_EMPTY = "This folder is not empty. Pick an empty folder for a new library."

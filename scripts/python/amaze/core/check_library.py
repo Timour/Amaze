@@ -6,7 +6,7 @@ import time
 
 from amaze import messages
 from amaze.core import asset_record, category_list, debug, documents, guard, library_db
-from amaze.core import library_files, library_policy, library_settings, locations, material, notes
+from amaze.core import library_files, library_settings, locations, material, notes
 from amaze.helpers import hostos, wording
 
 SCRATCH_MIN_AGE = 60 * 60    # a younger scratch may be another session's live write
@@ -607,8 +607,9 @@ def start_empty(library_dir: str, name: str, user: str = "") -> None:
     if held.read(name).verdict not in (guard.CORRUPT, guard.MISSING):
         raise Refused(messages.CHECK_REBUILD_REFUSED % library_files.section_label(name))
     document = {}
-    if name == library_files.MASTER:    # what a new library has; the guard names its databases
-        document = {"policy": {"library": {"version": library_policy.LIBRARY_VERSION}}}
+    if name == library_files.MASTER:    # the guard names its databases
+        document = {library_settings.POLICY: {library_settings.VERSION_ENTRY: library_settings.stamp(
+            held, user, library_settings.FILES_NOT_READ)}}
     change = held.change(user)
     change.replace(name, document)
     change.commit()

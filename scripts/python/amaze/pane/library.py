@@ -14,7 +14,7 @@ from amaze.actions import files as files_actions
 from amaze.actions import library as library_actions
 from amaze.actions import materials as material_actions
 from amaze.core import (background, category, debug, documents, file_library, gradient_library, library_db,
-                        library_files, locations, matx_library, model_registry,
+                        library_files, library_settings, locations, matx_library, model_registry,
                         multifilterproxy_model, texstore, texture_library, users, workers)
 from amaze.helpers import hostos
 from amaze import sections
@@ -204,11 +204,17 @@ class Library(QtCore.QObject):
         library_actions.prepare(prefs)
         if not library_actions.index_present(prefs.dir):    # prepare could not set one up
             return self._stay_closed()
-        why = self._open_models()
+        older = library_settings.older_than_this_amaze(prefs.dir)
+        why = self._bring_to_format(prefs) if older else ""
+        if why:
+            return self._stay_closed(messages.LIBRARY_NOT_UPDATED % why)
+        why = self._open_models()    # after the conversion: it reads one form
         if why:
             return self._stay_closed(why)
         texstore.publish_env(prefs)    # $AMAZELIB is set to the library the models now use
-        self._update_library()    # before any tile paints
+        self._tidy()    # before any tile paints
+        if older:
+            self.pane.library_updated.emit()
         self._seed_curated_content()    # once per library, marker-guarded
         if prefs.note_library_opened(prefs.dir):
             prefs.save()    # the Library list, the most recently opened first
@@ -361,13 +367,21 @@ class Library(QtCore.QObject):
         shared.scene_changed.connect(self.pane.file_files_model.open_scene_changed)
         shared.scene_changed.connect(self.pane.scene_changed)
 
-    def _update_library(self) -> None:
-        """Update the library to this Amaze's version before any tile paints, with no prompt."""
+    @staticmethod
+    def _bring_to_format(preferences, agreed: bool = False) -> str:
+        """An older library's files in this Amaze's format: "", or why not, whatever failed."""
         try:
-            if library_actions.update(self.pane.prefs):
-                self.pane.library_updated.emit()
-        except Exception as exc:                          # noqa: BLE001 - never blocks the pane
+            return library_settings.bring_to_format(preferences, agreed)
+        except Exception as exc:                          # noqa: BLE001 - any failure: it stays closed
             debug.exception("library update", exc)
+            return str(exc) or type(exc).__name__
+
+    def _tidy(self) -> None:
+        """The library's housekeeping, which never keeps the pane from opening."""
+        try:
+            library_actions.tidy(self.pane.prefs)
+        except Exception as exc:                          # noqa: BLE001 - never blocks the pane
+            debug.exception("library tidy", exc)
 
     def _library_too_new(self) -> bool:
         """A library a newer Amaze updated is not opened; the update is offered once Qt is idle."""
@@ -383,7 +397,6 @@ class Library(QtCore.QObject):
 
     def _library_to_convert(self, folder: str, user: str, new_user: str = "") -> bool:
         """A 2.0 library is not opened; converting it to 3.0 is offered once Qt is idle."""
-        from amaze.core import library_settings
         if not library_settings.needs_conversion(folder):
             return False
         debug.event("session", "library is 2.0 - not opened until converted", dir=folder)
@@ -393,7 +406,6 @@ class Library(QtCore.QObject):
 
     def _offer_conversion(self) -> None:
         """Convert or Cancel, for the 2.0 library left closed: that one converted and opened."""
-        from amaze.core import guard, library_settings
         folder, user, new_user = self._conversion_for
         ui = getattr(hou, "ui", None)
         if ui is None or ui.displayMessage(
@@ -407,11 +419,9 @@ class Library(QtCore.QObject):
             if not user:
                 debug.event("library", "not converted - its new user was not made", dir=folder)
                 return
-        try:
-            library_settings.bring_to_format(offered)
-        except (guard.Refused, OSError, ValueError) as exc:
-            debug.event("library", "conversion to 3.0 failed", dir=folder, error=str(exc))
-            ui.displayMessage(messages.LIBRARY_CONVERSION_FAILED % exc, title=messages.TITLE_AMAZE,
+        why = self._bring_to_format(offered, agreed=True)
+        if why:
+            ui.displayMessage(messages.LIBRARY_CONVERSION_FAILED % why, title=messages.TITLE_AMAZE,
                               severity=hou.severityType.Error)
             return
         prefs = self.pane.prefs
@@ -423,7 +433,6 @@ class Library(QtCore.QObject):
 
     def _offer_amaze_update(self) -> None:
         """Update Amaze or Cancel, for the library left closed; headless, no dialog is shown."""
-        from amaze.core import library_settings
         from amaze.dialogs import update_dialog
         ui = getattr(hou, "ui", None)
         if ui is None:

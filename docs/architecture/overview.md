@@ -404,14 +404,20 @@ Brings what a library holds to the format this Amaze writes.
   numbers alone. A step marked `asked` waits for the user's yes
   (`library_settings.needs_conversion`).
 - **`stored/library.py`** is the one walk: a step that moves files runs first, as changes of
-  its own; then each database and record is read once, brought through every step it needs,
-  and written only when its bytes change, all in one change. A library with no step standing
-  only gets its new stamp.
-- **`brought(store, document)`** applies the same steps to one document. The guard's read and
-  the record's read call it, so a file from an older Amaze, a late sync or an old backup
-  reads as this format.
+  its own; then each database and record, a version's too, is read once, brought through
+  every step it needs, and written only when its bytes change. It fills one change, which
+  `library_settings.bring_to_format` commits with the stamp in it, so files and stamp are
+  all old or all new. A library with no step standing only gets its new stamp.
+- **Convert, then load**: the open (`pane/library.py`) runs it before any model reads a
+  record. A library that cannot be converted stays closed and says why
+  (`messages.LIBRARY_NOT_UPDATED`), so the code that loads knows one form. No shared setting
+  is written to an older library before that (`library_settings.takes_writes`).
+- **`brought(store, document)`** applies the steps that need one document alone. The guard's
+  read and the record's read call it, so a file from an older Amaze, a late sync or an old
+  backup reads as this format; a step that needs a material's whole folder is not in it.
 - **`stored/layout.py`** is the only code that knows the 2.0 layout, **`stored/category_ids.py`**
-  the only code that knows categories by name.
+  the only code that knows categories by name, **`stored/ramp_counts.py`** a builder whose
+  ramps have no point count, **`stored/version_textures.py`** a version without a texture list.
 
 #### The picture part
 
@@ -454,8 +460,8 @@ picks Render Image on a file whose format OpenImageIO has no reader for. Qt only
 
 ### 4c. The **Database Engine**: guard, documents, library_db {#o/keyed-store}
 
-Library format 3.5 (library version 8, database format 6, record format 2,
-`Current Library Format: 3.5`) keeps six databases at the library root, each a
+Library format 3.9 (library version 11, database format 6, record format 3,
+`Current Library Format: 3.9`) keeps six databases at the library root, each a
 JSON document of named sections, every section a table keyed by id or key:
 
 | File | Sections |
@@ -505,8 +511,8 @@ change of several files is being applied.
   by name: the guard's read gives a database by name its ids, the record's
   read does the same for an `<id>.json`, and the ids come from the name
   (uuid5), so every computer, an old backup and a late sync agree. The
-  version stamp (`library_settings.stamp_version`) writes the converted
-  files first, as one change, with the old lists in `backup/`.
+  open (`library_settings.bring_to_format`) writes the converted files and the
+  new stamp as one change, with the old lists in `backup/`.
   **`core/category_list.py`** holds the name rules every writer shares: one
   category per name in a section, capitals aside, found or added by name. The
   sidebar's list (`Categories.check_add_category`) is the one way the panel adds
@@ -1062,9 +1068,9 @@ files its network reads, listed even when there are none. It never holds the
 rest of the metadata, so a name or tag edit never makes two versions differ and
 a version found on disk is whole without its list. Selecting a version puts its
 companion and both fields on the material, row and files in one save; a version
-without a companion moves the material's own to the trash. A version whose
-`.json` has no `textures`, saved before versions kept it, gives the row every
-file in the material's folder that is not one of Amaze's own
+without a companion moves the material's own to the trash. A version
+saved before versions kept `textures` gets it from the conversion to format 3.9:
+every file in the material's folder that is not one of Amaze's own
 (`library_files.came_with_asset`), so also those a 2.0 package left outside
 `textures/`. Check Library reads every asset folder, `versions/` included: a version its `versions.json` does not
 list (from another computer, its list replaced by a sync) is put back in the
@@ -1093,7 +1099,7 @@ offers Overwrite. The value is stored in the library, so two machines
 using one library have the same value. A policy that cannot be read
 allows no save-over at all (`library_settings.policy_readable`, LS-20),
 checked in the function every caller calls. `library` holds the
-library's version (8, shown with the database and record formats as `3.5`).
+library's version (11, shown with the database and record formats as `3.9`).
 
 ### Housekeeping semantics (settled 2026-07-31)
 

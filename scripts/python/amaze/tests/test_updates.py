@@ -333,7 +333,8 @@ class UpdateTest(_Install):
         test_support.put(old, guard.MASTER, {library_settings.POLICY: {
             library_settings.VERSION_ENTRY: {"version": 3}}})
         self.assertEqual(messages.LIBRARY_OLDER_THAN_2_0, library_actions.index_unopenable(old))
-        self.assertFalse(library_actions.update(types.SimpleNamespace(dir=old)))
+        with self.assertRaises(guard.Refused):
+            library_settings.bring_to_format(types.SimpleNamespace(dir=old, library_user=""), agreed=True)
         self.assertEqual(3, library_settings.library_version(old))
         before_versions = os.path.join(self.dir, "before_versions")    # as Amaze 1.33 left one
         test_support.put(before_versions, "policy.json", '{"library_version": 2}')
@@ -400,7 +401,7 @@ class UpdateTest(_Install):
         for block in (formats, None):    # latest.json with its library values, and without them
             test_support.serve(self, lambda url, headers, block=block: latest(b"", library=block))
             offers.append(updater.offer_line(updater.check("1.0"), library))
-        self.assertEqual([messages.UPDATE_LIBRARY_AVAILABLE % ("9.9", "3.8"),
+        self.assertEqual([messages.UPDATE_LIBRARY_AVAILABLE % ("9.9", "3.10"),
                           "Amaze 9.9 is available. You are running 1.0."], offers)
         self.assertTrue(re.match(r"\d+\.\d+$", library_settings.version_label(
             library_settings.library_formats(library))))

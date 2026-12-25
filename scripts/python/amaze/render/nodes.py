@@ -416,8 +416,6 @@ def _restore_values(parms, values: dict, points=False) -> None:
     """`values` set on `parms`, a count before the rows it makes; a ramp's unnamed `points` at default."""
     for parm in parms:
         spec = values.get(parm.name())
-        if spec is None and is_ramp(parm):
-            spec = _highest_point(parm, values)
         if spec is not None or points:    # a new ramp's second point is not at its default
             _restore_value(parm, spec)
         if parm.isMultiParmParent():    # its own rows only: a list in a row is a parent in its turn
@@ -441,16 +439,6 @@ def _restore_value(parm, spec) -> None:
     except (hou.Error, TypeError, ValueError, KeyError, AttributeError) as exc:    # a value it cannot set
         debug.event("import", "builder parm could not be restored",
                     node=parm.node().path(), parm=parm.name(), error=str(exc))
-
-
-def _highest_point(ramp, values: dict) -> dict | None:
-    """The point count of a record saved without one: the highest point in `values`; None for none."""
-    points = []
-    for parm in ramp.multiParmInstances()[:ramp.multiParmInstancesPerItem()]:    # the first point's
-        before, after = parm.name()[len(ramp.name()):].split(str(ramp.multiParmStartOffset()), 1)
-        name = re.compile(re.escape(ramp.name() + before) + r"(\d+)" + re.escape(after))
-        points += [int(found.group(1)) for found in map(name.fullmatch, values) if found]
-    return {"val": max(points) - ramp.multiParmStartOffset() + 1} if points else None
 
 
 def stamp_asset_id(node, asset_id) -> bool:

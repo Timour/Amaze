@@ -204,9 +204,10 @@ def lay_out_2_0(folder: str) -> dict:
 def convert(folder: str, disk=None) -> int:
     """The library brought to this Amaze's format by the Conversion Engine, its stamp left as it is."""
     form = library_settings.version_label(library_settings.library_formats(folder))
-    return conversion.convert_one(
-        conversion.LIBRARY, conversion.Item(guard.Guard(folder, disk=disk, now=Clock()), form, folder),
-        stored.CURRENT, {"user": "u1"})
+    change = guard.Guard(folder, disk=disk, now=Clock()).change("u1")
+    count = conversion.convert_one(conversion.LIBRARY, conversion.Item(change, form, folder), stored.CURRENT, {})
+    change.commit()
+    return count
 
 
 class ConversionTest(unittest.TestCase):
@@ -232,6 +233,8 @@ class ConversionTest(unittest.TestCase):
         self.assertEqual({
             "materials/Brick__A1/A1.mat": b"nodes of A1", "materials/Brick__A1/A1.png": b"picture of A1",
             "materials/Brick__A1/versions/A1_1.mat": b"A1 before",
+            "materials/Brick__A1/versions/A1_1.json": asset_record.encode({
+                "format": asset_record.FORMAT, "metadata": {"textures": ["$AMAZEASSET/textures/brick.png"]}}),
             "materials/Brick__A1/textures/brick.png": b"brick",
             "materials/Brick Red__A2/A2.mat": b"nodes of A2",
             "materials/Brick Red__A2/textures/brick.png": b"brick",
@@ -269,7 +272,8 @@ class ConversionTest(unittest.TestCase):
         before = state(test_support.with_fixture_user(old))
         preferences = types.SimpleNamespace(dir=old, library_user=test_support.FIXTURE_USER)
         self.addCleanup(library_db.release, preferences)
-        self.assertFalse(library_settings.stamp_version(preferences), "stamped without the user's yes")
+        with self.assertRaises(guard.Refused, msg="stamped without the user's yes"):
+            library_settings.bring_to_format(preferences)
         self.assertEqual(before, state(old), "a 2.0 library was written without the user's yes")
         fresh = tempfile.mkdtemp(prefix="amaze_storage_3_")
         self.addCleanup(shutil.rmtree, fresh, True)
@@ -305,6 +309,14 @@ WOOD_RED = "#aa5500"
 BUILT = {"type": "subnet", "interface": "", "values": {}}
 RECORDS = {"materials/Oak__A1/A1": ("Oak", "Wood"), "materials/Steel__A2/A2": ("Steel", "Metal"),
            "nodes/Rig__N1/N1": ("Rig", "Rigs")}
+RAMPED = {"type": "subnet", "interface": 'parm {\n name "fade"\n type ramp_flt\n}\n',
+          "values": {"fade2pos": {"val": 0.5}, "fade3pos": {"val": 1.0}}}    # three points, no count
+OAK_1 = "materials/Oak__A1/versions/A1_1"
+VERSIONED = {    # a version of Oak as an Amaze before texture lists and point counts wrote it
+    OAK_1 + ".mat": b"nodes of Oak before", "materials/Oak__A1/textures/oak.png": b"oak",
+    OAK_1 + ".json": json.dumps({"format": 2, "builder": RAMPED, "metadata": {}}).encode(),
+    "materials/Oak__A1/versions/" + library_files.LEDGER: json.dumps(
+        {"active": 1, "highest": 1, "versions": [{"n": 1}]}).encode()}
 
 
 def by_name(document: dict) -> bytes:
@@ -364,7 +376,7 @@ class CategoryIdsTest(unittest.TestCase):
             asset_id: listed["categories"][row["categories"][0]]["name"]
             for listed in lists.values() for asset_id, row in listed[ASSETS].items()})
         for relative, (name, named) in RECORDS.items():
-            self.assertEqual({"format": 2, "builder": BUILT, "category_names": {key(named): named},
+            self.assertEqual({"format": asset_record.FORMAT, "builder": BUILT, "category_names": {key(named): named},
                               "metadata": {"name": name, "categories": [key(named)]}},
                              json.loads(whole[relative + ".json"]), relative)
         self.assertEqual({path: data for path, data in old.items() if not path.endswith(".json")},
@@ -385,7 +397,7 @@ class CategoryIdsTest(unittest.TestCase):
         test_support.with_fixture_user(folder)
         preferences = types.SimpleNamespace(dir=folder, library_user=test_support.FIXTURE_USER)
         self.addCleanup(library_db.release, preferences)
-        self.assertTrue(library_actions.update(preferences))
+        self.assertEqual("", library_settings.bring_to_format(preferences))
         self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(folder))
         this = library_settings.THIS_AMAZE
         for at in range(3):    # an Amaze one behind in the version, the database or the record format
@@ -430,7 +442,7 @@ class CategoryIdsTest(unittest.TestCase):
         preferences = types.SimpleNamespace(dir=folder, library_user="u1")
         self.addCleanup(library_db.release, preferences)
         reads, writes = collections.Counter(), collections.Counter()
-        real, records = open, {relative.split("/")[-1] + ".json" for relative in RECORDS}
+        real, records = open, {relative.split("/")[-1] + ".json" for relative in RECORDS} | {"A1_1.json"}
 
         def counted(path, mode="r", *args, **how):
             name = os.path.basename(str(path)).partition(".json")[0] + ".json"
@@ -439,14 +451,15 @@ class CategoryIdsTest(unittest.TestCase):
             return real(path, mode, *args, **how)
 
         with mock.patch("builtins.open", counted):
-            self.assertTrue(library_actions.update(preferences))
+            self.assertEqual("", library_settings.bring_to_format(preferences))
         self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(folder))
+        self.assertFalse(library_settings.older_than_this_amaze(folder), "it would be updated again")
         return reads, writes, folder
 
     def test_ls98_an_update_reads_each_record_once_and_writes_it_at_most_once(self):
         older = {"version": 5, "database": 5, "record": 1}
-        reads, writes, folder = self.update_counting(older)
-        records = {relative.split("/")[-1] + ".json" for relative in RECORDS}
+        reads, writes, folder = self.update_counting(older, VERSIONED)
+        records = {relative.split("/")[-1] + ".json" for relative in RECORDS} | {"A1_1.json"}
         self.assertEqual(dict.fromkeys(records, 2), reads, "one read, and the guard's check of it")
         self.assertEqual(dict.fromkeys(records, 1), writes)
         current = bytes_at(os.path.join(folder, "materials/Oak__A1/A1.json"))
@@ -457,6 +470,83 @@ class CategoryIdsTest(unittest.TestCase):
         this = dict(zip(library_settings.STAMPED, library_settings.THIS_AMAZE))
         reads, writes, _folder = self.update_counting(dict(this, version=this["version"] - 1))
         self.assertEqual(({}, {}), (reads, writes))
+
+    def older(self) -> types.SimpleNamespace:
+        """The settings of a library whose version has no texture list and whose ramp has no count."""
+        folder = self.library()
+        for relative, data in VERSIONED.items():
+            put(folder, relative, data)
+        preferences = types.SimpleNamespace(dir=folder, library_user="u1")
+        library_db.release(preferences)
+        self.addCleanup(library_db.release, preferences)
+        held = library_db.guard_of(preferences)
+        held._now = Clock()    # the stamp names the time: the same in every run
+        return preferences
+
+    def brought(self, disk) -> tuple:
+        """`bring_to_format` of a new older library on `disk`: (what it said, the library's settings)."""
+        preferences, said = self.older(), None
+        library_db.guard_of(preferences).disk = disk
+        try:
+            said = library_settings.bring_to_format(preferences)
+        except faults.Cut:
+            pass
+        return said, preferences
+
+    def test_ls45_an_update_that_fails_or_is_cut_off_leaves_every_file_old_or_every_file_new(self):
+        old, counting = state(self.older().dir), faults.FaultDisk()
+        said, preferences = self.brought(counting)
+        new = state(preferences.dir)
+        self.assertEqual("", said)
+        self.assertEqual({"format": asset_record.FORMAT, "builder": dict(
+            RAMPED, values=dict(RAMPED["values"], fade={"val": 3})), "metadata": {
+            "textures": ["$AMAZEASSET/textures/oak.png"]}}, json.loads(new[OAK_1 + ".json"]))
+        self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(preferences.dir))
+        for torn in (False, True):
+            for step in range(1, counting.steps + 1):
+                _said, preferences = self.brought(faults.FaultDisk(cut_at=step, torn=torn))
+                guard.Guard(preferences.dir, now=Clock())    # the next open
+                self.assertIn(state(preferences.dir), (old, new), "cut at step %d" % step)
+        for write in range(1, counting.writes + 1):
+            said, preferences = self.brought(faults.FaultDisk(full_from=write))
+            self.assertEqual(("the disk is full.", old), (said, state(preferences.dir)), "write %d" % write)
+        disk = faults.FaultDisk(busy="A2.json")
+        said, preferences = self.brought(disk)
+        self.assertIn("a file that is in use", said, "opened with some of its files still old")
+        disk.free = True
+        library_db.guard_of(preferences).read(MATERIALS)
+        self.assertEqual(new, state(preferences.dir), "finished once the file was free")
+        preferences = self.older()
+        put(preferences.dir, NODES, b"{ ruined")
+        before = state(preferences.dir)
+        self.assertEqual(messages.LIBRARY_INDEX_UNREADABLE % "Nodes", library_settings.bring_to_format(preferences))
+        self.assertEqual(before, state(preferences.dir))
+
+    def test_ls46_the_amaze_before_texture_lists_does_not_open_a_library_that_has_them(self):
+        _said, preferences = self.brought(faults.FaultDisk())
+        with mock.patch.object(library_settings, "THIS_AMAZE", (10, 6, 2)):    # as Amaze 2.22.2 writes it
+            self.assertEqual("3.7", library_settings.version_label(library_settings.THIS_AMAZE))
+            self.assertTrue(library_actions.newer_version(preferences))
+            self.assertTrue(library_actions.stays_closed(preferences.dir))
+
+    def test_ls47_a_master_written_new_leaves_the_records_to_be_converted(self):
+        preferences = self.older()
+        folder, master = preferences.dir, os.path.join(preferences.dir, guard.MASTER)
+        self.assertEqual("", library_settings.bring_to_format(self.older()), "premise: it converts")
+        put(folder, guard.MASTER, b"{ ruined")
+        self.assertEqual(guard.CORRUPT, guard.Guard(folder).read(guard.MASTER).verdict)
+        check_library.start_empty(folder, guard.MASTER, "u1")
+        entry = json.loads(bytes_at(master))["policy"]["library"]
+        self.assertEqual({"version", "database", "record", documents.BY, documents.AT}, set(entry))
+        with mock.patch.object(library_settings, "THIS_AMAZE", (10, 6, 2)):
+            self.assertTrue(library_actions.newer_version(preferences), "an older Amaze would open it")
+        self.assertTrue(library_settings.older_than_this_amaze(folder), "its records count as converted")
+        library_db.release(preferences)    # the users went with the old one: one is made anew
+        preferences = types.SimpleNamespace(dir=test_support.with_fixture_user(folder),
+                                            library_user=test_support.FIXTURE_USER)
+        self.assertEqual("", library_settings.bring_to_format(preferences))
+        self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(folder))
+        self.assertIn("textures", json.loads(bytes_at(os.path.join(folder, OAK_1 + ".json")))["metadata"])
 
 
 class LibraryFilesTest(_Library):
@@ -1281,12 +1371,12 @@ class ThroughThePreferencesTest(_Settings):
                          "library_policy.py names a number the code does not write")
         self.assertTrue(prefs_mod.create_library(self.dir))
         self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(self.dir))
-        self.assertEqual("3.7", library_settings.version_label(
-            library_settings.library_formats(self.dir)), "a node setup's linked nodes: seven steps up")
-        test_support.set_library_version(test_support.with_fixture_user(self.dir), 9)    # one behind
+        self.assertEqual("3.9", library_settings.version_label(
+            library_settings.library_formats(self.dir)), "texture lists and point counts: nine steps up")
+        test_support.set_library_version(test_support.with_fixture_user(self.dir), 10)    # one behind
         test_support.reset_database_singletons()
         before = {path: data for path, data in state(self.dir).items() if path != guard.MASTER}
-        self.assertTrue(library_actions.update(self.prefs))
+        self.assertEqual("", library_settings.bring_to_format(self.prefs))
         self.assertEqual((library_settings.THIS_AMAZE, before), (
             library_settings.library_formats(self.dir),
             {path: data for path, data in state(self.dir).items() if path != guard.MASTER}))

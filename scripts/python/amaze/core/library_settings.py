@@ -6,7 +6,7 @@ import types
 
 from amaze import conversion
 from amaze.conversion import stored
-from amaze.core import debug, guard, library_db, library_files, library_policy
+from amaze.core import debug, documents, guard, library_db, library_files, library_policy
 
 POLICY, SETTINGS, MARKS = "policy", "settings", "marks"
 VERSION_ENTRY = "library"    # in `policy`: {"version": n}, the library's own version
@@ -26,6 +26,7 @@ def _folder(library_dir: str):
 
 THIS_AMAZE = tuple(stored.STORES.values())    # the three numbers this Amaze writes
 STAMPED = tuple(stored.STORES)    # their fields in the policy's `library` entry
+FILES_NOT_READ = THIS_AMAZE[:1] + library_policy.FORMAT_3_0[1:]    # what they hold is not known: the next open converts
 
 
 def version_label(version, database: int = 0, record: int = 0) -> str:
@@ -73,33 +74,36 @@ def library_version(library_dir: str) -> int:
     return library_formats(library_dir)[0]
 
 
-def stamp_version(preferences) -> bool:
-    """Bring the library's files to this Amaze's format, then record its three numbers there."""
-    if needs_conversion(preferences.dir):    # its step waits for the user's yes
-        return False
-    try:
-        return bring_to_format(preferences)
-    except (guard.Refused, OSError, ValueError) as exc:    # no stamp: the next open tries again
-        debug.event("library", "not brought to this format", dir=str(preferences.dir), error=str(exc))
-        return False
+def stamp(held, user: str = "", formats=THIS_AMAZE) -> dict:
+    """The policy's `library` entry that says a library has these three numbers."""
+    return dict(zip(STAMPED, formats), **{documents.BY: user, documents.AT: held.stamp()})
 
 
-def bring_to_format(preferences) -> bool:
-    """`stamp_version` once the user said yes to every step; a step that fails raises its error."""
-    held = _master(preferences)
-    wanted = dict(zip(STAMPED, THIS_AMAZE))
-    entry = held.get(POLICY, VERSION_ENTRY) or {}
-    if {field: entry.get(field) for field in STAMPED} == wanted:
-        return True
-    found = _formats(entry)
-    if stored.standing(found):
-        written = conversion.convert_one(
-            conversion.LIBRARY, conversion.Item(library_db.guard_of(preferences), version_label(found),
-                                                str(preferences.dir)),
-            stored.CURRENT, {"user": library_db.user(preferences)})
-        debug.event("library", "brought to this format", dir=str(preferences.dir), files=written)
-    return held.put(POLICY, VERSION_ENTRY, wanted) and \
-        bool(library_db.save(preferences, library_files.MASTER))
+def older_than_this_amaze(library_dir: str) -> bool:
+    """Whether the library has a format below this Amaze's, so its files are converted first."""
+    return any(one < ours for one, ours in zip(library_formats(library_dir), THIS_AMAZE))
+
+
+def bring_to_format(preferences, agreed: bool = False) -> str:
+    """The library in this Amaze's format, files and stamp in one change; "", or why it is not yet."""
+    found = library_formats(preferences.dir)
+    if not opened_as_is(found) and not (agreed and found[0] == library_policy.LAYOUT_2_0):
+        raise guard.Refused("a library of format %s is not converted unasked" % version_label(found))
+
+    def fill(change, held) -> None:
+        was = library_formats(held.dir)
+        if stored.standing(was):
+            count = conversion.convert_one(conversion.LIBRARY, conversion.Item(
+                change, version_label(was), held.dir), stored.CURRENT, {})
+            debug.event("library", "files to this format", dir=held.dir, records=count)
+        reading = library_db.readable(held, library_files.MASTER)
+        policy = dict(reading.document.get(POLICY) or {}, **{VERSION_ENTRY: stamp(held, change.user)})
+        change.put(reading.ticket, dict(reading.document, **{POLICY: policy}))
+    why = library_db.commit(preferences, fill, "this Amaze's format")
+    if why:
+        return why
+    library_db.refresh(preferences)    # a database read before this holds what was written
+    return library_db.guard_of(preferences).read(library_files.MASTER).why    # it may wait on a held file
 
 
 def policy_readable(preferences) -> bool:
@@ -153,8 +157,8 @@ def takes_writes(preferences) -> bool:
     held = _master(preferences)
     if held.verdict != guard.FINE:
         return False    # no `DataBase.json` yet: creating a library writes the first one
-    if not opened_as_is(_formats(held.get(POLICY, VERSION_ENTRY))):
-        return False    # a 2.0 library is first written by its conversion, a newer one never
+    if _formats(held.get(POLICY, VERSION_ENTRY)) != THIS_AMAZE:
+        return False    # an older library is first written by its conversion, a newer one never
     return library_db.accepts(preferences, library_files.MASTER)
 
 
