@@ -1,5 +1,6 @@
 """Versions: one test per requirement in docs/requirements/versions.md."""
 
+import json
 import os
 import shutil
 import types
@@ -13,7 +14,7 @@ import hou  # noqa: E402
 from amaze import messages
 from amaze.actions import materials as material_actions
 from amaze.conversion.pictures import render_to_tile
-from amaze.core import asset_files, asset_record, captures, documents, guard, library, library_db
+from amaze.core import asset_files, asset_record, captures, check_library, documents, guard, library, library_db
 from amaze.core import library_files, library_settings, notes, packages, texstore, versions
 from amaze.dialogs import versions_window
 from amaze.pane import assets, saving
@@ -464,24 +465,46 @@ class StoreTest(unittest.TestCase):
     def test_vs39_a_version_or_material_in_another_amazes_format_is_not_selected_or_kept(self):
         model, record = library.MaterialLibrary(preferences=self.prefs), self.archive(1, ".json")
         self.network(b"edited", "edited")    # a select would keep this as a version first
-        held = read(record)
+        held, this = read(record), b'"format": %d' % asset_record.FORMAT
         for form, why in ((2, messages.SAVED_BY_OLDER), (None, messages.SAVED_BY_OLDER),
                           (asset_record.FORMAT + 1, messages.SAVED_BY_NEWER)):
             if form is None:
                 os.remove(record)
             else:
-                test_support.put(*os.path.split(record), held.replace(b'"format": 3', b'"format": %d' % form))
+                test_support.put(*os.path.split(record), held.replace(this, b'"format": %d' % form))
             before = test_support.library_state(self.prefs.dir)
             with mock.patch.object(library_db.debug, "status") as status:
                 self.assertFalse(model.switch_version(GOLD, 1, USD))
             status.assert_called_once_with(messages.VERSION_NOT_SELECTED_BECAUSE % ("Version 1", why))
             self.assertEqual(before, test_support.library_state(self.prefs.dir), str(form))
             test_support.put(*os.path.split(record), held)
-        test_support.put(*os.path.split(self.files["json"]), held.replace(b'"format": 3', b'"format": 2'))
+        test_support.put(*os.path.split(self.files["json"]), held.replace(this, b'"format": 2'))
         before = test_support.library_state(self.prefs.dir)
         made = versions.create_version(self.prefs, GOLD)
         self.assertEqual((0, messages.SAVED_BY_OLDER), (int(made), made.why))
         self.assertEqual(before, test_support.library_state(self.prefs.dir))
+
+    def test_vs40_a_list_without_its_highest_number_is_refused_until_it_is_updated(self):
+        whole = json.loads(read(self.ledger()))
+        without = json.dumps({key: held for key, held in whole.items() if key != "highest"}).encode()
+        test_support.put(*os.path.split(self.ledger()), without)    # as Amaze 2.0.0 left it
+        test_support.updated(self, self.prefs)
+        self.assertEqual((whole, 2), (json.loads(read(self.ledger())), whole["highest"]))
+        test_support.put(*os.path.split(self.ledger()), without)    # brought back by a sync
+        self.network(b"edited", "edited")
+        before = test_support.library_state(self.prefs.dir)
+        made = versions.create_version(self.prefs, GOLD)
+        self.assertEqual((0, messages.SAVED_BY_OLDER, []), (
+            int(made), made.why, versions.list_versions(self.prefs, GOLD)))
+        self.assertFalse(versions.switch_active(self.prefs, GOLD, 1))
+        self.assertEqual(before, test_support.library_state(self.prefs.dir))
+        shown = check_library.survey(self.prefs.dir)
+        self.assertEqual(["materials/gold__" + GOLD], shown["older"])
+        done = check_library.fix_safe(self.prefs.dir, None, shown, test_support.FIXTURE_USER)
+        self.assertNotIn("refused", done)
+        self.assertEqual(whole, json.loads(read(self.ledger())))
+        self.assertEqual([], check_library.survey(self.prefs.dir)["older"])
+        self.assertEqual(3, versions.create_version(self.prefs, GOLD))
 
     def test_vs32_a_delete_that_could_not_be_done_says_so_and_lists_the_versions_as_they_are(self):
         shown = []

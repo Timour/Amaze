@@ -58,7 +58,7 @@ class GradientSection(base.AssetSection):
             debug.refuse(messages.NODE_HAS_NO_COLOR_RAMP % node.name())
             return False
         with dragengine.drop_group("Amaze Apply Gradient"):
-            parm.set(self._entry_ramp(entry))
+            parm.set(helpers.data_to_ramp(entry["ramp"]))
         return True
 
     @staticmethod
@@ -66,14 +66,6 @@ class GradientSection(base.AssetSection):
         """`hou.Ramp.lookup` of a saved ramp: the Colors grid paints its tiles with it."""
         from amaze.helpers import helpers
         return helpers.data_to_ramp(ramp_data).lookup
-
-    @staticmethod
-    def _entry_ramp(entry: dict) -> hou.Ramp:
-        from amaze.helpers import helpers
-        ramp = entry.get("ramp")
-        if ramp:
-            return helpers.data_to_ramp(ramp)
-        return helpers.build_stepped_ramp([c["hex"] for c in entry["colors"]])
 
     @staticmethod
     def gradient_holder_node_type(index, dest) -> str:
@@ -89,7 +81,7 @@ class GradientSection(base.AssetSection):
         name = wording.sanitize_usd_path(str(entry.get("name") or "")) or "gradient"
         return self.pane.drop_placement.create_holder_node(
             dest, base.holder_node_type(self, index, dest), name, position, helpers.find_color_ramp_parm,
-            self._entry_ramp(entry), "Amaze Create Gradient Node")
+            helpers.data_to_ramp(entry["ramp"]), "Amaze Create Gradient Node")
 
     def _copy_gradient_swatch(self, color: dict) -> None:
         """Put one swatch's hex code on the system clipboard; it assigns nothing."""

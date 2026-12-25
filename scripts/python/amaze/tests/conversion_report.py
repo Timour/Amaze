@@ -57,7 +57,7 @@ def as_karma(record, prefs, report):
     """`record`'s material as a MaterialX one, not saved: a Converted, all None when nothing was made."""
     mat = _material(record)
     with material_actions.rebuilt(prefs, mat) as (source, scratch):
-        item = conversion.Item(source, renderers.normalized(mat.renderer), mat.name, report)
+        item = conversion.Item(source, mat.renderer, mat.name, report)
         yield conversion.convert_one(conversion.MATERIAL, item, renderers.KARMA.key, {
             "opened": lambda _item: contextlib.nullcontext((source, scratch, mat.name)),
             "keep": lambda _item, made: made}) or Converted(None, None, False, report)

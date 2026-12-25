@@ -195,26 +195,6 @@ def data_to_ramp(data: dict) -> hou.Ramp:
     return hou.Ramp(bases, keys, values)
 
 
-def _hex_to_rgb(hex_color: str) -> tuple:
-    h = hex_color.lstrip("#")
-    return (
-        int(h[0:2], 16) / 255.0,
-        int(h[2:4], 16) / 255.0,
-        int(h[4:6], 16) / 255.0,
-    )
-
-
-def build_stepped_ramp(hex_colors: list) -> hou.Ramp:
-    """A stepped, constant-basis colour ramp from a list of hex strings."""
-    if not hex_colors:    # an empty palette gives one black key ▸r/ramp-and-walk-edges
-        return hou.Ramp([hou.rampBasis.Constant], [0.0], [(0.0, 0.0, 0.0)])
-    n = len(hex_colors)
-    bases = [hou.rampBasis.Constant] * n
-    keys = [i / n for i in range(n)]
-    values = [_hex_to_rgb(c) for c in hex_colors]
-    return hou.Ramp(bases, keys, values)
-
-
 RAMP_BASES = tuple(_RAMP_BASIS)  # the Interpolation submenu's entries, in Houdini's own order
 
 

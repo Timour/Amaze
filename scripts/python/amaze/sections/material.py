@@ -138,8 +138,8 @@ class MaterialSection(base.AssetSection):
         st = self.stack()
         for index in (indexes if st is not None else ()):
             renderer = st.model.assets[st.proxy.mapToSource(index).row()].renderer
-            if renderers.normalized(renderer) in wanted:
-                found.add(renderers.normalized(renderer))
+            if renderer in wanted:
+                found.add(renderer)
             if found == wanted:
                 break
         self._convertible_cache = (indexes, frozenset(found))

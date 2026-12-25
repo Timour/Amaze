@@ -47,26 +47,30 @@ def read_ledger(preferences, mat_id: str) -> dict:
 
 def ledger_in(path: str, mat_id: str = "") -> dict:
     """The ledger at `path`: empty when absent, empty and marked `unreadable` when it cannot be read."""
-    return _ledger_read(path, mat_id)[0]
+    return ledger_read(path, mat_id)[0]
 
 
-def _ledger_read(path: str, mat_id: str = "") -> tuple:
-    """(the ledger at `path` as `ledger_in` reads it, the bytes it was read from or None)."""
-    found = hostos.peer_read(path)
+def ledger_read(path: str, mat_id: str = "", older: bool = False) -> tuple:
+    """(`ledger_in`, the bytes it was read from or None); `older`: read too, OSError when held."""
+    found, why = hostos.peer_read(path), "the version list does not read"
     if found.verdict == hostos.PEER_ABSENT:
-        return {"active": 0, "versions": []}, None
+        return {"active": 0, "highest": 0, "versions": []}, None
+    if older and found.verdict == hostos.PEER_IN_USE:
+        raise found.exc    # an update waits for it, as for a record
     if found.verdict == hostos.PEER_CHANGED and isinstance(found.document.get("versions"), list):
-        return found.document, found.raw
+        if older or isinstance(found.document.get("highest"), int):
+            return found.document, found.raw
+        why = messages.SAVED_BY_OLDER    # only the conversion reads it
     debug.event("versions", "ledger not read - its versions are hidden until it reads",
-                mat_id=str(mat_id), verdict=found.verdict, error=found.error or "not a ledger")
-    return {"active": 0, "versions": [], "unreadable": True}, found.raw
+                mat_id=str(mat_id), verdict=found.verdict, error=found.error or why)
+    return {"active": 0, "highest": 0, "versions": [], "unreadable": why}, found.raw
 
 
 def _ledger_bytes(ledger: dict) -> bytes:
     return json.dumps(ledger, indent=1).encode("utf-8")
 
 
-def _put_ledger(change, held, path: str, ledger: dict, raw) -> None:
+def put_ledger(change, held, path: str, ledger: dict, raw) -> None:
     """The ledger at `path` into `change`; the commit refuses it if the file moved since `raw`."""
     change.put_file(held.relative(path), _ledger_bytes(ledger), was=raw)
 
@@ -144,12 +148,6 @@ def _row_for(ledger: dict, number: int) -> dict | None:
     return None
 
 
-def highest(ledger: dict) -> int:
-    """The highest number ever given out: the stored `highest`, else the largest row's."""
-    return max([int(row.get("n", 0)) for row in ledger.get("versions", [])]
-               + [int(ledger.get("highest", 0) or 0)])
-
-
 def _archive_paths(preferences, mat_id: str, number: int) -> dict:
     """Version `number`'s file set by suffix, each named by `file_stem`."""
     folder = versions_dir(preferences, mat_id)
@@ -213,10 +211,10 @@ def create_version(preferences, mat_id: str, name: str = "", source_paths: dict 
     sources, made = source_paths or _base_paths(preferences, mat_id), []
 
     def fill(change, held):
-        ledger, raw = _ledger_read(_ledger_path(preferences, mat_id), mat_id)
+        ledger, raw = ledger_read(_ledger_path(preferences, mat_id), mat_id)
         if ledger.get("unreadable"):
-            raise guard.Refused("the version list does not read")
-        number = highest(ledger) + 1
+            raise guard.Refused(ledger["unreadable"])
+        number = ledger["highest"] + 1
         while any(os.path.exists(path)    # a leftover file is never overwritten
                   for path in _archive_paths(preferences, mat_id, number).values()):
             debug.event("versions", "a version file is already on disk - taking "
@@ -229,7 +227,7 @@ def create_version(preferences, mat_id: str, name: str = "", source_paths: dict 
         _put_set(change, held, sources, targets, new=True)
         change.put_file(held.relative(targets[RECORD_SUFFIX]),
                         asset_record.encode(_base_document(sources, asset_record.checked)), was=None)
-        _put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
+        put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
         made[:] = [number]
     why = library_db.commit(preferences, fill, "version files")
     if why:
@@ -310,7 +308,7 @@ def switch_active(preferences, mat_id: str, number: int, base_paths: dict = None
     library_db.flush(preferences)    # every pending change is saved to the base's record before it is read
     ledger = read_ledger(preferences, mat_id)
     if ledger.get("unreadable"):
-        return _not_selected({"n": number})
+        return _not_selected({"n": number}, ledger["unreadable"])
     row = _row_for(ledger, number)
     if row is None:
         debug.event("versions", "switch not made - no such version",
@@ -356,7 +354,7 @@ def _not_selected(entry: dict, why: str = "") -> bool:
 
 def _restore(change, held, preferences, mat_id: str, number: int, base: dict, staged) -> None:
     """`also` of a switch: the archive and `staged` over the base, the row's record, the list."""
-    ledger, raw = _ledger_read(_ledger_path(preferences, mat_id), mat_id)    # again on each try
+    ledger, raw = ledger_read(_ledger_path(preferences, mat_id), mat_id)    # again on each try
     row = held.get("assets", mat_id)
     if ledger.get("unreadable") or _row_for(ledger, number) is None or not isinstance(row, dict):
         raise guard.Refused("version %d of %s is gone" % (number, mat_id))
@@ -372,7 +370,7 @@ def _restore(change, held, preferences, mat_id: str, number: int, base: dict, st
     asset_record.put_sections(change, held.guard, target, dict(
         library_db.record_sections(held, row),
         **{asset_record.BUILDER: _archive_document(archive).get(asset_record.BUILDER, {})}))
-    _put_ledger(change, held.guard, _ledger_path(preferences, mat_id), ledger, raw)
+    put_ledger(change, held.guard, _ledger_path(preferences, mat_id), ledger, raw)
 
 
 def record_render(preferences, mat_id: str) -> bool:
@@ -417,28 +415,27 @@ def rename_version(preferences, mat_id: str, number: int, name: str) -> bool:
         return False
 
     def fill(change, held):
-        ledger, raw = _ledger_read(_ledger_path(preferences, mat_id), mat_id)
+        ledger, raw = ledger_read(_ledger_path(preferences, mat_id), mat_id)
         row = _row_for(ledger, number)
         if row is None:    # an unreadable list has no row
             raise guard.Refused("version %s is not in the version list" % number)
         row["name"] = name
-        _put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
+        put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
     return not library_db.commit(preferences, fill, "rename version")
 
 
 def delete_version(preferences, mat_id: str, number: int) -> bool:
     """Trash version `number`'s files and take out its row as one commit; never the one in use."""
     def fill(change, held):
-        ledger, raw = _ledger_read(_ledger_path(preferences, mat_id), mat_id)
+        ledger, raw = ledger_read(_ledger_path(preferences, mat_id), mat_id)
         row = _row_for(ledger, number)
         if row is None or row is _row_in_use(preferences, mat_id, ledger):    # unreadable: no row
             raise guard.Refused("version %s is not one to delete" % number)
-        ledger["highest"] = highest(ledger)    # a deleted number is never given out again
-        ledger["versions"].remove(row)
+        ledger["versions"].remove(row)    # `highest` stays: a deleted number is never given out again
         for path in _archive_paths(preferences, mat_id, number).values():
             if os.path.exists(path):
                 change.trash(held.relative(path))
-        _put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
+        put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
     if library_db.commit(preferences, fill, "delete version"):
         return False
     debug.event("versions", "version deleted", mat_id=str(mat_id), n=number)
@@ -452,7 +449,7 @@ def put_back(change, held, networks: list) -> int:
         folders.setdefault(os.path.dirname(path), []).append(path)
     for folder, paths in sorted(folders.items()):
         owner = library_files.folder_id(os.path.basename(os.path.dirname(folder)))
-        ledger, raw = _ledger_read(os.path.join(folder, library_files.LEDGER), owner)
+        ledger, raw = ledger_read(os.path.join(folder, library_files.LEDGER), owner)
         if ledger.get("unreadable"):
             continue    # never written over
         rows = len(ledger["versions"])
@@ -468,6 +465,6 @@ def put_back(change, held, networks: list) -> int:
         if len(ledger["versions"]) > rows:
             added += len(ledger["versions"]) - rows
             ledger["versions"].sort(key=lambda row: int(row.get("n", 0)))    # oldest first
-            ledger["highest"] = highest(ledger)
-            _put_ledger(change, held, os.path.join(folder, library_files.LEDGER), ledger, raw)
+            ledger["highest"] = max(ledger["highest"], *listed)
+            put_ledger(change, held, os.path.join(folder, library_files.LEDGER), ledger, raw)
     return added

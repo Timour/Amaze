@@ -230,8 +230,7 @@ def _source_renderer(node) -> str:
 
 def convertible(node, target) -> bool:
     """Whether the right-click offers `Convert to <target>`: no dialog, no panel, as context code must."""
-    from amaze.core import renderers
-    renderer = renderers.normalized(_source_renderer(node))    # a target whose plugin is not loaded is not offered
+    renderer = _source_renderer(node)    # a target whose plugin is not loaded is not offered
     return bool(renderer) and not conversion.why_not(conversion.MATERIAL, renderer, target)
 
 
@@ -292,7 +291,7 @@ def convert(node, target, swap=None) -> None:
         swap = _new_or_swap(chosen, word)
         if swap is None:
             return
-    items = [conversion.Item(each, renderers.normalized(_source_renderer(each)), each.name(),
+    items = [conversion.Item(each, _source_renderer(each), each.name(),
                              ConversionReport(each.name())) for each in chosen]
     with hou.undos.group("Convert to %s" % word):    # one undo step per menu command; it covers the destroys
         result, copies = _copies(items, target, word, swap)

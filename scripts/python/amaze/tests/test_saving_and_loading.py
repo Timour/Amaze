@@ -1179,7 +1179,7 @@ class SavingTest(unittest.TestCase):
             test_support.put(*os.path.split(record), asset_record.encode(dict(
                 found, format=2, builder=dict(found["builder"], values=values))))
             test_support.updated(self, self.prefs)
-            self.assertEqual(3, asset_record.load(record)[0]["format"])
+            self.assertEqual(asset_record.FORMAT, asset_record.load(record)[0]["format"])
         ok, reason, created = node_actions.import_asset_to_scene(
             model, model.index(model.find_asset_row_by_id(asset_id), 0), context_node=hou.node("/obj"))
         self.assertTrue(ok, reason)
@@ -1241,6 +1241,27 @@ class SavingTest(unittest.TestCase):
                 names = ["%s%d%s" % (ramp, number, part) for number in range(1, count + 1) for part in parts]
                 self.assertEqual([(name, named.get(name, 1 if name.endswith("interp") else 0)) for name in names],
                                  self.points(loaded, ramp))
+
+    def test_sl50_an_expression_an_older_record_holds_is_updated_and_loads_the_same(self):
+        setup, language = self.with_ramps(), hou.exprLanguage
+        written = {"tx": ("$F * 2", language.Hscript), "ty": ("hou.frame() + 1", language.Python),
+                   "fade2pos": ("bezier()", language.Hscript), "shop_materialpath": ("opfullpath('.')", language.Hscript)}
+        for name, (expression, spoken) in written.items():
+            setup.parm(name).setExpression(expression, spoken)
+        older = {name: {"expr": expression, "lang": spoken.name()} for name, (expression, spoken) in written.items()}
+        loaded = self.loaded_again(self.with_ramps(), dict(older, tz={"expr": "$F + 3"}))
+        values = asset_record.load(cop_library.CopLibrary(preferences=self.prefs).asset_files(
+            loaded.userData("assetlib_id"))["json"])[0]["builder"]["values"]
+        self.assertEqual({"expr": "$F + 3"}, values["tz"], "its language was made up")
+        for name, (expression, spoken) in written.items():
+            with self.subTest(name):
+                saved, again = setup.parm(name), loaded.parm(name)
+                self.assertEqual({"keys": [{"time": 0.0, "expression": expression, "language": spoken.name()}]},
+                                 values[name])
+                self.assertEqual([each.asJSON() for each in saved.keyframes()],
+                                 [each.asJSON() for each in again.keyframes()])
+                self.assertEqual((expression, spoken), (again.expression(), again.expressionLanguage()))
+        self.assertEqual("$F + 3", loaded.parm("tz").expression())
 
     def test_sl48_a_list_of_rows_loads_back_with_every_value_of_every_row(self):
         def listed(name: str, *held, count=0):

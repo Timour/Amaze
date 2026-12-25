@@ -273,7 +273,7 @@ def convert(model, mats, target: str) -> list:
             item.notes.refused.append(messages.MATERIAL_NOT_UPDATED_LINE % (mat.name, refusal))
             return None
 
-    items = [conversion.Item(mat, renderers.normalized(mat.renderer), mat.name,
+    items = [conversion.Item(mat, mat.renderer, mat.name,
                              ConversionReport(mat.name)) for mat in mats]
     return list(zip(items, conversion.convert(conversion.Request(
         conversion.MATERIAL, items, target, {"opened": opened, "keep": keep})).outcomes))
@@ -283,7 +283,7 @@ def convert_rows(model, ids, target: str):
     """Convert to for the rows `ids` with a route: (message, details, all whole), or None."""
     rows = [row for row in map(model.find_asset_row_by_id, ids) if row >= 0]
     mats = [mat for mat in (model.assets[row] for row in rows) if conversion.has_route(
-        conversion.MATERIAL, renderers.normalized(mat.renderer), target)]
+        conversion.MATERIAL, mat.renderer, target)]
     if not mats:
         return None
     lines, converted, clean, told = [], 0, True, []
@@ -302,5 +302,5 @@ def convert_rows(model, ids, target: str):
         if outcome.made is not None or not report.refused:    # a refused copy has no conversion to report
             lines += report.summary_lines()
     message = summary(
-        converted, len(mats), {renderers.normalized(mat.renderer) for mat in mats}, renderers.label(target))
+        converted, len(mats), {mat.renderer for mat in mats}, renderers.label(target))
     return message, "\n".join(lines + told), converted == len(mats) and clean and not told

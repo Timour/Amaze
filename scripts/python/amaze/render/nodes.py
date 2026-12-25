@@ -429,9 +429,8 @@ def _restore_value(parm, spec) -> None:
             parm.revertToDefaults()
         elif "keys" in spec:
             _restore_keys(parm, spec["keys"])
-        elif "expr" in spec:
-            language = getattr(hou.exprLanguage, spec.get("lang") or "", None)    # absent in records saved before the field existed
-            parm.setExpression(spec["expr"], language=language)
+        elif "expr" in spec:    # saved before its language was: only Houdini knows it
+            parm.setExpression(spec["expr"])
         elif "str" in spec:
             parm.set(spec["str"])
         else:
@@ -1856,8 +1855,7 @@ class NodeHandler:
         problem = empty_file_reason(file_name)
         if problem:
             return (False, debug.Damage('"%s": %s.' % (mat.name, problem)))
-        context = str(getattr(mat, "renderer", "") or "").strip().title() \
-            or "Cop"
+        context = str(getattr(mat, "renderer", "") or "").strip().title()
         builder = asset_record.saved_builder(self._preferences, mat.mat_id, NODES)
         net_type = builder.get("type") or cop_nodes.CONTAINER_FOR.get(context, "copnet")
         setup = str((getattr(mat, "cop_net", None) or {}).get(SAVED_FROM) or "")

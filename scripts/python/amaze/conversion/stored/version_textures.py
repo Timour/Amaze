@@ -7,7 +7,7 @@ from amaze.core import asset_record, library_files, texstore, versions
 _FILES = (library_files.NETWORK_SUFFIX, library_files.RECORD_SUFFIX)    # either one shows a version
 
 
-def material(own: str, owner: str, records: dict) -> dict:
+def material(own: str, owner: str, records: dict, ledger: dict) -> dict:
     """Each version in the folder `own` its list, in `records`; the fields its row changes, or {}."""
     folder = os.path.join(own, library_files.VERSIONS)
     numbers = sorted({library_files.version_number(name, owner, _FILES) for name in (
@@ -19,11 +19,10 @@ def material(own: str, owner: str, records: dict) -> dict:
         return {}
     every, base = _files_not_amazes(own), os.path.join(own, owner + library_files.RECORD_SUFFIX)
     lists, changed = dict.fromkeys(lacking, every), {}
-    ledger = versions.ledger_in(os.path.join(folder, library_files.LEDGER), owner)
     active = int(ledger.get("active", 0) or 0)
     if active in lists and _still_is(own, owner, active, records.get(base), records.get(paths[active], {})):
         listed = _metadata(records[base]).get(versions.TEXTURE_LIST) or []
-        if listed and active == versions.highest(ledger):    # the row's list is of its last save: this one
+        if listed and active == ledger["highest"]:    # the row's list is of its last save: this one
             lists[active] = listed
         elif listed != every:    # else another version's: both get the same, so the row still is its version
             changed = {versions.TEXTURE_LIST: every}

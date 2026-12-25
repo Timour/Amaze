@@ -55,8 +55,8 @@ def apis() -> dict:
 
 
 def api(renderer):
-    """The API for a stored renderer value, the MaterialX family as MaterialX; None if none."""
-    return apis().get(renderers.normalized(renderer))
+    """The API for a stored renderer value; None if none."""
+    return apis().get(renderer)
 
 
 def ready_for_solaris(container, renderer):

@@ -17,7 +17,7 @@ def _names(value) -> list:
     return [name for name in material.category_names(value) if not category_list.is_all(name)]
 
 
-def database(document: dict) -> dict:
+def database(document: dict, _section: str) -> dict:
     """A section database that names its categories, with them under ids."""
     table, rows = document.get("categories"), document.get("assets")
     listed = {}
@@ -41,7 +41,7 @@ def database(document: dict) -> dict:
     return found
 
 
-def record(document: dict) -> dict:
+def record(document: dict, _section: str) -> dict:
     """An `<id>.json` that names its categories, with their ids, the names kept beside them."""
     found = dict(document)
     metadata = document.get("metadata")

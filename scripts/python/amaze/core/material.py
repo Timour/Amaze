@@ -7,7 +7,7 @@ import os
 import uuid
 from typing import NamedTuple
 
-from amaze.core import guard, library_files, renderers
+from amaze.core import guard, library_files
 from amaze.helpers import hostos
 
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"    # the stored `date`, seconds always present
@@ -198,7 +198,7 @@ def payload_path(preferences, asset_id, suffix: str, section: str, name: str = "
 
 
 def category_names(value) -> list:
-    """A row's `categories` as a list: ids, or an older row's names; a string is one, commas kept."""
+    """A `categories` value as a list, of ids or names; a string is one, commas kept."""
     if not isinstance(value, (list, tuple)):
         value = [value] if isinstance(value, str) else []
     return [name.strip() for name in value if isinstance(name, str) and name.strip()]
@@ -210,8 +210,15 @@ def tag_list(value) -> list:
     return list(dict.fromkeys(tag for tag in (str(part).strip() for part in parts) if tag))
 
 
+def banded_ramp(colors: list) -> dict:
+    """A palette's hex colours as a ramp of equal bands, shaped like a saved user ramp."""
+    n = len(colors)
+    values = [[int(one["hex"].lstrip("#")[at:at + 2], 16) / 255.0 for at in (0, 2, 4)] for one in colors]
+    return {"keys": [at / n for at in range(n)], "values": values, "bases": ["Constant"] * n}
+
+
 class Material:
-    """One asset record; keys in `_RETIRED_KEYS` are dropped on load, unknown keys kept."""
+    """One asset record; keys it does not know are kept."""
 
     def __init__(
         self,
@@ -242,13 +249,11 @@ class Material:
         self._import_as = COPY
         self._extra: dict = {}
 
-    _RETIRED_KEYS = frozenset({"favorite", "icon", "builder"})
-
     _KNOWN_KEYS = frozenset({
         "id", "name", "categories", "tags", "date",
         "renderer", "usd", "cop_net", "code", "description",
         "about", "license", "node_color", "import_as",
-    }) | _RETIRED_KEYS
+    })
 
     @classmethod
     def from_dict(cls, material_dict: dict) -> Material:
@@ -382,8 +387,8 @@ class Material:
 
     @property
     def renderer(self) -> str:
-        """The stored renderer, normalized for display and matching."""
-        return renderers.normalized(self._renderer)
+        """The stored renderer; a node setup's context, a snippet's language."""
+        return self._renderer
 
     @renderer.setter
     def renderer(self, value: str) -> None:
@@ -414,12 +419,12 @@ class Material:
 
     @property
     def categories(self) -> list[str]:
-        """The one category as a list of at most one entry; of several, only the first is kept."""
+        """The one category as a list, empty for none."""
         return self._cats
 
     @categories.setter
     def categories(self, cats) -> None:
-        self._cats = category_names(cats)[:1]
+        self._cats = category_names(cats)
 
     def remove_category(self, cat: str) -> None:
         if cat in self._cats:

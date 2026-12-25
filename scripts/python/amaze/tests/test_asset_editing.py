@@ -161,7 +161,6 @@ class AssetEditingTest(_Edits):
         self.assertEqual(([[red]] * 2, "Red, Brick"), (
             [self.field(name, "categories") for name in ("gold", "Bricks")],
             self.sidebar.name_of(red)))
-        self.assertEqual(["A"], material.Material.from_dict({"categories": ["A", "B"]}).categories)
         if hou is None:
             return    # Customize's own window needs Houdini
         first, second = tile_icons.icon_names()[:2]

@@ -404,8 +404,8 @@ Brings what a library holds to the format this Amaze writes.
   numbers alone. A step marked `asked` waits for the user's yes
   (`library_settings.needs_conversion`).
 - **`stored/library.py`** is the one walk: a step that moves files runs first, as changes of
-  its own; then each database and record, a version's too, is read once, brought through
-  every step it needs, and written only when its bytes change. It fills one change, which
+  its own; then each version list, record (a version's too) and database is read once, brought
+  through every step it needs, and written only when its bytes change. It fills one change, which
   `library_settings.bring_to_format` commits with the stamp in it, so files and stamp are
   all old or all new. A library with no step standing only gets its new stamp.
 - **Convert, then load**: the open (`pane/library.py`) runs it before any model reads a
@@ -415,17 +415,24 @@ Brings what a library holds to the format this Amaze writes.
 - **Reading never converts.** Each section database and record carries its format number. One
   from an older Amaze (a late sync, a copy put back by hand) is refused as read (`guard.OLDER`;
   `asset_record.other_format`), and so is one from a newer Amaze: nothing of it is shown and
-  nothing is written over it. `DataBase.json` and `files.json` have no conversion step, so an
-  older number of theirs is read.
+  nothing is written over it. A version list says no format, so one without `highest` is the
+  older one, refused the same way (`versions.ledger_read`). `DataBase.json` and `files.json`
+  have no conversion step, so an older number of theirs is read.
 - **What Amaze brings in is converted first**, through the same steps. `convert_one` takes
   `only`, some databases and asset folders: Check Library converts with it what the check
   showed from an older Amaze (`check_library.convert`), and what a restore, a rebuild, Recover
-  or a version put back needs. **`brought(store, document)`** applies the steps that need one
-  document alone; the walk, `Guard.restore` and Package Import call it. An older
-  `DataBase.json` restored makes the next open convert the library.
-- **`stored/layout.py`** is the only code that knows the 2.0 layout, **`stored/category_ids.py`**
-  the only code that knows categories by name, **`stored/ramp_counts.py`** a builder whose
-  ramps have no point count, **`stored/version_textures.py`** a version without a texture list.
+  or a version put back needs. **`brought(store, document, section)`** applies the steps that
+  need one document alone; the walk, `Guard.restore` and Package Import call it. A package's
+  row says no format, so `brought_row` rewrites it each time. An older `DataBase.json` restored
+  makes the next open convert the library.
+- **One module per older form**, and no other code knows it: **`stored/layout.py`** the 2.0
+  layout, **`stored/category_ids.py`** categories by name, **`stored/ramp_counts.py`** a builder
+  whose ramps have no point count, **`stored/expression_keys.py`** an expression with its language
+  beside it, **`stored/old_rows.py`** what earlier Amazes left in an asset's row (MaterialX and
+  MtlX, a node without a context, a second category, a palette without a ramp, fields nothing
+  reads), **`stored/version_numbers.py`** a version list without its highest number,
+  **`stored/version_textures.py`** a version without a texture list. An expression saved without
+  its language stays as it is: only Houdini knows the language, so `render/nodes.py` sets it.
 
 #### The picture part
 
@@ -468,8 +475,8 @@ picks Render Image on a file whose format OpenImageIO has no reader for. Qt only
 
 ### 4c. The **Database Engine**: guard, documents, library_db {#o/keyed-store}
 
-Library format 3.9 (library version 11, database format 6, record format 3,
-`Current Library Format: 3.9`) keeps six databases at the library root, each a
+Library format 3.12 (library version 12, database format 7, record format 4,
+`Current Library Format: 3.12`) keeps six databases at the library root, each a
 JSON document of named sections, every section a table keyed by id or key:
 
 | File | Sections |
@@ -1107,7 +1114,7 @@ offers Overwrite. The value is stored in the library, so two machines
 using one library have the same value. A policy that cannot be read
 allows no save-over at all (`library_settings.policy_readable`, LS-20),
 checked in the function every caller calls. `library` holds the
-library's version (11, shown with the database and record formats as `3.9`).
+library's version (12, shown with the database and record formats as `3.12`).
 
 ### Housekeeping semantics (settled 2026-07-31)
 
@@ -1216,10 +1223,10 @@ left alone; an unknown file moves only once Fix All has named it.
   to be kept. A `materialbuilder` or `principledshader::2.0` now matches
   no renderer and is rejected at save rather than labelled. Online imports are plain Karma materials (their origin is recorded
   in the About/License credit, not the renderer tag).
-- **Karma-family** — Karma plus the legacy stored labels MaterialX and
-  MtlX, treated identically for routing, thumbnails and capability, and
-  normalized to "Karma" everywhere via `renderers.normalized()`.
-  One predicate: `renderers.is_karma()`.
+- **Karma** — the one stored label of a MaterialX material. The labels
+  MaterialX and MtlX of earlier libraries become it in the library's
+  conversion (`conversion/stored/old_rows.py`). One predicate:
+  `renderers.is_karma()`.
 - **The renderer table** — `core/renderers.py` holds every renderer once:
   the key libraries store, the name every menu shows, its icon, its
   converter module, its Preferences ▸ General switch (and the key that
@@ -1345,6 +1352,9 @@ conversion/stored/__init__.py           saved data: the stores, their formats, t
 conversion/stored/library.py            a whole library to this format: one walk over its files
 conversion/stored/layout.py             the only code that knows the 2.0 layout: converts it to 3.0
 conversion/stored/category_ids.py       the only code that knows categories by name: gives them ids
+conversion/stored/old_rows.py           what earlier Amazes left in an asset's row: rewrites the row
+conversion/stored/expression_keys.py    an expression with its language beside it: makes it a key
+conversion/stored/version_numbers.py    a version list without its highest number: gives it one
 core/guard.py             DATABASE ENGINE: the only module that reads and writes a library's files
 core/documents.py         each database as keyed sections, the merge
 core/library_db.py        one Library per open library, the save timer

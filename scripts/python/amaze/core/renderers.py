@@ -16,7 +16,6 @@ class Renderer(NamedTuple):
     samples_default: int
     samples_range: tuple
     samples_tip: str
-    aliases: tuple = ()
     tile_icon: str = ""    # this renderer's icon on a material's tile, an image in `ui/`
     classic_container: str = ""    # the /mat-only VOP container its plugin makes
     usd_builder: str = ""    # its LOP-capable container, which a classic one is rebuilt as
@@ -27,7 +26,7 @@ class Renderer(NamedTuple):
 KARMA = Renderer("Karma", "MaterialX", "Karma", "filter_materialx", "materialx",
                  "renderer_matx_enabled", "renderer_materialx",
                  "karma_rendersamples", 9, (1, 256), "PREFS_SAMPLES_KARMA",
-                 aliases=("MaterialX", "MtlX"), tile_icon="renderer_materialx",
+                 tile_icon="renderer_materialx",
                  image_node="mtlximage")
 REDSHIFT = Renderer("Redshift", "Redshift", "Redshift", "filter_redshift", "redshift",
                     "renderer_redshift_enabled", "renderer_redshift",
@@ -49,7 +48,8 @@ ALL = (KARMA, REDSHIFT, OCTANE)
 INTERMEDIATE = KARMA
 RENDER_TAB = (KARMA, OCTANE, REDSHIFT)    # the Render page's samples rows, as the P02 frame orders them
 
-RENDERABLE_CONTEXTS = ("SOP", "COP", "LOP", "")    # node contexts whose tiles can hold a render; "" is a pre-context COP ▸p/nodes-section
+RENDERABLE_CONTEXTS = ("SOP", "COP", "LOP")    # node contexts whose tiles can hold a render ▸p/nodes-section
+UNKNOWN_CONTEXT = "Cop"    # what a node setup gets when nothing says its context
 
 
 def can_hold_a_render(context) -> bool:
@@ -58,12 +58,8 @@ def can_hold_a_render(context) -> bool:
 
 
 def get(stored):
-    """The Renderer a stored value names, older spellings included; None when ALL has no match."""
-    name = str(stored or "")
-    for renderer in ALL:
-        if any(known in name for known in (renderer.key,) + renderer.aliases):
-            return renderer
-    return None
+    """The Renderer a stored value names; None when ALL has no match."""
+    return next((renderer for renderer in ALL if renderer.key in str(stored or "")), None)
 
 
 def tile_icon(stored) -> str:
@@ -74,12 +70,6 @@ def tile_icon(stored) -> str:
 
 def is_karma(stored) -> bool:
     return get(stored) is KARMA
-
-
-def normalized(stored) -> str:
-    """The key a stored value means: the older Karma spellings read as Karma."""
-    name = str(stored or "")
-    return KARMA.key if name in KARMA.aliases else name
 
 
 def label(stored) -> str:

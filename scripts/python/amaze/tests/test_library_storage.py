@@ -312,11 +312,11 @@ RECORDS = {"materials/Oak__A1/A1": ("Oak", "Wood"), "materials/Steel__A2/A2": ("
 RAMPED = {"type": "subnet", "interface": 'parm {\n name "fade"\n type ramp_flt\n}\n',
           "values": {"fade2pos": {"val": 0.5}, "fade3pos": {"val": 1.0}}}    # three points, no count
 OAK_1 = "materials/Oak__A1/versions/A1_1"
-VERSIONED = {    # a version of Oak as an Amaze before texture lists and point counts wrote it
+VERSIONED = {    # a version of Oak without texture list and point count, in a list without its highest number
     OAK_1 + ".mat": b"nodes of Oak before", "materials/Oak__A1/textures/oak.png": b"oak",
     OAK_1 + ".json": json.dumps({"format": 2, "builder": RAMPED, "metadata": {}}).encode(),
     "materials/Oak__A1/versions/" + library_files.LEDGER: json.dumps(
-        {"active": 1, "highest": 1, "versions": [{"n": 1}]}).encode()}
+        {"active": 1, "versions": [{"n": 1}]}).encode()}
 
 
 def by_name(document: dict) -> bytes:
@@ -376,8 +376,9 @@ class CategoryIdsTest(unittest.TestCase):
             asset_id: listed["categories"][row["categories"][0]]["name"]
             for listed in lists.values() for asset_id, row in listed[ASSETS].items()})
         for relative, (name, named) in RECORDS.items():
+            context = {"renderer": "Cop"} if relative.startswith("nodes/") else {}    # none was saved
             self.assertEqual({"format": asset_record.FORMAT, "builder": BUILT, "category_names": {key(named): named},
-                              "metadata": {"name": name, "categories": [key(named)]}},
+                              "metadata": {"name": name, "categories": [key(named)], **context}},
                              json.loads(whole[relative + ".json"]), relative)
         self.assertEqual({path: data for path, data in old.items() if not path.endswith(".json")},
                          {path: data for path, data in whole.items() if not path.endswith(".json")})
@@ -518,6 +519,47 @@ class CategoryIdsTest(unittest.TestCase):
         reads, writes, _folder = self.update_counting(dict(this, version=this["version"] - 1))
         self.assertEqual(({}, {}), (reads, writes))
 
+    def test_ls49_an_update_rewrites_what_an_earlier_amaze_left_in_an_assets_row(self):
+        gone = {"favorite": 1, "icon": "x.png", "builder": "subnet", "uid": "A1", "mat_id": "A1"}
+        colours = [{"name": "red", "hex": "#ff0000"}, {"hex": "none"}, {"hex": "#0000ff"}]
+        bands = {"keys": [0.0, 0.5], "values": [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], "bases": ["Constant"] * 2}
+        made, oak = {"keys": [0.2], "values": [[1, 1, 1]], "bases": ["Linear"]}, {"name": "Oak", "later": [1]}
+        rows = {    # section: {id: (the row before, the row after)}
+            MATERIALS: {"A1": (dict(oak, renderer="MaterialX", categories=["c1", "c2"], **gone),
+                               dict(oak, renderer="Karma", categories=["c1"])),
+                        "A2": ({"name": "Steel", "renderer": "MtlX"}, {"name": "Steel", "renderer": "Karma"}),
+                        "A3": ({"name": "Slate", "renderer": ""},) * 2},
+            NODES: {"N1": ({"name": "Rig", "renderer": ""}, {"name": "Rig", "renderer": "Cop"}),
+                    "N2": ({"name": "Bare"}, {"name": "Bare", "renderer": "Cop"}),
+                    "N3": ({"name": "Lit", "renderer": "Lop"},) * 2},
+            COLORS: {"K1": ({"name": "Flag", "colors": colours}, {"name": "Flag", "colors": colours, "ramp": bands}),
+                     "K2": ({"name": "Fade", "colors": colours, "ramp": made},) * 2}}
+        folder = tempfile.mkdtemp(prefix="amaze_storage_rows_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        put(folder, guard.MASTER, by_name({"format": 6, "users": {"u1": {"name": "Anna"}}, "policy": {
+            "library": {"version": 11, "database": 6, "record": 3}}}))    # as Amaze 2.23.0 leaves it
+        for section, held in rows.items():
+            put(folder, section, by_name({"format": 6, ASSETS: {key: old for key, (old, _new) in held.items()}}))
+            for key, (old, _new) in held.items():
+                put(folder, "%s/%s__%s/%s.json" % (library_files.SECTION_FOLDERS[section], old["name"], key, key),
+                    by_name({"format": 3, "metadata": old}))
+        put(folder, "nodes/Empty__N4/N4.json", by_name({"format": 3, "metadata": {}}))    # nothing to rewrite
+        put(folder, "nodes/Two__N5/N5.json", by_name({"format": 3, "metadata": {
+            "name": "Two", "renderer": "Sop", "categories": ["c1", "c2"]}, "category_names": {"c1": "Wood", "c2": "Old"}}))
+        preferences = types.SimpleNamespace(dir=folder, library_user="u1")
+        self.addCleanup(library_db.release, preferences)
+        self.assertEqual("", library_settings.bring_to_format(preferences))
+        found = state(folder)
+        for section, held in rows.items():
+            table, base = json.loads(found[section])[ASSETS], library_files.SECTION_FOLDERS[section]
+            for key, (old, new) in held.items():
+                with self.subTest(section=section, asset=key):
+                    self.assertEqual(new, table[key])
+                    self.assertEqual({"format": asset_record.FORMAT, "metadata": new}, json.loads(
+                        found["%s/%s__%s/%s.json" % (base, old["name"], key, key)]))
+        self.assertEqual({}, json.loads(found["nodes/Empty__N4/N4.json"])["metadata"])
+        self.assertEqual({"c1": "Wood"}, json.loads(found["nodes/Two__N5/N5.json"])["category_names"])
+
     def older(self) -> types.SimpleNamespace:
         """The settings of a library whose version has no texture list and whose ramp has no count."""
         folder = self.library()
@@ -594,6 +636,8 @@ class CategoryIdsTest(unittest.TestCase):
         self.assertEqual("", library_settings.bring_to_format(preferences))
         self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(folder))
         self.assertIn("textures", json.loads(bytes_at(os.path.join(folder, OAK_1 + ".json")))["metadata"])
+        self.assertEqual(1, json.loads(bytes_at(os.path.join(
+            folder, "materials/Oak__A1/versions", library_files.LEDGER))).get("highest"))
 
 
 class LibraryFilesTest(_Library):
@@ -1419,8 +1463,8 @@ class ThroughThePreferencesTest(_Settings):
                          "library_policy.py names a number the code does not write")
         self.assertTrue(prefs_mod.create_library(self.dir))
         self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(self.dir))
-        self.assertEqual("3.9", library_settings.version_label(
-            library_settings.library_formats(self.dir)), "texture lists and point counts: nine steps up")
+        self.assertEqual("3.12", library_settings.version_label(
+            library_settings.library_formats(self.dir)), "one form for every row: twelve steps up")
         test_support.set_library_version(test_support.with_fixture_user(self.dir), 10)    # one behind
         test_support.reset_database_singletons()
         before = {path: data for path, data in state(self.dir).items() if path != guard.MASTER}

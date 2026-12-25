@@ -7,7 +7,7 @@ import time
 from amaze import branding, conversion, messages
 from amaze.conversion import stored
 from amaze.core import asset_record, category_list, debug, documents, guard, library_db
-from amaze.core import library_files, library_settings, locations, material, notes
+from amaze.core import library_files, library_settings, locations, material, notes, renderers
 from amaze.helpers import hostos, wording
 
 SCRATCH_MIN_AGE = 60 * 60    # a younger scratch may be another session's live write
@@ -102,7 +102,8 @@ def _walk(library_dir: str) -> tuple:
 
 
 def _older(library_dir: str, listing: dict) -> set:
-    """Each asset folder with a record, or a version, that an older Amaze wrote."""
+    """Each asset folder with a record, a version or a version list that an older Amaze wrote."""
+    from amaze.core import versions
     found, network = set(), library_files.NETWORK_SUFFIX
     sections = [library_files.SECTION_FOLDERS[section] for section in ASSET_SECTIONS]
     for folder, names in listing.items():
@@ -114,6 +115,9 @@ def _older(library_dir: str, listing: dict) -> set:
                 or kind in (library_files.RECORD, library_files.VERSION)
                 and name.endswith(library_files.RECORD_SUFFIX)
                 and asset_record.other_format(os.path.join(library_dir, *parts, name))
+                == messages.SAVED_BY_OLDER
+                or kind == library_files.VERSION_LEDGER and versions.ledger_in(
+                    os.path.join(library_dir, *parts, name)).get("unreadable")
                 == messages.SAVED_BY_OLDER for name, (kind, _detail) in names.items()):
             found.add(own)
     return found
@@ -275,14 +279,12 @@ def _readable_version(folder: str, network: str) -> bool:
 
 
 def _ledger_numbers(folder: str):
-    """The version numbers a ledger lists; empty without one, None when it cannot be read."""
+    """The version numbers a ledger lists, an older one too; empty without one, None when unread."""
     from amaze.core import versions
-    ledger = versions.ledger_in(os.path.join(folder, library_files.LEDGER))
-    if ledger.get("unreadable"):
-        return None
     try:
-        return {int(row.get("n", 0)) for row in ledger["versions"]}
-    except (TypeError, ValueError, AttributeError):    # a row that is no table, or no number
+        ledger, _raw = versions.ledger_read(os.path.join(folder, library_files.LEDGER), older=True)
+        return None if ledger.get("unreadable") else {int(row.get("n", 0)) for row in ledger["versions"]}
+    except (OSError, TypeError, ValueError, AttributeError):    # held, or a row that is no table
         return None
 
 
@@ -549,13 +551,16 @@ def _category_key(table: dict, key: str, name: str) -> str:
     return category_list.place(table, RECOVERED)
 
 
-def _row_of(asset_id: str, record, names: dict) -> tuple:
+def _row_of(section: str, asset_id: str, record, names: dict) -> tuple:
     """(a row from an asset's record, or a placeholder in Recovered; its (key, name) categories)."""
     if isinstance(record, dict) and record:
         row = {key: value for key, value in record.items() if key not in documents.STAMPS}
         return dict(row, id=asset_id), [(key, names.get(key, ""))
                                         for key in material.category_names(row.get("categories"))]
-    return {"id": asset_id, "name": "%s %s" % (RECOVERED, asset_id)}, [("", RECOVERED)]
+    row = {"id": asset_id, "name": "%s %s" % (RECOVERED, asset_id)}
+    if section == library_files.NODES:
+        row["renderer"] = renderers.UNKNOWN_CONTEXT
+    return row, [("", RECOVERED)]
 
 
 def _records_of(library_dir: str, section: str) -> dict:
@@ -626,7 +631,8 @@ def recover(library_dir: str, user: str = "", walked=None):
         rows, wanted = dict((reading.document or {}).get("assets") or {}), {}
         for one in found:
             if one["id"] not in rows:
-                rows[one["id"]], wanted[one["id"]] = _row_of(one["id"], one["record"], one["names"])
+                rows[one["id"]], wanted[one["id"]] = _row_of(
+                    section, one["id"], one["record"], one["names"])
                 added += 1
         change = held.change(user)
         change.put(reading.ticket, _with_rows(reading, rows, wanted))
@@ -647,7 +653,7 @@ def restore(library_dir: str, name: str, backup: str, user: str = "") -> int:
     reading = _section_reading(held, name)
     rows, wanted = dict((reading.document or {}).get("assets") or {}), {}
     for asset_id, (record, names) in _records_of(library_dir, name).items():
-        newer, named = _row_of(asset_id, record, names)
+        newer, named = _row_of(name, asset_id, record, names)
         if record and rows.get(asset_id, {}) != newer:    # saved or changed after the backup
             rows[asset_id], wanted[asset_id] = dict(rows.get(asset_id) or {}, **newer), named
     if wanted:
@@ -663,7 +669,7 @@ def rebuild(library_dir: str, name: str, user: str = "") -> int:
     if name not in ASSET_SECTIONS or held.read(name).verdict not in (guard.CORRUPT, guard.MISSING):
         raise Refused(messages.CHECK_REBUILD_REFUSED % library_files.section_label(name))
     _converted(held, _older_of(library_dir, name), user)
-    made = {asset_id: _row_of(asset_id, record, names)
+    made = {asset_id: _row_of(name, asset_id, record, names)
             for asset_id, (record, names) in _records_of(library_dir, name).items()}
     rows = {asset_id: row for asset_id, (row, _named) in made.items()}
     change = held.change(user)

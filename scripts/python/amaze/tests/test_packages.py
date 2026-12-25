@@ -394,6 +394,19 @@ class PackageTest(_Library):
             found["format"], found["builder"]["values"].get("fade")))
         self.assertEqual([], self.folders("Brick 2", files=False))
 
+    def test_pk36_a_row_an_earlier_amaze_wrote_is_imported_in_this_amazes_form(self):
+        old = brick(1, renderer="MtlX", uid="1", mat_id="1", builder="subnet", categories=["Walls", "Floors"])
+        self.assertEqual(2, self.bring(self.package(old, palette(2)))["imported"])
+        document = guard.Guard(self.lib).read("materials.json").document
+        row = document["assets"][self.rows("Brick 1")[0]]
+        self.assertEqual(("Karma", ["Walls"], "kept", set()), (
+            row["renderer"], [document["categories"][key]["name"] for key in row["categories"]],
+            row["made_by_a_newer_amaze"], {"uid", "mat_id", "builder"} & set(row)))
+        self.assertNotIn("Floors", [entry["name"] for entry in document["categories"].values()])
+        made, = [one for one in guard.Guard(self.lib).read("colors.json").document["assets"].values()
+                 if one["name"] == "Palette 2"]
+        self.assertEqual({"keys": [0.0], "values": [[16 / 255.0] * 3], "bases": ["Constant"]}, made.get("ramp"))
+
     def test_pk35_an_asset_whose_record_is_refused_is_not_exported(self):
         model, out = self.models["material"], os.path.join(self.out, "out.amazepkg")
         asset = next(one for one in model.assets if one.name == "gold")

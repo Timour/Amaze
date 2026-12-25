@@ -6,7 +6,7 @@ _POINT = re.compile(r"(.+?)(\d+)(?:pos|value|cr|cg|cb|interp)")    # a ramp, a p
 _LINE = re.compile(r'^\s*(?:name\s+"([^"]+)"|(?:type\s+(?:ramp_flt|ramp_rgb)|baseparm)\b)', re.MULTILINE)
 
 
-def record(document: dict) -> dict:
+def record(document: dict, _section: str) -> dict:
     """An `<id>.json` whose builder names a ramp's points, with their count: the highest number."""
     builder = document.get("builder")
     values = builder.get("values") if isinstance(builder, dict) else None

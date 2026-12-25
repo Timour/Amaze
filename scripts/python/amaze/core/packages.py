@@ -459,10 +459,9 @@ def _import_asset(models, categories, prefs, bundle, entry, summary, made):
     if model is None or listed is None:
         summary["skipped"] += 1
         return
-    row = dict(entry.get("record") or {})
+    row = stored.brought_row(dict(entry.get("record") or {}), model.DB_FILENAME)
     row.pop("id", None)
-    row.pop("uid", None)    # the old id key, which readers copy into `id`
-    names = material.category_names(row.get("categories"))[:1]
+    names = material.category_names(row.get("categories"))
     made.extend((listed, name) for name in names if not listed.key_of(name))
     row["categories"] = [listed.check_add_category(name)    # the category it names, made if new
                          for name in names]
@@ -535,7 +534,7 @@ def _staged_builder(model, mat_id, record: bytes) -> list:
         document = {}
     if stored.format_of(document) > asset_record.FORMAT:
         raise PackageError(messages.SAVED_BY_NEWER)
-    document = stored.brought(stored.RECORD, document)
+    document = stored.brought(stored.RECORD, document, model.DB_FILENAME)
     builder = asset_record.builder_section(document.get(asset_record.BUILDER)) \
         if isinstance(document, dict) else {}
     sections = {asset_record.BUILDER: builder} if builder else {}

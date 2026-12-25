@@ -95,7 +95,8 @@ def lay_out(folder: str) -> None:
     put(folder, "colors/Old__K9/K9.png", b"picture")    # a color's folder no database lists
     for icon in FOLDER_ICONS:
         put(folder, icon, b"")
-    put(folder, "materials/Brick__A1/versions/versions.json", json.dumps({"versions": [{"n": 1}]}))
+    put(folder, "materials/Brick__A1/versions/versions.json", json.dumps(
+        {"highest": 1, "versions": [{"n": 1}]}))
     put(folder, "materials/Brick__A1/versions/A1_1.mat", b"first")
     put(folder, "materials/Brick__A1/versions/A1_9.mat", b"no ledger row")
     for number in (1, 9):    # as this Amaze writes a version's record
@@ -667,6 +668,15 @@ class WhatTheReportSaysTest(_Library):
         with mock.patch.object(check_dialog, "hou", houdini):
             check_dialog.show(self.dir)
         self.assertIn(check_library.messages.BUTTON_FIX_SAFE, houdini.asked[0][1], "no Fix Safe")
+
+    def test_cl48_a_node_setup_listed_without_a_record_gets_the_context_cop(self):
+        put(self.dir, "nodes/Lost__N7/N7.mat", b"nodes")
+        self.fix_all(named=False)
+        self.assertEqual("Cop", self.rows(NODES)["N7"].get("renderer"), "Recover")
+        self.assertNotIn("renderer", self.rows()["U2"], "a material's renderer was made up")
+        put(self.dir, NODES, b"{ not a database")
+        check_library.rebuild(self.dir, NODES, USER)
+        self.assertEqual("Cop", self.rows(NODES)["N7"].get("renderer"), "a rebuild")
 
     def test_cl23_a_sync_copy_is_a_leftover_only_when_it_matches_and_a_scratch_once_old(self):
         put(self.dir, "materials/Loose__A3/A3.png.y2" + guard.SCRATCH, b"a live write")

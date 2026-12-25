@@ -40,17 +40,6 @@ CURATED_SETS = (  # display order; each needs its JSON in res/def/, `label` name
 )
 
 
-def _palette_ramp_data(colors: list) -> dict:
-    """A constant-basis ramp from a palette's hex colours, shaped like a saved user ramp."""
-    n = len(colors)
-    keys, values = [], []
-    for i, c in enumerate(colors):
-        keys.append(i / n if n else 0.0)
-        h = c["hex"].lstrip("#")
-        values.append([int(h[j:j + 2], 16) / 255.0 for j in (0, 2, 4)])
-    return {"keys": keys, "values": values, "bases": ["Constant"] * n}
-
-
 def _has_rgb(value) -> bool:
     """Whether a ramp value has the three channels a colour needs; a shorter one is left out."""
     return isinstance(value, (list, tuple)) and len(value) >= 3
@@ -140,7 +129,7 @@ class GradientLibrary(library.AssetLibrary):
                         "categories": ["%s %s Color%s" % (curated["label"], len(colors),
                                                           "" if len(colors) == 1 else "s")],
                         "colors": colors,
-                        "ramp": _palette_ramp_data(colors),
+                        "ramp": material.banded_ramp(colors),
                         "curated": "%s/%s" % (curated["key"], combo.get("id") or name),
                     })    # `curated`: the stable id a restore matches on, the same in every library
                     text = str(combo.get("note", "") or "").strip()
@@ -183,7 +172,7 @@ class GradientLibrary(library.AssetLibrary):
         asset = self._changeable(row)
         if asset is None:
             return False
-        ramp = self._ramp_of(asset) or _palette_ramp_data(self._colors_of(asset))    # no ramp: its bands
+        ramp = self._ramp_of(asset)
         bases = [basis] * len(ramp.get("keys") or ())
         if ramp.get("bases") == bases:
             return False
@@ -218,11 +207,8 @@ class GradientLibrary(library.AssetLibrary):
 
     @staticmethod
     def _is_banded(colors: list, ramp: dict) -> bool:
-        """True when the palette paints as bands: every basis Constant, or no ramp yet."""
-        bases = ramp.get("bases") or []
-        return bool(colors) and (
-            not bases or all(b == "Constant" for b in bases)
-        )
+        """True when the palette paints as bands: every basis Constant."""
+        return bool(colors) and all(basis == "Constant" for basis in ramp.get("bases") or ())
 
     @classmethod
     def interpolation(cls, colors: list, ramp: dict) -> str:

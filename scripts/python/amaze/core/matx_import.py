@@ -343,7 +343,7 @@ def to_renderer(builder, scratch, name: str, renderer: str):
     try:
         made = conversion.convert_one(
             conversion.MATERIAL, conversion.Item(builder, renderers.INTERMEDIATE.key, name, report),
-            renderers.normalized(renderer), {
+            renderer, {
                 "opened": lambda item: contextlib.nullcontext((item.source, scratch, item.name)),
                 "keep": lambda _item, made: made})
     except conversion.Refused as refused:

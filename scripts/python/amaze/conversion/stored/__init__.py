@@ -18,7 +18,7 @@ FORMS = ("0", "2.0") + tuple(    # what a library is converted from; "0" records
     "3.%d" % step for step in range(sum(STORES.values()) - sum(policy.FORMAT_3_0)))
 
 
-LIBRARY, MATERIAL, DOCUMENT = "library", "material", "document"    # what a step is given
+LIBRARY, LEDGER, MATERIAL, DOCUMENT = "library", "ledger", "material", "document"    # what a step is given
 
 
 class Step(NamedTuple):
@@ -29,16 +29,20 @@ class Step(NamedTuple):
     to: int
     module: str    # imported on first use: the guard, below these modules, asks for them too
     function: str
-    takes: str = DOCUMENT    # LIBRARY: the guard, the user; MATERIAL: its folder, its id, its records
+    takes: str = DOCUMENT    # it and its section; LEDGER: a version list; else as the walk calls it
     asked: bool = False    # only once the user said yes
 
 
 STEPS = (    # in the order they run; each store's in the order of its formats
     Step(VERSION, policy.LAYOUT_2_0, 5, "layout", "convert", LIBRARY, asked=True),
+    Step(VERSION, policy.LAYOUT_2_0, 12, "version_numbers", "ledger", LEDGER),
     Step(DATABASE, 0, 6, "category_ids", "database"),
+    Step(DATABASE, 0, 7, "old_rows", "database"),
     Step(RECORD, 0, 2, "category_ids", "record"),
     Step(RECORD, 0, 3, "ramp_counts", "record"),
-    Step(RECORD, 0, 3, "version_textures", "material", MATERIAL),    # compares builders: after the ramps
+    Step(RECORD, 0, 4, "expression_keys", "record"),
+    Step(RECORD, 0, 4, "old_rows", "record"),
+    Step(RECORD, 0, 3, "version_textures", "material", MATERIAL),    # compares builders: after their steps
 )
 
 
@@ -52,13 +56,19 @@ def function(step: Step):
     return getattr(importlib.import_module("amaze.conversion.stored." + step.module), step.function)
 
 
-def brought(store: str, document):
-    """A database or record in this Amaze's format; one already in it is returned as it is."""
+def brought(store: str, document, section: str):
+    """A `section`'s database or record in this Amaze's format; one in it is returned as it is."""
     if isinstance(document, dict):
+        was = format_of(document)
         for step in STEPS:
-            if (step.store, step.takes) == (store, DOCUMENT) and format_of(document) < step.to:
-                document = dict(function(step)(document), format=step.to)
+            if (step.store, step.takes) == (store, DOCUMENT) and was < step.to:
+                document = dict(function(step)(document, section), format=step.to)
     return document
+
+
+def brought_row(row: dict, section: str) -> dict:
+    """A package's row in this Amaze's form; it names its categories and says no format."""
+    return importlib.import_module("amaze.conversion.stored.old_rows").rewritten(row, section)
 
 
 def format_of(document) -> int:

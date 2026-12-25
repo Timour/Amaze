@@ -41,7 +41,7 @@ def sentinel_row() -> dict:
 
 def asset_row(asset_id: str, name: str, category: str) -> dict:
     return {"id": asset_id, "name": name, "categories": [category],
-            "tags": [""], "date": DATE, "renderer": "MaterialX", "usd": 1}
+            "tags": [""], "date": DATE, "renderer": "Karma", "usd": 1}
 
 
 def build_material(parent: hou.Node, name: str, colour) -> hou.Node:
@@ -110,7 +110,7 @@ def main() -> int:
     change = held.change("")
     change.put(reading.ticket, stored.brought(stored.DATABASE, {    # its names given their ids
         "categories": {name: {"order": order} for order, name in enumerate(CATEGORIES[1:])},
-        "assets": {str(row["id"]): dict(row, id=str(row["id"])) for row in rows}}))
+        "assets": {str(row["id"]): dict(row, id=str(row["id"])) for row in rows}}, library_files.MATERIALS))
     change.commit()
     written += [os.path.join(OUT, name) for name in (library_files.MATERIALS, library_files.MASTER)]
     shutil.rmtree(guard.SCRATCH_ROOT, ignore_errors=True)

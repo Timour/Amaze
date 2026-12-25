@@ -1,9 +1,19 @@
 """A library, or a few of its files, to this Amaze's format: one walk, every step they still need."""
 
 import os
+from typing import NamedTuple
 
 from amaze.conversion import Stopped, stored
-from amaze.core import asset_record, guard, library_db, library_files, library_settings
+from amaze.core import asset_record, guard, library_db, library_files, library_settings, versions
+
+
+class Folder(NamedTuple):
+    """An asset's folder; `kept`: its `versions/`, empty for none."""
+
+    section: str
+    path: str
+    owner: str
+    kept: str
 
 
 def convert_one(item, stopped, _to, only=None) -> int:
@@ -15,14 +25,17 @@ def convert_one(item, stopped, _to, only=None) -> int:
         if step.takes == stored.LIBRARY:    # it moves files, so before the walk that looks for them
             stored.function(step)(held, change.user)
     stores = {step.store for step in steps}
+    whole = [stored.function(step) for step in steps if step.takes == stored.MATERIAL]
+    listed = any(step.takes == stored.LEDGER for step in steps)
     for section in library_files.SECTION_FOLDERS:
         rows = {}
-        whole = [stored.function(step) for step in steps
-                 if step.takes == stored.MATERIAL and section == library_files.MATERIALS]
-        for own, owner in _folders(held, section, only) if stored.RECORD in stores else ():
+        read = stored.RECORD in stores or listed and section == library_files.MATERIALS
+        for folder in _folders(held, section, only) if read else ():
             if stopped():
                 raise Stopped()
-            count += _records(change, own, owner, whole, rows)
+            ledger = _ledger(change, folder) if folder.kept else {}
+            if stored.RECORD in stores:
+                count += _records(change, folder, ledger, whole, rows)
         asked = stored.DATABASE in stores if only is None else section in only
         if only is not None and not asked and held.read(section).verdict == guard.CORRUPT:
             continue    # it is made again from the records just converted
@@ -32,28 +45,45 @@ def convert_one(item, stopped, _to, only=None) -> int:
 
 
 def _folders(held, section: str, only=None):
-    """(path, id) of each asset folder of a section, or of those `only` names."""
+    """Each asset folder of a section, or those `only` names."""
     top = library_files.SECTION_FOLDERS[section]
     base = held.path(top)
     for name in sorted(os.listdir(base)) if os.path.isdir(base) else ():
         owner = library_files.folder_id(name)
         if (owner and (only is None or top + "/" + name in only)
                 and os.path.isdir(os.path.join(base, name))):
-            yield os.path.join(base, name), owner
+            path = os.path.join(base, name)
+            kept = os.path.join(path, library_files.VERSIONS)
+            yield Folder(section, path, owner, kept if section == library_files.MATERIALS
+                         and os.path.isdir(kept) else "")    # only a material keeps versions
 
 
-def _records(change, own: str, owner: str, whole: list, rows: dict) -> int:
+def _ledger(change, folder: Folder) -> dict:
+    """The folder's version list, which says no format: through its steps, and put if it changed."""
+    path = os.path.join(folder.kept, library_files.LEDGER)
+    found, raw = versions.ledger_read(path, folder.owner, older=True)
+    ledger = found
+    if raw is not None and not found.get("unreadable"):    # a damaged one is left as it is
+        for step in stored.STEPS:
+            if step.takes == stored.LEDGER:
+                ledger = stored.function(step)(ledger)
+        if ledger != found:
+            versions.put_ledger(change, change.guard, path, ledger, raw)
+    return ledger
+
+
+def _records(change, folder: Folder, ledger: dict, whole: list, rows: dict) -> int:
     """One asset's records, each read once and put if its bytes change; how many were put."""
+    section, own, owner, kept = folder
     paths = [os.path.join(own, owner + library_files.RECORD_SUFFIX)]
-    kept = os.path.join(own, library_files.VERSIONS)
-    if whole and os.path.isdir(kept):
+    if kept:
         paths += [os.path.join(kept, name) for name in sorted(os.listdir(kept))
                   if library_files.version_number(name, owner, (library_files.RECORD_SUFFIX,)) is not None]
     read = {path: asset_record.load(path, older=True) for path in paths if os.path.isfile(path)}
-    documents = {path: None if why else stored.brought(stored.RECORD, found)
+    documents = {path: None if why else stored.brought(stored.RECORD, found, section)
                  for path, (found, why, _raw) in read.items()}
-    for function in whole:    # it fills `documents`, and says what changes in the material's row
-        fields = function(own, owner, documents)
+    for function in whole if kept else ():    # it fills `documents`, and says what changes in the material's row
+        fields = function(own, owner, documents, ledger)
         if fields:
             rows[owner] = fields
     return sum(asset_record.put(change, path, document, read[path][2] if path in read else None)
@@ -75,4 +105,4 @@ def _database(change, section: str, rows: dict) -> None:
 def database(held, section: str) -> tuple:
     """(ticket, document) of a section's database, converted; Refused unless it reads."""
     reading = library_db.readable(held, section, older=True)
-    return reading.ticket, stored.brought(stored.DATABASE, reading.document)
+    return reading.ticket, stored.brought(stored.DATABASE, reading.document, section)

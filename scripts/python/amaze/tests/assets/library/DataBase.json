@@ -1,5 +1,5 @@
 {
- "format": 6,
+ "format": 7,
  "manifest": {
   "materials.json": {
    "by": "",
@@ -10,9 +10,9 @@
   "library": {
    "_at": "2026-11-16_125542",
    "_by": "",
-   "database": 6,
-   "record": 3,
-   "version": 11
+   "database": 7,
+   "record": 4,
+   "version": 12
   }
  }
 }

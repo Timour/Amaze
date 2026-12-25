@@ -560,7 +560,7 @@ class Guard:
         if stored.format_of(document) > branding.LIBRARY_FORMAT:
             raise Refused(messages.SAVED_BY_NEWER)
         if _is_older(document, kind):
-            data = encode(stored.brought(stored.DATABASE, document))
+            data = encode(stored.brought(stored.DATABASE, document, name))
         change = Change(self, user, setup=name == MASTER)    # its users list: needed to pick a user
         change._forced[name] = data
         change.commit()

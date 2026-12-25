@@ -1147,9 +1147,9 @@ class PicturesTest(_Library):
         self.assertFalse(cache.known_failure(broken), "a changed file is not tried again")
 
     def test_tp30_a_colours_picture_runs_top_to_bottom_for_every_interpolation(self):
-        from amaze.core import gradient_library
+        from amaze.core import gradient_library, material
         colours = [{"hex": "#ff0000"}, {"hex": "#00ff00"}, {"hex": "#0000ff"}]
-        stored = gradient_library._palette_ramp_data(colours)
+        stored = material.banded_ramp(colours)
         curved = dict(stored, bases=["Linear"] * len(colours))
         last = gradient_library.THUMB_SIZE - 2
 

@@ -354,7 +354,7 @@ class ThumbNailRenderer:
         if not renderers.can_hold_a_render(ctx):
             return None
         with helpers.render_operation():    # inside the pass's own when Render Image runs over many tiles
-            if ctx == "sop":  # an empty ctx falls through to the COP renderer below
+            if ctx == "sop":
                 return bool(self.create_thumb_sop(str(asset_id)))
             if ctx == "lop":
                 return bool(self.create_thumb_lop(str(asset_id)))

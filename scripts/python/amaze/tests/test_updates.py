@@ -401,7 +401,7 @@ class UpdateTest(_Install):
         for block in (formats, None):    # latest.json with its library values, and without them
             test_support.serve(self, lambda url, headers, block=block: latest(b"", library=block))
             offers.append(updater.offer_line(updater.check("1.0"), library))
-        self.assertEqual([messages.UPDATE_LIBRARY_AVAILABLE % ("9.9", "3.10"),
+        self.assertEqual([messages.UPDATE_LIBRARY_AVAILABLE % ("9.9", "3.13"),
                           "Amaze 9.9 is available. You are running 1.0."], offers)
         self.assertTrue(re.match(r"\d+\.\d+$", library_settings.version_label(
             library_settings.library_formats(library))))
