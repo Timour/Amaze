@@ -590,9 +590,11 @@ The sidebar's right-click menu:
   keeps its favorites, name and settings.
 - **Rename** sets a display name. **Set to Default** restores the
   folder's own name.
-- **Remove** unregisters the folder and clears its name, colour,
-  favorites, comments, tile icons and cached thumbnails. Captures are
-  kept.
+- **Remove** unregisters the folder for you and clears the name and
+  colour you gave it and its cached thumbnails. The favorites, comments
+  and tile icons of its files are cleared for every user. While another
+  user of the library has the folder as a location too, they are kept.
+  Captures are kept.
 - **Copy Folder** puts the folder on the system clipboard. **Paste
   Folder** copies the folders on the clipboard into it.
 - **Copy Path** copies the folder's path, and **Show Location** opens it
@@ -639,8 +641,9 @@ The scene open in Houdini stays where it is. **Undo Move** puts the files
 back. A file put back, by Undo Move or from the trash itself, still has its
 favorite, comment, tile icon and capture.
 
-A removed folder is removed for everyone who uses the library. An Amaze
-that is running on another computer shows the removal after a restart.
+Each user has their own list of locations. Removing one takes it off
+your list only. An Amaze that is running on another computer shows the
+removal after a restart.
 
 ### Write Paths As
 
