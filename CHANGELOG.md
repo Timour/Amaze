@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.22.3
+
+- Opening **Online** lists the sources again, once in a Houdini session, so new materials show without **Refresh**. Since 2.21.5 it only showed the list saved on the computer.
+
 ## 2.22.2
 
 - The grid and the list keep their scroll position when their rows are sorted again: after a click on a heading, a new asset, a rename or a folder read again. Before, the view jumped to the top.
