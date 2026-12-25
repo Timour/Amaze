@@ -1136,6 +1136,171 @@ class SavingTest(unittest.TestCase):
                 held.node("read").parm("objpath%d" % number).unexpandedString() for number in (1, 2, 3)],
                 where.path())
 
+    def with_ramps(self):
+        """A network with a ramp of numbers, `fade`, and one of colours, `tint`, among its controls."""
+        with hou.undos.disabler():
+            setup = hou.node("/obj").createNode("geo", "sl_ramps")
+            setup.createNode("box")
+            group = setup.parmTemplateGroup()
+            group.append(hou.RampParmTemplate("fade", "Fade", hou.rampParmType.Float))
+            group.append(hou.RampParmTemplate("tint", "Tint", hou.rampParmType.Color))
+            setup.setParmTemplateGroup(group)
+        self.addCleanup(test_support.drop_node, setup)
+        return setup
+
+    def loaded_again(self, setup, values=None):
+        """`setup` saved in the Node section and loaded; with `values`, from a record holding those."""
+        model = cop_library.CopLibrary(preferences=self.prefs)
+        node_actions.add_asset(model, setup, "", "")
+        asset_id = setup.userData("assetlib_id")
+        if values is not None:
+            record = model.asset_files(asset_id)["json"]
+            test_support.write_section(record, asset_record.BUILDER, dict(
+                asset_record.read(record)[asset_record.BUILDER], values=values))
+        ok, reason, created = node_actions.import_asset_to_scene(
+            model, model.index(model.find_asset_row_by_id(asset_id), 0), context_node=hou.node("/obj"))
+        self.assertTrue(ok, reason)
+        self.addCleanup(test_support.drop_node, created[0])
+        return created[0]
+
+    @staticmethod
+    def points(node, name: str) -> list:
+        """(parm name, value) of every point of `node`'s ramp `name`: by number, as `eval` sorts them."""
+        return [(parm.name(), round(parm.eval(), 3)) for parm in node.parm(name).multiParmInstances()]
+
+    def test_sl45_a_ramp_among_the_controls_loads_back_with_every_point(self):
+        basis = hou.rampBasis
+        setup = self.with_ramps()
+        setup.parm("fade").set(hou.Ramp((basis.Linear, basis.Constant, basis.BSpline, basis.Linear),
+                                        (0, 0.3, 0.6, 1), (0, 0.8, 0.2, 0)))
+        setup.parm("tint").set(hou.Ramp((basis.Linear, basis.CatmullRom, basis.Linear), (0, 0.5, 1),
+                                        ((1, 0, 0), (0, 1, 0), (0, 0, 1))))
+        loaded = self.loaded_again(setup)
+        for name in ("fade", "tint"):
+            with self.subTest(name):
+                self.assertEqual(self.points(setup, name), self.points(loaded, name))
+        with self.subTest("points out of position order keep their numbers"):
+            setup.parm("fade2pos").set(0.9)
+            self.assertEqual(self.points(setup, "fade"), self.points(self.loaded_again(setup), "fade"))
+        with self.subTest("set back to what a new ramp has"):
+            fresh = self.points(self.with_ramps(), "fade")
+            setup.parm("fade").set(hou.Ramp((basis.Linear,) * 2, (0, 1), (0.0, 1.0)))
+            self.assertEqual((fresh, fresh), (
+                self.points(setup, "fade"), self.points(self.loaded_again(setup), "fade")))
+        for count in (2, 1):
+            with self.subTest("%d points, all at their defaults" % count):
+                setup.parm("fade").set(1)    # the points added next are at their defaults
+                setup.parm("fade").set(count)
+                saved = self.points(setup, "fade")
+                self.assertEqual((3 * count, {0.0, 1}), (len(saved), {value for _name, value in saved}))
+                self.assertEqual(saved, self.points(self.loaded_again(setup), "fade"))
+        with self.subTest("a point with a keyframe, and one with an expression"):
+            setup.parm("fade").set(hou.Ramp((basis.Linear,) * 4, (0, 0.5, 0.6, 1), (0, 0.8, 1, 0.3)))
+            key = hou.Keyframe()
+            key.setFrame(24)
+            key.setValue(0.7)
+            setup.parm("fade3value").setKeyframe(key)
+            setup.parm("fade4pos").setExpression("$F/100")
+            loaded = self.loaded_again(setup)
+            self.assertEqual(self.points(setup, "fade"), self.points(loaded, "fade"))
+            for name in ("fade3value", "fade4pos"):
+                self.assertEqual([each.asJSON() for each in setup.parm(name).keyframes()],
+                                 [each.asJSON() for each in loaded.parm(name).keyframes()], name)
+
+    def test_sl46_a_ramp_of_an_older_record_gets_the_points_the_record_names(self):
+        named = {"fade2pos": 0.3, "fade2value": 0.8, "fade2interp": 0,    # none at its default, no count
+                 "fade3pos": 0.6, "fade3value": 0.2, "fade3interp": 5, "fade10pos": 1.0, "fade10value": 1.0,
+                 "tint1cr": 1.0, "tint2pos": 0.5, "tint2cg": 1.0, "tint3pos": 1.0, "tint3cb": 1.0}
+        loaded = self.loaded_again(self.with_ramps(), {name: {"val": value} for name, value in named.items()})
+        for ramp, count, parts in (("fade", 10, ("pos", "value", "interp")),
+                                   ("tint", 3, ("pos", "cr", "cg", "cb", "interp"))):
+            with self.subTest(ramp):
+                names = ["%s%d%s" % (ramp, number, part) for number in range(1, count + 1) for part in parts]
+                self.assertEqual([(name, named.get(name, 1 if name.endswith("interp") else 0)) for name in names],
+                                 self.points(loaded, ramp))
+
+    def test_sl48_a_list_of_rows_loads_back_with_every_value_of_every_row(self):
+        def listed(name: str, *held, count=0):
+            made = hou.FolderParmTemplate(name, name, folder_type=hou.folderType.MultiparmBlock,
+                                          default_value=count)
+            for template in held:
+                made.addParmTemplate(template)
+            return made
+
+        def rows_of(node) -> dict:
+            """Every parm of a row, of a list in a row and of a ramp in a row, as it is written."""
+            return {parm.name(): parm.rawValue() for parm in node.parms() if parm.isMultiParmInstance()}
+
+        def with_rows():    # in the record, sorted by name, each row and inner list is before its list
+            setup = self.with_ramps()
+            group = setup.parmTemplateGroup()
+            group.append(listed(
+                "rows", hou.FloatParmTemplate("amount#", "Amount", 1), hou.StringParmTemplate("word#", "Word", 1),
+                listed("cells#", hou.FloatParmTemplate("a_cell#_#", "Cell", 1), count=1),
+                hou.RampParmTemplate("curve#", "Curve", hou.rampParmType.Float), count=2))
+            setup.setParmTemplateGroup(group)
+            return setup
+        setup = with_rows()
+        with self.subTest("the count at its default"):
+            setup.parm("amount2").set(1.5)
+            self.assertEqual(rows_of(setup), rows_of(self.loaded_again(setup)))
+        with self.subTest("fewer rows than a new node has"):
+            setup.parm("rows").set(1)
+            self.assertEqual(rows_of(setup), rows_of(self.loaded_again(setup)))
+        setup.parm("rows").set(3)
+        setup.parm("amount3").setExpression("$F * 2")
+        setup.parm("word1").set("$HIP/one")
+        setup.parm("cells2").set(3)
+        setup.parm("a_cell2_3").set(0.25)
+        setup.parm("cells3").set(0)
+        setup.parm("cells3").set(1)
+        setup.parm("curve3").set(4)
+        setup.parm("curve3_4value").set(0.4)
+        saved = rows_of(setup)
+        self.assertEqual({"a_cell1_1", "a_cell2_1", "a_cell2_2", "a_cell2_3", "a_cell3_1"},
+                         {name for name in saved if name.startswith("a_cell")}, "premise")
+        with self.subTest("lists and a ramp in the rows"):
+            self.assertEqual(saved, rows_of(self.loaded_again(setup)))
+        with self.subTest("a count with an expression"):
+            setup.parm("rows").setExpression("1 + 2")
+            loaded = self.loaded_again(setup)
+            self.assertEqual((saved, "1 + 2"), (rows_of(loaded), loaded.parm("rows").expression()))
+        with self.subTest("an older record: a ramp in a row has no count there"):
+            loaded = self.loaded_again(with_rows(), {name: {"val": value} for name, value in {
+                "rows": 3, "amount1": 1.5, "amount3": 2.5, "curve3_2pos": 0.5, "curve3_3value": 0.4}.items()})
+            self.assertEqual([1.5, 0.0, 2.5], [loaded.evalParm("amount%d" % row) for row in (1, 2, 3)])
+            self.assertEqual([("curve3_1pos", 0.0), ("curve3_1value", 0.0), ("curve3_1interp", 1),
+                              ("curve3_2pos", 0.5), ("curve3_2value", 0.0), ("curve3_2interp", 1),
+                              ("curve3_3pos", 0.0), ("curve3_3value", 0.4), ("curve3_3interp", 1)],
+                             self.points(loaded, "curve3"))
+
+    def test_sl47_a_cop_network_in_the_scene_is_used_again_only_while_its_file_is_the_same(self):
+        in_scene = set(hou.node("/obj").children())
+        self.addCleanup(lambda: [test_support.drop_node(node)
+                                 for node in set(hou.node("/obj").children()) - in_scene])
+
+        def read_by(material_node):
+            """The COP network the loaded material reads."""
+            return hou.node(material_node.node("plate").parm("file").eval()[len("op:"):]).parent()
+        self.add()
+        first = self.imported(target="mat")
+        older = read_by(first)
+        self.assertEqual(older, read_by(self.imported(target="mat")), "the same file was loaded twice")
+        self.change()
+        self.assertTrue(self.save_over())
+        newer = read_by(self.imported(target="mat"))
+        self.assertEqual((False, True), (newer == older, newer.node("extra1") is not None),
+                         "(the older network was used, it holds the node saved since)")
+        self.assertEqual(older, read_by(first), "the material imported before lost its network")
+        self.assertEqual(newer, read_by(self.imported(target="mat")), "the same file was loaded twice")
+        for made in (older, newer):    # as a scene saved before holds them: named by the asset alone
+            for key in made.userDataDict():
+                if key != nodes.COMPANION_OF:
+                    made.destroyUserData(key)
+        again = read_by(self.imported(target="mat"))
+        self.assertNotIn(again, (older, newer))
+        self.assertEqual(again, read_by(self.imported(target="mat")), "the same file was loaded twice")
+
 
 class ImportIsTheDoubleClickTest(unittest.TestCase):
     """The pane engine on the fixture library, a tile in every section, two networks shown."""

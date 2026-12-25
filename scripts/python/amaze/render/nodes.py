@@ -239,6 +239,7 @@ def apply_node_color(node, color) -> None:
 KARMA_SURFACES = ("mtlxopen_pbr_surface", "mtlxstandard_surface")    # saved loose, without a builder
 CONNECTORS = ("subnetconnector", "suboutput")    # a container's plumbing, not the material's
 COMPANION_OF = "assetlib_companion_of"    # user data on a restored COP network: the asset it is for
+COMPANION_FILE = "assetlib_companion_file"    # and the sha256 of the file it was loaded from
 
 
 def is_loose_surface(node) -> bool:
@@ -333,10 +334,18 @@ def ensure_asset_folder(preferences, path: str) -> None:
     material.make_folders(path)
 
 
+def is_ramp(parm) -> bool:
+    """Whether `parm` is a ramp: a point count whose points are parms of their own."""
+    return parm.parmTemplate().type() == hou.parmTemplateType.Ramp
+
+
 def capture_builder(node) -> dict:
     """The `builder` section: type, interface, non-default values. ▸p/structure-signature"""
     values = {}
     for parm in node.parms():
+        if is_ramp(parm):    # its point count, at its default too; each point is a parm of its own
+            values[parm.name()] = {"val": parm.evalAsInt()}
+            continue
         try:
             keys = parm.keyframes()
         except hou.Error:
@@ -399,23 +408,49 @@ def apply_builder(node, data: dict) -> None:
         except hou.Error as exc:
             debug.event("import", "builder interface could not be applied",
                         node=node.path(), error=str(exc))
-    for name, spec in (data.get("values") or {}).items():
-        parm = node.parm(name)
-        if parm is None:
-            continue
-        try:
-            if "keys" in spec:
-                _restore_keys(parm, spec["keys"])
-            elif "expr" in spec:
-                language = getattr(hou.exprLanguage, spec.get("lang") or "", None)    # absent in records saved before the field existed
-                parm.setExpression(spec["expr"], language=language)
-            elif "str" in spec:
-                parm.set(spec["str"])
-            else:
-                parm.set(spec["val"])
-        except (hou.Error, TypeError, ValueError, KeyError, AttributeError) as exc:    # a value it cannot set
-            debug.event("import", "builder parm could not be restored",
-                        node=node.path(), parm=name, error=str(exc))
+    _restore_values([parm for parm in node.parms() if not parm.isMultiParmInstance()],
+                    data.get("values") or {})
+
+
+def _restore_values(parms, values: dict, points=False) -> None:
+    """`values` set on `parms`, a count before the rows it makes; a ramp's unnamed `points` at default."""
+    for parm in parms:
+        spec = values.get(parm.name())
+        if spec is None and is_ramp(parm):
+            spec = _highest_point(parm, values)
+        if spec is not None or points:    # a new ramp's second point is not at its default
+            _restore_value(parm, spec)
+        if parm.isMultiParmParent():    # its own rows only: a list in a row is a parent in its turn
+            _restore_values(parm.multiParmInstances(), values, is_ramp(parm) and spec is not None)
+
+
+def _restore_value(parm, spec) -> None:
+    """One saved value set on `parm`, None its default; one it cannot take is logged."""
+    try:
+        if spec is None:
+            parm.revertToDefaults()
+        elif "keys" in spec:
+            _restore_keys(parm, spec["keys"])
+        elif "expr" in spec:
+            language = getattr(hou.exprLanguage, spec.get("lang") or "", None)    # absent in records saved before the field existed
+            parm.setExpression(spec["expr"], language=language)
+        elif "str" in spec:
+            parm.set(spec["str"])
+        else:
+            parm.set(spec["val"])
+    except (hou.Error, TypeError, ValueError, KeyError, AttributeError) as exc:    # a value it cannot set
+        debug.event("import", "builder parm could not be restored",
+                    node=parm.node().path(), parm=parm.name(), error=str(exc))
+
+
+def _highest_point(ramp, values: dict) -> dict | None:
+    """The point count of a record saved without one: the highest point in `values`; None for none."""
+    points = []
+    for parm in ramp.multiParmInstances()[:ramp.multiParmInstancesPerItem()]:    # the first point's
+        before, after = parm.name()[len(ramp.name()):].split(str(ramp.multiParmStartOffset()), 1)
+        name = re.compile(re.escape(ramp.name() + before) + r"(\d+)" + re.escape(after))
+        points += [int(found.group(1)) for found in map(name.fullmatch, values) if found]
+    return {"val": max(points) - ramp.multiParmStartOffset() + 1} if points else None
 
 
 def stamp_asset_id(node, asset_id) -> bool:
@@ -1533,8 +1568,16 @@ class NodeHandler:
         if parent_network is None:
             debug.note("no network for the COP companion of " + mat.name + " - skipped")
             return
-        existing = next((child for child in parent_network.children()    # by asset id, never by name
-                         if child.userData(COMPANION_OF) == str(mat.mat_id)
+        try:
+            with open(file_name, "rb") as handle:
+                digest = hostos.file_fingerprint(handle.read())[1]
+        except OSError as exc:
+            debug.event("import", "cop companion load failed",
+                        material=mat.name, error=str(exc))
+            return
+        stamps = {COMPANION_OF: str(mat.mat_id), COMPANION_FILE: digest}    # never by name
+        existing = next((child for child in parent_network.children()
+                         if all(child.userData(key) == value for key, value in stamps.items())
                          and cop_nodes.context_of(child) in cop_nodes.COP_CATEGORIES), None)
         if existing is not None:
             self._cop_companion_path = existing.path()
@@ -1559,7 +1602,8 @@ class NodeHandler:
         clear_inherited_stamps(copnet)    # ▸r/inherited-asset-ids
         texstore.resolve_parms(    # a File COP's own copy, spelled as Write Paths As says
             copnet, self._preferences, helpers.houdini_path, self._textures_in(mat))
-        copnet.setUserData(COMPANION_OF, str(mat.mat_id))    # reused only for this asset
+        for key, value in stamps.items():    # reused only for this asset, while its file is the same
+            copnet.setUserData(key, value)
         helpers.auto_place(copnet)
         self._cop_companion_path = copnet.path()
         debug.event("import", "cop restored",

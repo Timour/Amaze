@@ -985,7 +985,7 @@ reproduces byte-identically without executing a line.
 
     materials/<name>__<id>/versions/versions.json
     materials/<name>__<id>/versions/<id>_<n>.mat
-    materials/<name>__<id>/versions/<id>_<n>.json    (the builder and the cop_net)
+    materials/<name>__<id>/versions/<id>_<n>.json    (the builder, the cop_net and the texture list)
     materials/<name>__<id>/versions/<id>_<n>.png
     materials/<name>__<id>/versions/<id>_<n>_cop.mat    (when the material had a companion)
 
@@ -994,13 +994,17 @@ folder, so a rename or a delete moves them with it. Every file of a
 version is named `<id>_<n>` (`versions.file_stem`): the id the folder is
 named by and an increasing number. `core/library_files.py` names a
 version file as one with that stem and a version suffix. A version's
-`.json` holds the builder and the row's `cop_net` (`versions.NETWORK_FIELDS`,
-the name the `.mat` gives its companion), never the rest of the metadata, so
-a name or tag edit never makes two versions differ and a version found on disk
-is whole without its list. Selecting a version puts its companion and its
-`cop_net` on the material, row and files in one save; a version without a
-companion moves the material's own to the trash. Check Library reads every
-asset folder, `versions/` included: a version its `versions.json` does not
+`.json` holds the builder and two fields of the row (`versions.NETWORK_FIELDS`):
+its `cop_net`, the name the `.mat` gives its companion, and its `textures`, the
+files its network reads, listed even when there are none. It never holds the
+rest of the metadata, so a name or tag edit never makes two versions differ and
+a version found on disk is whole without its list. Selecting a version puts its
+companion and both fields on the material, row and files in one save; a version
+without a companion moves the material's own to the trash. A version whose
+`.json` has no `textures`, saved before versions kept it, gives the row every
+file in the material's folder that is not one of Amaze's own
+(`library_files.came_with_asset`), so also those a 2.0 package left outside
+`textures/`. Check Library reads every asset folder, `versions/` included: a version its `versions.json` does not
 list (from another computer, its list replaced by a sync) is put back in the
 list by Fix Safe and Fix All, with its number and its file's date and no name;
 a version file that cannot be one (no network, or a record that does not
@@ -1103,12 +1107,12 @@ so a script can fail on it).
 | `materials/` `nodes/` `code/` `colors/` | **each section's own folder**, named once in `library_files.SECTION_FOLDERS` beside the section's database. It holds asset folders only; a loose file in it is unknown |
 | `<section>/<name>__<id>/` | **the asset's own folder**, holding every file it owns. `<name>` is its name made safe and cut to 40 characters (`material.folder_name`); the folder is found by the id after the last `__` (`library_files.folder_id`). Renaming the asset renames the folder in the same save (`library_db._records`), and deleting it moves the folder to the trash. A material and a node setup have one from their first save; a snippet and a color only once their first file arrives, a captured picture or a comment picture. Every path into it is built from (section database, id) by `material.payload_path` |
 | `…/<id>.mat` | the asset's nodes |
-| `…/<id>.json` | everything else about the asset, through `core/asset_record.py` alone: `metadata` (the row as its database holds it - what a lost database is rebuilt from, an unlisted asset added back by, and the rows a put-back brings up to date) and `builder` (the container's type, its interface as a dialog script, and its changed values - read, never executed). Two writers share it, the save and the background metadata writer, so each replaces only its own section, under one lock |
-| `…/<id>_cop.mat` | a material's companion COP network |
+| `…/<id>.json` | everything else about the asset, through `core/asset_record.py` alone: `metadata` (the row as its database holds it - what a lost database is rebuilt from, an unlisted asset added back by, and the rows a put-back brings up to date) and `builder` (the container's type, its interface as a dialog script, and its changed values, a ramp's point count always among them - read, never executed). Two writers share it, the save and the background metadata writer, so each replaces only its own section, under one lock |
+| `…/<id>_cop.mat` | a material's companion COP network. The network loaded from it names, as user data, the asset and the SHA-256 of this file, and an import uses it again only while both match (`restore_cop_companion`) |
 | `…/<id>_links.mat` | a node setup's linked nodes: the materials and COP networks its nodes point to outside themselves, and theirs. Each is in a network that names, as user data, the network it was saved from and the type of that network and of each network above it, so a load makes one that is missing. The network the setup's own nodes were saved from is `from` in the row's `cop_net`. The files they read are in `textures/`, as a material's are. A load puts each back in its network and sets the paths that name a node whose path changed (`render/nodes.py` `_staged_links`, `_restore_links`, `copy_paired`; `render/node_paths.py`). Written only when the setup has linked nodes; since library version 10 |
 | `…/<id>.png` | **the asset's only picture**: a render or a capture, each replacing the other in place (`tile_icons.thumbnail_path`). The Icon menu's Image face shows it; Generic and Custom are composed for display and write no file. Code and Colors rows paint their own preview and have a picture file only once one is captured |
 | `…/textures/` | a material's own copy of every file its network references, written in its `.mat` as `$AMAZEASSET/textures/<file>`; a different file of a taken name is numbered (`texstore.copy_into_library`, at save). At load each `$AMAZEASSET/` path is written into the scene once, in the Write Paths As style (`texstore.resolve_parms`). Check Library does not enter it |
-| `…/versions/` | a material's version store (*Where version files live*): each version's `.mat`, its `.json` holding the builder and the `cop_net` ALONE (so a metadata edit never makes two versions differ), its `.png`, its `_cop.mat` when it has a companion, and the version list `versions.json`. The BASE files are always the active version's - losing this folder loses the history, never the material |
+| `…/versions/` | a material's version store (*Where version files live*): each version's `.mat`, its `.json` holding the builder, the `cop_net` and the texture list ALONE (so a metadata edit never makes two versions differ), its `.png`, its `_cop.mat` when it has a companion, and the version list `versions.json`. The BASE files are always the active version's - losing this folder loses the history, never the material |
 | `…/comments/` | the pictures pasted into the asset's comments, `<32 hex>.<ext>`, each named in its item's `src` as `$AMAZEASSET/comments/<file>` (`notes.copy_image_into_library`). The comment text stays in the section's database |
 | any other file in it | the asset's own, of any name: a downloaded source. An online import downloads into a temporary folder; the save copies each file the network reads into `textures/` and every other file, such as the `.mtlx` or the USD, here at the top, in the same change as the row (`add_asset`'s `sources`). A 2.0 `matX/` package the conversion moved into the first material using it, and copied into the others, keeps its own folders here |
 | `files/<40 hex>.png` | a File row's scene capture, by the SHA-1 of its key |
