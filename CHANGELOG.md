@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.23.0
+
+- A library saved by an older Amaze is updated when it is opened, before anything is read from it. The library format is now 3.9, and an Amaze older than 2.23.0 does not open an updated library.
+- A library that cannot be updated stays closed, and the message gives the reason.
+- Each version of a material keeps its own list of texture files, and an export of a version packs that version's files.
+- A ramp on a material's builder loads with all its points. Before, a ramp with four points loaded with two.
+- A list of rows on a builder loads with all its rows, at any depth.
+- A material's COP network in the scene is used again only when it comes from the same file.
+- **Check Library** lists databases and assets saved by an older Amaze, and **Fix** updates them.
+- A restored backup, an imported package and a version put back are updated as they come in.
+- Esc during **Convert to** on several materials stops and keeps the materials already converted. Before, it skipped one material and went on.
+- When a converted copy of a node cannot be put in its place, the message says the copy was made and gives the reason.
+
 ## 2.22.3
 
 - Opening **Online** lists the sources again, once in a Houdini session, so new materials show without **Refresh**. Since 2.21.5 it only showed the list saved on the computer.
