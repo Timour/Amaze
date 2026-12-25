@@ -84,22 +84,27 @@ def older_than_this_amaze(library_dir: str) -> bool:
     return any(one < ours for one, ours in zip(library_formats(library_dir), THIS_AMAZE))
 
 
-def bring_to_format(preferences, agreed: bool = False) -> str:
-    """The library in this Amaze's format, files and stamp in one change; "", or why it is not yet."""
+def bring_to_format(preferences, agreed: bool = False, tell=None) -> str:
+    """The library in this Amaze's format in one change, its write told; "", or why it is not yet."""
     found = library_formats(preferences.dir)
     if not opened_as_is(found) and not (agreed and found[0] == library_policy.LAYOUT_2_0):
         raise guard.Refused("a library of format %s is not converted unasked" % version_label(found))
 
     def fill(change, held) -> None:
         was = library_formats(held.dir)
-        if stored.standing(was):
+        steps = stored.standing(was)
+        if steps:
             count = conversion.convert_one(conversion.LIBRARY, conversion.Item(
                 change, version_label(was), held.dir), stored.CURRENT, {})
             debug.event("library", "files to this format", dir=held.dir, records=count)
         reading = library_db.readable(held, library_files.MASTER)
-        policy = dict(reading.document.get(POLICY) or {}, **{VERSION_ENTRY: stamp(held, change.user)})
-        change.put(reading.ticket, dict(reading.document, **{POLICY: policy}))
-    why = library_db.commit(preferences, fill, "this Amaze's format")
+        document = reading.document
+        for step in steps:
+            if step.takes == stored.MASTER:
+                document = stored.function(step)(document)
+        policy = dict(document.get(POLICY) or {}, **{VERSION_ENTRY: stamp(held, change.user)})
+        change.put(reading.ticket, dict(document, **{POLICY: policy}))
+    why = library_db.commit(preferences, fill, "this Amaze's format", tell)
     if why:
         return why
     library_db.refresh(preferences)    # a database read before this holds what was written

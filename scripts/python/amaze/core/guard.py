@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import errno
 import hashlib
+import itertools
 import json
 import os
 import shutil
@@ -112,6 +113,20 @@ def retried(attempt, again=None, tries: int = COMMIT_TRIES):
         except Moved:
             if (again is not None and again() is False) or not left:
                 raise
+
+
+def _reporter(tell, total: int):
+    """`told(name)` calls `tell(done, total, name)`; one that raises, on an Esc too, stops nothing."""
+    done, failed = itertools.count(), []
+
+    def told(name: str) -> None:
+        try:
+            tell(next(done), total, name)
+        except Exception as exc:                         # noqa: BLE001 - the change goes on
+            if not failed:
+                debug.event("guard", "a write's report failed", error=str(exc))
+            failed.append(name)
+    return told
 
 
 class Disk:
@@ -356,10 +371,12 @@ class Guard:
             known = known and step["op"] in STEPS
         return known
 
-    def _apply(self, steps: list) -> None:
+    def _apply(self, steps: list, told=None) -> None:
         """Carry out journal steps; each is skipped when a run before this one already did it."""
         try:
             for step in steps:
+                if told:
+                    told(step["to"])
                 source = self._relative(step["from"]) if "from" in step else ""
                 target = self._relative(step["to"])
                 try:
@@ -684,8 +701,8 @@ class Change:
         """Rename a file or a folder inside the library, after every write of this change."""
         self._moved.append((str(relative), str(to)))
 
-    def commit(self) -> dict:
-        """Apply the change; {name: Ticket} for each database written. `Moved`: read and redo."""
+    def commit(self, tell=None) -> dict:
+        """Apply it, `tell` told as it goes; {name: Ticket} per database. `Moved`: read and redo."""
         guard, disk = self.guard, self.guard.disk
         if not (self.user or self.setup):    # one gate for every write: no user, no change at all
             raise Refused("no user is selected for this library, so nothing was written")
@@ -714,10 +731,14 @@ class Change:
                     tickets[name] = Ticket(name, data)
                 steps += [{"op": "move", "from": relative, "to": self._trash_target(relative)}
                           for relative in self._trashed]    # first: so a file written to the same path is kept
+                told = _reporter(tell, len(steps) + 2 * (len(writes) + len(self._files)) + len(
+                    self._taken) + len(self._removals) + len(self._moved)) if tell else None
                 for relative, data in list(writes.items()) + list(self._files.items()):
                     payload = data[1] if isinstance(data, tuple) else data
                     scratch = "%s.%s%s" % (relative, uuid.uuid4().hex[:8], SCRATCH)
                     written.append(scratch)
+                    if told:    # each of these files is told twice: here, and as it is put in place
+                        told(relative)
                     disk.write(guard._relative(scratch), payload)
                     steps.append({"op": "swap", "from": scratch, "to": relative})
                 for relative, source in self._taken.items():
@@ -731,7 +752,7 @@ class Change:
                 steps += [{"op": "move", "from": relative, "to": to} for relative, to in self._moved]
                 written = [step["from"] for step in steps if step["op"] == "swap"]
                 if len(steps) == 1:
-                    guard._apply(steps)    # one rename is atomic by itself
+                    guard._apply(steps, told)    # one rename is atomic by itself
                 elif steps:
                     journal, scratch = guard.path(JOURNAL), "%s.%s%s" % (
                         JOURNAL, uuid.uuid4().hex[:8], SCRATCH)
@@ -742,7 +763,7 @@ class Change:
                     written = []    # the journal names the scratch files: its recovery swaps them
                     self.journaled = True
                     try:
-                        guard._apply(steps)
+                        guard._apply(steps, told)
                         guard._drop_journal()
                     except OSError as exc:    # the journal is written, so the change stands: the next read finishes it
                         debug.event("guard", "a change waits on a file", error=str(exc))

@@ -6,6 +6,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 import types
@@ -560,6 +561,57 @@ class CategoryIdsTest(unittest.TestCase):
         self.assertEqual({}, json.loads(found["nodes/Empty__N4/N4.json"])["metadata"])
         self.assertEqual({"c1": "Wood"}, json.loads(found["nodes/Two__N5/N5.json"])["category_names"])
 
+    def test_ls50_an_update_removes_the_shared_settings_nothing_reads_and_keeps_the_others(self):
+        kept = {"rendersize": {"value": 512, documents.BY: "u1"}, "later": {"value": "x"}}
+        gone = {"extension": {"value": ".mat"}, "img_extension": {"value": ".png"}, "img_dir": {"value": "/img/"}}
+        for version in (library_policy.FORMAT_3_0[0], 11):
+            with self.subTest(version=version):
+                preferences = self.older()
+                master = json.loads(bytes_at(os.path.join(preferences.dir, guard.MASTER)))
+                policy = {"library": {"version": version, "database": 5, "record": 1}}
+                put(preferences.dir, guard.MASTER, by_name(dict(master, policy=policy, settings=dict(kept, **gone))))
+                self.assertEqual("", library_settings.bring_to_format(preferences))
+                found = json.loads(bytes_at(os.path.join(preferences.dir, guard.MASTER)))
+                self.assertEqual(kept, found["settings"])
+                self.assertEqual({"rendersize": 512, "later": "x"}, library_settings.all_values(preferences))
+
+    def test_ls51_an_update_reports_each_file_it_writes_and_a_failing_report_stops_nothing(self):
+        class Logged(guard.Disk):
+            """The real disk, with each change it makes noted without the random part of a scratch's name."""
+
+            def __init__(self) -> None:
+                self.log = []
+
+            def __getattribute__(self, name):
+                real = super().__getattribute__(name)
+                if name not in ("write", "swap", "move", "remove"):
+                    return real
+
+                def noted(*args):
+                    named = [re.sub(r"\.[0-9a-f]{8}\.writing$", "", os.path.basename(one)) if isinstance(
+                        one, str) else len(one) for one in args]
+                    self.log.append((name, *named))
+                    return real(*args)
+                return noted
+
+        def failing(*_told) -> None:
+            raise RuntimeError("Esc")
+        plain, told = Logged(), []
+        said, preferences = self.brought(plain)
+        whole = state(preferences.dir)
+        self.assertEqual("", said)
+        for tell in (lambda *one: told.append(one), failing):
+            disk = Logged()
+            said, preferences = self.brought(disk, tell)
+            self.assertEqual("", said)
+            self.assertEqual(whole, state(preferences.dir))
+            self.assertEqual(plain.log, disk.log, "the report changed what was written, or its order")
+        self.assertEqual(list(range(told[0][1])), [done for done, _total, _name in told])
+        self.assertEqual({len(told)}, {total for _done, total, _name in told})
+        named = collections.Counter(name for _done, _total, name in told)
+        for relative in (guard.MASTER, MATERIALS, OAK_1 + ".json"):
+            self.assertEqual(2, named[relative], relative)
+
     def older(self) -> types.SimpleNamespace:
         """The settings of a library whose version has no texture list and whose ramp has no count."""
         folder = self.library()
@@ -572,12 +624,12 @@ class CategoryIdsTest(unittest.TestCase):
         held._now = Clock()    # the stamp names the time: the same in every run
         return preferences
 
-    def brought(self, disk) -> tuple:
+    def brought(self, disk, tell=None) -> tuple:
         """`bring_to_format` of a new older library on `disk`: (what it said, the library's settings)."""
         preferences, said = self.older(), None
         library_db.guard_of(preferences).disk = disk
         try:
-            said = library_settings.bring_to_format(preferences)
+            said = library_settings.bring_to_format(preferences, tell=tell)
         except faults.Cut:
             pass
         return said, preferences

@@ -1,4 +1,4 @@
-"""The only module that knows a settings.json without a format number; it gives it today's form."""
+"""The only module that knows settings nothing reads any more, a computer's and a library's."""
 
 _UNREAD_SHARED = ("extension", "img_extension", "img_dir")    # the folder layout, which is fixed
 _UNREAD_VIEW = ("thumbsize_list",)    # list mode has one size
@@ -17,6 +17,12 @@ def settings(document: dict, _section: str) -> dict:
         document["users"] = {uid: _view(block) if isinstance(block, dict) else block
                              for uid, block in document["users"].items()}
     return document
+
+
+def master(document: dict) -> dict:
+    """A library's DataBase.json without the shared settings nothing reads."""
+    shared = document.get("settings")
+    return dict(document, settings=_without(shared, _UNREAD_SHARED)) if shared else document
 
 
 def _view(block: dict) -> dict:

@@ -25,6 +25,7 @@ FORMS = ("0", "2.0") + tuple(    # what a library is converted from; "0" records
 
 
 LIBRARY, LEDGER, MATERIAL, DOCUMENT = "library", "ledger", "material", "document"    # what a step is given
+MASTER = "master"    # a step given the library's DataBase.json, which is put with the new stamp
 
 
 class Step(NamedTuple):
@@ -42,6 +43,7 @@ class Step(NamedTuple):
 STEPS = (    # in the order they run; each store's in the order of its formats
     Step(VERSION, policy.LAYOUT_2_0, 5, "layout", "convert", LIBRARY, asked=True),
     Step(VERSION, policy.LAYOUT_2_0, 12, "version_numbers", "ledger", LEDGER),
+    Step(VERSION, 0, 12, "old_settings", "master", MASTER),
     Step(DATABASE, 0, 6, "category_ids", "database"),
     Step(DATABASE, 0, 7, "old_rows", "database"),
     Step(RECORD, 0, 2, "category_ids", "record"),

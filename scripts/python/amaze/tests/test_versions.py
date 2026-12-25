@@ -138,11 +138,11 @@ class StoreTest(unittest.TestCase):
         self.assertEqual([1, 2, 4], [row["n"] for row in versions.list_versions(self.prefs, GOLD)])
         real = guard.Change.commit
 
-        def raced(change):    # another session makes its version between this read and commit
+        def raced(change, tell=None):    # another session makes its version between this read and commit
             if raced.once:
                 raced.once = False
                 self.assertEqual(5, versions.create_version(self.prefs, GOLD))
-            return real(change)
+            return real(change, tell)
         raced.once = True
         with mock.patch.object(guard.Change, "commit", raced):
             self.assertEqual(6, versions.create_version(self.prefs, GOLD))

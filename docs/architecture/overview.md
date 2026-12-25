@@ -414,7 +414,8 @@ Brings what a library holds to the format this Amaze writes.
   its own; then each version list, record (a version's too) and database is read once, brought
   through every step it needs, and written only when its bytes change. It fills one change, which
   `library_settings.bring_to_format` commits with the stamp in it, so files and stamp are
-  all old or all new. A library with no step standing only gets its new stamp.
+  all old or all new. A library with no step standing only gets its new stamp. A `tell` given
+  to `bring_to_format` reaches that commit (see the guard); no caller shows a bar yet.
 - **Convert, then load**: the open (`pane/library.py`) runs it before any model reads a
   record. A library that cannot be converted stays closed and says why
   (`messages.LIBRARY_NOT_UPDATED`), so the code that loads knows one form. No shared setting
@@ -423,8 +424,9 @@ Brings what a library holds to the format this Amaze writes.
   from an older Amaze (a late sync, a copy put back by hand) is refused as read (`guard.OLDER`;
   `asset_record.other_format`), and so is one from a newer Amaze: nothing of it is shown and
   nothing is written over it. A version list says no format, so one without `highest` is the
-  older one, refused the same way (`versions.ledger_read`). `DataBase.json` and `files.json`
-  have no conversion step, so an older number of theirs is read.
+  older one, refused the same way (`versions.ledger_read`). `DataBase.json` is converted with
+  the library only (a step that takes `MASTER`, applied where the stamp is put) and `files.json`
+  has no conversion step, so an older number of theirs is read.
 - **What Amaze brings in is converted first**, through the same steps. `convert_one` takes
   `only`, some databases and asset folders: Check Library converts with it what the check
   showed from an older Amaze (`check_library.convert`), and what a restore, a rebuild, Recover
@@ -439,7 +441,8 @@ Brings what a library holds to the format this Amaze writes.
   MtlX, a node without a context, a second category, a palette without a ramp, fields nothing
   reads), **`stored/version_numbers.py`** a version list without its highest number,
   **`stored/version_textures.py`** a version without a texture list,
-  **`stored/old_settings.py`** a `settings.json` without a number, **`stored/addon_license.py`**
+  **`stored/old_settings.py`** a `settings.json` without a number and the shared settings
+  nothing reads in a library's `DataBase.json`, **`stored/addon_license.py`**
   an add-on that states no license, **`stored/failure_tags.py`** a failed picture marked with
   its converter: a converter that reads more files is a new step there, which drops the
   failures of the one before, so those files are tried again. An expression saved without
@@ -513,6 +516,8 @@ change of several files is being applied.
   (`Change.put_file`'s `was`); the commit checks them under its lock as it checks
   a ticket, and raises `Moved` when the file changed, and the writer reads it
   again and makes its change again (`guard.retried`, which `Document.save` uses too).
+  `Change.commit(tell)` tells each file as `tell(done, total, name)`, once before it is
+  written and once before it is put in place; a `tell` that raises, on an Esc too, stops nothing.
   Its requirements and their tests: `docs/requirements/library-storage.md`.
 - **`core/documents.py`** holds each database as keyed sections and
   merges two users' changes per entry and per field. Each save also writes

@@ -278,14 +278,14 @@ def readable(held, name: str, older: bool = False) -> guard.Reading:
     return reading
 
 
-def commit(preferences, fill, why: str) -> str:
+def commit(preferences, fill, why: str, tell=None) -> str:
     """`fill(change, guard)` committed whole, again if a file moves: "", or why nothing changed."""
     held = guard_of(preferences)
 
     def attempt():
         change = held.change(user(preferences))
         fill(change, held)
-        change.commit()
+        change.commit(tell)
     try:
         guard.retried(attempt)
     except (OSError, guard.Refused) as exc:    # Moved too, once the files kept moving
