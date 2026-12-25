@@ -4,11 +4,24 @@ import contextlib
 import os
 import tempfile
 
+from amaze.conversion import Stopped
 from amaze.core import debug, houdini_tools, image_preview
 from amaze.helpers import hostos
 
 MAX_DECODED_MB = 1024    # a tile picture whose read would decode more is declined ▸o/conversion
 ICONVERT_TIMEOUT_MS = 30000    # how long iconvert may run before it is killed
+
+
+class NoVerdict(Exception):
+    """No converter could say whether the file can be read, so it is tried again."""
+
+
+def convert_one(item, stopped, _to, size: int, hfs=None, render=False):
+    """The Conversion Engine's call: the picture file `item.source` as an image within `size` px."""
+    image, unfinished = convert_image(item.source, size, cancelled=stopped, hfs=hfs, render=render)
+    if unfinished:
+        raise Stopped() if stopped() else NoVerdict("iconvert timed out or did not start")
+    return image
 
 
 def convert_image(path: str, size: int, cancelled=None, hfs=None, render=False) -> tuple:

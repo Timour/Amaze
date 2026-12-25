@@ -22,7 +22,7 @@ import zlib
 import amaze
 from amaze.core import debug
 from amaze.helpers import hostos, wording
-from amaze import messages
+from amaze import conversion, messages
 
 USER_AGENT = "Amaze/1.0 (Houdini material library)"
 TIMEOUT = 30
@@ -1539,7 +1539,6 @@ class SimReadySource(MatxSource):
         return target
 
     def fetch(self, record, resolution, dest_dir, progress=None):
-        from amaze.conversion.materials import usd_to_mtlx
         parts = [tuple(part) for part in record.payload.get("parts") or ()]
         member = str(record.payload.get("member") or "")
         if not parts or not self.MATERIAL.fullmatch(member):
@@ -1547,10 +1546,11 @@ class SimReadySource(MatxSource):
         bundle, remote = open_remote_zip(parts)
         usda = self._extract(bundle, remote, member, dest_dir)
         self._extract(bundle, remote, self.BASE_CLASS, dest_dir)    # extracted at NVIDIA's relative path
-        spec = usd_to_mtlx.material_spec(usda)
+        made = conversion.convert_one(conversion.MATERIAL_FILE, conversion.Item(
+            usda, conversion.USD, record.title), conversion.MTLX, {})
         folder, held = posixpath.dirname(member), set(bundle.namelist())
         textures, unsafe = [], []
-        for ref in usd_to_mtlx.texture_files(spec):
+        for ref in made.textures:
             name = posixpath.normpath(posixpath.join(folder, ref.replace("\\", "/")))
             try:
                 hostos.contained_join(dest_dir, name)
@@ -1573,20 +1573,19 @@ class SimReadySource(MatxSource):
                     progress(min(1.0, member_share(before, size, read, span) / total))
             self._extract(bundle, remote, name, dest_dir, on_bytes)
             done += size
-        if spec["unread"]:
+        if made.unread:
             debug.event("online", "SimReady inputs not translated",
-                        material=record.title, inputs=spec["unread"])
+                        material=record.title, inputs=made.unread)
             debug.note(
                 "left %d input%s of %s at the default value: %s. The material "
                 "was built, but may not look exactly like the original."
-                % (len(spec["unread"]), "" if len(spec["unread"]) == 1 else "s",
-                   record.title, "; ".join(spec["unread"])))
+                % (len(made.unread), "" if len(made.unread) == 1 else "s",
+                   record.title, "; ".join(made.unread)))
         if not record.tags:
-            record.tags = spec["labels"]    # the material's own labels become the library asset's tags
-        mtlx = usd_to_mtlx.write_mtlx(spec, os.path.splitext(usda)[0] + ".mtlx")
+            record.tags = made.labels    # the material's own labels become the library asset's tags
         if progress:
             progress(1.0)
-        return {"mtlx": mtlx}
+        return {"mtlx": made.path}
 
 
 SOURCES = (PolyHavenSource, SimReadySource, PhysicallyBasedSource,    # the Online tabs' order

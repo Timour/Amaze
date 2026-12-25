@@ -15,7 +15,7 @@ from amaze.prefs import prefs
 from amaze.core import debug
 from amaze.helpers import hostos, wording
 from amaze.render import cop_nodes, node_paths
-from amaze.conversion.materials import engine
+from amaze.conversion.materials import RENDERS, Converted, renderer_api
 
 
 BUILDER_TYPE = "subnet"    # the node type of the USD MaterialX Builder Amaze makes
@@ -739,7 +739,7 @@ def set_shader_value(shader, name: str, value, area: str) -> bool:
     return True
 
 
-def build_material(parent, name, make, produce) -> engine.Converted:
+def build_material(parent, name, make, produce) -> Converted:
     """THE Material Engine: `make(parent, name)` makes the builder, `produce(builder)` its shader."""
     builder = make(parent, name)
     result = produce(builder)
@@ -767,7 +767,7 @@ def build_material(parent, name, make, produce) -> engine.Converted:
         )
         debug.note("WARNING - '%s' has no wired surface terminal and "
             "will render black (see karma-material-builder.md)" % name)
-    return engine.Converted(builder, shader, wired)
+    return Converted(builder, shader, wired)
 
 
 def ocio_set() -> bool:
@@ -1356,7 +1356,6 @@ class NodeHandler:
         """Karma's load: the wrap is kept; a saved collect picks the terminal, else the data type."""
         loaded = self._load_into_holder(mat)
         from amaze.helpers import helpers
-        from amaze.conversion.materials import materialx
         if len(loaded) == 1 and loaded[0].type().name() == "subnet":
             self._place_whole_builder(mat, loaded[0])
             return
@@ -1380,7 +1379,7 @@ class NodeHandler:
                 shader_node = child
 
         def collected(role: str):    # what a saved collect gives Karma: by render mask, as it was wired
-            return next((fed[0] for fed in (terminal_feed(collect, role, materialx.RENDERS)
+            return next((fed[0] for fed in (terminal_feed(collect, role, RENDERS)
                                             for collect in collect_nodes) if fed is not None), None)
         shader_node = collected("surface") or shader_node
         displacement_node = collected("displacement") or displacement_node
@@ -1974,7 +1973,7 @@ class NodeHandler:
                 root = (copy_network(sources, staging) if loose
                         else hou.copyNodesTo((node,), staging)[0])  # type: ignore
                 if kind == renderer.classic_container:    # saved as the USD builder; the scene node stays
-                    root = engine.ready_for_solaris(root, renderer.key)
+                    root = renderer_api.ready_for_solaris(root, renderer.key)
                     if root.type().name() != renderer.usd_builder:
                         raise hou.OperationFailed("it could not be rebuilt as %s" % renderer.usd_builder)
                 self._copy_textures(    # on the copy: the scene node stays untouched

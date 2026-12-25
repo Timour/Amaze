@@ -127,6 +127,12 @@ def _named_few(items, limit: int = 6) -> str:
     return "%s, and %d more" % (shown, len(names) - limit)
 
 
+def convert_one(item, _stopped, _to, builder: hou.Node):
+    """The Conversion Engine's call: the .mtlx `item.source` in `builder`: (shader, displacement)."""
+    built = build_material(item.source, builder, item.name)
+    return built if built[0] is not None else None
+
+
 def build_material(mtlx_path: str, builder: hou.Node, name: str):
     """Translate a .mtlx into VOP nodes inside `builder`; (shader, displacement), either may be None."""
     _DROPPED.clear()  # an early return below must not carry entries into the next material's report

@@ -7,7 +7,7 @@ import math
 import hou
 
 from amaze import messages
-from amaze.conversion.materials import materialx, walker
+from amaze.conversion.materials import RENDERS, ConversionReport, materialx, walker
 from amaze.conversion.materials.redshift_reader import (    # the forward converter's tables
     BUMP_MAP,
     COLOR_MIX,
@@ -23,7 +23,6 @@ from amaze.conversion.materials.redshift_reader import (    # the forward conver
     STANDARD_MATERIAL_PARM_MAP,
     TANGENT_SPACE_NORMAL,
 )
-from amaze.conversion.materials.report import ConversionReport
 from amaze.core import debug, renderers, texstore
 from amaze.render import nodes
 
@@ -43,7 +42,7 @@ def make_redshift_builder(parent: hou.Node, name: str) -> hou.Node:
 
 
 def convert_karma_builder(source: hou.Node, parent: hou.Node, name: str, report=None):
-    """A Karma container into a new Redshift builder under `parent`, as `engine.Converted`."""
+    """A Karma container into a new Redshift builder under `parent`, as `Converted`."""
     report = report if report is not None else ConversionReport(name)
 
     def produce(builder):
@@ -60,7 +59,7 @@ def convert_karma_network(source: hou.Node, builder: hou.Node, report: Conversio
         return None, None
     writer = RedshiftWriter(builder, report)
     made = writer.read(fed[0], "surface", fed[1])
-    disp = nodes.terminal_feed(source, "displacement", materialx.RENDERS)
+    disp = nodes.terminal_feed(source, "displacement", RENDERS)
     displacement = writer.read(disp[0], "displacement", disp[1]) if disp is not None else None
     return (made[0] if made else None), (displacement[0] if displacement else None)
 

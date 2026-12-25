@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hou
 
-from amaze import messages
+from amaze import conversion, messages
 from amaze.actions import materials as material_actions
 from amaze.core import debug, geo_library, renderers, section_list
 from amaze.render import cop_nodes, material_usd, nodes as nodes_mod
@@ -130,11 +130,10 @@ class MaterialSection(base.AssetSection):
 
     def _convertible_renderers(self, indexes) -> frozenset:
         """The renderers among these rows that convert: one loop over the rows per menu."""
-        from amaze.conversion.materials import engine as conversion_engine
         cached = getattr(self, "_convertible_cache", None)
         if cached is not None and cached[0] is indexes:
             return cached[1]
-        wanted = set(conversion_engine.targets())
+        wanted = set(conversion.targets(conversion.MATERIAL))
         found = set()
         st = self.stack()
         for index in (indexes if st is not None else ()):
@@ -152,13 +151,13 @@ class MaterialSection(base.AssetSection):
 
     def convert_targets(self, indexes, current) -> tuple:
         """Renderers to convert TO: a child is enabled when a selected material converts to it."""
-        from amaze.conversion.materials import engine as conversion_engine
         convertible = self._convertible_renderers(indexes)
         return tuple(
             (renderer.label, renderer.key, renderer.icon,
-             any(conversion_engine.can_convert(source, renderer.key) for source in convertible))
+             any(not conversion.why_not(conversion.MATERIAL, source, renderer.key)
+                 for source in convertible))
             for renderer in renderers.offered(self.pane.prefs)
-            if renderer.key in conversion_engine.targets())
+            if renderer.key in conversion.targets(conversion.MATERIAL))
 
     def menu_convert_to(self, indexes, current, payload=None) -> None:
         self.pane.assets.convert_selected(payload or renderers.INTERMEDIATE.key)

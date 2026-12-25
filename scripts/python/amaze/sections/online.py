@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from amaze import conversion
 from amaze.core import renderers
 from amaze.sections import base
 
@@ -79,13 +80,12 @@ class OnlineContext(base.Section):
 
     def import_targets(self, indexes, current) -> tuple:
         """The renderer the import CREATES, as in C06a/C06b; disabled without its plugin."""
-        from amaze.conversion.materials import engine as conversion_engine
         intermediate = renderers.INTERMEDIATE.key
         return tuple(
-            (renderer.label, renderer.key, renderer.icon,
-             renderer.key == intermediate or conversion_engine.can_convert(intermediate, renderer.key))
+            (renderer.label, renderer.key, renderer.icon, renderer.key == intermediate
+             or not conversion.why_not(conversion.MATERIAL, intermediate, renderer.key))
             for renderer in renderers.offered(self.pane.prefs)
-            if renderer.key in conversion_engine.targets())
+            if renderer.key in conversion.targets(conversion.MATERIAL))
 
     def menu_import_to_library(self, indexes, current, payload=None) -> None:
         self.pane.online_import.import_records(self._records(indexes),

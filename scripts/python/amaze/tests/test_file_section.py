@@ -21,7 +21,8 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 import amaze  # noqa: E402
 from amaze import amazetheme, messages  # noqa: E402
-from amaze.conversion.pictures import file_to_tile, picture_format  # noqa: E402
+from amaze.conversion import pictures  # noqa: E402
+from amaze.conversion.pictures import file_to_tile  # noqa: E402
 from amaze.core import category, documents, file_library, file_moves, folders, grid_columns  # noqa: E402
 from amaze.core import grid_engine, guard  # noqa: E402
 from amaze.core import image_preview, locations, notes, texture_library, tile_icons, users  # noqa: E402
@@ -1425,7 +1426,7 @@ class FolderTilesTest(_Folders):
             self.assertTrue(file_moves.mover.start([(self.at("a", "notes.txt"), self.at("c", "notes.txt"))],
                                                    self.prefs, lambda *_: None, lambda _r: None, copying=True))
             offered = section.menu_convert_enabled([picture], picture)
-            section._convert([self.at("a", "top.png")], picture_format.FORMATS[0].key, [])    # the Format window's OK
+            section._convert([self.at("a", "top.png")], pictures.FORMATS[0].key, [])    # the Format window's OK
             said = [call.args[0] for call in refused.call_args_list]
             release.set()
             test_support.pump_until(lambda: not file_moves.mover.busy())

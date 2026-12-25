@@ -1,6 +1,7 @@
 """Redshift->Karma conversion over the real library, read-only, under hython."""
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -18,9 +19,10 @@ sys.path.insert(
         os.path.dirname(os.path.abspath(__file__)))))
 
 from amaze.actions import materials as material_actions  # noqa: E402
-from amaze.core import guard, library_files, material as matmod  # noqa: E402
+from amaze import conversion  # noqa: E402
+from amaze.core import guard, library_files, material as matmod, renderers  # noqa: E402
 from amaze.render import nodes  # noqa: E402
-from amaze.conversion.materials.report import ConversionReport  # noqa: E402
+from amaze.conversion.materials import Converted, ConversionReport  # noqa: E402
 
 
 def library_materials(library_dir: str) -> list:
@@ -50,11 +52,22 @@ class _Prefs:
         self.karma_rendersamples = 9
 
 
+@contextlib.contextmanager
+def as_karma(record, prefs, report):
+    """`record`'s material as a MaterialX one, not saved: a Converted, all None when nothing was made."""
+    mat = _material(record)
+    with material_actions.rebuilt(prefs, mat) as (source, scratch):
+        item = conversion.Item(source, renderers.normalized(mat.renderer), mat.name, report)
+        yield conversion.convert_one(conversion.MATERIAL, item, renderers.KARMA.key, {
+            "opened": lambda _item: contextlib.nullcontext((source, scratch, mat.name)),
+            "keep": lambda _item, made: made}) or Converted(None, None, False, report)
+
+
 def check_material(record, prefs) -> dict:
     """Convert one material as Convert to does, without saving it, and return the result dict."""
     report = ConversionReport(str(record.get("name", "")))
     try:
-        with material_actions.rebuilt_as(prefs, _material(record), "Karma", report) as made:
+        with as_karma(record, prefs, report) as made:
             return _checked(record, made.builder, made.shader, report, time.time())
     except Exception as exc:                      # noqa: BLE001
         return {"name": record.get("name"), "id": record.get("id"), "ok": False,

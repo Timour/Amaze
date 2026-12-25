@@ -12,7 +12,7 @@ import types
 import hou
 from PySide6 import QtCore
 
-from amaze.conversion.pictures import render_to_tile
+from amaze import conversion
 from amaze.core import debug, guard, library_files, versions, workers
 from amaze.helpers import hostos
 
@@ -373,8 +373,9 @@ class Jobs(QtCore.QObject):
             png = versions.picture_path(types.SimpleNamespace(
                 dir=library_files.library_of_file(png)), asset_id, version)
         if png and os.path.exists(exr) and put(
-                png, lambda scratch: render_to_tile.exr_to_png(
-                    exr, scratch, job.batch["ocio"], asset_id)):
+                png, lambda scratch: bool(conversion.convert_one(
+                    conversion.PICTURE, conversion.Item(exr, conversion.RENDER, asset_id), conversion.PNG,
+                    {"path": scratch, "ocio": job.batch["ocio"]}))):
             self.thumbnailWritten.emit(asset_id)
         else:    # the tile keeps its old image: this log record is the only one
             debug.event("thumb", "frame done without a picture", asset_id=asset_id, frame=frame,

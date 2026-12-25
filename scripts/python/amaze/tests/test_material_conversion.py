@@ -13,12 +13,11 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 import hou  # noqa: E402
 
-from amaze import messages  # noqa: E402
+from amaze import conversion, messages  # noqa: E402
 from amaze.actions import materials as material_actions  # noqa: E402
 from amaze.core import guard, library, library_db, library_files, locations, notes  # noqa: E402
 from amaze.render import node_paths, nodes  # noqa: E402
-from amaze.conversion.materials import engine  # noqa: E402
-from amaze.conversion.materials.report import ConversionReport  # noqa: E402
+from amaze.conversion.materials import Converted, ConversionReport, engine, renderer_api  # noqa: E402
 from amaze.tests import faults, test_support  # noqa: E402
 
 TARGET = next((key for key in ("Redshift", "Octane") if test_support.renderer_loaded(key)), "")
@@ -180,7 +179,7 @@ class _RedshiftBuilt:
         self.removed = True
 
 
-class _Reader(engine.RendererAPI):
+class _Reader(renderer_api.RendererAPI):
     name = "Reader"
 
     def available(self):
@@ -190,7 +189,7 @@ class _Reader(engine.RendererAPI):
         return builder.createNode("mtlxstandard_surface"), None
 
 
-class _Writer(engine.RendererAPI):
+class _Writer(renderer_api.RendererAPI):
     name = "Writer"
 
     def available(self):
@@ -199,7 +198,7 @@ class _Writer(engine.RendererAPI):
     def from_materialx(self, container, parent, name, report):
         self.middle, self.fed = container, nodes.terminal_feed(container)[0].type().name()
         written = parent.createNode("subnet", "written")
-        return engine.Converted(written, written, False, report)    # wired False: renders black
+        return Converted(written, written, False, report)    # wired False: renders black
 
 
 class _Convert(unittest.TestCase):
@@ -246,9 +245,10 @@ class _Convert(unittest.TestCase):
     def convert(self, target: str = ""):
         """Convert the source: (ok, report, the rows it added)."""
         held = test_support.asset_ids(self.model)
-        ok, report = material_actions.convert(
-            self.model, self.model.index(self.row(self.source), 0), target or TARGET)
-        return ok, report, test_support.arrived(self.model, held)
+        (item, outcome), = material_actions.convert(
+            self.model, [self.model.assets[self.row(self.source)]], target or TARGET)
+        self.why = outcome.why
+        return outcome.made is not None, item.notes, test_support.arrived(self.model, held)
 
     def as_stored(self) -> dict:
         """The source as the library holds it: its row on disk, its files, its comment."""
@@ -295,7 +295,7 @@ class ConvertTest(_Convert):
             raise OSError("the disk went away")
 
         failures = {
-            "no copy built": mock.patch.object(engine, "convert", return_value=engine.Converted(
+            "no copy built": mock.patch.object(engine, "convert", return_value=Converted(
                 None, None, False, ConversionReport("x"))),
             "the save raised": mock.patch.object(nodes.NodeHandler, "save_node", saved_then_failed),
             "the database is full": test_support.full_disk_for(
@@ -303,14 +303,11 @@ class ConvertTest(_Convert):
             "every write fails": mock.patch.object(library_db.guard_of(self.prefs), "disk",
                                                    faults.FaultDisk(full_from=1)),
         }
-        before, rows = every_file(self.prefs.dir), test_support.asset_ids(self.model)
+        before = every_file(self.prefs.dir)
         for why, failing in failures.items():
             with self.subTest(failure=why):
                 with failing:
-                    try:
-                        ok, _report, added = self.convert()
-                    except OSError:
-                        ok, added = False, test_support.arrived(self.model, rows)
+                    ok, _report, added = self.convert()
                 self.assertFalse(ok)
                 self.assertEqual([], added)
                 self.assertEqual(before, every_file(self.prefs.dir))
@@ -336,8 +333,8 @@ class ConvertTest(_Convert):
         before, undo = scene(), hou.undos.undoLabels()
         self.assertTrue(self.convert()[0])
         with mock.patch.object(engine, "convert", side_effect=RuntimeError("the converter broke")):
-            with self.assertRaises(RuntimeError):
-                self.convert()
+            self.assertFalse(self.convert()[0])
+        self.assertEqual("the converter broke", self.why)
         self.assertEqual(before, scene(), "a scratch network was left in the scene")
         self.assertEqual(undo, hou.undos.undoLabels(), "the conversion is on the undo list")
 
@@ -358,13 +355,14 @@ class ConvertTest(_Convert):
         self.assertTrue([prim for prim in shelf.stage().Traverse() if prim.GetTypeName() == "Material"])
 
     def test_mc23_the_copys_surface_is_wired_or_the_report_says_it_renders_black(self):
-        with material_actions.rebuilt_as(self.prefs, self.source, TARGET, ConversionReport("x")) as made:
+        with material_actions.rebuilt(self.prefs, self.source) as (source, scratch):
+            made = engine.convert(source, self.source.renderer, TARGET, scratch, "x")
             self.assertTrue(made.wired and nodes.surface_terminal_wired(made.builder))
-        registry = {engine.INTERMEDIATE: engine.apis()[engine.INTERMEDIATE],
+        registry = {engine.INTERMEDIATE: renderer_api.apis()[engine.INTERMEDIATE],
                     "Reader": _Reader(), "Writer": _Writer()}
         scratch = hou.node("/obj").createNode("matnet")
         self.addCleanup(test_support.drop_node, scratch)
-        with mock.patch.dict(engine._registry, registry, clear=True):
+        with mock.patch.dict(renderer_api._registry, registry, clear=True):
             made = engine.convert(scratch, "Reader", "Writer", scratch, "Unwired")
         self.assertEqual([engine.UNWIRED], made.report.skipped)
         with self.subTest("the surface converted is the one wired to the surface output"):
@@ -687,15 +685,20 @@ class ConvertTest(_Convert):
                 self.assertEqual(not holds or bool(index), bool(named), made.report.summary_lines())
 
     def test_mc27_one_message_for_the_selection_and_a_failure_stops_nothing(self):
-        second, real = self.saved(), material_actions.convert
+        second, real = self.saved(), material_actions.add_asset
 
-        def crashing_on_the_first(model, index, *args, **kwargs):
-            if model.assets[index.row()].mat_id == self.source.mat_id:
-                raise RuntimeError("boom")
-            return real(model, index, *args, **kwargs)
+        def failing_the_first(error):
+            """The first copy's save raises `error`, the others are saved."""
+            errors = [error]
+
+            def save(*args, **kwargs):
+                if errors:
+                    raise errors.pop()
+                return real(*args, **kwargs)
+            return mock.patch.object(material_actions, "add_asset", save)
 
         held = test_support.asset_ids(self.model)
-        with mock.patch.object(material_actions, "convert", crashing_on_the_first):
+        with failing_the_first(RuntimeError("boom")):
             message, details, complete = material_actions.convert_rows(
                 self.model, [self.source.mat_id, second.mat_id, "gone"], TARGET)
         self.assertEqual(messages.CONVERSION_SUMMARY % (1, 2, "MaterialX", TARGET), message)
@@ -705,12 +708,7 @@ class ConvertTest(_Convert):
         with self.subTest("an image sequence and a refused save are in that message, no window each"):
             sequence = self.saved(os.path.join(os.path.dirname(self.texture), "brick.$F4.png"))
 
-            def refusing_the_first(model, index, *args, **kwargs):
-                if model.assets[index.row()].mat_id == self.source.mat_id:
-                    raise nodes.SaveRefused("refused")
-                return real(model, index, *args, **kwargs)
-
-            with mock.patch.object(material_actions, "convert", refusing_the_first), \
+            with failing_the_first(nodes.SaveRefused("refused")), \
                     mock.patch.object(material_actions.debug, "alert") as alert:
                 details = material_actions.convert_rows(
                     self.model, [self.source.mat_id, sequence.mat_id], TARGET)[1]
@@ -806,31 +804,32 @@ class RouteTest(_Convert):
         with mock.patch.object(nodes.NodeHandler, "rebuild_saved",
                                side_effect=AssertionError("built before the reason")):
             with test_support.plugins_loaded():
-                ok, report, added = self.convert("Octane")
+                ok, _report, added = self.convert("Octane")
             self.assertEqual((False, []), (ok, added))
-            self.assertEqual(["Octane isn't loaded in this Houdini, so the conversion can't run"],
-                             report.skipped)
-            ok, report, added = self.convert("Karma")
-        self.assertEqual((False, [], ["the material is already MaterialX"]),
-                         (ok, added, report.skipped))
+            self.assertEqual("Octane isn't loaded in this Houdini, so the conversion can't run", self.why)
+            ok, _report, added = self.convert("Karma")
+        self.assertEqual((False, [], "the material is already MaterialX"), (ok, added, self.why))
 
     def test_mc21_every_renderer_converts_to_every_other_through_materialx(self):
-        with test_support.plugins_loaded(*engine.targets()):
-            for source in engine.targets():
-                for target in engine.targets():
+        keys = conversion.targets(conversion.MATERIAL)
+        self.assertEqual(tuple(renderer_api.apis()), keys, "the route table and the renderers' APIs differ")
+        with test_support.plugins_loaded(*keys):
+            for source in keys:
+                for target in keys:
                     with self.subTest(source=source, target=target):
-                        self.assertEqual(source != target, engine.can_convert(source, target))
+                        self.assertEqual(
+                            source != target, not conversion.why_not(conversion.MATERIAL, source, target))
         writer = _Writer()
-        registry = {engine.INTERMEDIATE: engine.apis()[engine.INTERMEDIATE],
+        registry = {engine.INTERMEDIATE: renderer_api.apis()[engine.INTERMEDIATE],
                     "Reader": _Reader(), "Writer": writer}
         scratch = hou.node("/obj").createNode("matnet")
         self.addCleanup(test_support.drop_node, scratch)
-        with mock.patch.dict(engine._registry, registry, clear=True):
+        with mock.patch.dict(renderer_api._registry, registry, clear=True):
             engine.convert(scratch, "Reader", "Writer", scratch, "Through")
         self.assertEqual("mtlxstandard_surface", writer.fed, "the writer was not given MaterialX")
         with self.assertRaises(hou.ObjectWasDeleted):
             writer.middle.path()    # the MaterialX step is removed
-        loaded = [key for key in engine.targets() if test_support.renderer_loaded(key)]
+        loaded = [key for key in keys if test_support.renderer_loaded(key)]
         for source, target in ((a, b) for a in loaded for b in loaded if a != b):
             with self.subTest("a real material crosses", source=source, target=target):
                 made = engine.convert(small_material(scratch, source, self.texture), source,

@@ -1,8 +1,9 @@
 # Material conversion: requirements
 
-What Convert to must do. The engine is `conversion/materials/`, and `convert` and
-`convert_rows` in `actions/materials.py`; the pane only shows the message. The node menu's
-Convert to is its own engine. The levels and the rules for tests are in the [README](README.md).
+What Convert to must do. The engine is `conversion/materials/`, run by the
+[Conversion Engine](conversion-engine.md) for `convert` and `convert_rows` in
+`actions/materials.py`; the pane only shows the message. The node menu's Convert to runs the same
+engine and has its own list, [node menu](node-menu.md). The levels and the rules for tests are in the [README](README.md).
 
 ## Catastrophe
 

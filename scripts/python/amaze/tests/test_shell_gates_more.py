@@ -414,6 +414,49 @@ class CheckCodeFilesTest(GateFixture):
                 found = check_code.threads_of_their_own({"core.some": ("core/some.py", tree, list(ast.walk(tree)))})
                 self.assertEqual(refused, bool(found), found)
 
+    @staticmethod
+    def code(**texts) -> dict:
+        """`shipped()`'s answer for modules given as `core__some="its text"`."""
+        found = {}
+        for name, text in texts.items():
+            tree, path = ast.parse(text), name.replace("__", "/")
+            found[name.replace("__", ".")] = (
+                path + ("/__init__.py" if name == "conversion" else ".py"), tree, list(ast.walk(tree)))
+        return found
+
+    def test_gt97_a_route_that_hides_a_houdini_module_is_refused(self):
+        check_code = self.check_code()
+        for refused, route in (
+                (False, "Route(K, F, T, 'materials.engine', houdini=True)"),
+                (False, "Route(K, F, T, 'pictures.file_to_tile', houdini=False)"),
+                (True, "Route(K, F, T, 'materials.engine', houdini=False)"),
+                (True, "Route(K, F, T, 'materials.gone', houdini=True)"),
+                (True, "Route(K, F, T, 'materials.engine')"),
+                (True, "Route(K, F, T, NAME, houdini=True)"),
+                (True, "")):
+            with self.subTest(route):
+                found = check_code.conversion_routes(self.code(
+                    conversion=route, conversion__materials__engine="", conversion__pictures__file_to_tile=""))
+                self.assertEqual(refused, bool(found), found)
+
+    def test_gt98_a_converters_module_imported_outside_the_package_is_refused(self):
+        check_code = self.check_code()
+        parts = {"conversion": "", "conversion__materials": "", "conversion__materials__engine": ""}
+        direct = "core/some.py imports conversion/materials/engine.py"
+        taken = "from amaze.conversion.materials import engine"
+        for refused, accepted, text in (
+                (True, set(), taken), (True, set(), "import amaze.conversion.materials.engine"),
+                (True, set(), "def late():\n    from amaze.conversion.materials.engine import convert"),
+                (False, set(), "from amaze import conversion"), (False, {direct}, taken),
+                (True, {direct}, "from amaze import conversion")):
+            with self.subTest(text, accepted=accepted), \
+                    mock.patch.object(check_code, "CONVERSION_DIRECT", accepted):
+                found = check_code.conversion_entry(self.code(core__some=text, **parts))
+                self.assertEqual(refused, bool(found), found)
+        inside = dict(parts, conversion__materials__redshift=taken)
+        with mock.patch.object(check_code, "CONVERSION_DIRECT", set()):
+            self.assertEqual([], check_code.conversion_entry(self.code(**inside)))
+
 
 class RunTestsWrapperTest(GateFixture):
 

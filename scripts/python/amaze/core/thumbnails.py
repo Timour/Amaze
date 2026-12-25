@@ -7,6 +7,7 @@ import threading
 
 from PySide6 import QtCore
 
+from amaze import conversion
 from amaze.core import debug, material, workers
 from amaze.helpers import hostos
 
@@ -67,29 +68,24 @@ class _ConvertLoader(QtCore.QThread):
 
     def run(self) -> None:
         """One Conversion Engine call per item taken from the queue, off the UI thread, until canceled."""
-        from amaze.conversion.pictures import file_to_tile
         while not self._canceled:
             with self._lock:    # taking and noting the item is one step for `cancel_pending_converts`
                 self._item = item = self._queue.popleft() if self._queue else None
             if item is None:
                 return
             key, full_path, size, dest, render, token = item
-            try:
-                image, unfinished = file_to_tile.convert_image(
-                    full_path, size, cancelled=self._cancelled, hfs=self._hfs, render=render)
-            except Exception as exc:                          # noqa: BLE001 - a last-resort catch only
-                debug.event(
-                    "texture", "thumbnail failed", file=full_path, error=str(exc)
-                )
-                image, unfinished = None, True    # an error in the engine is no verdict on the file
+            outcomes = conversion.convert(conversion.Request(
+                conversion.PICTURE, [conversion.Item(full_path, conversion.FILE, full_path)],
+                conversion.TILE, {"size": size, "hfs": self._hfs, "render": render}),
+                stopped=self._cancelled).outcomes
             if self._canceled:
                 return
             if self._dropped is item:
                 continue
-            if image is not None:
-                self.made.emit(key, token, _encoded(image, dest, full_path))
+            if outcomes and outcomes[0].made is not None:
+                self.made.emit(key, token, _encoded(outcomes[0].made, dest, full_path))
             else:
-                if unfinished:
+                if not outcomes or outcomes[0].unfinished:    # none: stopped before it began
                     self.unfinished.emit(key, token)    # before `failed` and `attempted`, which read it
                 self.failed.emit(key, token)
             self.attempted.emit(key, token)

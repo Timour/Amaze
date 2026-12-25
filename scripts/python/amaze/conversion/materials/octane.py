@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hou
 
-from amaze.conversion.materials import engine, materialx, octane_reader, walker
+from amaze.conversion.materials import Converted, materialx, octane_reader, renderer_api, walker
 from amaze.core import debug, renderers
 from amaze.render import nodes
 
@@ -148,7 +148,7 @@ def upgrade_to_solaris_builder(container: hou.Node) -> hou.Node:
     return fresh
 
 
-class OctaneAPI(engine.RendererAPI):
+class OctaneAPI(renderer_api.RendererAPI):
     """Writes by copying MaterialX into Octane's builder, which renders MaterialX itself."""
 
     name = renderers.OCTANE.key
@@ -172,11 +172,13 @@ class OctaneAPI(engine.RendererAPI):
         report_ignored(copy, report)
         mark(copy)
         fed = materialx.surface(copy, report)
-        return engine.Converted(copy, fed[0] if fed else None,
-                                nodes.surface_terminal_wired(copy), report)
+        return Converted(copy, fed[0] if fed else None, nodes.surface_terminal_wired(copy), report)
 
     def for_solaris(self, container):
         return upgrade_to_solaris_builder(container)
+
+    def classic_into(self, parent, classic):
+        return classic_into(parent, classic)    # rebuilt from its own network, never copied whole first
 
 
 API = OctaneAPI()

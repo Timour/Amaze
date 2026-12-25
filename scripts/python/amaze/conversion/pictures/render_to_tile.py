@@ -7,6 +7,11 @@ import hou
 from amaze.core import debug
 
 
+def convert_one(item, _stopped, _to, path: str, ocio) -> str | None:
+    """The Conversion Engine's call: the EXR `item.source` as a PNG at `path`, its path when written."""
+    return path if exr_to_png(item.source, path, ocio, item.name) else None
+
+
 def exr_to_png(exr_path: str, png_path: str, ocio, asset_id: str = "") -> bool:
     """Convert husk's ACEScg EXR to the tile's PNG, through the viewer's OCIO display and view."""
     from amaze.render import nodes    # late: `render/` imports this module

@@ -53,10 +53,11 @@ NEW, FLAT = png("#204060", "#f0c020"), png("#000000")
 
 
 def write(data: bytes):
-    """A renderer that writes `data` whole to its output."""
+    """A renderer that writes `data` whole to its output, and says so."""
     def made(path, *_args, **_kwargs):
         with open(path, "wb") as handle:
             handle.write(data)
+        return True
     return made
 
 
@@ -457,9 +458,8 @@ class PicturesTest(_Library):
         target = next((key for key in ("Redshift", "Octane") if test_support.renderer_loaded(key)), "")
         if target:    # a second renderer, where one is loaded
             held = test_support.asset_ids(model)
-            ok, report = material_actions.convert(model, model.index(model.find_asset_row_by_id(
-                mats[1].mat_id), 0), target, render=False)
-            self.assertTrue(ok, report)
+            (_item, outcome), = material_actions.convert(model, [mats[1]], target)
+            self.assertTrue(outcome.made, outcome.why)
             mats += test_support.arrived(model, held)
         jobs, samples, write = [], {}, preview.write_batch
         names = {"Karma": "karma:global:samplesperpixel", "Redshift": "redshift:global:UnifiedMaxSamples",

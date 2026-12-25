@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from amaze.conversion.materials import engine, redshift_reader, redshift_writer
+from amaze.conversion.materials import redshift_reader, redshift_writer, renderer_api
 from amaze.core import renderers
 from amaze.render import nodes
 
 
-class RedshiftAPI(engine.RendererAPI):
+class RedshiftAPI(renderer_api.RendererAPI):
     """Reads with `redshift_reader`, writes with `redshift_writer`."""
 
     name = renderers.REDSHIFT.key

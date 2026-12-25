@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from typing import NamedTuple
+
 SURFACE = "ND_open_pbr_surface_surfaceshader"
 IMAGE = "ND_tiledimage_"
 NORMAL_MAP = "ND_normalmap"
@@ -137,6 +140,22 @@ def _normal(prim, material):
     image.update(type="vector3", flip=flips,
                  scale=float(_input_value(shader, "scale", material, 1.0)))
     return image
+
+
+class Written(NamedTuple):
+    """The .mtlx made of a USD material, and what the material names besides."""
+
+    path: str
+    textures: list    # every texture path, as written: relative to the .usda
+    labels: list
+    unread: list    # the inputs left out, each with its reason
+
+
+def convert_one(item, _stopped, _to) -> Written:
+    """The Conversion Engine's call: the .usda `item.source` as a .mtlx beside it."""
+    spec = material_spec(item.source)
+    path = write_mtlx(spec, os.path.splitext(item.source)[0] + ".mtlx")
+    return Written(path, texture_files(spec), spec["labels"], spec["unread"])
 
 
 def material_spec(usda_path: str) -> dict:

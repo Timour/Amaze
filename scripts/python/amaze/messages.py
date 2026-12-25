@@ -550,7 +550,9 @@ NODE_SKIPPED_LINE = '"%s":\n  [skipped] %s'
 
 CONVERSION_STOPPED = 'the conversion stopped, so no copy was made: %s'
 
-SWAP_KEPT_OLD_NODE = 'not swapped: the old node is kept, and the copy is beside it'
+COPY_NOT_PLACED = 'the copy was made, but it could not be put in its place: %s'
+
+SWAP_KEPT_OLD_NODE ='not swapped: the old node is kept, and the copy is beside it'
 
 CONVERT_ASK = 'Convert "%s" to %s?'
 

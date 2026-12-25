@@ -64,8 +64,8 @@ MODULE_LAYER = {    # one row per module in core/, helpers/, conversion/ and the
     "conversion.materials.engine": "houdini", "conversion.materials.materialx": "houdini",
     "conversion.materials.octane": "houdini", "conversion.materials.octane_reader": "houdini",
     "conversion.materials.redshift": "houdini", "conversion.materials.redshift_reader": "houdini",
-    "conversion.materials.redshift_writer": "houdini", "conversion.materials.report": "houdini",
-    "conversion.materials.walker": "houdini",
+    "conversion.materials.redshift_writer": "houdini", "conversion.materials.report": "base",
+    "conversion.materials.renderer_api": "houdini", "conversion.materials.walker": "houdini",
     "core.updater": "actions",
     "helpers.ui_helpers": "interface", "helpers.theme": "interface",
 }
@@ -73,6 +73,11 @@ LAYER_BREAKS = {    # accepted on purpose; the list only shrinks
     "core/matx_icon.py imports helpers/ui_helpers.py",
     "core/texstore.py uses hou",
     "core/tile_icons.py imports helpers/ui_helpers.py",
+}
+CONVERSION_DIRECT = {    # a renderer's own API, which converts nothing; the list only shrinks
+    "preview/usd_scene.py imports conversion/materials/renderer_api.py",
+    "render/nodes.py imports conversion/materials/renderer_api.py",
+    "render/thumbs.py imports conversion/materials/renderer_api.py",
 }
 HOUDINI = {"hou", "husd", "hutil", "toolutils", "loputils", "voptoolutils", "nodegraphutils",
            "hdefereval", "stateutils", "viewerstate", "soptoolutils", "objecttoolutils"}
@@ -197,6 +202,41 @@ def preview_api(code) -> list:
     return ["%s imports %s" % (path, dotted) for name, (path, _t, _n) in sorted(code.items())
             if not path.startswith("preview/")
             for dotted in sorted(imports(name, code)) if dotted.startswith("amaze.preview.")]
+
+
+def conversion_routes(code) -> list:
+    """Every route names a converter that is there, and says so when that one needs Houdini."""
+    path, _tree, nodes = code["conversion"]
+    routes = [node for node in nodes if isinstance(node, ast.Call)
+              and isinstance(node.func, ast.Name) and node.func.id == "Route"]
+    found = [] if routes else ["%s has no Route(...), so this rule reads nothing" % path]
+    for node in routes:
+        named = [arg.value for arg in node.args[3:4] if isinstance(arg, ast.Constant)]
+        needs = [word.value.value for word in node.keywords
+                 if word.arg == "houdini" and isinstance(word.value, ast.Constant)]
+        module = "conversion.%s" % named[0] if named else ""
+        if not named or not needs:
+            found.append("%s:%d has a route whose module and houdini= are not written out" % (
+                path, node.lineno))
+        elif module not in code:
+            found.append("%s:%d names %s, which is not there" % (path, node.lineno, module))
+        elif layer_of(module) == "houdini" and needs[0] is not True:
+            found.append("%s:%d names %s, which needs Houdini, on a route not marked so" % (
+                path, node.lineno, module))
+    return found
+
+
+def conversion_entry(code) -> list:
+    """Code outside `conversion/` calls its entry point, except the places CONVERSION_DIRECT accepts."""
+    direct = {"%s imports %s" % (path, code[target][0]) for name, (path, _t, _n) in code.items()
+              if name.split(".")[0] != "conversion"
+              for target in (amaze_target(dotted, code) for dotted in imports(name, code)
+                             if dotted.startswith("amaze.conversion."))
+              if target and target.count(".") > 1}
+    return ["%s, not the entry point in conversion/__init__.py" % line
+            for line in sorted(direct - CONVERSION_DIRECT)] + [
+                "%s is fixed: take it out of CONVERSION_DIRECT" % line
+                for line in sorted(CONVERSION_DIRECT - direct)]
 
 
 def host_checks(code) -> list:
@@ -672,7 +712,7 @@ def test_modules() -> list:
     return found
 
 
-RULES = (layers, engine_widgets, preview_api, host_checks, unbound_names, defined_twice,
+RULES = (layers, engine_widgets, preview_api, conversion_routes, conversion_entry, host_checks, unbound_names, defined_twice,
          event_pumps, unowned_styles, colour_pickers, progress_pop_ups, threads_of_their_own,
          text_names, placeholders, text_literals)
 CHECKS = (comment_length, doc_pictures, tips_are_amaze_tooltips, clicks_take_the_press,

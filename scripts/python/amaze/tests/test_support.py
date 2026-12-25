@@ -482,19 +482,20 @@ def row_moves_inside_a_layout_change(*models):
 def plugins_loaded(*renderers):
     """Each material conversion API reports loaded only for `renderers`, MaterialX always."""
     from unittest import mock
-    from amaze.conversion.materials import engine
+    from amaze.conversion.materials import renderer_api
+    from amaze.core.renderers import INTERMEDIATE
     stack = contextlib.ExitStack()
-    for each in engine.apis().values():
-        if each.name != engine.INTERMEDIATE:
+    for each in renderer_api.apis().values():
+        if each.name != INTERMEDIATE.key:
             stack.enter_context(mock.patch.object(
                 each, "available", lambda name=each.name: name in renderers))
     return stack
 
 
 def renderer_loaded(key: str) -> bool:
-    """Whether `key`'s plugin is loaded, via `engine.api`: the check `plugins_loaded` patches."""
-    from amaze.conversion.materials import engine
-    return engine.api(key).available()
+    """Whether `key`'s plugin is loaded, via `renderer_api.api`: the check `plugins_loaded` patches."""
+    from amaze.conversion.materials import renderer_api
+    return renderer_api.api(key).available()
 
 
 def pin_env(scope, name: str, value: str) -> None:

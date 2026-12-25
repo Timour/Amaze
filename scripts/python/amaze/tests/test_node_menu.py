@@ -20,7 +20,7 @@ try:    # without Houdini every test here skips
     from amaze.actions import materials as material_actions
     from amaze.pane import saving as pane_saving
     from amaze.render import material_usd, nodes
-    from amaze.conversion.materials import engine
+    from amaze.conversion.materials import Converted, engine, renderer_api
     from amaze.utils import rc_calls
 except ImportError:
     hou = None
@@ -82,21 +82,21 @@ class _Menu(unittest.TestCase):
             if outcome == "raises":
                 raise hou.OperationFailed("the converter failed")
             shader = None if outcome == "no shader" else copy
-            return engine.Converted(copy, shader, outcome != "unwired", report)
+            return Converted(copy, shader, outcome != "unwired", report)
         patcher = mock.patch.object(engine, "convert", convert)
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def writer(self) -> None:
         """The engine itself converts, its middle copy and all: only Redshift's writer is a stand-in."""
-        class Writer(engine.RendererAPI):
+        class Writer(renderer_api.RendererAPI):
             name = "Redshift"
             available = staticmethod(lambda: True)
 
             def from_materialx(self, container, parent, name, report):
                 copy = parent.createNode("subnet", name)
-                return engine.Converted(copy, copy, True, report)
-        patcher = mock.patch.dict(engine._registry, {"Redshift": Writer()})
+                return Converted(copy, copy, True, report)
+        patcher = mock.patch.dict(renderer_api._registry, {"Redshift": Writer()})
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -271,6 +271,21 @@ class ConvertTest(_Menu):
         rc_calls.convert(self.material("nm25_clean"), "Redshift")
         self.assertEqual(([], ["Amaze: " + messages.NODE_CONVERTED % ("nm25_clean", "Redshift")]),
                          (self.said, self.bar))
+
+    def test_nm30_a_copy_that_could_not_be_placed_is_kept_and_reported_with_the_reason(self):
+        self.converter()
+        for swap, step in ((False, "auto_place"), (True, "take_place")):
+            with self.subTest(step):
+                self.said = []
+                source = self.material("nm30_" + step.replace("_", ""))
+                with mock.patch.object(rc_calls.helpers, step, side_effect=hou.OperationFailed("locked")):
+                    rc_calls.convert(source, "Redshift", swap=swap)
+                self.assertIn(source.name() + "_redshift", self.children(), "the copy was removed")
+                (text, details), = self.said
+                self.assertIn("1 of 1", text)
+                self.assertIn(messages.COPY_NOT_PLACED.split("%")[0], details)
+                self.assertIn("locked", details)
+                self.assertNotIn("stopped", details)
 
     def test_nm29_convert_asks_new_material_or_swap_before_it_changes_anything(self):
         a, b = self.material("nm29_a"), self.material("nm29_b")

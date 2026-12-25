@@ -5,13 +5,13 @@ from __future__ import annotations
 import hou
 
 from amaze import messages
-from amaze.conversion.materials import engine, walker
+from amaze.conversion.materials import RENDERS, renderer_api, walker
+from amaze.core import renderers
 from amaze.helpers import wording
 from amaze.render import nodes
 
 SHADERS = ("mtlxstandard_surface", "mtlxopen_pbr_surface")
 CONDUCTOR = "mtlxconductor_bsdf"
-RENDERS = "mtlx"    # a MaterialX shader's render mask ▸r/collect-render-mask
 SURFACE = "mtlxsurface"    # the surface a BSDF such as the conductor is wired through
 
 
@@ -96,10 +96,10 @@ def _standard_metal(conductor, surfaces, report) -> None:
         consumer.destroy()
 
 
-class MaterialXAPI(engine.RendererAPI):
+class MaterialXAPI(renderer_api.RendererAPI):
     """The intermediate step: the engine routes every other pair through its builder."""
 
-    name = engine.INTERMEDIATE
+    name = renderers.INTERMEDIATE.key
 
     def available(self) -> bool:
         return True

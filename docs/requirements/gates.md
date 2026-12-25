@@ -91,4 +91,6 @@ are in `tools/check-code.py`. The levels and the rules for tests are in the [REA
 - GT-92 Wrong output: The map is replaced only when the run ends green, after Houdini has closed and the log check has passed.
 - GT-87 Wrong output: `run-tests.sh` removes every temporary folder it made when it ends, with `--all-versions` too, and runs when the temp folder's path holds a space.
 - GT-88 Wrong output: A command that fails inside Houdini's own setup script does not end the suite. When that setup gives no hython, the run stops and says so.
+- GT-97 Wrong output: The code rules refuse a conversion route that names a module needing Houdini without being marked so, a module that is not there, or a module or mark that is not written out.
+- GT-98 Wrong output: The code rules refuse code outside `conversion/` that imports a converter's module instead of calling the entry point, except the accepted places, and an accepted place that no longer does.
 - GT-95 Wrong output: The code rules refuse a typeface named outside the font definition: in QML a bare `Text` or `Button`, a family of Houdini's `Typography` or any family that is not `AmazeFont`'s, in Python a family written as text.

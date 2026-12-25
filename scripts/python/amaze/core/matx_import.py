@@ -10,9 +10,8 @@ import tempfile
 
 import hou
 
-from amaze import messages
-from amaze.conversion.materials import engine as conversion_engine
-from amaze.conversion.materials import mtlx_to_nodes
+from amaze import conversion, messages
+from amaze.conversion.materials import ConversionReport
 from amaze.core import debug, library_files, material, matx_sources, renderers
 from amaze.core import texstore
 from amaze.helpers import helpers, hostos, wording
@@ -332,27 +331,33 @@ def _producer_for(record, source, resolution, dest, progress=None):
             debug.note(messages.DOWNLOAD_TEXTURES_MISSING % (name, wording.and_list(unresolved)))
 
     def produce(builder):
-        return mtlx_to_nodes.build_material(mtlx_path, builder, name)
+        return conversion.convert_one(conversion.MATERIAL_FILE, conversion.Item(
+            mtlx_path, conversion.MTLX, name), renderers.INTERMEDIATE.key, {"builder": builder})
 
     return (produce, "", "")
 
 
 def to_renderer(builder, scratch, name: str, renderer: str):
-    """MaterialX's builder, or its `renderer` copy made in `scratch`: (builder, shader, wired, report)."""
-    if renderers.normalized(renderer) == conversion_engine.INTERMEDIATE:
-        return builder, None, None, None
-    made = conversion_engine.convert(builder, conversion_engine.INTERMEDIATE, renderer, scratch, name)
+    """The MaterialX `builder` replaced by its `renderer` copy in `scratch`: a Converted, or None."""
+    report, made = ConversionReport(name), None
+    try:
+        made = conversion.convert_one(
+            conversion.MATERIAL, conversion.Item(builder, renderers.INTERMEDIATE.key, name, report),
+            renderers.normalized(renderer), {
+                "opened": lambda item: contextlib.nullcontext((item.source, scratch, item.name)),
+                "keep": lambda _item, made: made})
+    except conversion.Refused as refused:
+        report.skip(str(refused))
     builder.destroy()
-    if made.builder is not None:
+    if made is not None:
         try:
             nodes_mod.name_after_material(made.builder, name)    # it was built beside the MaterialX one
         except hou.Error as exc:
             debug.event("import", "second builder not renamed", error=str(exc))
-    report = made.report
-    if report.skipped or report.approximated:
+    if not report.is_clean():
         debug.alert("\n".join(report.summary_lines()),
                     key=renderer.lower() + "-conversion")    # on screen: `note` shows nothing on Windows
-    return made.builder, made.shader, made.wired, report
+    return made
 
 
 @contextlib.contextmanager
@@ -365,13 +370,13 @@ def _staged_build(fetched: Fetched, renderer):
         if shader is None:
             yield None, "Could not build a shading network for " + name
             return
-        if renderers.normalized(renderer) != conversion_engine.INTERMEDIATE:    # every import is built in MaterialX first
-            builder, shader, wired, _report = to_renderer(
-                builder, scratch, name, renderer)
-            if shader is None:
+        if not renderers.is_karma(renderer):    # every import is built in MaterialX first
+            made = to_renderer(builder, scratch, name, renderer)
+            if made is None:
                 yield None, "Could not convert %s to %s" % (
                     name, renderers.label(renderer))
                 return
+            builder, wired = made.builder, made.wired
         if not wired:    # a warning on a success: the artist can wire it by hand
             debug.note(
                 "\"%s\" was imported, but its surface output is not "
@@ -408,7 +413,7 @@ def build_in_scene(fetched: Fetched, destination, renderer: str = renderers.INTE
 
 def _hosted_picture(record, source, renderer, folder: str) -> str:
     """The source's own render of `record`, read into a file in `folder`; "" when Amaze renders one."""
-    if renderers.normalized(renderer) != conversion_engine.INTERMEDIATE \
+    if not renderers.is_karma(renderer) \
             or not (getattr(record, "payload", None) or {}).get("preview"):
         return ""
     path = os.path.join(folder, "picture.jpg")

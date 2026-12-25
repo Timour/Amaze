@@ -17,10 +17,9 @@ sys.path.insert(
     0, os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))))
 
-from amaze.actions import materials as material_actions  # noqa: E402
 from amaze.core import guard, library_files  # noqa: E402
-from amaze.conversion.materials.report import ConversionReport  # noqa: E402
-from amaze.tests.conversion_report import _Prefs, _material  # noqa: E402
+from amaze.conversion.materials import ConversionReport  # noqa: E402
+from amaze.tests.conversion_report import _Prefs, as_karma  # noqa: E402
 
 SPEC_PARMS = (
     "base", "base_color", "metalness", "specular", "specular_roughness",
@@ -59,7 +58,7 @@ def from_library(library_dir: str, limit: int = 0) -> list:
     for index, record in enumerate(records, 1):
         report = ConversionReport(str(record.get("name", "")))
         try:
-            with material_actions.rebuilt_as(prefs, _material(record), "Karma", report) as made:
+            with as_karma(record, prefs, report) as made:
                 shader = made.shader
                 if shader is not None and shader.type().name() == "mtlxstandard_surface":
                     spec = _read_shader(shader)

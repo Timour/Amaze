@@ -3,8 +3,8 @@
 What turning a user's picture file into a tile picture must do. OpenImageIO reads the file through
 `core/image_preview.py`, the reader the image view uses too. Only Render Image hands a format
 OpenImageIO has no reader for to iconvert first. The engine is
-`conversion/pictures/file_to_tile.py`, run by the convert worker in
-`core/thumbnails.py`, cached by `core/texture_library.py`. Where pictures are
+`conversion/pictures/file_to_tile.py`, run through the [Conversion Engine](conversion-engine.md) by
+the convert worker in `core/thumbnails.py`, cached by `core/texture_library.py`. Where pictures are
 kept and when a file is tried again is TP-29; a late picture is TP-26; a reload while converting is
 TP-14, in the [tile pictures](tile-pictures.md) list. The levels and the rules for tests are in the
 [README](README.md).

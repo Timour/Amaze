@@ -1,3 +1,4 @@
+import contextlib
 import functools
 import glob
 import os
@@ -6,7 +7,7 @@ import sys
 import hou
 from PySide6 import QtCore, QtGui
 
-from amaze import branding
+from amaze import branding, conversion
 from amaze import messages
 from amaze.core import debug, updater, workers
 from amaze.helpers import helpers, hostver
@@ -230,44 +231,38 @@ def _source_renderer(node) -> str:
 def convertible(node, target) -> bool:
     """Whether the right-click offers `Convert to <target>`: no dialog, no panel, as context code must."""
     from amaze.core import renderers
-    from amaze.conversion.materials import engine
-    renderer = _source_renderer(node)
-    return bool(renderer) and renderers.normalized(renderer) != target \
-        and engine.can_convert(renderer, target)    # a target whose plugin is not loaded is not offered
+    renderer = renderers.normalized(_source_renderer(node))    # a target whose plugin is not loaded is not offered
+    return bool(renderer) and not conversion.why_not(conversion.MATERIAL, renderer, target)
 
 
-def _refusal(node, renderer, target) -> str:
-    """Why `node` cannot be converted to `target`, or `""` when it can."""
-    from amaze.conversion.materials import engine
-    if not renderer:
-        return messages.NODE_NOT_A_MATERIAL % node.name()
-    return engine.why_not(renderer, target)
+def _copies(items, target, word, swap) -> tuple:
+    """Each item's copy beside its node, or with `swap` in its place: (result, {item's report: copy})."""
+    copies = {}
 
+    @contextlib.contextmanager
+    def opened(item):
+        network = item.source.parent()
+        before = set(network.children())
+        try:
+            yield item.source, network, "%s_%s" % (item.name, word.lower())
+        finally:
+            if item.notes not in copies:    # nothing converted: no empty or half-built copy is left
+                for left in set(network.children()) - before:
+                    left.destroy()
 
-def _convert_one(node, renderer, target, word, swap, report):
-    """One node's copy beside it, or with `swap` in its place once whole; a failed copy is removed."""
-    from amaze.conversion.materials import engine
-    parent, old_name, old_position = node.parent(), node.name(), node.position()
-    before = set(parent.children())
-    try:
-        made = engine.convert(node, renderer, target, parent,
-                              "%s_%s" % (old_name, word.lower()), report)
-    except Exception as exc:                              # noqa: BLE001 - any error skips this node
-        debug.exception("node menu conversion stopped", exc, node=node.path(), target=target)
-        report.skip(messages.CONVERSION_STOPPED % exc)
-        made = engine.Converted(None, None, False, report)
-    if made.shader is None:    # nothing converted: no empty or half-built copy is left
-        for left in set(parent.children()) - before:
-            left.destroy()
-        return engine.Converted(None, None, False, report)
-    made.builder.setPosition(old_position)    # a scripted createNode is placed at the origin
-    helpers.auto_place(made.builder)    # to a free position beside it, moving no other node
-    if swap and made.wired:    # only a whole copy replaces the old node
-        helpers.take_place(made.builder, node)
-    elif swap:
-        report.skip(messages.SWAP_KEPT_OLD_NODE)
-    made.builder.setCurrent(True, True)    # current and selected, as a node from the Tab menu is
-    return made
+    def keep(item, made):
+        copies[item.notes] = made.builder    # first: from here on the copy stays
+        made.builder.setPosition(item.source.position())    # a scripted createNode is placed at the origin
+        helpers.auto_place(made.builder)    # to a free position beside it, moving no other node
+        if swap and made.wired:    # only a whole copy replaces the old node
+            helpers.take_place(made.builder, item.source)
+        elif swap:
+            item.notes.skip(messages.SWAP_KEPT_OLD_NODE)
+        made.builder.setCurrent(True, True)    # current and selected, as a node from the Tab menu is
+        return made.builder
+
+    return conversion.convert(conversion.Request(
+        conversion.MATERIAL, items, target, {"opened": opened, "keep": keep})), copies
 
 
 def _new_or_swap(chosen, word):
@@ -289,8 +284,7 @@ def convert(node, target, swap=None) -> None:
     if node is None:
         return
     from amaze.core import renderers
-    from amaze.conversion.materials import engine
-    from amaze.conversion.materials.report import ConversionReport, summary
+    from amaze.conversion.materials import ConversionReport, summary
     ui = getattr(hou, "ui", None)
     chosen = helpers.chosen_with(node)
     word = renderers.get(target).engine    # the menu item's name, Karma, where the library label shows MaterialX
@@ -298,39 +292,40 @@ def convert(node, target, swap=None) -> None:
         swap = _new_or_swap(chosen, word)
         if swap is None:
             return
-    skipped, reports, sources, twins = [], [], set(), []
+    items = [conversion.Item(each, renderers.normalized(_source_renderer(each)), each.name(),
+                             ConversionReport(each.name())) for each in chosen]
     with hou.undos.group("Convert to %s" % word):    # one undo step per menu command; it covers the destroys
-        for each in chosen:
-            renderer = _source_renderer(each)
-            reason = _refusal(each, renderer, target)    # before the build: a missing plugin makes it raise
-            if reason:
-                skipped.append(reason if not renderer
-                               else messages.NODE_SKIPPED_LINE % (each.name(), reason))
-                continue
-            sources.add(renderers.normalized(renderer))
-            report = ConversionReport(each.name())
-            made = _convert_one(each, renderer, target, word, swap, report)
-            reports.append((made, report))
-            if made.builder is not None:
-                twins.append(made.builder)
-        for twin in twins:
-            twin.setSelected(True)    # setCurrent(True, True) cleared the copies made before it
+        result, copies = _copies(items, target, word, swap)
+        for copy in copies.values():
+            copy.setSelected(True)    # setCurrent(True, True) cleared the copies made before it
     if ui is None:    # no UI to show a message in: the converted nodes are the result
         return
-    made_count = sum(1 for made, _report in reports if made.shader is not None)
+    skipped, reports, sources = [], [], set()
+    for item, outcome in zip(items, result.outcomes):
+        if outcome.why and not outcome.unfinished:    # refused: nothing was built
+            skipped.append(messages.NODE_NOT_A_MATERIAL % item.name if not item.form
+                           else outcome.why if len(items) == 1
+                           else messages.NODE_SKIPPED_LINE % (item.name, outcome.why))
+            continue
+        sources.add(item.form)
+        if outcome.unfinished:
+            item.notes.skip(messages.COPY_NOT_PLACED % outcome.why if item.notes in copies
+                            else messages.CONVERSION_STOPPED % outcome.why)
+        reports.append(item.notes)
+    made_count = len(copies)
     if len(chosen) == 1 and skipped:    # one node refused: its reason is the only message
-        warn(_refusal(node, _source_renderer(node), target))
+        warn(skipped[0])
     elif not skipped and made_count == len(chosen) \
-            and all(report.is_clean() for _made, report in reports):    # summary_lines always holds the name line
+            and all(report.is_clean() for report in reports):    # summary_lines always holds the name line
         if len(chosen) > 1:
             HoudiniUI.status(messages.NODES_SWAPPED % (made_count, word) if swap
                                   else messages.NODES_CONVERTED % (made_count, word))
         else:
-            name = reports[0][1].mat_name    # the source's name, which a swapped copy now has
+            name = items[0].name   # the source's name, which a swapped copy now has
             HoudiniUI.status(messages.NODE_SWAPPED % (name, word) if swap
                                   else messages.NODE_CONVERTED % (name, word))
     else:
-        lines = skipped + [line for _made, report in reports for line in report.summary_lines()]
+        lines = skipped + [line for report in reports for line in report.summary_lines()]
         ui.displayMessage(
             summary(made_count, len(chosen), sources, word),
             details="\n".join(lines), title=messages.TITLE_AMAZE,

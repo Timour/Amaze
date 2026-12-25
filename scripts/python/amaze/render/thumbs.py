@@ -11,7 +11,7 @@ import amaze
 from amaze.core import tile_icons
 from amaze.render import husk_job
 from amaze.render import nodes
-from amaze.conversion.materials import engine as conversion_engine
+from amaze.conversion.materials import renderer_api
 from amaze import messages
 from amaze import preview
 from amaze.prefs import prefs
@@ -164,7 +164,7 @@ class ThumbNailRenderer:
         handlers = []
         items = []
         refused = []
-        api = conversion_engine.api(renderer)
+        api = renderer_api.api(renderer)
         if api is not None and not api.available():    # its stage cannot be built here
             refused = [messages.THUMBNAIL_RENDERER_NOT_LOADED % (mat.name, renderers.label(renderer))
                        for mat in mats]

@@ -6,13 +6,12 @@ import os
 import hou
 from PySide6 import QtCore
 
-from amaze import messages
+from amaze import conversion, messages
 from amaze.core import debug, geo_library, guard, library_db, lop_assign, material, renderers, texstore
 from amaze.core import versions
 from amaze.helpers import helpers
 from amaze.render import husk_job, material_usd, nodes
-from amaze.conversion.materials import engine as conversion_engine
-from amaze.conversion.materials import report as conversion_report
+from amaze.conversion.materials import ConversionReport, summary
 
 
 def connect(model) -> None:
@@ -247,60 +246,61 @@ def replace_node(model, node) -> tuple:
 
 
 @contextlib.contextmanager
-def rebuilt_as(preferences, mat, target: str, report):
-    """`mat` rebuilt from its files and converted to `target`; all of it is removed afterwards."""
+def rebuilt(preferences, mat):
+    """`mat` rebuilt from its files: (its node, the network it is in), both removed afterwards."""
     with hou.undos.disabler(), nodes.scratch_network("subnet") as holder:    # the WHOLE block ▸r/undo-groups
         scratch = holder.createNode("matnet")    # its COP network goes beside it in `holder`, away from the scene's
         with nodes.NodeHandler(preferences).rebuild_saved(mat, scratch) as source:
-            yield conversion_engine.convert(source, mat.renderer, target, scratch, mat.name, report)
+            yield source, scratch
 
 
-def convert(model, index: QtCore.QModelIndex, target: str, render: bool = True, report=None):
-    """Convert this row to a `target` material, saved as a new row, same name: (ok, report)."""
-    mat = model.assets[index.row()]
-    report = report if report is not None else conversion_report.ConversionReport(mat.name)
-    reason = conversion_engine.why_not(mat.renderer, target)
-    if reason:    # before the rebuild: a missing plugin makes it raise
-        report.skip(reason)
-        return False, report
-    with rebuilt_as(model.preferences, mat, target, report) as made:
-        if made.shader is None:
-            return False, report
-        saved = add_asset(
-            model, made.builder, ",".join(mat.categories), ",".join(mat.tags),
-            name=mat.name, render=render, about=mat.about, license=mat.license)
-        report.sequence = saved.sequence
-        return bool(saved), report    # a refused save leaves nothing
+def convert(model, mats, target: str) -> list:
+    """Each of `mats` saved again as a new `target` row, same name: (its item, its outcome) pairs."""
+    @contextlib.contextmanager
+    def opened(item):
+        with debug.held_refusals() as refused:    # a save the database refused says why: its line
+            with rebuilt(model.preferences, item.source) as (source, scratch):
+                yield source, scratch, item.name
+            item.notes.refused += [str(reason) for reason, _data in refused]
+
+    def keep(item, made):
+        mat = item.source
+        try:
+            return add_asset(
+                model, made.builder, ",".join(mat.categories), ",".join(mat.tags),
+                name=mat.name, render=False, about=mat.about, license=mat.license) or None
+        except nodes.SaveRefused as refusal:    # nothing was saved: its reason is its line
+            item.notes.refused.append(messages.MATERIAL_NOT_UPDATED_LINE % (mat.name, refusal))
+            return None
+
+    items = [conversion.Item(mat, renderers.normalized(mat.renderer), mat.name,
+                             ConversionReport(mat.name)) for mat in mats]
+    return list(zip(items, conversion.convert(conversion.Request(
+        conversion.MATERIAL, items, target, {"opened": opened, "keep": keep})).outcomes))
 
 
 def convert_rows(model, ids, target: str):
     """Convert to for the rows `ids` with a route: (message, details, all whole), or None."""
-    lines, converted, eligible, sources, clean, told = [], 0, 0, set(), True, []
-    for row in (model.find_asset_row_by_id(mat_id) for mat_id in ids):
-        if row < 0:
-            continue
-        mat = model.assets[row]
-        if not conversion_engine.has_route(mat.renderer, target):
-            continue
-        eligible += 1
-        sources.add(renderers.normalized(mat.renderer))
-        report = conversion_report.ConversionReport(mat.name)
-        with debug.held_refusals() as refused:    # a save the database refused says why: its line
-            try:
-                ok, report = convert(model, model.index(row, 0), target, render=False, report=report)
-                told += [report.sequence] if report.sequence else []
-            except nodes.SaveRefused as refusal:    # nothing was saved: its reason is its line
-                lines.append(messages.MATERIAL_NOT_UPDATED_LINE % (mat.name, refusal))
-                continue
-            except Exception as exc:                              # noqa: BLE001 - one crash costs its row
-                lines.append(messages.CONVERSION_CRASHED_LINE % (mat.name, exc))
-                continue
-        converted += 1 if ok else 0
-        clean = clean and report.is_clean() and not refused    # each is reported, as the node menu does
-        lines.extend(str(reason) for reason, _data in refused)
-        if ok or not refused:    # a copy the database refused has no conversion to report
-            lines.extend(report.summary_lines())
-    if not eligible:
+    rows = [row for row in map(model.find_asset_row_by_id, ids) if row >= 0]
+    mats = [mat for mat in (model.assets[row] for row in rows) if conversion.has_route(
+        conversion.MATERIAL, renderers.normalized(mat.renderer), target)]
+    if not mats:
         return None
-    message = conversion_report.summary(converted, eligible, sources, renderers.label(target))
-    return message, "\n".join(lines + told), converted == eligible and clean and not told
+    lines, converted, clean, told = [], 0, True, []
+    for item, outcome in convert(model, mats, target):
+        report = item.notes
+        if outcome.unfinished:
+            lines.append(messages.CONVERSION_CRASHED_LINE % (item.name, outcome.why))
+            continue
+        if outcome.why:
+            report.skip(outcome.why)
+        if outcome.made is not None:
+            converted += 1
+            told += [outcome.made.sequence] if outcome.made.sequence else []
+        clean = clean and report.is_clean() and not report.refused    # as the node menu does
+        lines += report.refused
+        if outcome.made is not None or not report.refused:    # a refused copy has no conversion to report
+            lines += report.summary_lines()
+    message = summary(
+        converted, len(mats), {renderers.normalized(mat.renderer) for mat in mats}, renderers.label(target))
+    return message, "\n".join(lines + told), converted == len(mats) and clean and not told

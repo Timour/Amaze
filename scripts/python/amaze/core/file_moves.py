@@ -9,6 +9,7 @@ import types
 from PySide6 import QtCore
 
 from amaze import messages
+from amaze.conversion import Stopped    # one stop signal: Convert Image's conversions run in this loop
 from amaze.core import captures, debug, locations, workers
 from amaze.helpers import hostos
 
@@ -16,10 +17,6 @@ Result = collections.namedtuple("Result", "moved skipped failed")    # pairs, pa
 PART = ".amaze-part"    # suffix of a cross-drive copy until it is complete and renamed to its name
 CHUNK = 4 << 20    # bytes per read: one stop check and one progress tick between reads
 move_hooks = globals().get("move_hooks", {})    # name -> fn(preferences, pairs), set by higher-level modules
-
-
-class Stopped(Exception):
-    """Raised when the move is stopped: the file being copied stays at its source."""
 
 
 def leave_scene(paths, scene: str = "") -> tuple:

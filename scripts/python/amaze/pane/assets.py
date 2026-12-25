@@ -3,7 +3,7 @@
 from PySide6 import QtCore
 import hou
 
-from amaze import messages
+from amaze import conversion, messages
 from amaze.actions import materials as material_actions
 from amaze.core import captures, debug, grid_columns, guard, tile_icons, versions
 from amaze.helpers import wording
@@ -70,9 +70,8 @@ class Assets:
 
     def convert_selected(self, target: str) -> None:
         """`Convert to`: a converted copy of each selected material with a route to `target`."""
-        from amaze.conversion.materials import engine as conversion_engine
         pane = self.pane
-        if not pane.material_model or target not in conversion_engine.targets():
+        if not pane.material_model or target not in conversion.targets(conversion.MATERIAL):
             return
         indexes = grid_columns.selected_rows(pane.material_selection_model)
         if not indexes:

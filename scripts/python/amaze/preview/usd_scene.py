@@ -4,6 +4,7 @@ import os
 import hou
 
 import amaze
+from amaze.conversion.materials import renderer_api
 from amaze.core import debug, renderers, texstore
 from amaze.helpers import helpers
 from amaze.preview import thumbnail_scene
@@ -175,18 +176,14 @@ def _copied_into(lib, node, asset_id) -> list:
             curr_items = node.children()
 
     with debug.timed("batch", "copy nodes into lib", asset_id=str(asset_id)):
-        if not isinstance(node, list) and node.type().name() == renderers.OCTANE.classic_container:
-            from amaze.conversion.materials import octane    # late: it imports render/
-            return [octane.classic_into(lib, node)]
         if isinstance(node, list):    # a loose save's nodes, with their dots ▸r/node-items
-            from amaze.render import nodes    # late, as octane above
+            from amaze.render import nodes    # late: `render/` imports this package
             return [item for item in nodes.copy_with_dots(curr_items, lib)
                     if isinstance(item, hou.Node)]    # a dot is no material candidate
-        curr_nodes = hou.copyNodesTo(curr_items, lib)  # type: ignore
-        if node.type().name() == renderers.REDSHIFT.classic_container:
-            from amaze.conversion.materials import engine    # late: it imports render/
-            curr_nodes = [engine.ready_for_solaris(curr_nodes[0], "Redshift")]    # the copy, as the USD builder
-    return curr_nodes
+        for renderer in renderers.ALL:
+            if node.type().name() == renderer.classic_container:    # its copy, as the USD builder
+                return [renderer_api.api(renderer.key).classic_into(lib, node)]
+        return hou.copyNodesTo(curr_items, lib)  # type: ignore
 
 
 def _joined(lib, surface, displacement):

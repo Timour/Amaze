@@ -17,7 +17,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 from amaze import messages  # noqa: E402
-from amaze.conversion.pictures import picture_format  # noqa: E402
+from amaze import conversion  # noqa: E402
+from amaze.conversion import pictures  # noqa: E402
 from amaze.core import (captures, file_moves, guard, library_db,  # noqa: E402
                         locations, users)
 from amaze.helpers import hostos  # noqa: E402
@@ -497,11 +498,16 @@ def _grey(path):
     return round(oiio.ImageBuf(path).getpixel(0, 0)[0] * 255)
 
 
+def _writer(key):
+    """What Convert Image hands the move engine: each picture through the Conversion Engine."""
+    return lambda source, part, stopped: conversion.convert_one(
+        conversion.PICTURE, conversion.Item(source, conversion.FILE, source), key, {"path": part}, stopped)
+
+
 def _convert(source, key):
     """`source` converted by Convert Image's engine to the format `key`; the new file's path."""
-    fmt = picture_format.by_key(key)
-    dest = picture_format.destination(source, fmt)
-    file_moves.make([(source, dest)], picture_format.writer(fmt))
+    dest = pictures.destination(source, pictures.by_key(key))
+    file_moves.make([(source, dest)], _writer(key))
     return dest
 
 
@@ -518,11 +524,11 @@ class ConvertImageTest(_Folders):
         self.assertEqual(["plate.exr", "wood.exr", "wood.png", "wood.tx"], sorted(os.listdir(self.a)))
         tif = _picture(os.path.join(self.a, "wood.tif"), 0.6, "uint8")
         for key, kept, grey in (("png", source, 124), ("tif", tif, 153)):    # two pictures, one new name
-            fmt = picture_format.by_key(key)
-            dest = picture_format.destination(source, fmt)
+            fmt = pictures.by_key(key)
+            dest = pictures.destination(source, fmt)
             other = tif if kept == source else source
             result = file_moves.make([(other, dest), (kept, dest)][::-1 if key == "png" else 1],
-                                     picture_format.writer(fmt), replace=True)
+                                     _writer(key), replace=True)
             self.assertEqual(([(kept, dest)], [(other, dest)], grey),
                              (result.moved, result.skipped, _grey(dest)),
                              "(converted, name in use, the picture's grey) for two pictures made into one "

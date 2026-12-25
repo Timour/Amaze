@@ -350,14 +350,53 @@ the wrong tile.
 
 ### 4b. The **Conversion Engine** {#o/conversion}
 
-A user's picture file to a tile-sized image. Amaze reads pictures with two
-engines only: **OpenImageIO** reads every picture, the tile and the image
-view's alike, and **iconvert** is used only when the user picks Render Image
-on a file whose format OpenImageIO has no reader for. Qt only draws.
+Turns one thing into another form of it, whatever it is: every conversion is a route here
+and is called here. The engine holds what every conversion shares; its parts,
+`conversion/pictures/` and `conversion/materials/`, hold what only one kind does.
 
-- **File:** `conversion/pictures/file_to_tile.py` · **Entry point:**
-  `convert_image(path, size, cancelled, hfs, render) -> (image or None, unfinished)`,
-  run by the convert workers of `core/thumbnails.py`, its PNG kept in the
+- **File:** `conversion/__init__.py` · **Entry point:**
+  `convert(Request(kind, items, to, options), tell=None, stopped=None) -> Result(outcomes, stopped)`.
+  An `Item` is `(source, form, name, notes)`, an `Outcome` `(made, why, unfinished)`.
+- **One item inside a caller's own work**: `convert_one(kind, item, to, options, stopped)`
+  returns what was made, or raises `Refused` with the reason, `Stopped`, or the item's own
+  error unchanged. `convert` runs each of its items through it.
+- **The route table** `ROUTES`: kind, the forms it converts from and to, the module that
+  does it, whether that module needs Houdini and whether it needs a renderer's plugin. The
+  module is named as text and imported on first use, so a caller without Houdini can call
+  the engine. `targets(kind)`, `has_route(kind, form, to)` and `why_not(kind, form, to)`
+  answer the menus.
+
+| kind | from | to | module | called by |
+|---|---|---|---|---|
+| picture | a file | a tile | `pictures/file_to_tile.py` | the convert workers of `core/thumbnails.py`, one picture a call |
+| picture | a file | each format of `pictures.FORMATS` | `pictures/picture_format.py` | Convert Image, one call a file from File Moves' job |
+| picture | a render's EXR | the tile's PNG | `pictures/render_to_tile.py` | `render/husk_job.py`, as each frame is written |
+| material | each renderer | each other renderer | `materials/engine.py` | Convert to on tiles and on nodes, an online import |
+| material file | `.usda` | `.mtlx` | `materials/usd_to_mtlx.py` | the SimReady download |
+| material file | `.mtlx` | MaterialX nodes | `materials/mtlx_to_nodes.py` | an online import |
+
+- **One loop**: an item is refused with its reason before any work on it, made, or failed;
+  a failure never stops the others. An outcome with `unfinished` set broke, and is no
+  verdict on the item.
+- **Progress** is `tell(done, total, name)`, the call `helpers.batch_operation` gives.
+- **One stop signal**: `stopped()` is asked between items and by a part while it works, and
+  `conversion.Stopped` raised from inside means the same, as does Houdini's Esc, an
+  ordinary exception. File Moves stops on the same `Stopped`. What was made is kept.
+- **A part's module** has `convert_one(item, stopped, to, **options)`, which returns what
+  it made or None, or raises, and `why_not(form, to)` when its route needs a plugin.
+- **What is no conversion** and is needed outside is exposed by the two packages: the
+  picture formats, `ConversionReport`, `Converted`. One module is imported directly, listed in
+  `CONVERSION_DIRECT` of `tools/check-code.py`: `materials/renderer_api.py`, which says
+  whether a renderer's plugin is loaded and makes its classic container ready for /stage.
+
+#### The picture part
+
+Amaze reads pictures with two engines only: **OpenImageIO** reads every picture,
+the tile and the image view's alike, and **iconvert** is used only when the user
+picks Render Image on a file whose format OpenImageIO has no reader for. Qt only draws.
+
+- **File:** `conversion/pictures/file_to_tile.py`: `convert_image(path, size, cancelled,
+  hfs, render) -> (image or None, unfinished)`; its PNG is kept in the
   thumbnail cache of `core/texture_library.py`.
 - **The reader is `core/image_preview.py`** (`read(path, width, cancelled, height,
   largest_mb)`): the smallest MIP level big enough, only the colour and alpha
@@ -375,7 +414,7 @@ on a file whose format OpenImageIO has no reader for. Qt only draws.
   only then does `convert_image` hand a format OpenImageIO has no reader for
   to iconvert, which writes a scratch PNG that OpenImageIO reads. The picture
   is cached like any other and stays until the file changes.
-- **The engine keeps** the cache and its manifest, the workers and their
+- **The thumbnail engine keeps** the cache and its manifest, the workers and their
   Parallel Conversions count, and cancel. iconvert runs through
   `core/houdini_tools.py` (`run`), which starts a Houdini tool, stops it at
   its caller's time limit (iconvert 30 s) or on cancel, and kills it;
@@ -478,7 +517,7 @@ handles the container, the wiring, activation and verification; each input is an
 **Adapter** that only produces a shader network.
 
 - **File:** `render/nodes.py` · **Entry point:**
-  `build_material(parent, name, make, produce)`, returning `engine.Converted`;
+  `build_material(parent, name, make, produce)`, returning `Converted`;
   `make` is `make_karma_builder` or `redshift_writer.make_redshift_builder`
 - **Adapter API:** `produce(builder) -> (shader, displacement)`
 - **Adapters:**
@@ -488,9 +527,9 @@ handles the container, the wiring, activation and verification; each input is an
     composed OpenPBR graph → the flat `.mtlx` the translator builds; the
     SimReady source reads its release zips by ranged requests
     (`matx_sources.open_remote_zip`, split archives included).
-  - **Redshift Converter** (`conversion/materials/redshift_reader.py`) — a Redshift
+  - **Redshift reader** (`conversion/materials/redshift_reader.py`) — a Redshift
     material → equivalent Karma nodes.
-  - **Karma → Redshift** (`conversion/materials/redshift_writer.py`) — the reverse:
+  - **Redshift writer** (`conversion/materials/redshift_writer.py`) — the reverse:
     any Karma container → a Redshift builder (`make_redshift_builder`
     creates the container and its USD terminal), the online sources imported
     as Redshift through `matx_import`'s `renderer` switch.
@@ -500,18 +539,18 @@ handles the container, the wiring, activation and verification; each input is an
   `make_karma_builder()` → a MaterialX Material Builder subnet matching
   **KARMA_REF** (see §8). Wired via `wire_builder_output()`; verified by
   `surface_terminal_wired()`.
-- **The Material Conversion Engine** (`conversion/materials/`) — every
+- **The material part of the Conversion Engine** (`conversion/materials/`) — every
   conversion between renderers, converted through MaterialX as the middle step.
-  `engine.py` provides: `targets()` in menu order, `can_convert(source,
-  target)` and `why_not` (a route exists and both plugins are loaded),
+  `engine.py` provides: `convert_one` (the Conversion Engine's call), `why_not(source,
+  target)` (which plugin is not loaded) and
   `convert(container, source, target, parent, name)` returning
-  `Converted(builder, shader, wired, report)`, and
-  `ready_for_solaris(container, renderer)` for Copy To /stage. Each renderer is one API with the same
-  calls - `available()`, `build(parent, name, produce)`,
+  `Converted(builder, shader, wired, report)`. Each renderer is one API with the same
+  calls, declared in `renderer_api.py` - `available()`, `build(parent, name, produce)`,
   `to_materialx(container, builder, report)`, `from_materialx(container,
-  parent, name, report)`, `for_solaris(container)`: `materialx.py` (the middle step,
-  built by the Material Engine above), `redshift.py` (the Redshift Converter
-  and Karma → Redshift), and `octane.py` (MaterialX copied into Octane's own
+  parent, name, report)`, and for Copy To /stage and the preview stage
+  `for_solaris(container)` and `classic_into(parent, classic)`: `materialx.py` (the middle step,
+  built by the Material Engine above), `redshift.py` (the Redshift reader
+  and writer), and `octane.py` (MaterialX copied into Octane's own
   builder, which renders MaterialX; the classic container rebuilt for
   Solaris) reading through `octane_reader.py` (Octane's nodes → MaterialX).
   Every reader and writer walks a network through `walker.py`: each source node is
@@ -520,10 +559,9 @@ handles the container, the wiring, activation and verification; each input is an
   rebuilt once (`MaterialXAPI.for_writers`, which calls `materialx.metals`); the copy is
   removed afterwards.
   A new renderer is a new module here and one entry in `core/renderers.py`,
-  which names the module, its node types and the order every menu lists it. The callers:
-  `MaterialLibrary.convert(index, target)`, the Convert to menu, the online
-  import's `matx_import.to_renderer`, and `NodeHandler.load_items_file` on
-  the way into a LOP library. `ConversionReport` is in `report.py`.
+  which names the module, its node types and the order every menu lists it. Its one caller
+  is the Conversion Engine; `NodeHandler.load_items_file` asks `renderer_api.ready_for_solaris`
+  on the way into a LOP library. `ConversionReport` is in `report.py`.
 
 ### 4e. The **Generator Engine**
 
@@ -1261,7 +1299,8 @@ ui/shared/*.qml           the parts every view shares: TileGrid, Tile,
                           SidePane, DialogRoot, AmazeText, AmazeButton
                           and the rest
 core/thumbnails.py        THUMBNAIL ENGINE (conversions, picture changes)
-conversion/pictures/file_to_tile.py     CONVERSION ENGINE (file -> tile QImage: OpenImageIO, iconvert on Render Image)
+conversion/__init__.py                  CONVERSION ENGINE: entry point, route table, loop, progress, stop
+conversion/pictures/file_to_tile.py     a file -> tile QImage: OpenImageIO, iconvert on Render Image
 conversion/pictures/render_to_tile.py   a render's EXR -> the tile's PNG, through the viewer's OCIO
 conversion/pictures/picture_format.py   Convert Image: a picture file in another format, by hoiiotool
 core/guard.py             DATABASE ENGINE: the only module that reads and writes a library's files
@@ -1303,12 +1342,13 @@ conversion/materials/mtlx_to_nodes.py     Adapter: online .mtlx -> clean VOP
 conversion/materials/usd_to_mtlx.py       Adapter: a USD OpenPBR material -> that .mtlx
 conversion/materials/redshift_reader.py   Adapter: Redshift -> Karma
 conversion/materials/redshift_writer.py   Engine + adapter: Karma -> Redshift
-conversion/materials/engine.py            Material Conversion Engine: every pair via MaterialX
+conversion/materials/engine.py            a material -> another renderer's: every pair via MaterialX
 conversion/materials/materialx.py         its MaterialX API, the middle step of every pair
 conversion/materials/redshift.py          its Redshift API, over the two converters above
 conversion/materials/octane.py            its Octane API: the MaterialX copy, classic -> Solaris
 conversion/materials/octane_reader.py     Adapter: Octane -> MaterialX
 conversion/materials/walker.py            the one node walker every reader and writer uses
+conversion/materials/renderer_api.py      what each renderer's API answers: plugin, builder, /stage
 conversion/materials/report.py            ConversionReport: what a conversion skipped
 core/matx_sources.py      Online source adapters (GPUOpen/PolyHaven/...)
 core/background.py        The background work engine (`works`): one Work at a time,
@@ -1513,9 +1553,9 @@ every path they would touch is inside the temp dir before they return.
 
 ## 10. How to use this doc
 
-- To point at something: use the **Bold Caps** term. "The **File
-  Section** filter is wrong", "add an event to the **Debug Engine**",
-  "the **Redshift Converter** is producing X".
+- To point at something: use the **Bold Caps** term, as in: the **File
+  Section** filter is wrong; add an event to the **Debug Engine**; the
+  **Redshift reader** writes a wrong value.
 - To rename something: change the term here. The new name is canonical
   from then on (renaming code identifiers is a separate, explicit
   step).
