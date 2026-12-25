@@ -168,7 +168,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         self._source_filter = None   # show only this source (View submenu)
         self._kind_filter = None     # the online eye's kind (None = All); session-held
         self._generation = 0
-        self._loaded = False
+        self._loaded = False    # a listing has come in this session; the saved one is none
         self._loading = False
         self._waiting = None    # a listing waiting for the one it stopped to end: whether it is fresh
         self._workers = []
@@ -266,14 +266,11 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         self._requested -= self._failed    # a picture that failed is asked for again on this visit
         self._failed = set()
         self._hosted = {key: True for key, fetching in self._hosted.items() if fetching}    # hosted ones too
-        if self._loaded and not force:
-            self._apply_filter()
-            return
-
-        self._restore()    # instant path - the last listing from disk; the refresh below replaces it
-
-        if self._loading and not force:
-            return    # the listing running now serves this call
+        if not force:    # a Refresh keeps the rows it is asked from until its listing comes
+            self._restore()
+            self._apply_filter()    # what is held, for the tab shown; the listing below replaces it
+            if self._loaded or self._loading:
+                return    # listed in this session, or the listing running now serves this call
         self._loading = True
         listing = [worker for worker in self._workers if isinstance(worker, _CatalogueWorker)]
         if listing:    # it stops before its next source, then this one starts: one thread per source
@@ -302,14 +299,9 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         return [source for source in self._sources if source.name in listed] or list(self._sources)
 
     def _restore(self) -> None:
-        """Show the saved listing until one has loaded; it is read again while there is none."""
-        if self._loaded:
-            return
-        cached = self._load_cache()
-        if cached:
-            self._all = cached
-            self._loaded = True
-            self._apply_filter()
+        """Hold the saved listing until one has come; it is read again while there is none."""
+        if not self._all:
+            self._all = self._load_cache() or []
 
     def _load_cache(self):
         try:

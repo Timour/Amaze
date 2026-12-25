@@ -833,6 +833,26 @@ class OnlineSourceTest(unittest.TestCase):
         self.listed(model)
         self.assertEqual([["Brick Works"], ["Brick Works", "Gone Site"]], changes, "its tab did not come back")
 
+    def test_on64_opening_online_lists_the_sources_again_over_the_saved_list(self):
+        brick, asked = _Listing("Brick Works"), []
+        self.listed(self.catalogue([brick]))    # an earlier Houdini saved its list
+
+        def lists_now(**_asked):
+            asked.append(brick.name)
+            return [matx_sources.MatxRecord(source=brick.name, uid=uid, title=uid) for uid in ("m", "new")]
+        self.enterContext(mock.patch.object(brick, "list_materials", lists_now))
+        model = self.catalogue([brick])
+
+        def opened() -> list:
+            """The titles shown as Online opens on its first tab, before a listing has come."""
+            model.set_source(model.shown_sources()[0].name)
+            model.reload()
+            return [model.index(row, 0).data() for row in range(model.rowCount())]
+        saved = opened()
+        test_support.pump_until(lambda: not model._loading)
+        self.assertEqual((["From Brick Works"], ["m", "new"], ["Brick Works"]), (saved, opened(), asked),
+                         "the saved list, then what the source lists now, asked for once")
+
     def test_on63_gpuopen_has_no_tab_and_nothing_is_asked_of_its_site(self):
         model = self.catalogue(matx_sources.all_sources())
         with self.subTest("nothing saved, so every source offered has a tab"):

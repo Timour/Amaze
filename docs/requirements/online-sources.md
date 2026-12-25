@@ -41,6 +41,7 @@ import's report is MC-26. The levels and the rules for tests are in the [README]
 - ON-34 Wrong output: An Import to Scene whose download is stopped or fails leaves no `tex` folder it made beside the scene; a `tex` folder that was already there stays.
 - ON-35 Wrong output: A source that cannot be reached has no tab and shows no materials until it lists again. Every other source shows what it lists now, and the saved catalogue holds what was listed.
 - ON-63 Wrong output: GPUOpen is not offered: it has no tab, also with a saved catalogue that holds its materials, and a listing asks nothing of its site.
+- ON-64 Wrong output: Online opens on the saved catalogue and lists every source again, once in a Houdini session, so a material a source has added since shows without Refresh. While no listing has come, the next opening asks again.
 - ON-36 Wrong output: An import downloads up to the Parallel Downloads setting of files at once: a material's own files together, and the next materials' files while the one before them is built. No file is fetched twice, and no more files are started ahead than keep every connection busy.
 - ON-37 Wrong output: A file that fails while fetched ahead fails only its own material, with the message a download of that file alone gives; the rest of the batch imports.
 - ON-38 Wrong output: After Cancel, and when a batch ends, no further download starts and every file fetched and not used is removed.
