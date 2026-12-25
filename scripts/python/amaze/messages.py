@@ -548,7 +548,7 @@ NODE_NOT_A_MATERIAL = '"%s" is not a material Amaze can convert.'
 
 NODE_SKIPPED_LINE = '"%s":\n  [skipped] %s'
 
-CONVERSION_STOPPED = 'the conversion stopped, so no copy was made: %s'
+CONVERSION_FAILED = 'the conversion failed, so no copy was made: %s'
 
 COPY_NOT_PLACED = 'the copy was made, but it could not be put in its place: %s'
 

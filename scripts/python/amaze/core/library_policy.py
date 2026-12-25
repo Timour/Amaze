@@ -4,7 +4,7 @@ LIBRARY_VERSION = 10    # 10: a node setup keeps its linked nodes in `<id>_links
 LIBRARY_VERSION_SINCE = "2.17.0"    # the first released Amaze that reads it, quoted by Check for Updates
 LAYOUT_2_0 = 4    # the version of a 2.0 library, which is converted to 3.0 before it is opened
 DATABASE_FORMAT = 6    # `branding.LIBRARY_FORMAT`, the `format` of each database; a test holds them equal
-RECORD_FORMAT = 2    # `asset_record.FORMAT`, the `format` of each `<id>.json`; a test holds them equal
+RECORD_FORMAT = 2    # the `format` of each `<id>.json`
 FORMAT_3_0 = (5, 5, 1)    # the three numbers at format 3.0; each step above one of them adds one to 3.x
 
 

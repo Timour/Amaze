@@ -12,6 +12,7 @@ import threading
 import uuid
 
 from amaze import branding, messages
+from amaze.conversion import stored
 from amaze.core import debug, library_files
 from amaze.helpers import hostos
 
@@ -69,10 +70,9 @@ class Kind:
         return sum(len(table) for table in held.values() if isinstance(table, dict))
 
 
-def _categories_by_id(document: dict) -> dict:
-    """A section database that names its categories, read with their ids."""
-    from amaze.core import category_conversion
-    return category_conversion.database(document)
+def _this_format(document: dict) -> dict:
+    """A section database of an older format, read as this Amaze's."""
+    return stored.brought(stored.DATABASE, document)
 
 
 _ASSETS = {"assets": SHARED, "categories": SHARED, "comments": SHARED, "icons": SHARED,
@@ -81,10 +81,10 @@ _ASSETS = {"assets": SHARED, "categories": SHARED, "comments": SHARED, "icons": 
 DATABASES = {
     MASTER: Kind({"policy": SHARED, "settings": SHARED, "users": SHARED, MANIFEST: SHARED,
                   "marks": SHARED}, saves="marks"),
-    "materials.json": Kind(_ASSETS, "assets", _categories_by_id),
-    "nodes.json": Kind(_ASSETS, "assets", _categories_by_id),
-    "code.json": Kind(_ASSETS, "assets", _categories_by_id),
-    "colors.json": Kind(_ASSETS, "assets", _categories_by_id),
+    "materials.json": Kind(_ASSETS, "assets", _this_format),
+    "nodes.json": Kind(_ASSETS, "assets", _this_format),
+    "code.json": Kind(_ASSETS, "assets", _this_format),
+    "colors.json": Kind(_ASSETS, "assets", _this_format),
     "files.json": Kind({"locations": PER_USER, "paths": SHARED, "comments": SHARED,
                         "icons": SHARED, "favorites": PER_USER}, "locations"),
 }
@@ -224,15 +224,8 @@ class Reading:
 
 def encode(document: dict) -> bytes:
     """A document as the bytes of its file, stamped with the format: the same bytes on every OS."""
-    stamped = dict(document, format=max(_format_of(document), branding.LIBRARY_FORMAT))
+    stamped = dict(document, format=max(stored.format_of(document), branding.LIBRARY_FORMAT))
     return (json.dumps(stamped, indent=1, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
-
-
-def _format_of(document) -> int:
-    try:
-        return int(document.get("format", 0) or 0)
-    except (TypeError, ValueError, AttributeError):
-        return 0
 
 
 def _parse(raw: bytes, kind: Kind) -> tuple:
@@ -417,7 +410,7 @@ class Guard:
         if document is None:
             self._keep_unreadable(name, raw)
             return Reading(name, CORRUPT, why=why)
-        if _format_of(document) > branding.LIBRARY_FORMAT:
+        if stored.format_of(document) > branding.LIBRARY_FORMAT:
             return Reading(name, NEWER, document, why="it was saved by a newer Amaze")
         if kind.upgrade is not None:
             document = kind.upgrade(document)

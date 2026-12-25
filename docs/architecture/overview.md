@@ -352,7 +352,8 @@ the wrong tile.
 
 Turns one thing into another form of it, whatever it is: every conversion is a route here
 and is called here. The engine holds what every conversion shares; its parts,
-`conversion/pictures/` and `conversion/materials/`, hold what only one kind does.
+`conversion/pictures/`, `conversion/materials/` and `conversion/stored/` (saved data), hold
+what only one kind does.
 
 - **File:** `conversion/__init__.py` · **Entry point:**
   `convert(Request(kind, items, to, options), tell=None, stopped=None) -> Result(outcomes, stopped)`.
@@ -374,6 +375,7 @@ and is called here. The engine holds what every conversion shares; its parts,
 | material | each renderer | each other renderer | `materials/engine.py` | Convert to on tiles and on nodes, an online import |
 | material file | `.usda` | `.mtlx` | `materials/usd_to_mtlx.py` | the SimReady download |
 | material file | `.mtlx` | MaterialX nodes | `materials/mtlx_to_nodes.py` | an online import |
+| library | each older format | this Amaze's format | `stored/library.py` | `library_settings.bring_to_format`, at open or on the user's Convert |
 
 - **One loop**: an item is refused with its reason before any work on it, made, or failed;
   a failure never stops the others. An outcome with `unfinished` set broke, and is no
@@ -388,6 +390,28 @@ and is called here. The engine holds what every conversion shares; its parts,
   picture formats, `ConversionReport`, `Converted`. One module is imported directly, listed in
   `CONVERSION_DIRECT` of `tools/check-code.py`: `materials/renderer_api.py`, which says
   whether a renderer's plugin is loaded and makes its classic container ready for /stage.
+
+#### The saved-data part
+
+Brings what a library holds to the format this Amaze writes.
+
+- **`conversion/stored/__init__.py`** has the stores (`STORES`: the library version, the
+  databases, the records) and the ordered steps (`STEPS`: a store, the formats it is brought
+  from and to, the function that does it). The numbers themselves are in
+  `core/library_policy.py`, because an older Amaze reads them from that file of a release.
+  A new format is a new number there and a new step here.
+- **`standing(formats)`** gives the steps a library still needs, from its three stamped
+  numbers alone. A step marked `asked` waits for the user's yes
+  (`library_settings.needs_conversion`).
+- **`stored/library.py`** is the one walk: a step that moves files runs first, as changes of
+  its own; then each database and record is read once, brought through every step it needs,
+  and written only when its bytes change, all in one change. A library with no step standing
+  only gets its new stamp.
+- **`brought(store, document)`** applies the same steps to one document. The guard's read and
+  the record's read call it, so a file from an older Amaze, a late sync or an old backup
+  reads as this format.
+- **`stored/layout.py`** is the only code that knows the 2.0 layout, **`stored/category_ids.py`**
+  the only code that knows categories by name.
 
 #### The picture part
 
@@ -477,7 +501,7 @@ change of several files is being applied.
   id → `{name, order, color}`, and each row's `categories` lists ids, so a
   rename writes one name. An asset's `<id>.json` keeps its categories' names
   beside the ids (`category_names`), for a rebuild from records.
-  **`core/category_conversion.py`** is the only code that knows categories
+  **`conversion/stored/category_ids.py`** is the only code that knows categories
   by name: the guard's read gives a database by name its ids, the record's
   read does the same for an `<id>.json`, and the ids come from the name
   (uuid5), so every computer, an old backup and a late sync agree. The
@@ -832,9 +856,9 @@ one, and no text is left to Qt's default font.
 `DataBase.json` ▸ `policy` ▸ `library` ▸ `version` (`library_policy`)
 decides what this build may do: a library with a newer version is not opened,
 and the update is offered. A 2.0 library (version 4) is converted to 3.0 once,
-on the user's yes, before this Amaze opens it (`core/layout_conversion.py`).
+on the user's yes, before this Amaze opens it (`conversion/stored/layout.py`).
 A 3.x library with categories by name is given ids at open, with no question,
-by the same step that records this Amaze's format (`core/category_conversion.py`).
+by the same step that records this Amaze's format (`conversion/stored/category_ids.py`).
 A library from before 2.0 has no `DataBase.json` and is not opened, and
 `prefs.create_library` writes the current version into a new library.
 
@@ -1303,11 +1327,13 @@ conversion/__init__.py                  CONVERSION ENGINE: entry point, route ta
 conversion/pictures/file_to_tile.py     a file -> tile QImage: OpenImageIO, iconvert on Render Image
 conversion/pictures/render_to_tile.py   a render's EXR -> the tile's PNG, through the viewer's OCIO
 conversion/pictures/picture_format.py   Convert Image: a picture file in another format, by hoiiotool
+conversion/stored/__init__.py           saved data: the stores, their formats, the steps between them
+conversion/stored/library.py            a whole library to this format: one walk over its files
+conversion/stored/layout.py             the only code that knows the 2.0 layout: converts it to 3.0
+conversion/stored/category_ids.py       the only code that knows categories by name: gives them ids
 core/guard.py             DATABASE ENGINE: the only module that reads and writes a library's files
 core/documents.py         each database as keyed sections, the merge
 core/library_db.py        one Library per open library, the save timer
-core/layout_conversion.py  the only code that knows the 2.0 layout: converts it to 3.0
-core/category_conversion.py  the only code that knows categories by name: gives them ids
 core/category_list.py     the category name rules: one per name, capitals aside; adding one by name
 render/nodes.py           MATERIAL ENGINE (build_material) + save/import
 render/cop_nodes.py       the Node section's contexts and containers: which context

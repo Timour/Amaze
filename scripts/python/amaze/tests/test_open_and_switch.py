@@ -16,7 +16,7 @@ import hou  # noqa: E402 - the pane engine is Houdini's: hython runs this module
 
 from amaze import amazetheme, messages  # noqa: E402
 from amaze.actions import library as library_actions  # noqa: E402
-from amaze.core import (debug, documents, guard, layout_conversion, library_db,  # noqa: E402
+from amaze.core import (debug, documents, guard, library_db,  # noqa: E402
                         library_files, library_settings, model_registry, notes, users)
 from amaze.dialogs import prefs_window  # noqa: E402
 from amaze.prefs import persistence  # noqa: E402
@@ -146,7 +146,7 @@ class SwitchTest(_Pane):
                 test_support.pump_until(lambda: asked and self.pane.library.serves(old), 5)
         after = state(other)
         self.assertEqual([messages.LIBRARY_NEEDS_CONVERSION], asked)
-        self.assertFalse(layout_conversion.needs_conversion(old), "the offer's library stayed 2.0")
+        self.assertFalse(library_settings.needs_conversion(old), "the offer's library stayed 2.0")
         self.assertEqual([], sorted(path for path in set(before) | set(after)
                                     if before.get(path) != after.get(path)),
                          "the library switched to meanwhile was written")
@@ -461,7 +461,7 @@ class OpenTest(_Pane):
                 library_db.flush()
             self.assertEqual([messages.LIBRARY_NEEDS_CONVERSION], asked)
             self.assertEqual(before, state(old), "Cancel changed the 2.0 library's files: " + name)
-            self.assertTrue(layout_conversion.needs_conversion(old), "Cancel converted it: " + name)
+            self.assertTrue(library_settings.needs_conversion(old), "Cancel converted it: " + name)
             self.assertEqual((self.first, user), (self.pane.prefs.dir, self.pane.prefs.library_user))
             self.assertEqual(self.first, self.pane.library.models_dir)
             self.assertEqual(kept, self.switch_settings(), "the settings name the 2.0 library")

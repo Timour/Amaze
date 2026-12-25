@@ -1,5 +1,6 @@
 """Library storage: one test per requirement in docs/requirements/library-storage.md."""
 
+import collections
 import contextlib
 import datetime
 import hashlib
@@ -11,10 +12,12 @@ import types
 import unittest
 from unittest import mock
 
-from amaze import branding, messages
+from amaze import branding, conversion, messages
 from amaze.actions import library as library_actions
-from amaze.core import asset_record, category_conversion, check_library, documents, guard, library_db
-from amaze.core import layout_conversion, library_files, library_policy, library_settings
+from amaze.conversion import stored
+from amaze.conversion.stored import category_ids
+from amaze.core import asset_record, check_library, documents, guard, library_db
+from amaze.core import library_files, library_policy, library_settings
 from amaze.core import material, texstore, tile_icons
 from amaze.core import versions
 from amaze.helpers import hostos
@@ -198,6 +201,14 @@ def lay_out_2_0(folder: str) -> dict:
     return files
 
 
+def convert(folder: str, disk=None) -> int:
+    """The library brought to this Amaze's format by the Conversion Engine, its stamp left as it is."""
+    form = library_settings.version_label(library_settings.library_formats(folder))
+    return conversion.convert_one(
+        conversion.LIBRARY, conversion.Item(guard.Guard(folder, disk=disk, now=Clock()), form, folder),
+        stored.CURRENT, {"user": "u1"})
+
+
 class ConversionTest(unittest.TestCase):
     """The 2.0 library converted to 3.0, and cut off at each of its steps."""
 
@@ -209,7 +220,7 @@ class ConversionTest(unittest.TestCase):
 
     def converted(self, folder: str, disk=None) -> dict:
         try:
-            layout_conversion.convert(guard.Guard(folder, disk=disk, now=Clock()), "u1")
+            convert(folder, disk)
         except faults.Cut:
             pass
         return state(folder)
@@ -247,17 +258,23 @@ class ConversionTest(unittest.TestCase):
         put(unread, MATERIALS, b"{ not a database")
         before = state(unread)
         with self.assertRaises(OSError, msg="a library with a database that does not read converted"):
-            layout_conversion.convert(guard.Guard(unread, now=Clock()), "u1")
+            convert(unread)
         self.assertEqual(before, {path: data for path, data in state(unread).items()
                                   if guard.UNREADABLE_MARK not in path},
                          "a conversion that was refused moved or trashed files")
 
     def test_ls19_a_2_0_library_is_not_opened_until_it_is_converted(self):
-        self.assertTrue(layout_conversion.needs_conversion(self.library()))
+        old = self.library()
+        self.assertTrue(library_settings.needs_conversion(old))
+        before = state(test_support.with_fixture_user(old))
+        preferences = types.SimpleNamespace(dir=old, library_user=test_support.FIXTURE_USER)
+        self.addCleanup(library_db.release, preferences)
+        self.assertFalse(library_settings.stamp_version(preferences), "stamped without the user's yes")
+        self.assertEqual(before, state(old), "a 2.0 library was written without the user's yes")
         fresh = tempfile.mkdtemp(prefix="amaze_storage_3_")
         self.addCleanup(shutil.rmtree, fresh, True)
         self.assertTrue(prefs_mod.create_library(fresh))
-        self.assertFalse(layout_conversion.needs_conversion(fresh), "a new library is 3.0")
+        self.assertFalse(library_settings.needs_conversion(fresh), "a new library is 3.0")
 
     def test_ls44_a_conversion_that_fails_leaves_no_copies_and_no_empty_folders(self):
         def left(folder: str) -> tuple:    # its scratch files, and every folder it holds
@@ -278,7 +295,7 @@ class ConversionTest(unittest.TestCase):
             folder = self.library()
             before = left(folder)
             with mock.patch.object(shutil, "copyfile", copier), self.assertRaises(OSError):
-                layout_conversion.convert(guard.Guard(folder, disk=disk, now=Clock()), "u1")
+                convert(folder, disk)
             self.assertEqual(before, left(folder), "the disk was full at " + what)
             self.assertEqual(self.files, {path: data for path, data in state(folder).items()
                                           if path not in library_files.DATABASES})
@@ -329,13 +346,13 @@ class CategoryIdsTest(unittest.TestCase):
 
     def converted(self, folder: str, disk=None) -> dict:
         try:
-            category_conversion.convert(guard.Guard(folder, disk=disk, now=Clock()), "u1")
+            convert(folder, disk)
         except faults.Cut:
             pass
         return state(folder)
 
     def test_ls21_converting_categories_to_ids_keeps_them_whole_and_finishes_when_cut_off(self):
-        folder, key = self.library(), category_conversion.id_for
+        folder, key = self.library(), category_ids.id_for
         old, counting = state(folder), faults.FaultDisk()
         whole = self.converted(folder, counting)
         lists = {name: json.loads(whole[name]) for name in (MATERIALS, NODES)}
@@ -389,7 +406,7 @@ class CategoryIdsTest(unittest.TestCase):
         put(folder, MATERIALS, old[MATERIALS])    # synced back from an Amaze before ids
         put(folder, "materials/Oak__A1/A1.json", old["materials/Oak__A1/A1.json"])
         held.refresh()
-        converted, key = json.loads(whole[MATERIALS]), category_conversion.id_for
+        converted, key = json.loads(whole[MATERIALS]), category_ids.id_for
         self.assertEqual({key(name) for name in ("Metal", "Wood", "Empty", "Stone")},
                          set(converted["categories"]), "premise: the conversion gave these ids")
         self.assertEqual((converted["categories"], converted[ASSETS]), (
@@ -402,6 +419,44 @@ class CategoryIdsTest(unittest.TestCase):
         guard.Guard(folder, now=Clock()).restore(MATERIALS, backup[0], "u1")
         self.assertEqual(converted["categories"], guard.Guard(folder).read(MATERIALS).document[
             "categories"], "an old backup restored")
+
+    def update_counting(self, stamped: dict, files=None) -> tuple:
+        """The open's update of a library stamped so: {record: reads}, {record: writes}, the library."""
+        folder = self.library()
+        for relative, data in (files or {}).items():
+            put(folder, relative, data)
+        master = json.loads(bytes_at(os.path.join(folder, guard.MASTER)))
+        put(folder, guard.MASTER, by_name(dict(master, policy={"library": stamped})))
+        preferences = types.SimpleNamespace(dir=folder, library_user="u1")
+        self.addCleanup(library_db.release, preferences)
+        reads, writes = collections.Counter(), collections.Counter()
+        real, records = open, {relative.split("/")[-1] + ".json" for relative in RECORDS}
+
+        def counted(path, mode="r", *args, **how):
+            name = os.path.basename(str(path)).partition(".json")[0] + ".json"
+            if name in records:
+                (reads if "r" in mode else writes)[name] += 1
+            return real(path, mode, *args, **how)
+
+        with mock.patch("builtins.open", counted):
+            self.assertTrue(library_actions.update(preferences))
+        self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(folder))
+        return reads, writes, folder
+
+    def test_ls98_an_update_reads_each_record_once_and_writes_it_at_most_once(self):
+        older = {"version": 5, "database": 5, "record": 1}
+        reads, writes, folder = self.update_counting(older)
+        records = {relative.split("/")[-1] + ".json" for relative in RECORDS}
+        self.assertEqual(dict.fromkeys(records, 2), reads, "one read, and the guard's check of it")
+        self.assertEqual(dict.fromkeys(records, 1), writes)
+        current = bytes_at(os.path.join(folder, "materials/Oak__A1/A1.json"))
+        reads, writes, _folder = self.update_counting(older, {"materials/Oak__A1/A1.json": current})
+        self.assertEqual((1, 0), (reads["A1.json"], writes["A1.json"]), "a record already current")
+
+    def test_ls99_a_library_whose_records_are_current_is_updated_without_opening_one(self):
+        this = dict(zip(library_settings.STAMPED, library_settings.THIS_AMAZE))
+        reads, writes, _folder = self.update_counting(dict(this, version=this["version"] - 1))
+        self.assertEqual(({}, {}), (reads, writes))
 
 
 class LibraryFilesTest(_Library):

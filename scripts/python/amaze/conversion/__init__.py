@@ -6,10 +6,10 @@ import importlib
 import sys
 from typing import Callable, NamedTuple
 
-from amaze.conversion import pictures
+from amaze.conversion import pictures, stored
 from amaze.core import debug, renderers
 
-PICTURE, MATERIAL, MATERIAL_FILE = "picture", "material", "material file"    # the kinds
+PICTURE, MATERIAL, MATERIAL_FILE, LIBRARY = "picture", "material", "material file", "library"    # kinds
 FILE, RENDER, TILE, PNG = "file", "render", "tile", "png"    # a picture's forms, with the file formats'
 USD, MTLX = "usd", "mtlx"    # a material file's forms; a material's are the renderers' keys
 _FORMATS = tuple(fmt.key for fmt in pictures.FORMATS)
@@ -34,6 +34,7 @@ ROUTES = (
     Route(MATERIAL, _RENDERERS, _RENDERERS, "materials.engine", houdini=True, plugins=True),
     Route(MATERIAL_FILE, (USD,), (MTLX,), "materials.usd_to_mtlx", houdini=False),
     Route(MATERIAL_FILE, (MTLX,), (renderers.INTERMEDIATE.key,), "materials.mtlx_to_nodes", houdini=True),
+    Route(LIBRARY, stored.FORMS, (stored.CURRENT,), "stored.library", houdini=False),
 )
 
 

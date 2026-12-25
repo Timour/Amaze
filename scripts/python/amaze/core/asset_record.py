@@ -4,10 +4,11 @@ import contextlib
 import json
 import threading
 
-from amaze.core import category_conversion, debug, guard, material
+from amaze.conversion import stored
+from amaze.core import debug, guard, material
 from amaze.helpers import hostos
 
-FORMAT = 2
+FORMAT = stored.STORES[stored.RECORD]
 METADATA = "metadata"    # the row as its database holds it: what a lost database is rebuilt from
 BUILDER = "builder"    # the container's type, its interface as a dialog script, its changed values
 NAMES = "category_names"    # {id: name} of the row's categories, so a rebuild keeps their names
@@ -32,7 +33,7 @@ def _load(path: str) -> tuple:
         return {}, found.error, found.raw
     if found.verdict == hostos.PEER_ABSENT:
         return {}, "", None
-    return category_conversion.record(found.document), "", found.raw
+    return stored.brought(stored.RECORD, found.document), "", found.raw
 
 
 def read(path: str) -> dict:
@@ -56,7 +57,6 @@ def put_sections(change, held, path: str, sections: dict) -> bool:
     for section in sections:
         if section not in SECTIONS:
             raise ValueError("an asset record has no %r section" % section)
-    relative = held.relative(path)
     found, why, raw = _load(path)
     if why:    # an unreadable record is never written over: its metadata is the database's backup
         raise ValueError("%s does not read (%s), so it is not written over" % (path, why))
@@ -66,11 +66,20 @@ def put_sections(change, held, path: str, sections: dict) -> bool:
             document[section] = data
         else:
             document.pop(section, None)
-    document["format"] = FORMAT
-    data = encode(document)
+    return _put(change, held, path, document, raw)
+
+
+def put_converted(change, held, path: str) -> bool:
+    """The record at `path` in this Amaze's format; False for one that is, or that is damaged."""
+    found, why, raw = _load(path)
+    return not why and _put(change, held, path, found, raw)
+
+
+def _put(change, held, path: str, document: dict, raw) -> bool:
+    data = encode(dict(document, format=FORMAT))
     if data == raw:
         return False
-    change.put_file(relative, data, was=raw)
+    change.put_file(held.relative(path), data, was=raw)
     return True
 
 

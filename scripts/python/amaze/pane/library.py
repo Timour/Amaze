@@ -383,8 +383,8 @@ class Library(QtCore.QObject):
 
     def _library_to_convert(self, folder: str, user: str, new_user: str = "") -> bool:
         """A 2.0 library is not opened; converting it to 3.0 is offered once Qt is idle."""
-        from amaze.core import layout_conversion
-        if not layout_conversion.needs_conversion(folder):
+        from amaze.core import library_settings
+        if not library_settings.needs_conversion(folder):
             return False
         debug.event("session", "library is 2.0 - not opened until converted", dir=folder)
         self._conversion_for = (folder, user, new_user)    # `_stay_closed` resets prefs
@@ -393,7 +393,7 @@ class Library(QtCore.QObject):
 
     def _offer_conversion(self) -> None:
         """Convert or Cancel, for the 2.0 library left closed: that one converted and opened."""
-        from amaze.core import layout_conversion, library_settings
+        from amaze.core import guard, library_settings
         folder, user, new_user = self._conversion_for
         ui = getattr(hou, "ui", None)
         if ui is None or ui.displayMessage(
@@ -408,13 +408,12 @@ class Library(QtCore.QObject):
                 debug.event("library", "not converted - its new user was not made", dir=folder)
                 return
         try:
-            layout_conversion.convert(library_db.guard_of(offered), library_db.user(offered))
-        except OSError as exc:
+            library_settings.bring_to_format(offered)
+        except (guard.Refused, OSError, ValueError) as exc:
             debug.event("library", "conversion to 3.0 failed", dir=folder, error=str(exc))
             ui.displayMessage(messages.LIBRARY_CONVERSION_FAILED % exc, title=messages.TITLE_AMAZE,
                               severity=hou.severityType.Error)
             return
-        library_settings.stamp_version(offered)
         prefs = self.pane.prefs
         self.stop_imports()
         prefs.dir, prefs.library_user = folder, user

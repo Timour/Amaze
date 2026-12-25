@@ -6,7 +6,7 @@ import time
 
 from amaze import messages
 from amaze.core import asset_record, category_list, debug, documents, guard, library_db
-from amaze.core import layout_conversion, library_files, library_policy, locations, material, notes
+from amaze.core import library_files, library_policy, library_settings, locations, material, notes
 from amaze.helpers import hostos, wording
 
 SCRATCH_MIN_AGE = 60 * 60    # a younger scratch may be another session's live write
@@ -325,7 +325,7 @@ def _files_section(preferences) -> dict:
 
 def _holding_back(findings: dict) -> str:
     """Why nothing may be trashed: a folder or a database could not be read, or holds nothing."""
-    if layout_conversion.needs_conversion(findings["directory"]):
+    if library_settings.needs_conversion(findings["directory"]):
         return messages.CHECK_NEEDS_CONVERSION
     if findings["unreadable_folders"]:
         return messages.CHECK_FOLDER_UNREAD % findings["unreadable_folders"][0]
@@ -491,7 +491,7 @@ def recoverable(findings: dict) -> list:
 
 def _guard(library_dir: str):
     """The guard a fix writes through; refused on a 2.0 library, which is converted first."""
-    if layout_conversion.needs_conversion(library_dir):
+    if library_settings.needs_conversion(library_dir):
         raise Refused(messages.CHECK_NEEDS_CONVERSION)
     return guard.Guard(library_dir)
 

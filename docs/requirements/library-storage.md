@@ -3,7 +3,7 @@
 What the library's storage must do. The engine is `core/guard.py`, `core/documents.py`,
 `core/library_db.py`, `core/library_settings.py`, `core/library_policy.py`, the asset folders
 in `core/material.py`, `core/texstore.py` and the comment pictures in `core/notes.py`, and
-`core/layout_conversion.py` and `core/category_conversion.py`. Check Library is its own engine, with its own
+`conversion/stored/`, which brings an older library to this Amaze's format. Check Library is its own engine, with its own
 [list](check-library.md). The levels and the rules for tests are in the [README](README.md).
 
 ## Catastrophe
@@ -57,3 +57,5 @@ in `core/material.py`, `core/texstore.py` and the comment pictures in `core/note
 - LS-95 Wrong output: An Amaze that does not know the record of each computer's last saves keeps it as it is on disk when it saves.
 - LS-97 Wrong output: The record of each computer's last saves names a computer by a random id kept in that computer's settings folder, never by the computer's name.
 - LS-96 Wrong output: The record of each computer's last saves stays small: 10 saves for a computer, 50 computers, the one that saved longest ago dropped first.
+- LS-98 Wrong output: Bringing a library to this Amaze's format reads each asset's record once, however many steps apply to it, with one more read to check it before the write, and writes it at most once, only when its bytes change.
+- LS-99 Wrong output: Updating a library whose records are already in this Amaze's format opens none of them.

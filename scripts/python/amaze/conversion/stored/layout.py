@@ -5,16 +5,10 @@ import os
 import shutil
 from typing import NamedTuple
 
-from amaze.core import asset_record, debug, guard, library_files, library_policy
-from amaze.core import library_settings, material, notes, texstore
+from amaze.core import asset_record, debug, guard, library_files, material, notes, texstore
 
 KINDS = (library_files.NETWORK_SUFFIX, library_files.RECORD_SUFFIX, library_files.PICTURE_SUFFIX,
          library_files.COMPANION_TAIL + library_files.NETWORK_SUFFIX)    # a 2.0 asset's files, side by side
-
-
-def needs_conversion(library_dir: str) -> bool:
-    """Whether the library is in the 2.0 layout, which this Amaze opens only once converted."""
-    return library_settings.library_formats(library_dir)[0] == library_policy.LAYOUT_2_0
 
 
 def convert(held: guard.Guard, user: str = "") -> int:

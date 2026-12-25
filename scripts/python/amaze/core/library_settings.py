@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import types
 
-from amaze.core import category_conversion, debug, guard, library_db, library_files
-from amaze.core import library_policy
+from amaze import conversion
+from amaze.conversion import stored
+from amaze.core import debug, guard, library_db, library_files, library_policy
 
 POLICY, SETTINGS, MARKS = "policy", "settings", "marks"
 VERSION_ENTRY = "library"    # in `policy`: {"version": n}, the library's own version
@@ -23,9 +24,8 @@ def _folder(library_dir: str):
     return types.SimpleNamespace(dir=str(library_dir or ""), library_user="")
 
 
-THIS_AMAZE = (library_policy.LIBRARY_VERSION, library_policy.DATABASE_FORMAT,
-              library_policy.RECORD_FORMAT)    # the three numbers this Amaze writes
-STAMPED = ("version", "database", "record")    # their fields in the policy's `library` entry
+THIS_AMAZE = tuple(stored.STORES.values())    # the three numbers this Amaze writes
+STAMPED = tuple(stored.STORES)    # their fields in the policy's `library` entry
 
 
 def version_label(version, database: int = 0, record: int = 0) -> str:
@@ -63,6 +63,11 @@ def opened_as_is(found) -> bool:
     return not 0 < found[0] < library_policy.FORMAT_3_0[0] and not written_by_newer(found)
 
 
+def needs_conversion(library_dir: str) -> bool:
+    """Whether a step the library needs waits for the user's yes: a 2.0 one, not opened until then."""
+    return any(step.asked for step in stored.standing(library_formats(library_dir)))
+
+
 def library_version(library_dir: str) -> int:
     """The version in the policy of the library in `library_dir`; 0 for a folder that holds none."""
     return library_formats(library_dir)[0]
@@ -70,18 +75,29 @@ def library_version(library_dir: str) -> int:
 
 def stamp_version(preferences) -> bool:
     """Bring the library's files to this Amaze's format, then record its three numbers there."""
+    if needs_conversion(preferences.dir):    # its step waits for the user's yes
+        return False
+    try:
+        return bring_to_format(preferences)
+    except (guard.Refused, OSError, ValueError) as exc:    # no stamp: the next open tries again
+        debug.event("library", "not brought to this format", dir=str(preferences.dir), error=str(exc))
+        return False
+
+
+def bring_to_format(preferences) -> bool:
+    """`stamp_version` once the user said yes to every step; a step that fails raises its error."""
     held = _master(preferences)
     wanted = dict(zip(STAMPED, THIS_AMAZE))
     entry = held.get(POLICY, VERSION_ENTRY) or {}
     if {field: entry.get(field) for field in STAMPED} == wanted:
         return True
-    try:
-        written = category_conversion.convert(library_db.guard_of(preferences),
-                                              library_db.user(preferences))
-    except (guard.Refused, OSError, ValueError) as exc:    # no stamp: the next open tries again
-        debug.event("library", "categories not given ids", dir=str(preferences.dir), error=str(exc))
-        return False
-    debug.event("library", "categories given ids", dir=str(preferences.dir), files=written)
+    found = _formats(entry)
+    if stored.standing(found):
+        written = conversion.convert_one(
+            conversion.LIBRARY, conversion.Item(library_db.guard_of(preferences), version_label(found),
+                                                str(preferences.dir)),
+            stored.CURRENT, {"user": library_db.user(preferences)})
+        debug.event("library", "brought to this format", dir=str(preferences.dir), files=written)
     return held.put(POLICY, VERSION_ENTRY, wanted) and \
         bool(library_db.save(preferences, library_files.MASTER))
 

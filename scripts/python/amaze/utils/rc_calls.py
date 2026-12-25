@@ -310,7 +310,7 @@ def convert(node, target, swap=None) -> None:
         sources.add(item.form)
         if outcome.unfinished:
             item.notes.skip(messages.COPY_NOT_PLACED % outcome.why if item.notes in copies
-                            else messages.CONVERSION_STOPPED % outcome.why)
+                            else messages.CONVERSION_FAILED % outcome.why)
         reports.append(item.notes)
     made_count = len(copies)
     if len(chosen) == 1 and skipped:    # one node refused: its reason is the only message

@@ -125,7 +125,7 @@ class EngineTest(unittest.TestCase):
     def test_ce06_every_converter_is_a_route_and_every_route_has_its_converter(self):
         package = os.path.dirname(conversion.__file__)
         converters = set()
-        for part in ("pictures", "materials"):
+        for part in ("pictures", "materials", "stored"):
             for name in os.listdir(os.path.join(package, part)):
                 if name.endswith(".py"):
                     with open(os.path.join(package, part, name), encoding="utf-8") as handle:
