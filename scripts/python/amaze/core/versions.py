@@ -8,7 +8,7 @@ import os
 import time
 
 from amaze import messages
-from amaze.core import asset_files, asset_record, debug, guard, library_files, material, users
+from amaze.core import asset_files, asset_record, debug, guard, library_files, material, texstore, users
 from amaze.core.material import RECORD_SUFFIX
 from amaze.helpers import hostos
 
@@ -17,7 +17,8 @@ _KINDS = tuple((suffix, suffix == library_files.NETWORK_SUFFIX)    # what a vers
 
 SOURCE_KINDS = dict(zip(("mat", "json", "thumbnail", "cop"),    # `asset_files()` kind -> suffix
                         library_files.VERSION_SUFFIXES))    # the .json: `_archive_document`
-NETWORK_FIELDS = ("cop_net",)    # the row's fields that describe its network files: per version
+TEXTURE_LIST = "textures"    # the row's list of the texture files its network reads
+NETWORK_FIELDS = {"cop_net": dict, TEXTURE_LIST: list}    # the row's fields kept per version: their types
 DATE = "%Y-%m-%d %H:%M"    # a ledger row's date
 VERSIONS_TO_PICK = 2    # the fewest versions the Versions row opens on and the tile's mark shows from
 
@@ -128,14 +129,30 @@ def _base_paths(preferences, mat_id: str) -> dict:
 
 
 def _archive_document(paths: dict) -> dict:
-    """What a version's `<stem>.json` holds of the files `paths`: the builder, NETWORK_FIELDS."""
+    """The builder and NETWORK_FIELDS in the record of `paths`; an empty `cop_net` is left out."""
     found = asset_record.read(paths.get(RECORD_SUFFIX) or "")
     metadata = found[asset_record.METADATA]
-    sections = {asset_record.BUILDER: asset_record.builder_section(found[asset_record.BUILDER]),
-                asset_record.METADATA: {field: metadata[field] for field in NETWORK_FIELDS
-                                        if metadata.get(field)}}
-    return dict({name: data for name, data in sections.items() if data},
-                format=asset_record.FORMAT)
+    document = {"format": asset_record.FORMAT, asset_record.METADATA: {
+        field: metadata[field] for field, kind in NETWORK_FIELDS.items()
+        if isinstance(metadata.get(field), kind) and (metadata[field] or field == TEXTURE_LIST)}}
+    builder = asset_record.builder_section(found[asset_record.BUILDER])
+    return dict(document, **{asset_record.BUILDER: builder}) if builder else document
+
+
+def _base_document(paths: dict) -> dict:
+    """What a new version's `<stem>.json` holds of the base `paths`: its texture list, even empty."""
+    document = _archive_document(paths)
+    document[asset_record.METADATA].setdefault(TEXTURE_LIST, NETWORK_FIELDS[TEXTURE_LIST]())
+    return document
+
+
+def _files_not_amazes(preferences, mat_id: str) -> list:
+    """Every file in the asset's folder that is not Amaze's own, as a texture list spells it."""
+    own = material.asset_dir(preferences, library_files.MATERIALS, mat_id)
+    library_dir = os.path.dirname(os.path.dirname(own))
+    paths = [os.path.join(here, name) for here, _folders, names in os.walk(own) for name in names]
+    return sorted(texstore.tokenize(path, preferences, own) for path in paths
+                  if library_files.came_with_asset(os.path.relpath(path, library_dir)))
 
 
 def file_stem(mat_id: str, number: int) -> str:
@@ -164,10 +181,12 @@ def _archive_paths(preferences, mat_id: str, number: int) -> dict:
 
 
 def archived(preferences, mat_id: str, number: int) -> tuple:
-    """Version `number`'s ({suffix: file}, {field: value} of the row's NETWORK_FIELDS it keeps)."""
+    """({suffix: file}, {field: value} for the row's NETWORK_FIELDS) of version `number`."""
     paths = _archive_paths(preferences, mat_id, number)
-    kept = _archive_document(paths).get(asset_record.METADATA, {})
-    return paths, {field: kept.get(field) or {} for field in NETWORK_FIELDS}
+    kept = _archive_document(paths)[asset_record.METADATA]
+    if TEXTURE_LIST not in kept:    # saved before versions kept it: more than it reads, never less
+        kept[TEXTURE_LIST] = _files_not_amazes(preferences, mat_id)
+    return paths, {field: kept.get(field, kind()) for field, kind in NETWORK_FIELDS.items()}
 
 
 def _put_set(change, held, sources: dict, targets: dict, new: bool) -> None:
@@ -218,7 +237,7 @@ def create_version(preferences, mat_id: str, name: str = "", source_paths: dict 
         targets = _archive_paths(preferences, mat_id, number)
         _put_set(change, held, sources, targets, new=True)
         change.put_file(held.relative(targets[RECORD_SUFFIX]),
-                        asset_record.encode(_archive_document(sources)), was=None)
+                        asset_record.encode(_base_document(sources)), was=None)
         _put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
         made[:] = [number]
     why = _commit(preferences, fill, "version files")
@@ -237,7 +256,10 @@ def _base_is_archived(preferences, mat_id: str, ledger: dict, base: dict = None)
         return False
     archive = _archive_paths(preferences, mat_id, row.get("n", 0))
     base = base or _base_paths(preferences, mat_id)
-    if _archive_document(base) != _archive_document(archive):
+    holds, kept = _base_document(base), _archive_document(archive)
+    kept[asset_record.METADATA].setdefault(    # a version without a texture list matches any
+        TEXTURE_LIST, holds[asset_record.METADATA][TEXTURE_LIST])
+    if holds != kept:
         return False
     for kind, _required in _KINDS:
         if kind in (".png", RECORD_SUFFIX):    # the render is kept separately; the record is above
@@ -318,7 +340,8 @@ def switch_active(preferences, mat_id: str, number: int, base_paths: dict = None
     kept = archived(preferences, mat_id, number)[1]
     with library_db.library_for(preferences).holding():    # saved below with the files, at once
         edited = held.edit("assets", mat_id, **{
-            field: value for field, value in kept.items() if (was.get(field) or {}) != value})
+            field: value for field, value in kept.items()
+            if (was.get(field) or NETWORK_FIELDS[field]()) != value})
     saved = library_db.save(preferences, library_files.MATERIALS, also=lambda change: _restore(
         change, held, preferences, mat_id, int(number), base, staged), report=False)    # told below
     if not saved:

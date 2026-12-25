@@ -13,7 +13,7 @@ import hou  # noqa: E402
 from amaze import messages, preview
 from amaze.actions import materials as material_actions
 from amaze.core import asset_files, asset_record, captures, documents, guard, library, library_db
-from amaze.core import library_files, library_settings, notes, versions
+from amaze.core import library_files, library_settings, notes, packages, texstore, versions
 from amaze.dialogs import versions_window
 from amaze.pane import assets, saving
 from amaze.render import husk_job, material_usd
@@ -507,6 +507,83 @@ class StoreTest(unittest.TestCase):
             self.assertEqual((tile, first, second), (
                 read(self.files["thumbnail"]), read(self.archive(1, ".png")),
                 read(kept) if os.path.exists(kept) else None), "after %d steps" % len(steps))
+
+    def with_textures(self, number: int, *names) -> list:
+        """The material saved as version `number` with the files `names` as its textures: its list."""
+        for name in names:
+            test_support.put(os.path.dirname(self.files["mat"]), "textures/" + name, name.encode())
+        listed = [texstore.OWN_PREFIX + "textures/" + name for name in names]
+        self.network(b"network %d" % number, "builder %d" % number)
+        held = library_db.document(self.prefs, MATERIALS)
+        row = {field: value for field, value in held.get("assets", GOLD).items() if field != "textures"}
+        held.put("assets", GOLD, dict(row, textures=listed) if listed else row)    # as a save does
+        self.assertEqual(number, versions.create_version(self.prefs, GOLD))
+        return listed
+
+    def from_an_earlier_amaze(self, *numbers) -> None:
+        """The records of versions `numbers` as an Amaze before VS-36 wrote them: no texture list."""
+        for number in numbers:
+            record = asset_record.read(self.archive(number, ".json"))
+            test_support.put(os.path.dirname(self.archive(number, ".json")),
+                             os.path.basename(self.archive(number, ".json")), asset_record.encode(
+                {"format": asset_record.FORMAT, "builder": record[asset_record.BUILDER]}))
+
+    def listed(self, model) -> tuple:
+        """The material's texture list: in the model, the database, its record and an export."""
+        asset = model.assets[model.find_asset_row_by_id(GOLD)]
+        packed, = packages.collect_assets(model, lambda: [asset])
+        self.assertEqual([], packed["missing_textures"])
+        return (asset.get_as_dict().get("textures"),
+                library_db.guard_of(self.prefs).read(MATERIALS).document["assets"][GOLD].get("textures"),
+                asset_record.read(self.files["json"])["metadata"].get("textures"),
+                sorted(packed["textures"]))
+
+    def test_vs36_select_puts_the_versions_own_texture_list_on_the_material(self):
+        lists = {3: self.with_textures(3, "brick.png"),
+                 4: self.with_textures(4, "oak.png", "bark1001.png"), 5: self.with_textures(5)}
+        model = library.MaterialLibrary(preferences=self.prefs)
+        for number in (3, 4, 5, 4):
+            self.assertTrue(model.switch_version(GOLD, number, USD))
+            self.assertEqual((lists[number],) * 3 + (sorted(lists[number]),), self.listed(model),
+                             "version %d" % number)
+        self.assertEqual([1, 2, 3, 4, 5], self.numbers(GOLD), "a switch made a version")
+
+    def test_vs37_a_version_that_does_not_say_its_textures_lists_every_file_not_amazes_own(self):
+        own = os.path.dirname(self.files["mat"])
+        test_support.put(own, "4K/wood.png", b"in place")    # as a 2.0 library's conversion left it
+        library_db.document(self.prefs, MATERIALS).edit("assets", GOLD, textures=[
+            texstore.TOKEN_PREFIX + "matX/Pack__a1/4K/wood.png"])
+        self.assertTrue(library_db.save(self.prefs, MATERIALS))
+        self.with_textures(3, "brick.png", "pack/oak.png")    # saved over: the row lists it no more
+        self.with_textures(4)
+        for name in ("comments/" + "a" * 32 + ".png", GOLD + ".usd", GOLD + ".usd.textures/baked.png",
+                     "versions/note.txt", ".DS_Store", "textures/.DS_Store",    # Amaze's, the system's
+                     "textures/oak.png.x1.writing"):    # and a write that stopped
+            test_support.put(own, name, b"no texture")
+        self.from_an_earlier_amaze(1)
+        os.remove(self.archive(2, ".json"))    # as Check Library may put one back in the list
+        model = library.MaterialLibrary(preferences=self.prefs)
+        whole = [texstore.OWN_PREFIX + name
+                 for name in ("4K/wood.png", "textures/brick.png", "textures/pack/oak.png")]
+        for number in (1, 4, 2, 1):
+            self.assertTrue(model.switch_version(GOLD, number, USD))
+            wanted = [] if number == 4 else whole
+            self.assertEqual((wanted,) * 4, self.listed(model), "version %d" % number)
+        self.assertEqual([1, 2, 3, 4], self.numbers(GOLD), "a switch made a version")
+
+    def test_vs38_a_material_that_still_is_an_earlier_amazes_version_gets_no_extra_one(self):
+        self.with_textures(3, "brick.png")
+        self.with_textures(4, "oak.png")
+        self.from_an_earlier_amaze(1, 2, 3, 4)
+        model = library.MaterialLibrary(preferences=self.prefs)
+        self.assertEqual(4, versions.active_version(self.prefs, GOLD), "as it was saved")
+        whole = [texstore.OWN_PREFIX + "textures/" + name for name in ("brick.png", "oak.png")]
+        for number in (3, 4, 1):
+            self.assertTrue(model.switch_version(GOLD, number, USD))
+            self.assertEqual(whole, self.listed(model)[0])
+            self.assertEqual(number, versions.active_version(self.prefs, GOLD), "as Select put it")
+            self.assertTrue(versions.keep_base(self.prefs, GOLD))    # what a save over does first
+        self.assertEqual([1, 2, 3, 4], self.numbers(GOLD))
 
 
 class TileMarkTest(unittest.TestCase):

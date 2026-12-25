@@ -333,6 +333,16 @@ def classify(relative: str, is_dir: bool = False) -> tuple:
     return found or (UNKNOWN, "")
 
 
+def came_with_asset(relative: str) -> bool:
+    """Whether a file in an asset's folder is a texture or a download's file, not Amaze's own."""
+    parts = split(relative)
+    owner = _owner(parts)
+    if not owner or classify(relative)[0] not in ANY_NAME:
+        return False
+    usd = owner + USD_SUFFIX    # these places hold files of any name, so `classify` calls them SOURCE
+    return parts[2] not in (VERSIONS, COMMENT_FOLDER, usd, usd + BAKED_TAIL)
+
+
 def walk(library_dir: str, packages: bool = False):
     """Yield (relative, kind, detail, stat) per entry; inside import/ only with `packages`."""
     pending = [[]]
