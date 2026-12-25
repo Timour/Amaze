@@ -9,6 +9,7 @@ sys.path.insert(
     0, os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))))
 
+from amaze.conversion import stored
 from amaze.core import asset_record, library_files, material
 from amaze.core import guard as library_guard
 from amaze.prefs import prefs
@@ -107,9 +108,9 @@ def main() -> int:
     held = library_guard.Guard(OUT)
     reading = held.read(library_files.MATERIALS)
     change = held.change("")
-    change.put(reading.ticket, {
+    change.put(reading.ticket, stored.brought(stored.DATABASE, {    # its names given their ids
         "categories": {name: {"order": order} for order, name in enumerate(CATEGORIES[1:])},
-        "assets": {str(row["id"]): dict(row, id=str(row["id"])) for row in rows}})
+        "assets": {str(row["id"]): dict(row, id=str(row["id"])) for row in rows}}))
     change.commit()
     written += [os.path.join(OUT, name) for name in (library_files.MATERIALS, library_files.MASTER)]
     shutil.rmtree(guard.SCRATCH_ROOT, ignore_errors=True)

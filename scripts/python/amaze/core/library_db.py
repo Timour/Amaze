@@ -18,7 +18,7 @@ _listeners: dict = globals().get("_listeners", {})    # called after each save: 
 _in_use: set = globals().get("_in_use", set())    # library keys in use by a panel's models
 _users: dict = globals().get("_users", {})    # library key -> the user last making changes there
 
-TROUBLE = (guard.CORRUPT, guard.MISSING, guard.NEWER)
+TROUBLE = (guard.CORRUPT, guard.MISSING, guard.NEWER, guard.OLDER)
 
 
 def key_of(preferences) -> str:
@@ -269,9 +269,9 @@ def save(preferences, name: str, also=None, report=True) -> documents.Saved:
     return _save_one(key_of(preferences), document(preferences, name), also, report)
 
 
-def readable(held, name: str) -> guard.Reading:
-    """Database `name` as it is on disk now; Refused, with the user's sentence, unless it reads."""
-    reading = held.read(name)
+def readable(held, name: str, older: bool = False) -> guard.Reading:
+    """Database `name` as `guard.read` gives it; Refused, with the user's sentence, unless it reads."""
+    reading = held.read(name, older)
     if not reading.writable:
         raise guard.Refused(messages.LIBRARY_INDEX_UNREADABLE % library_files.section_label(name)
                             if reading.verdict == guard.CORRUPT else reading.why)
@@ -373,6 +373,8 @@ def alert_database_problem(key: str, held: documents.Document) -> None:
                     verdict=verdict, why=held.why)
         if verdict == guard.NEWER:
             text = messages.LIBRARY_FORMAT_AHEAD_READ_ONLY
+        elif verdict == guard.OLDER:
+            text = messages.DATABASE_OLDER_READ_ONLY % label
         elif verdict == guard.MISSING:
             text = messages.DATABASE_MISSING_READ_ONLY % label
         else:

@@ -6,6 +6,9 @@ DATABASE_CORRUPT_READ_ONLY = "Your %s database is corrupt/unreadable, so Amaze h
 DATABASE_MISSING_READ_ONLY = "Your %s database is missing from the library folder, though Amaze can see it was there before. If the folder syncs, it may not have finished yet. Until it is back the database is read-only; if it does not come back, use Check in Preferences ▸ Library."
 DATABASE_SHRUNK = "Your %s database holds %d %s, but its newest backup holds %d %s. If you did not remove them yourself, use Check in Preferences ▸ Library before you change anything - it can restore that backup."
 LIBRARY_FORMAT_AHEAD_READ_ONLY = "This library was saved by a newer Amaze, so this machine opens it read-only to protect it. Update Amaze to work with it normally."
+DATABASE_OLDER_READ_ONLY = "Your %s database was saved by an older Amaze, so Amaze does not show or change it yet. Use Check in Preferences ▸ Library to update it."
+SAVED_BY_OLDER = "it was saved by an older Amaze; use Check in Preferences ▸ Library to update it"
+SAVED_BY_NEWER = "it was saved by a newer Amaze"
 LIBRARY_WRITE_FAILED = "Amaze could not save the library: %s The change is kept in memory and is written with the next successful save, but it is lost if Houdini closes first."
 PALETTE_NOT_DELETED = "\"%s\" was not deleted because the colors database is read-only right now. Use Check in Preferences ▸ Library, then try again."
 ASSET_NOT_SAVED_DATABASE_REFUSED = "\"%s\" was not saved: its database is read-only right now, so neither its files nor its entry were written. Use Check in Preferences ▸ Library, then save again."
@@ -369,6 +372,8 @@ CHECK_DATABASE_MISSING = 'The %s database is missing.'
 
 CHECK_DATABASE_NEWER = 'The %s database is from a newer Amaze.'
 
+CHECK_DATABASE_OLDER = 'The %s database is from an older Amaze. Fix updates it.'
+
 CHECK_DATABASE_IN_USE = 'The %s database is in use.'
 
 CHECK_FOLDER_UNREAD = 'The %s folder cannot be read.'
@@ -390,6 +395,8 @@ BUTTONS_FIX_ALL_TRASH = ('Move to Trash', 'Skip These', 'Cancel')
 FIXED_RECOVERED = '%s added to the database.'
 
 FIXED_RECORDS = '%s written again from the database.'
+
+FIXED_CONVERTED = '%s updated for this Amaze.'
 
 MEND_FROM_BACKUP = '%s: from its backup of %s'
 
@@ -420,6 +427,7 @@ CHECK_DATABASE_SHRUNK = 'The %s database holds %d, under half of the %d its newe
 CHECK_ROWS_WITHOUT_FILES = '%s in %s %s no files. A file still syncing looks the same.'
 CHECK_ROWS_WITHOUT_NETWORK = '%s in %s %s no network file (.mat). A file still syncing looks the same.'
 CHECK_ROWS_WITHOUT_RECORD = '%s in %s %s no record file (.json). Fix writes it again from the database.'
+CHECK_ASSETS_OLDER = '%s with files from an older Amaze. Fix updates them.'
 CHECK_UNLISTED_FOLDERS = '%s in no database; %d of them can be recovered from their own record.'
 CHECK_ORPHANS = '%s that no database or version list names.'
 CHECK_UNLISTED_VERSIONS = '%s on disk that the version list does not name.'

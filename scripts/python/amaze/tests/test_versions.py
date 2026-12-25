@@ -461,6 +461,28 @@ class StoreTest(unittest.TestCase):
                                        % ("Hero", "the disk is full"))
         self.assertEqual(2, versions.active_version(self.prefs, GOLD))
 
+    def test_vs39_a_version_or_material_in_another_amazes_format_is_not_selected_or_kept(self):
+        model, record = library.MaterialLibrary(preferences=self.prefs), self.archive(1, ".json")
+        self.network(b"edited", "edited")    # a select would keep this as a version first
+        held = read(record)
+        for form, why in ((2, messages.SAVED_BY_OLDER), (None, messages.SAVED_BY_OLDER),
+                          (asset_record.FORMAT + 1, messages.SAVED_BY_NEWER)):
+            if form is None:
+                os.remove(record)
+            else:
+                test_support.put(*os.path.split(record), held.replace(b'"format": 3', b'"format": %d' % form))
+            before = test_support.library_state(self.prefs.dir)
+            with mock.patch.object(library_db.debug, "status") as status:
+                self.assertFalse(model.switch_version(GOLD, 1, USD))
+            status.assert_called_once_with(messages.VERSION_NOT_SELECTED_BECAUSE % ("Version 1", why))
+            self.assertEqual(before, test_support.library_state(self.prefs.dir), str(form))
+            test_support.put(*os.path.split(record), held)
+        test_support.put(*os.path.split(self.files["json"]), held.replace(b'"format": 3', b'"format": 2'))
+        before = test_support.library_state(self.prefs.dir)
+        made = versions.create_version(self.prefs, GOLD)
+        self.assertEqual((0, messages.SAVED_BY_OLDER), (int(made), made.why))
+        self.assertEqual(before, test_support.library_state(self.prefs.dir))
+
     def test_vs32_a_delete_that_could_not_be_done_says_so_and_lists_the_versions_as_they_are(self):
         shown = []
         said = self.said_on_a_full_disk(

@@ -34,7 +34,8 @@ def show(library_dir: str, preferences=None, changed=None, report_only: bool = F
              details=trash)
         return False
     safe = bool(check_library.recoverable(findings) or findings["unlisted_versions"] or
-                findings["locations_gone"] or any(findings["no_record"].values()))
+                findings["locations_gone"] or any(findings["no_record"].values()) or
+                findings["older"] or any(entry["state"] == "older" for entry in findings["databases"]))
     buttons = ((messages.BUTTON_FIX_ALL,) + ((messages.BUTTON_FIX_SAFE,) if safe else ())
                + (messages.BUTTON_FIX_CANCEL,))
     picked = buttons[_ask("\n".join([messages.CHECK_FOUND_HEAD, ""] + lines), buttons, trash)]
@@ -89,6 +90,10 @@ def done_lines(done: dict) -> list:
         lines.append(messages.FIXED_RESTORED % label if how == "restored"
                      else messages.FIXED_REBUILT % label if how == "rebuilt"
                      else messages.FIXED_EMPTIED % label)
+    if any(done.get("converted") or ()):
+        lines.append(messages.FIXED_CONVERTED % wording.and_list([
+            wording.count(number, noun) for number, noun
+            in zip(done["converted"], ("database", "asset")) if number]))
     if done.get("recovered"):
         lines.append(messages.FIXED_RECOVERED % wording.count(done["recovered"], "asset"))
     if done.get("records"):

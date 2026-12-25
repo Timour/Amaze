@@ -5,6 +5,7 @@ import os
 import shutil
 from typing import NamedTuple
 
+from amaze.conversion.stored import library
 from amaze.core import asset_record, debug, guard, library_files, material, notes, texstore
 
 KINDS = (library_files.NETWORK_SUFFIX, library_files.RECORD_SUFFIX, library_files.PICTURE_SUFFIX,
@@ -35,14 +36,6 @@ def convert(held: guard.Guard, user: str = "") -> int:
     return moved
 
 
-def _reading(held, section: str):
-    """A section's database as it reads now; refused unless it reads, so no row is taken as gone."""
-    reading = held.read(section)
-    if not reading.writable:
-        raise guard.Refused("%s does not read: %s" % (section, reading.why))
-    return reading
-
-
 class Staging(NamedTuple):
     """The copies a conversion staged, and the asset folders that staging may have made."""
     copies: list
@@ -56,7 +49,7 @@ class Staging(NamedTuple):
 
 
 def _rows(held, section: str) -> dict:
-    return dict(_reading(held, section).document.get("assets") or {})
+    return dict(library.database(held, section)[1].get("assets") or {})    # refused unless it reads: no row is taken as gone
 
 
 def _folder_of(held, section: str, asset_id: str, rows: dict) -> str:
@@ -87,8 +80,7 @@ def _assets_into_folders(held, change, section: str) -> int:
 
 def _comments_into_folders(held, change, staging: Staging, section: str) -> bool:
     """Each comment picture into its asset's folder; True while a comment still names the old one."""
-    reading = _reading(held, section)
-    document = reading.document
+    ticket, document = library.database(held, section)
     pages = document.get(notes.SECTION)
     if not isinstance(pages, dict):
         return False
@@ -116,7 +108,7 @@ def _comments_into_folders(held, change, staging: Staging, section: str) -> bool
             item["src"] = texstore.OWN_PREFIX + library_files.COMMENT_FOLDER + "/" + name
             changed = True
     if changed:
-        change.put(reading.ticket, document)
+        change.put(ticket, document)
     return kept
 
 

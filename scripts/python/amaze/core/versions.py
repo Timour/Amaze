@@ -125,9 +125,9 @@ def document_of(found: dict) -> dict:
     return dict(document, **{asset_record.BUILDER: builder}) if builder else document
 
 
-def _base_document(paths: dict) -> dict:
+def _base_document(paths: dict, read=asset_record.read) -> dict:
     """What a new version's `<stem>.json` holds of the base `paths`: its texture list, even empty."""
-    document = _archive_document(paths)
+    document = document_of(read(paths.get(RECORD_SUFFIX) or ""))
     document[asset_record.METADATA].setdefault(TEXTURE_LIST, NETWORK_FIELDS[TEXTURE_LIST]())
     return document
 
@@ -162,6 +162,23 @@ def archived(preferences, mat_id: str, number: int) -> tuple:
     paths = _archive_paths(preferences, mat_id, number)
     kept = _archive_document(paths)[asset_record.METADATA]
     return paths, {field: kept.get(field, kind()) for field, kind in NETWORK_FIELDS.items()}
+
+
+def _another_format(archive: dict) -> str:
+    """Why a version's files are not used as they are: its record is not in this Amaze's format."""
+    if not os.path.exists(archive[RECORD_SUFFIX]):    # every version this Amaze makes has one
+        return messages.SAVED_BY_OLDER if os.path.exists(archive[library_files.NETWORK_SUFFIX]) else ""
+    return asset_record.other_format(archive[RECORD_SUFFIX])
+
+
+def takes_select(preferences, mat_id: str, number: int) -> bool:
+    """Whether version `number` can be put on the material, the one in use kept; else it is told."""
+    ledger = read_ledger(preferences, mat_id)
+    for one in (number, int(ledger.get("active", 0) or 0)):
+        why = _another_format(_archive_paths(preferences, mat_id, one))
+        if why:
+            return _not_selected(_row_for(ledger, number) or {"n": number}, why)
+    return True
 
 
 def _put_set(change, held, sources: dict, targets: dict, new: bool) -> None:
@@ -211,7 +228,7 @@ def create_version(preferences, mat_id: str, name: str = "", source_paths: dict 
         targets = _archive_paths(preferences, mat_id, number)
         _put_set(change, held, sources, targets, new=True)
         change.put_file(held.relative(targets[RECORD_SUFFIX]),
-                        asset_record.encode(_base_document(sources)), was=None)
+                        asset_record.encode(_base_document(sources, asset_record.checked)), was=None)
         _put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
         made[:] = [number]
     why = library_db.commit(preferences, fill, "version files")
@@ -345,6 +362,9 @@ def _restore(change, held, preferences, mat_id: str, number: int, base: dict, st
         raise guard.Refused("version %d of %s is gone" % (number, mat_id))
     ledger["active"] = number
     archive = _archive_paths(preferences, mat_id, number)
+    why = _another_format(archive)    # it may have arrived since `takes_select`
+    if why:
+        raise guard.Refused(why)
     _put_set(change, held.guard, archive, base, new=False)
     asset_record.add_staged(change, held.guard, staged)
     target = base.get(RECORD_SUFFIX) or asset_record.path_for(

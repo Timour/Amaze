@@ -377,6 +377,33 @@ class PackageTest(_Library):
                 self.assertEqual(messages.PACKAGE_TOO_OLD % "p.amazepkg", str(refused.exception))
                 self.assertEqual(before, self.state(), "a part of it was imported")
 
+    def test_pk34_a_builder_an_older_amaze_wrote_is_imported_in_this_format(self):
+        def built(n: int, form: int) -> tuple:
+            entry, members = brick(n)
+            arc = "assets/material/%032x/%032x.json" % (n, n)
+            entry["files"]["json"] = arc
+            return entry, dict(members, **{arc: json.dumps({"format": form, "builder": {
+                "type": "subnet", "interface": 'parm {\n name "fade"\n type ramp_flt\n}\n',
+                "values": {"fade3pos": {"val": 1.0}}}}).encode()})
+        summary = self.bring(self.package(built(1, 2), built(2, asset_record.FORMAT + 1)))
+        self.assertEqual((1, 1, ["Brick 2: " + messages.SAVED_BY_NEWER]), (
+            summary["imported"], summary["refused"], summary["problems"]))
+        kept, = [name for name in self.folders("Brick 1") if name.endswith(".json")]
+        found = json.loads(read(os.path.join(self.lib, "materials", kept)))
+        self.assertEqual((asset_record.FORMAT, {"val": 3}), (
+            found["format"], found["builder"]["values"].get("fade")))
+        self.assertEqual([], self.folders("Brick 2", files=False))
+
+    def test_pk35_an_asset_whose_record_is_refused_is_not_exported(self):
+        model, out = self.models["material"], os.path.join(self.out, "out.amazepkg")
+        asset = next(one for one in model.assets if one.name == "gold")
+        test_support.put(*os.path.split(model.asset_files(asset.mat_id)["json"]),
+                         json.dumps({"format": 2, "builder": {"type": "subnet"}}))
+        with self.assertRaises(packages.PackageError) as refused:
+            packages.write_package(out, packages.collect_assets(model, lambda: [asset]))
+        self.assertEqual("gold: " + messages.SAVED_BY_OLDER, str(refused.exception))
+        self.assertFalse(os.path.exists(out))
+
     def test_pk26_an_asset_that_fails_is_refused_alone(self):
         broken, members = brick(2)
         broken["files"] = {"mat": "assets/elsewhere.mat"}

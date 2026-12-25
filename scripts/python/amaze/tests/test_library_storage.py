@@ -409,28 +409,75 @@ class CategoryIdsTest(unittest.TestCase):
             self.assertEqual([guard.NEWER] * 2, [guard.Guard(folder).read(name).verdict
                                                  for name in (MATERIALS, NODES)])
 
-    def test_ls23_a_list_or_record_by_name_from_an_older_amaze_gets_the_conversions_ids(self):
-        folder = self.library()
-        old = state(folder)
-        whole = self.converted(folder)
-        held = documents.Library(folder, "u1", now=Clock()).document(MATERIALS)
-        record = os.path.join(folder, "materials", "Oak__A1", "A1.json")
-        put(folder, MATERIALS, old[MATERIALS])    # synced back from an Amaze before ids
-        put(folder, "materials/Oak__A1/A1.json", old["materials/Oak__A1/A1.json"])
-        held.refresh()
-        converted, key = json.loads(whole[MATERIALS]), category_ids.id_for
+    def fixed(self, folder: str) -> None:
+        """Check Library's Fix Safe on `folder`, by its own report."""
+        done = check_library.fix_safe(folder, None, check_library.survey(folder), "u1")
+        self.assertNotIn("refused", done)
+
+    def test_ls23_an_older_amazes_database_or_record_is_refused_until_check_library_updates_it(self):
+        folder, oak = self.library(), "materials/Oak__A1/A1.json"
+        old, whole = state(folder), self.converted(folder)
+        record, key = os.path.join(folder, *oak.split("/")), category_ids.id_for
         self.assertEqual({key(name) for name in ("Metal", "Wood", "Empty", "Stone")},
-                         set(converted["categories"]), "premise: the conversion gave these ids")
-        self.assertEqual((converted["categories"], converted[ASSETS]), (
-            held.table("categories"), held.table(ASSETS)))
-        self.assertEqual(([key("Wood")], {key("Wood"): "Wood"}), (
-            asset_record.read(record)[asset_record.METADATA]["categories"],
-            asset_record.read(record)[asset_record.NAMES]))
-        backup = [name for name in os.listdir(os.path.join(folder, "backup"))
-                  if bytes_at(os.path.join(folder, "backup", name)) == old[MATERIALS]]
-        guard.Guard(folder, now=Clock()).restore(MATERIALS, backup[0], "u1")
-        self.assertEqual(converted["categories"], guard.Guard(folder).read(MATERIALS).document[
-            "categories"], "an old backup restored")
+                         set(json.loads(whole[MATERIALS])["categories"]), "premise: the conversion's ids")
+        held = documents.Library(folder, "u1", now=Clock()).document(MATERIALS)
+        held.edit(ASSETS, "A1", name="Mine")
+        put(folder, MATERIALS, old[MATERIALS])    # synced back from an Amaze before ids
+        put(folder, oak, old[oak])
+        saved, change = held.save(), guard.Guard(folder, now=Clock()).change("u1")
+        self.assertEqual((False, guard.OLDER, messages.SAVED_BY_OLDER), (saved.ok, saved.reason, saved.detail))
+        reading = guard.Guard(folder).read(MATERIALS)
+        self.assertEqual((guard.OLDER, None, None), (reading.verdict, reading.document, reading.ticket))
+        self.assertEqual({}, documents.Library(folder, "u1").document(MATERIALS).table(ASSETS))
+        self.assertEqual(({}, messages.SAVED_BY_OLDER, old[oak]), asset_record.load(record))
+        with self.assertRaises(ValueError):
+            asset_record.put_sections(change, change.guard, record, {asset_record.METADATA: {"name": "x"}})
+        self.assertEqual((old[MATERIALS], old[oak]), (state(folder)[MATERIALS], bytes_at(record)))
+        self.fixed(folder)
+        self.assertEqual(whole, state(folder))
+        newer = json.dumps({"format": asset_record.FORMAT + 1, "metadata": {"name": "Oak"}}).encode()
+        put(folder, oak, newer)
+        self.assertEqual(({}, messages.SAVED_BY_NEWER, newer), asset_record.load(record))
+        self.assertEqual([], check_library.survey(folder)["older"])
+        self.fixed(folder)
+        convert(folder)
+        self.assertEqual(newer, bytes_at(record))
+
+    def test_ls48_what_a_3_7_amaze_still_running_leaves_is_refused_and_then_updated(self):
+        _said, preferences = self.brought(faults.FaultDisk())
+        folder, new, versions_of = preferences.dir, state(preferences.dir), "materials/Oak__A1/versions/"
+        master = json.loads(new[guard.MASTER])
+        ledger = json.dumps({"active": 1, "highest": 2, "versions": [{"n": 1}, {"n": 2}]}).encode()
+        late = {OAK_1 + ".json": VERSIONED[OAK_1 + ".json"], versions_of + "A1_2.mat": b"no record",
+                versions_of + library_files.LEDGER: ledger, "nodes/Rig__N1/N1.json": json.dumps(
+                    dict(json.loads(new["nodes/Rig__N1/N1.json"]), format=2, builder=RAMPED)).encode(),
+                guard.MASTER: guard.encode(dict(master, policy={"library": {
+                    "version": 10, "database": 6, "record": 2}}))}
+        put(folder, versions_of + "A1_2.mat", late[versions_of + "A1_2.mat"])
+        self.assertEqual(["materials/Oak__A1"], check_library.survey(folder)["older"], "no record")
+        for relative, data in late.items():
+            put(folder, relative, data)
+        for relative in (OAK_1 + ".json", "nodes/Rig__N1/N1.json"):
+            self.assertEqual(messages.SAVED_BY_OLDER, asset_record.unreadable(os.path.join(folder, relative)))
+        self.assertEqual(["materials/Oak__A1", "nodes/Rig__N1"], check_library.survey(folder)["older"])
+        self.fixed(folder)
+        fixed = state(folder)
+        self.assertEqual(new[OAK_1 + ".json"], fixed[OAK_1 + ".json"])
+        self.assertEqual(["$AMAZEASSET/textures/oak.png"], json.loads(
+            fixed[versions_of + "A1_2.json"])["metadata"]["textures"])
+        self.assertEqual({"val": 3}, json.loads(
+            fixed["nodes/Rig__N1/N1.json"])["builder"]["values"]["fade"])
+        self.assertEqual([], check_library.survey(folder)["older"])
+        for copy in ("", guard.MASTER + ".2026-11-01_090000.bak"):    # as it was left, then restored
+            if copy:
+                put(folder, "%s/%s" % (guard.BACKUP_DIR, copy), late[guard.MASTER])
+                check_library.restore(folder, guard.MASTER, copy, "u1")
+            self.assertTrue(library_settings.older_than_this_amaze(folder), "the old numbers were not seen")
+            library_db.release(preferences)
+            self.assertEqual("", library_settings.bring_to_format(preferences))
+            self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(folder))
+            self.assertEqual({path: data for path, data in fixed.items() if path != guard.MASTER},
+                             {path: data for path, data in state(folder).items() if path != guard.MASTER})
 
     def update_counting(self, stamped: dict, files=None) -> tuple:
         """The open's update of a library stamped so: {record: reads}, {record: writes}, the library."""
@@ -1007,13 +1054,14 @@ class TwoSessionsTest(_TwoUsers):
                                       library_user=test_support.FIXTURE_USER)
         self.addCleanup(library_db.release, prefs)
         own = material.claim_asset_dir(prefs, MATERIALS, "A1", "Brick")
-        put(own, "A1.json", asset_record.encode({asset_record.BUILDER: {"type": "old"}}))
+        put(own, "A1.json", asset_record.encode({
+            "format": asset_record.FORMAT, asset_record.BUILDER: {"type": "old"}}))
         real = guard.Change.commit
 
         def raced(change):    # another session saves the network between this read and commit
             if not raced.done:
                 raced.done = put(own, "A1.json", asset_record.encode(
-                    {asset_record.BUILDER: {"type": "new"}}))
+                    {"format": asset_record.FORMAT, asset_record.BUILDER: {"type": "new"}}))
             return real(change)
         raced.done = ""
         with library_db.library_for(prefs).holding():    # saved below, not at once

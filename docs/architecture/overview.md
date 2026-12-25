@@ -412,9 +412,17 @@ Brings what a library holds to the format this Amaze writes.
   record. A library that cannot be converted stays closed and says why
   (`messages.LIBRARY_NOT_UPDATED`), so the code that loads knows one form. No shared setting
   is written to an older library before that (`library_settings.takes_writes`).
-- **`brought(store, document)`** applies the steps that need one document alone. The guard's
-  read and the record's read call it, so a file from an older Amaze, a late sync or an old
-  backup reads as this format; a step that needs a material's whole folder is not in it.
+- **Reading never converts.** Each section database and record carries its format number. One
+  from an older Amaze (a late sync, a copy put back by hand) is refused as read (`guard.OLDER`;
+  `asset_record.other_format`), and so is one from a newer Amaze: nothing of it is shown and
+  nothing is written over it. `DataBase.json` and `files.json` have no conversion step, so an
+  older number of theirs is read.
+- **What Amaze brings in is converted first**, through the same steps. `convert_one` takes
+  `only`, some databases and asset folders: Check Library converts with it what the check
+  showed from an older Amaze (`check_library.convert`), and what a restore, a rebuild, Recover
+  or a version put back needs. **`brought(store, document)`** applies the steps that need one
+  document alone; the walk, `Guard.restore` and Package Import call it. An older
+  `DataBase.json` restored makes the next open convert the library.
 - **`stored/layout.py`** is the only code that knows the 2.0 layout, **`stored/category_ids.py`**
   the only code that knows categories by name, **`stored/ramp_counts.py`** a builder whose
   ramps have no point count, **`stored/version_textures.py`** a version without a texture list.
@@ -508,8 +516,8 @@ change of several files is being applied.
   rename writes one name. An asset's `<id>.json` keeps its categories' names
   beside the ids (`category_names`), for a rebuild from records.
   **`conversion/stored/category_ids.py`** is the only code that knows categories
-  by name: the guard's read gives a database by name its ids, the record's
-  read does the same for an `<id>.json`, and the ids come from the name
+  by name: it gives a database and an `<id>.json` by name their ids when they are
+  converted, and the ids come from the name
   (uuid5), so every computer, an old backup and a late sync agree. The
   open (`library_settings.bring_to_format`) writes the converted files and the
   new stamp as one change, with the old lists in `backup/`.

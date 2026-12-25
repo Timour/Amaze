@@ -4,6 +4,7 @@ import contextlib
 import json
 import threading
 
+from amaze import messages
 from amaze.conversion import stored
 from amaze.core import debug, guard, material
 from amaze.helpers import hostos
@@ -22,8 +23,8 @@ def path_for(preferences, mat_id, section: str) -> str:
     return material.payload_path(preferences, mat_id, material.RECORD_SUFFIX, section)
 
 
-def load(path: str) -> tuple:
-    """(document, error, bytes): absent is ({}, "", None); corrupt is logged; OSError when held."""
+def load(path: str, older: bool = False) -> tuple:
+    """(document, error, bytes): absent is ({}, "", None); OSError when held; `older`: read too."""
     found = hostos.peer_read(path)
     if found.verdict == hostos.PEER_IN_USE:
         raise found.exc    # there, but not to be opened now: not damage, and never written over
@@ -33,7 +34,24 @@ def load(path: str) -> tuple:
         return {}, found.error, found.raw
     if found.verdict == hostos.PEER_ABSENT:
         return {}, "", None
-    return stored.brought(stored.RECORD, found.document), "", found.raw
+    written = stored.format_of(found.document)
+    if written > FORMAT or written < FORMAT and not older:    # only the conversion reads an older one
+        return {}, messages.SAVED_BY_NEWER if written > FORMAT else messages.SAVED_BY_OLDER, found.raw
+    return found.document, "", found.raw
+
+
+def other_format(path: str) -> str:
+    """Why the record at `path` is refused for its format alone; "" for any other record or none."""
+    why = unreadable(path)
+    return why if why in (messages.SAVED_BY_NEWER, messages.SAVED_BY_OLDER) else ""
+
+
+def checked(path: str) -> dict:
+    """`read` for what is written from it: Refused when it does not read, OSError when it is held."""
+    document, why, _raw = load(path)
+    if why:
+        raise guard.Refused(why)
+    return sections_of(document)
 
 
 def read(path: str) -> dict:
@@ -84,7 +102,7 @@ def put(change, path: str, document: dict, raw) -> bool:
 
 
 def unreadable(path: str) -> str:
-    """Why an existing record is damaged; `""` when it reads, is absent, or is held a moment."""
+    """Why an existing record is refused; `""` when it reads, is absent, or is held a moment."""
     try:
         return load(path)[1]
     except OSError:    # held: a write of it raises, so its change waits for the next save

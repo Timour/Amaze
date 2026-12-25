@@ -4,7 +4,8 @@ import filecmp
 import os
 import time
 
-from amaze import messages
+from amaze import branding, conversion, messages
+from amaze.conversion import stored
 from amaze.core import asset_record, category_list, debug, documents, guard, library_db
 from amaze.core import library_files, library_settings, locations, material, notes
 from amaze.helpers import hostos, wording
@@ -12,12 +13,12 @@ from amaze.helpers import hostos, wording
 SCRATCH_MIN_AGE = 60 * 60    # a younger scratch may be another session's live write
 UNCATEGORIZED, RECOVERED = "Uncategorized", "Recovered"
 LISTS, ASSET_SECTIONS = library_files.LISTS, library_files.ASSET_SECTIONS
-TROUBLE = ("unreadable", "missing", "newer", "held")
+TROUBLE = ("unreadable", "missing", "newer", "older", "held")
 MENDS = ("unreadable", "missing")    # the database states Fix All mends; a newer or held one waits
 FOUND, UNCHECKED, CLEAN = "found", "unchecked", "clean"    # the light: red, yellow, green
 REPAIR, FIX, CHECK = "repair", "fix", "check"    # the button: Fix All, the light fixes, a check
 _STATES = {guard.FINE: "ok", guard.FRESH: "absent", guard.CORRUPT: "unreadable",
-           guard.MISSING: "missing", guard.NEWER: "newer", guard.HELD: "held"}
+           guard.MISSING: "missing", guard.NEWER: "newer", guard.OLDER: "older", guard.HELD: "held"}
 
 
 class Refused(guard.Refused):
@@ -38,14 +39,16 @@ def survey(library_dir: str, preferences=None, walked=None) -> dict:
     rows = {entry["name"]: entry["rows"] for entry in databases if entry["name"] in LISTS}
     listed = {entry["name"]: entry["listed"] for entry in databases if entry["name"] in LISTS}
     ids = set().union(*(set(found) for found in rows.values()))
-    listing, out_of_place, unreadable = walked or _walk(library_dir)    # or a fix's own walk
+    listing, out_of_place, unreadable, older = walked or _walk(library_dir)    # or a fix's own walk
     spent = _spent_folders(library_dir, listing, ids)
     orphans, unlisted_versions = _versions_unlisted(library_dir, listing)
     findings = {"directory": library_dir, "databases": databases, "unreadable_folders": unreadable,
                 "missing_files": {}, "no_network": set(), "no_record": {}, "no_category": {},
                 "folders": {}, "unlisted": [], "orphans": orphans,
-                "unlisted_versions": unlisted_versions}
+                "unlisted_versions": unlisted_versions, "older": sorted(older)}
     for section in LISTS:
+        if section in _in_state(databases, "older"):
+            continue    # its rows are known once it is converted
         unlisted = _unlisted_folders(listing, section, ids, spent)
         if section in ASSET_SECTIONS:
             _assets(findings, section, rows.get(section, {}), listed.get(section, set()), listing,
@@ -85,7 +88,7 @@ def _with_folders(paths: set) -> set:
 
 
 def _walk(library_dir: str) -> tuple:
-    """({folder: {name: (kind, detail)}}, the out-of-place entries, the folders not listed)."""
+    """({folder: {name: (kind, detail)}}, entries out of place, folders not listed, `_older`)."""
     listing, out, unreadable = {}, [], []
     for relative, kind, detail, info in library_files.walk(library_dir):
         if kind == library_files.UNREADABLE:
@@ -95,12 +98,31 @@ def _walk(library_dir: str) -> tuple:
         listing.setdefault(library_files.join(parts[:-1]), {})[parts[-1]] = (kind, detail)
         if kind in library_files.OUT_OF_PLACE:
             out.append((relative, kind, detail, info))
-    return listing, out, unreadable
+    return listing, out, unreadable, _older(library_dir, listing)
+
+
+def _older(library_dir: str, listing: dict) -> set:
+    """Each asset folder with a record, or a version, that an older Amaze wrote."""
+    found, network = set(), library_files.NETWORK_SUFFIX
+    sections = [library_files.SECTION_FOLDERS[section] for section in ASSET_SECTIONS]
+    for folder, names in listing.items():
+        parts = library_files.split(folder)
+        own = library_files.join(parts[:2])
+        if parts[:1] and parts[0] in sections and own not in found and any(
+                kind == library_files.VERSION and name.endswith(network)    # a version with no record
+                and name[:-len(network)] + library_files.RECORD_SUFFIX not in names
+                or kind in (library_files.RECORD, library_files.VERSION)
+                and name.endswith(library_files.RECORD_SUFFIX)
+                and asset_record.other_format(os.path.join(library_dir, *parts, name))
+                == messages.SAVED_BY_OLDER for name, (kind, _detail) in names.items()):
+            found.add(own)
+    return found
 
 
 def _forget(walked: tuple, folders: list) -> None:
     """Folders a fix trashed taken out of its walk, with all under them, as a new walk would."""
-    listing, out, _unreadable = walked    # none: a fix trashes nothing while a folder is unread
+    listing, out, _unreadable, older = walked    # none unread: a fix then trashes nothing
+    older.difference_update(folders)
 
     def under(relative: str) -> bool:
         return any(relative == folder or relative.startswith(folder + "/") for folder in folders)
@@ -190,6 +212,7 @@ def _assets(findings: dict, section: str, rows: dict, listed: set, listing: dict
     for asset_id, folder in unlisted:
         record = asset_record.read(_record_path(findings["directory"], folder, asset_id))
         findings["unlisted"].append({"section": section, "id": asset_id, "folder": folder,
+                                     "older": folder in findings["older"],    # it reads once converted
                                      "record": record[asset_record.METADATA] or None,
                                      "names": record[asset_record.NAMES]})
 
@@ -210,7 +233,7 @@ def _inline_folders(findings: dict, section: str, unlisted: list) -> None:
     """Code's and Colors' folders no database lists; with no record, none can be recovered."""
     for asset_id, folder in unlisted:
         findings["unlisted"].append({"section": section, "id": asset_id, "folder": folder,
-                                     "record": None, "names": {}})
+                                     "older": False, "record": None, "names": {}})
 
 
 def _versions_unlisted(library_dir: str, listing: dict) -> tuple:
@@ -243,9 +266,10 @@ def _versions_unlisted(library_dir: str, listing: dict) -> tuple:
 
 def _readable_version(folder: str, network: str) -> bool:
     """Whether a version can be put back: its network holds bytes and its record, if any, reads."""
+    record = network[:-len(library_files.NETWORK_SUFFIX)] + library_files.RECORD_SUFFIX
     try:
-        return os.path.getsize(os.path.join(folder, network)) > 0 and not asset_record.unreadable(
-            os.path.join(folder, network[:-len(library_files.NETWORK_SUFFIX)] + library_files.RECORD_SUFFIX))
+        return (os.path.getsize(os.path.join(folder, network)) > 0 and asset_record.unreadable(
+            os.path.join(folder, record)) in ("", messages.SAVED_BY_OLDER))    # `relist` converts it
     except OSError:
         return False
 
@@ -341,7 +365,9 @@ def _holding_back(findings: dict) -> str:
 
 
 def _state_line(state: str, label: str) -> str:
-    """The sentence for a database that cannot be used: unreadable, missing, newer or held."""
+    """The sentence for a database that cannot be used, by its state, one of TROUBLE."""
+    if state == "older":
+        return messages.CHECK_DATABASE_OLDER % label
     if state == "missing":
         return messages.CHECK_DATABASE_MISSING % label
     if state == "newer":
@@ -366,6 +392,8 @@ def report_lines(findings: dict) -> list:
             lines.append(messages.CHECK_DATABASE_SHRUNK % (label, holds, backup_holds))
     for path in findings["unreadable_folders"]:
         lines.append(messages.CHECK_FOLDER_UNREAD % path)
+    if findings["older"]:
+        lines.append(messages.CHECK_ASSETS_OLDER % wording.count(len(findings["older"]), "asset"))
     for section, rows in findings["missing_files"].items():
         network = [one for one in rows if (section, one[0]) in findings["no_network"]]
         plain = [one for one in rows if one not in network]
@@ -380,7 +408,7 @@ def report_lines(findings: dict) -> list:
                                                                _has(no_record)))
     unlisted = findings["unlisted"]
     if unlisted:
-        saved = sum(1 for one in unlisted if one["record"])
+        saved = sum(1 for one in unlisted if one["record"] or one["older"])
         lines.append(messages.CHECK_UNLISTED_FOLDERS % (
             wording.count(len(unlisted), "asset folder"), saved))
     if findings["unlisted_versions"]:
@@ -441,8 +469,8 @@ def summary(findings: dict) -> dict:
     lists_ok = not any(entry["state"] == "held" for entry in findings["databases"])
     refs = len(findings["locations_gone"]) + len(findings["favorites_gone"])
     parts = (    # (what Repair can fix, whether that part could be checked)
-        (sum(1 for entry in findings["databases"] if entry["state"] in MENDS), True),
-        (sum(len(rows) for rows in findings["missing_files"].values())
+        (sum(1 for entry in findings["databases"] if entry["state"] in MENDS + ("older",)), True),
+        (len(findings["older"]) + sum(len(rows) for rows in findings["missing_files"].values())
          + sum(len(rows) for rows in findings["no_record"].values()) + len(findings["unlisted"])
          + len(findings["orphans"]) + len(findings["unlisted_versions"])
          + len(findings["leftovers"]) + len(findings["leftover_folders"])
@@ -544,14 +572,56 @@ def _records_of(library_dir: str, section: str) -> dict:
     return found
 
 
+def _to_this_format(change, names) -> None:
+    """These databases and asset folders, named as the survey does, converted in `change`."""
+    if names:
+        conversion.convert_one(conversion.LIBRARY, conversion.Item(
+            change, stored.FORMS[0], change.guard.dir), stored.CURRENT, {"only": set(names)})
+
+
+def _converted(held, names, user: str, walked=None) -> None:
+    """`_to_this_format` as a change of its own, and taken out of the older ones of `walked`."""
+    def attempt():    # a file that moved under it is read again
+        change = held.change(user)
+        _to_this_format(change, names)
+        change.commit()
+    if names:
+        guard.retried(attempt)
+    if walked is not None:
+        walked[3].difference_update(names)
+
+
+def convert(library_dir: str, shown: dict, user: str = "", walked=None) -> tuple:
+    """What the check showed from an older Amaze and still is, converted: (databases, assets)."""
+    held = _guard(library_dir)
+    databases = [name for name in _in_state(_databases(held), "older")
+                 if name in _in_state(shown["databases"], "older")]
+    older = (walked or _walk(library_dir))[3]
+    folders = [folder for folder in shown["older"] if folder in older]
+    _converted(held, databases + folders, user, walked)
+    return len(databases), len(folders)
+
+
+def _older_of(library_dir: str, section: str) -> list:
+    """The asset folders of a section with a file from an older Amaze."""
+    top = library_files.SECTION_FOLDERS[section] + "/"
+    return [folder for folder in _walk(library_dir)[3] if folder.startswith(top)]
+
+
 def recover(library_dir: str, user: str = "", walked=None):
     """Each unlisted asset folder listed in its section's database from its record; `_counted`."""
     held, added = _guard(library_dir), 0
     for section in ASSET_SECTIONS:    # surveyed per section: the next one reads the rows this adds
         fresh = survey(library_dir, walked=walked)
-        found = [one for one in recoverable(fresh) if one["section"] == section]
-        if not found or section in _missing(fresh["databases"]):
+        if section in _missing(fresh["databases"]):
             continue    # a missing database is written only by Fix All's mend, when asked
+        older = [one["folder"] for one in recoverable(fresh) if one["section"] == section and one["older"]]
+        if older:
+            _converted(held, older, user, walked)
+            fresh = survey(library_dir, walked=walked)    # their records read now
+        found = [one for one in recoverable(fresh) if one["section"] == section]
+        if not found:
+            continue
         reading = _section_reading(held, section)
         rows, wanted = dict((reading.document or {}).get("assets") or {}), {}
         for one in found:
@@ -572,7 +642,8 @@ def restore(library_dir: str, name: str, backup: str, user: str = "") -> int:
     except guard.Refused as exc:
         raise Refused(str(exc)) from exc
     if name not in ASSET_SECTIONS:
-        return 0
+        return 0    # an older `DataBase.json` names older formats: the next open converts the library
+    _converted(held, _older_of(library_dir, name), user)
     reading = _section_reading(held, name)
     rows, wanted = dict((reading.document or {}).get("assets") or {}), {}
     for asset_id, (record, names) in _records_of(library_dir, name).items():
@@ -591,6 +662,7 @@ def rebuild(library_dir: str, name: str, user: str = "") -> int:
     held = _guard(library_dir)
     if name not in ASSET_SECTIONS or held.read(name).verdict not in (guard.CORRUPT, guard.MISSING):
         raise Refused(messages.CHECK_REBUILD_REFUSED % library_files.section_label(name))
+    _converted(held, _older_of(library_dir, name), user)
     made = {asset_id: _row_of(asset_id, record, names)
             for asset_id, (record, names) in _records_of(library_dir, name).items()}
     rows = {asset_id: row for asset_id, (row, _named) in made.items()}
@@ -745,9 +817,11 @@ def relist(library_dir: str, shown: dict, user: str = "") -> int:
     held = _guard(library_dir)
     networks = [os.path.join(library_dir, *library_files.split(one))
                 for one in shown["unlisted_versions"]]
+    folders = {library_files.join(library_files.split(one)[:2]) for one in shown["unlisted_versions"]}
 
     def attempt():    # a list that moved under it is read again
         change = held.change(user)
+        _to_this_format(change, folders)    # a version is listed in this Amaze's format
         added = versions.put_back(change, held, networks)
         change.commit()
         return added
@@ -755,13 +829,14 @@ def relist(library_dir: str, shown: dict, user: str = "") -> int:
 
 
 def fix_safe(library_dir: str, preferences, shown: dict, user: str = "") -> dict:
-    """What loses nothing: recover, relist versions, the light fixes, set aside; favorites stay."""
+    """What loses nothing: convert, recover, relist, the light fixes, set aside; favorites stay."""
     return _run(_safe_fixes(library_dir, preferences, shown, user, _walk(library_dir)))
 
 
 def _safe_fixes(library_dir: str, preferences, shown: dict, user: str, walked: tuple):
     """Fix Safe's fixes in turn as (key, what it did), over one walk of the library."""
     yield "left", _missing(_databases(guard.Guard(library_dir)))
+    yield "converted", convert(library_dir, shown, user, walked)    # first: the others read them
     yield from _counted("recovered", recover(library_dir, user, walked))
     yield "relisted", relist(library_dir, shown, user)
     yield from _counted("records", rewrite_records(library_dir, user, walked))
@@ -795,7 +870,11 @@ def _run(fixes) -> dict:
 
 def _missing(databases: list) -> list:
     """The databases found missing: left as they are by every fix but Fix All's mend."""
-    return [entry["name"] for entry in databases if entry["state"] == "missing"]
+    return _in_state(databases, "missing")
+
+
+def _in_state(databases: list, state: str) -> list:
+    return [entry["name"] for entry in databases if entry["state"] == state]
 
 
 def _mends(held) -> list:
@@ -859,10 +938,11 @@ def restorable(held, name: str):
 
 def _reads(held, name: str, backup: str) -> bool:
     try:
-        return guard._parse(held.read_file(guard.BACKUP_DIR + "/" + backup),
-                            guard.DATABASES[name])[0] is not None
+        document = guard._parse(held.read_file(guard.BACKUP_DIR + "/" + backup),
+                                guard.DATABASES[name])[0]
     except OSError:
         return False
+    return document is not None and stored.format_of(document) <= branding.LIBRARY_FORMAT
 
 
 def fix_all(library_dir: str, preferences, shown: dict, keys: list, user: str = "",

@@ -16,7 +16,8 @@ from amaze.conversion import stored
 from amaze.core import debug, library_files
 from amaze.helpers import hostos
 
-FINE, FRESH, CORRUPT, MISSING, NEWER = "fine", "fresh", "corrupt", "missing", "newer"
+FINE, FRESH, CORRUPT, MISSING = "fine", "fresh", "corrupt", "missing"
+NEWER, OLDER = "newer", "older"    # in the format of another Amaze: refused, an older one until converted
 HELD = "held"    # there, but it cannot be opened now: another program has it, or no permission
 SHARED, PER_USER = "shared", "per-user"
 
@@ -43,12 +44,12 @@ UNCHECKED = object()    # `Change.put_file` without the bytes its content was ma
 
 
 class Kind:
-    """One database a library holds: its sections, the one counted, and how an older one reads."""
+    """One database a library holds: its sections, the one counted, and whether its form changed."""
 
-    def __init__(self, sections: dict, counted: str = "", upgrade=None, saves="icons") -> None:
+    def __init__(self, sections: dict, counted: str = "", converted=False, saves="icons") -> None:
         self.sections = dict(sections)
         self.counted = counted
-        self.upgrade = upgrade    # `upgrade(document)`: an older shape read as this Amaze's
+        self.converted = converted    # a conversion step takes it: one of an older format is refused
         self.saves = saves    # the shared section holding SAVES: an older Amaze merges it there
 
     def saves_in(self, document: dict) -> dict:
@@ -70,21 +71,16 @@ class Kind:
         return sum(len(table) for table in held.values() if isinstance(table, dict))
 
 
-def _this_format(document: dict) -> dict:
-    """A section database of an older format, read as this Amaze's."""
-    return stored.brought(stored.DATABASE, document)
-
-
 _ASSETS = {"assets": SHARED, "categories": SHARED, "comments": SHARED, "icons": SHARED,
            "favorites": PER_USER}
 
 DATABASES = {
     MASTER: Kind({"policy": SHARED, "settings": SHARED, "users": SHARED, MANIFEST: SHARED,
                   "marks": SHARED}, saves="marks"),
-    "materials.json": Kind(_ASSETS, "assets", _this_format),
-    "nodes.json": Kind(_ASSETS, "assets", _this_format),
-    "code.json": Kind(_ASSETS, "assets", _this_format),
-    "colors.json": Kind(_ASSETS, "assets", _this_format),
+    "materials.json": Kind(_ASSETS, "assets", converted=True),
+    "nodes.json": Kind(_ASSETS, "assets", converted=True),
+    "code.json": Kind(_ASSETS, "assets", converted=True),
+    "colors.json": Kind(_ASSETS, "assets", converted=True),
     "files.json": Kind({"locations": PER_USER, "paths": SHARED, "comments": SHARED,
                         "icons": SHARED, "favorites": PER_USER}, "locations"),
 }
@@ -243,6 +239,11 @@ def _parse(raw: bytes, kind: Kind) -> tuple:
     return document, ""
 
 
+def _is_older(document: dict, kind: Kind) -> bool:
+    """Whether a parsed database is in a form this Amaze reads only once it is converted."""
+    return kind.converted and stored.format_of(document) < branding.LIBRARY_FORMAT
+
+
 def holds_database(library_dir: str) -> bool:
     """Whether any database of a library is in `library_dir`, readable or not."""
     return any(os.path.isfile(os.path.join(library_dir, name)) for name in DATABASES)
@@ -386,8 +387,8 @@ class Guard:
             debug.event("guard", "housekeeping step failed", step=act.__name__, error=str(exc))
             return False
 
-    def read(self, name: str) -> Reading:
-        """One database, checked as it is now; only a FINE or FRESH one comes with a ticket."""
+    def read(self, name: str, older: bool = False) -> Reading:
+        """One database as it is now, a ticket if FINE or FRESH; `older`: the conversion's own read."""
         kind = DATABASES.get(name)
         if kind is None:
             raise Refused("%s is no database of a library" % name)
@@ -411,9 +412,9 @@ class Guard:
             self._keep_unreadable(name, raw)
             return Reading(name, CORRUPT, why=why)
         if stored.format_of(document) > branding.LIBRARY_FORMAT:
-            return Reading(name, NEWER, document, why="it was saved by a newer Amaze")
-        if kind.upgrade is not None:
-            document = kind.upgrade(document)
+            return Reading(name, NEWER, document, why=messages.SAVED_BY_NEWER)
+        if not older and _is_older(document, kind):
+            return Reading(name, OLDER, why=messages.SAVED_BY_OLDER)
         return Reading(name, FINE, document, Ticket(name, raw),
                        shrunk=self._shrunk(name, kind, document))
 
@@ -548,13 +549,18 @@ class Guard:
             raise OSError(str(exc)) from exc
 
     def restore(self, name: str, backup: str, user: str = "") -> None:
-        """Restore one backup as its database, keeping the current file as an undo copy."""
+        """One backup, in this Amaze's format, as its database; the current file an undo copy."""
         kind = DATABASES.get(name)
         if kind is None or not any(backup == entry for entry, _when in self.backups(name)):
             raise Refused("%s is no backup of %s" % (backup, name))
         data = self.disk.read(self.path(BACKUP_DIR, backup))
-        if _parse(data, kind)[0] is None:
+        document = _parse(data, kind)[0]
+        if document is None:
             raise Refused("that backup cannot be read")
+        if stored.format_of(document) > branding.LIBRARY_FORMAT:
+            raise Refused(messages.SAVED_BY_NEWER)
+        if _is_older(document, kind):
+            data = encode(stored.brought(stored.DATABASE, document))
         change = Change(self, user, setup=name == MASTER)    # its users list: needed to pick a user
         change._forced[name] = data
         change.commit()

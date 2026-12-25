@@ -22,9 +22,11 @@ own folder. The levels and the rules for tests are in the [README](README.md).
 - CL-14 Catastrophe: A File location whose folder is not on this computer is set aside, keeping its id, comments, tile pictures and favorites, which come back with the folder; a location on a drive that is not connected is left as it is.
 - CL-15 Catastrophe: The user's files in `import/`, comment pictures, wherever in the library the comment names them, version stores, a material's `<id>.usd` and the pictures baked beside it, and the system's folder-icon files are never leftovers or unknown.
 - CL-16 Catastrophe: Code and Colors rows are never checked for files, and never changed.
+- CL-38 Catastrophe: What Check Library brings in from an older Amaze's files is in this Amaze's format before it counts: a restored backup, the records a rebuild reads, a folder that Recover lists and a version put back in its list keep their names, categories and builder. A fix stopped at any moment is finished when it runs again. A backup that a newer Amaze wrote is never restored.
 
 ## Wrong output
 
+- CL-39 Wrong output: The report names each database, and counts the assets, with files from an older Amaze; the light is red. Fix Safe and Fix All update those the check showed, and say how many.
 - CL-20 Wrong output: The report gives each database's state and what it holds, its backups when it is in trouble, and a database holding under half of its newest backup.
 - CL-21 Wrong output: The report names rows whose files are missing (a file still syncing looks the same), rows with no category, unlisted asset folders and which can be recovered, leftovers, conflict copies left where they are, unknown files and folders, locations not on this computer, favorites of missing files, and what the trash holds.
 - CL-22 Wrong output: Recover, which Fix All runs first, lists every Materials or Nodes asset folder no database lists in its section's database, with the name, category and tags of its record; one whose record cannot be read becomes "Recovered <id>" in the category Recovered. Fix Safe, which runs Recover, is offered whenever there is such a folder, its record read or not.

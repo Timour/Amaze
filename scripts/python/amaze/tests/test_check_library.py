@@ -40,6 +40,18 @@ FOLDER_ICONS = ["materials/" + hostos.WINDOWS_FOLDER_ICON] + (    # Windows take
     [] if os.name == "nt" else ["materials/" + hostos.FOLDER_ICON_FILE])
 
 
+BACKUP = "%s/%s.2026-11-01_090000.bak" % (guard.BACKUP_DIR, MATERIALS)
+VERSION_RECORD = asset_record.encode({
+    "format": asset_record.FORMAT, asset_record.METADATA: {versions.TEXTURE_LIST: []}})
+RAMPED = {"type": "subnet", "interface": 'parm {\n name "fade"\n type ramp_flt\n}\n',
+          "values": {"fade3pos": {"val": 1.0}}}    # a ramp of three points that does not say so
+
+
+def older(document: dict) -> bytes:
+    """A database or record as an older Amaze wrote it, its format as given."""
+    return json.dumps(document).encode("utf-8")
+
+
 def record(name: str, *categories) -> bytes:
     """An asset's record, its `categories` (id, name) pairs: their ids, their names beside."""
     found = {"format": asset_record.FORMAT, asset_record.METADATA: {
@@ -86,6 +98,8 @@ def lay_out(folder: str) -> None:
     put(folder, "materials/Brick__A1/versions/versions.json", json.dumps({"versions": [{"n": 1}]}))
     put(folder, "materials/Brick__A1/versions/A1_1.mat", b"first")
     put(folder, "materials/Brick__A1/versions/A1_9.mat", b"no ledger row")
+    for number in (1, 9):    # as this Amaze writes a version's record
+        put(folder, "materials/Brick__A1/versions/A1_%d.json" % number, VERSION_RECORD)
     put(folder, "materials/Brick__A1/versions/A1_8.png", b"a picture with no network")
     put(folder, "materials/Brick__A1/A1 2.png", b"picture")    # a sync copy that matches
     put(folder, "materials/Brick__A1/A1 2.mat", b"other nodes")    # a sync copy that differs
@@ -338,6 +352,7 @@ class NothingIsLostTest(_Library):
                 self.assertIn("A2", self.rows())
         os.remove(self.at(MATERIALS))    # left with Leave Them: its section skipped, the rest done
         put(self.dir, "materials/Brick__A1/versions/A1_7.mat", b"not in the list")
+        put(self.dir, "materials/Brick__A1/versions/A1_7.json", VERSION_RECORD)
         houdini, changed = Houdini(0, 1, 0), mock.Mock()
         with mock.patch.object(check_dialog, "hou", houdini):
             self.assertTrue(check_dialog.show(self.dir, prefs, changed), houdini.asked[-1][0])
@@ -377,6 +392,79 @@ class NothingIsLostTest(_Library):
         self.assertEqual({"A1", "A3", "U1", "U2"}, set(rows))
         self.assertEqual(("Brick", "Found"), (rows["A1"]["name"], rows["U1"]["name"]))
         self.assertNotIn("N1", rows, "a node's record was read into Materials")
+
+    def in_an_older_form(self) -> None:
+        """Files an older Amaze wrote: every asset's record, a backup, a version its list lacks."""
+        for section, folder, name, named in ((MATERIALS, "Brick__A1", "Brick", "Walls"),
+                                             (MATERIALS, "Found__U1", "Found", "Wood, Oak"),
+                                             (NODES, "Rig__N1", "Rig", "Rigs")):
+            put(self.dir, "%s/%s/%s.json" % (library_files.SECTION_FOLDERS[section], folder,
+                                             folder.split("__")[1]), older({
+                "format": 1, "builder": RAMPED, "metadata": {"name": name, "categories": [named]}}))
+        put(self.dir, "materials/Brick__A1/versions/A1_9.json", older({"format": 2, "builder": RAMPED}))
+        put(self.dir, BACKUP, older({"format": 5, "categories": {"Walls": {"order": 0}}, "assets": {
+            "A1": {"name": "Brick", "categories": ["Walls"]}}}))
+
+    def test_cl38_what_a_fix_brings_in_from_an_older_amaze_is_in_this_format_first(self):
+        put(self.dir, BACKUP.replace("2026-11-01", "2026-11-02"), older({
+            "format": guard.branding.LIBRARY_FORMAT + 1, "assets": {}}))    # a newer Amaze's: passed over
+        self.in_an_older_form()
+
+        def whole(folder: str) -> bool:
+            """Whether a fix run again finishes what one stopped: every name, category and builder."""
+            shown = check_library.survey(folder)
+            done = check_library.fix_all(folder, None, shown, [], USER, write_missing=True)
+            document = guard.Guard(folder).read(MATERIALS).document
+            named = {key: document["categories"][row["categories"][0]]["name"]
+                     for key, row in document["assets"].items() if row.get("categories")}
+            records = [json.loads(data) for path, data in state(folder).items()
+                       if path.endswith(("/A1.json", "/U1.json", "/N1.json", "/A1_9.json"))]
+            return ("refused" not in done and [] == check_library.survey(folder)["older"]
+                    and ("Walls", "Wood, Oak") == (named["A1"], named["U1"])
+                    and "Found" == document["assets"]["U1"]["name"]
+                    and [3] * 4 == [one["builder"]["values"]["fade"]["val"] for one in records]
+                    and [1, 9] == [row["n"] for row in versions.ledger_in(os.path.join(
+                        folder, "materials", "Brick__A1", "versions", library_files.LEDGER))["versions"]])
+
+        def fixed(folder: str) -> None:
+            check_library.fix_all(folder, None, check_library.survey(folder), [], USER)
+        kept = shutil.copytree(self.dir, os.path.join(tempfile.mkdtemp(prefix="amaze_check_"), "kept"))
+        self.addCleanup(shutil.rmtree, os.path.dirname(kept), True)
+        put(self.dir, MATERIALS, b"{ ruined")    # the older backup is restored
+        self.stopped_anywhere(fixed, whole)
+        check_library.restore(self.dir, MATERIALS, os.path.basename(BACKUP), USER)
+        self.assertEqual(["Wood, Oak"], self.named()["U1"], "its records were not read")
+        before = state(self.dir)
+        with self.assertRaises(check_library.Refused):
+            check_library.restore(self.dir, MATERIALS, os.path.basename(BACKUP).replace("-01_", "-02_"), USER)
+        self.assertEqual(before, state(self.dir), "a newer Amaze's backup was put in place")
+        self.dir = kept
+        os.remove(self.at(*BACKUP.split("/")))
+        put(self.dir, MATERIALS, b"{ ruined")    # no backup reads: it is made from the records
+        check_library.rebuild(self.dir, MATERIALS, USER)
+        self.assertEqual((["Walls"], ["Wood, Oak"]), (self.named()["A1"], self.named()["U1"]))
+        self.assertTrue(whole(self.dir))
+
+    def test_cl39_the_report_names_what_an_older_amaze_wrote_and_fix_safe_updates_it(self):
+        self.in_an_older_form()
+        put(self.dir, CODE, older({"format": 5, "categories": {"Examples": {"order": 0}}, "assets": {
+            "C1": {"name": "Snippet", "categories": ["Examples"]}}}))
+        shown = check_library.survey(self.dir)
+        lines = check_library.report_lines(shown)
+        self.assertIn("%s %s" % (messages.CHECK_DATABASE_OLDER % "Code", messages.CHECK_NO_BACKUP), lines)
+        self.assertIn(messages.CHECK_ASSETS_OLDER % "3 assets", lines)
+        self.assertEqual((check_library.FOUND, check_library.REPAIR), tuple(
+            check_library.summary(shown)[key] for key in ("state", "button")))
+        put(self.dir, "materials/Loose__A3/A3.json", older({"format": 2, "metadata": {"name": "Loose"}}))
+        self.assertEqual((1, 3), check_library.convert(self.dir, shown, USER), "one it did not show")
+        self.in_an_older_form()
+        houdini = Houdini(1)    # Fix Safe
+        with mock.patch.object(check_dialog, "hou", houdini):
+            check_dialog.show(self.dir, self.prefs())
+        self.assertEqual(messages.BUTTON_FIX_SAFE, houdini.asked[0][1][1])
+        self.assertIn(messages.FIXED_CONVERTED % "4 assets", houdini.asked[1][0])
+        self.assertEqual(["Examples"], self.named(CODE)["C1"])
+        self.assertEqual([], check_library.survey(self.dir)["older"])
 
     def test_cl12_repairing_another_library_never_writes_the_open_one(self):
         other = tempfile.mkdtemp(prefix="amaze_check_open_")

@@ -1,5 +1,6 @@
 """Saving and loading: one test per requirement in docs/requirements/saving-and-loading.md."""
 
+import json
 import os
 import shutil
 import types
@@ -270,7 +271,7 @@ class SavingTest(unittest.TestCase):
         with open(own["json"], "wb") as handle:
             handle.write(broken)
         self.change()
-        with self.assertRaises(OSError):
+        with self.assertRaises(material_actions.UpdateRefused):    # no version can be made of it
             self.save_over()
         library_db.document(self.prefs, MATERIALS).edit("assets", asset_id, tags=["edited"])
         library_db.flush(self.prefs)
@@ -689,6 +690,25 @@ class SavingTest(unittest.TestCase):
             with mock.patch.object(debug, "alert", lambda text, **how: said.append(text)):
                 saving.Saving.tell_batch("", [], [saved.sequence, "another material's"])    # a batch of two
             self.assertEqual([saved.sequence + "\n\nanother material's"], said, "(one window for the batch)")
+
+    def test_sl49_a_record_in_another_amazes_format_is_not_loaded_without_its_builder(self):
+        self.add()
+        _id, row, own = self.saved()
+        held = json.loads(read(own["json"]))
+        for form, why in ((2, messages.SAVED_BY_OLDER),
+                          (asset_record.FORMAT + 1, messages.SAVED_BY_NEWER)):
+            test_support.put(*os.path.split(own["json"]), json.dumps(dict(held, format=form)))
+            before = scene()
+            for target in ("mat", None):
+                ok, reason, created = material_actions.import_asset_to_scene(
+                    self.model, self.model.index(row, 0), **({"target": target} if target else {}))
+                self.assertEqual((False, [], before), (ok, created, scene()))
+                self.assertIn(why, str(reason))
+            with self.assertRaises(hou.OperationFailed) as refused, nodes.NodeHandler(
+                    self.prefs).rebuild_saved(self.model.assets[row], hou.node("/mat")):
+                self.fail("rebuilt without its builder")
+            self.assertIn(why, str(refused.exception))
+            self.assertEqual(before, scene())
 
     def test_sl24_an_import_that_cannot_work_says_why_and_makes_nothing(self):
         self.add()

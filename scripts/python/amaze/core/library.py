@@ -933,6 +933,8 @@ class AssetLibrary(grid_engine.GridEngine,
             return False
         if versions.base_holds(self.preferences, mat_id, number):
             return True    # the material holds this version already: nothing to put on it
+        if not versions.takes_select(self.preferences, mat_id, number):
+            return False
         usd = usd_for(self.preferences, self._assets[row], number)
         library_db.flush(self.preferences)    # the material's files as the switch will find them
         versions.keep_base(self.preferences, mat_id)    # so they have a number; the switch checks it

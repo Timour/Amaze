@@ -6,6 +6,7 @@ import shutil
 import zipfile
 
 from amaze import branding, messages
+from amaze.conversion import stored
 from amaze.core import asset_record, debug, library_files, material, notes
 from amaze.core import texstore
 from amaze.helpers import hostos, wording
@@ -46,6 +47,9 @@ def _collected(model, asset) -> dict:
     sources = {kind: path
                for kind, path in model.asset_files(mat_id).items()
                if kind not in DERIVED and os.path.exists(path)}
+    refused = asset_record.other_format(model.asset_files(mat_id).get(RECORD_KIND, ""))
+    if refused:    # its builder is not read, so the package would hold the asset without it
+        raise PackageError("%s: %s" % (asset.name, refused))
     record = dict(asset.get_as_dict(), categories=model.named_categories(asset))    # names travel
     textures, missing = {}, []
     own = model.asset_directories(mat_id).get("folder", "")
@@ -411,16 +415,16 @@ def _commit_assets(prefs, staged, summary, restore: bool = False) -> None:
         going = _replaced(model, items) if restore else []
         try:
             reason = _save_model_rows(prefs, model, items, going)
-            stored = not reason
+            saved = not reason
         except Exception as exc:                          # noqa: BLE001
             debug.event("packages", "entry not imported", error=str(exc),
                         name=model.DB_FILENAME)
             reason = str(exc)
-            stored = None    # raised mid-save: a journal may name its files, so they stay the guard's
-        if not stored:
+            saved = None    # raised mid-save: a journal may name its files, so they stay the guard's
+        if not saved:
             summary["problems"].extend("%s: %s" % (item[1].name or "?", reason) for item in items)
             for _model, asset, _entry, _row, written in reversed(items):
-                if stored is not None:
+                if saved is not None:
                     asset_record.discard(written)
                 model._remove_unsaved_record(asset)
                 material.release_asset_dir(prefs, model.DB_FILENAME, asset.mat_id)
@@ -521,7 +525,7 @@ def _small_member(bundle, member) -> bytes:
 
 
 def _staged_builder(model, mat_id, record: bytes) -> list:
-    """The asset's `<id>.json`, with the builder the package's `<id>.json` member holds."""
+    """The asset's `<id>.json`, with the builder the package's member holds, in this Amaze's format."""
     if model.DB_FILENAME not in library_files.ASSET_SECTIONS:
         return []
     try:
@@ -529,6 +533,9 @@ def _staged_builder(model, mat_id, record: bytes) -> list:
     except ValueError as exc:
         debug.event("packages", "builder member unreadable", error=str(exc))
         document = {}
+    if stored.format_of(document) > asset_record.FORMAT:
+        raise PackageError(messages.SAVED_BY_NEWER)
+    document = stored.brought(stored.RECORD, document)
     builder = asset_record.builder_section(document.get(asset_record.BUILDER)) \
         if isinstance(document, dict) else {}
     sections = {asset_record.BUILDER: builder} if builder else {}

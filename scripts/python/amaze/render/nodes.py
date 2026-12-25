@@ -969,7 +969,10 @@ class NodeHandler:
                         "name, so the files it points at cannot be trusted to "
                         "be inside your library" % mat.name))
         try:
-            return (self._saved_path(mat, library_files.NETWORK_SUFFIX, section), "")
+            network = self._saved_path(mat, library_files.NETWORK_SUFFIX, section)
+            why = asset_record.other_format(self._saved_path(mat, library_files.RECORD_SUFFIX, section))
+            return (("", messages.MATERIAL_COULD_NOT_BE_IMPORTED % (mat.name, why)) if why
+                    else (network, ""))
         except hostos.PathOutsideBase:
             debug.event("import", "refused escaping asset path",
                         material=mat.name, mat_id=str(mat.mat_id)[:120])
@@ -1236,6 +1239,9 @@ class NodeHandler:
     @contextlib.contextmanager
     def rebuild_saved(self, mat: material.Material, scratch: hou.Node):
         """A saved asset rebuilt in `scratch`, a matnet in a subnet of its own: yields its builder."""
+        _network, refusal = self._payload_or_refusal(mat)
+        if refusal:
+            raise hou.OperationFailed(refusal)
         self._hou_parent = scratch
         self._import_path = scratch
         self._created_cop_net = None
