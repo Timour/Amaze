@@ -21,7 +21,8 @@ try:
 except ImportError:    # Houdini's OpenImageIO loads only in Houdini's own process
     oiio = None
 
-from amaze.core import conversion, file_library, houdini_tools, image_preview, thumbnails  # noqa: E402
+from amaze.conversion.pictures import file_to_tile  # noqa: E402
+from amaze.core import file_library, houdini_tools, image_preview, thumbnails  # noqa: E402
 from amaze.core import workers  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
@@ -127,7 +128,7 @@ class ConversionTest(unittest.TestCase):
                                       (fails, REFUSER, False), (cancelled, SLEEPER, False)):
             with self.subTest(os.path.basename(path)), iconvert(command), mock.patch.object(
                     tempfile, "tempdir", self.temp):
-                image, _unfinished = conversion.convert_image(
+                image, _unfinished = file_to_tile.convert_image(
                     path, 64, render=True, hfs=self.hfs,
                     cancelled=lambda: path == cancelled and time.monotonic() > stop)
                 self.assertEqual(answer, image is not None)
@@ -136,23 +137,23 @@ class ConversionTest(unittest.TestCase):
 
     def test_cv10_converting_never_crashes_or_holds_up_houdini(self):
         noise = test_support.noise_png(os.path.join(self.user, "noise.png"))
-        share = test_support.stopped_share(lambda: conversion.convert_image(noise, 64))
+        share = test_support.stopped_share(lambda: file_to_tile.convert_image(noise, 64))
         self.assertLess(share, 0.5, "the UI thread could not run for %d%% of a read" % (100 * share))
         with test_support.pixel_reads() as reads:
-            self.assertEqual((None, False), conversion.convert_image(
+            self.assertEqual((None, False), file_to_tile.convert_image(
                 huge_png(os.path.join(self.user, "huge.png")), 64))
         self.assertEqual([], reads, "a picture over 1 GB decoded was read")
 
-        self.assertEqual(30000, conversion.ICONVERT_TIMEOUT_MS, "iconvert's limit is not 30 seconds")
+        self.assertEqual(30000, file_to_tile.ICONVERT_TIMEOUT_MS, "iconvert's limit is not 30 seconds")
         source, real_run = self.user_file("slow.rat"), houdini_tools.run
         for cancel, why in ((False, houdini_tools.TIMED_OUT), (True, houdini_tools.CANCELLED)):
             children, answers = [], []
             with self.subTest(why), iconvert(SLEEPER, children), mock.patch.object(
-                    conversion, "ICONVERT_TIMEOUT_MS", 300), mock.patch.object(
+                    file_to_tile, "ICONVERT_TIMEOUT_MS", 300), mock.patch.object(
                     houdini_tools, "run", lambda *a: answers.append(real_run(*a)) or answers[-1]):
                 started = time.monotonic()
-                conversion.convert_image(source, 64, cancelled=lambda: cancel and children, hfs=self.hfs,
-                                         render=True)
+                file_to_tile.convert_image(source, 64, cancelled=lambda: cancel and children, hfs=self.hfs,
+                                           render=True)
             self.assertEqual([(False, why)], answers)
             self.assertLess(time.monotonic() - started, 5.0, "iconvert was not stopped")
             program, (read, written), child = children[0]
@@ -162,7 +163,7 @@ class ConversionTest(unittest.TestCase):
 
         spawned = threading.Event()
         with mock.patch.object(houdini_tools, "_spawn", lambda *a: spawned.set() or Undying()), \
-                mock.patch.object(conversion, "ICONVERT_TIMEOUT_MS", 300):
+                mock.patch.object(file_to_tile, "ICONVERT_TIMEOUT_MS", 300):
             engine = thumbnails.ThumbnailEngine()
             engine._convert_queue.append(("key", source, 64, "", True, 0))
             loader = thumbnails._ConvertLoader(engine._convert_queue, engine._queue_lock, self.hfs)
@@ -181,17 +182,17 @@ class ConversionTest(unittest.TestCase):
         for name, width, height, flags in (("wide.png", 400, 100, {}), ("tall.png", 100, 400, {}),
                                            ("strip.png", 2000, 2, {}), ("small.png", 40, 20, {}),
                                            ("turned.jpg", 400, 200, {"Orientation": 6})):
-            image, _unfinished = conversion.convert_image(
+            image, _unfinished = file_to_tile.convert_image(
                 picture(os.path.join(self.user, name), width, height, **flags), 128)
             sizes[name] = image.width(), image.height()
         with iconvert(writing(self.made, 900, 300)):
-            image, _unfinished = conversion.convert_image(self.user_file("wide.rat"), 128, hfs=self.hfs,
-                                                          render=True)
+            image, _unfinished = file_to_tile.convert_image(self.user_file("wide.rat"), 128, hfs=self.hfs,
+                                                            render=True)
             sizes["wide.rat"] = image.width(), image.height()
         self.assertEqual({"wide.png": (128, 32), "tall.png": (32, 128), "strip.png": (128, 1),
                           "small.png": (40, 20), "turned.jpg": (64, 128), "wide.rat": (128, 43)}, sizes)
         cropped = picture(os.path.join(self.user, "cropped.exr"), 800, 400, frame=(100, 50, 1920, 1080))
-        image, _unfinished = conversion.convert_image(cropped, 128)
+        image, _unfinished = file_to_tile.convert_image(cropped, 128)
         self.assertEqual((128, 64), (image.width(), image.height()))
         self.assertTrue(all(image.pixelColor(*corner).red() for corner in ((0, 0), (127, 63))),
                         "the pixels of a cropped render do not fill its picture")
@@ -202,7 +203,7 @@ class ConversionTest(unittest.TestCase):
         for key, command, cancel in (("timed out", SLEEPER, False), ("cancelled", SLEEPER, True),
                                      ("did not start", absent, False), ("refused", REFUSER, False)):
             with self.subTest(key), iconvert(command), mock.patch.object(
-                    conversion, "ICONVERT_TIMEOUT_MS", 300):
+                    file_to_tile, "ICONVERT_TIMEOUT_MS", 300):
                 engine._convert_queue.append((key, source, 64, "", True, 0))
                 loader = thumbnails._ConvertLoader(engine._convert_queue, engine._queue_lock, self.hfs)
                 loader.unfinished.connect(engine._on_unfinished)
@@ -210,8 +211,8 @@ class ConversionTest(unittest.TestCase):
                 with mock.patch.object(loader, "_cancelled", lambda: cancel):
                     loader.run()
                 self.assertEqual(key != "refused", engine.unfinished(key))
-        with mock.patch.object(conversion.hostos, "bundled_binary", lambda hfs, name: None):
-            self.assertEqual((None, True), conversion.convert_image(source, 64, render=True),
+        with mock.patch.object(file_to_tile.hostos, "bundled_binary", lambda hfs, name: None):
+            self.assertEqual((None, True), file_to_tile.convert_image(source, 64, render=True),
                              "a Houdini without iconvert marked the file unreadable")
 
     def test_cv23_only_render_image_runs_iconvert_on_a_format_openimageio_cannot_read(self):
@@ -221,8 +222,8 @@ class ConversionTest(unittest.TestCase):
         rat_key, png_key = hostos.comparable_path(rat), hostos.comparable_path(png)    # the model lists `/` on Windows too
         made = iconvert(writing(self.made), ran)
         with made:
-            self.assertEqual((None, False), conversion.convert_image(rat, 64))
-            self.assertIsNotNone(conversion.convert_image(png, 64, render=True)[0])
+            self.assertEqual((None, False), file_to_tile.convert_image(rat, 64))
+            self.assertIsNotNone(file_to_tile.convert_image(png, 64, render=True)[0])
         self.assertEqual([], ran,"iconvert ran without Render Image, or on a file OpenImageIO reads")
 
         grid, asked = file_library.FileFiles(test_support.fixture_prefs(self)), []
@@ -268,7 +269,7 @@ class ConversionTest(unittest.TestCase):
             return sum(1 for number in range(8) if engine.is_pending("later%d" % number))
 
         engine.configure_convert("", 4)
-        with mock.patch.object(conversion, "convert_image", convert):
+        with mock.patch.object(file_to_tile, "convert_image", convert):
             for number in range(4):    # one folder's pictures fill the four slots
                 engine.request_convert("first%d" % number, "first%d" % number, 64, "")
             self.assertTrue(test_support.pump_until(lambda: len(busy) == 4), "premise: four convert at once")

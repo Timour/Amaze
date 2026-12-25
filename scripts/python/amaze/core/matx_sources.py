@@ -1539,7 +1539,7 @@ class SimReadySource(MatxSource):
         return target
 
     def fetch(self, record, resolution, dest_dir, progress=None):
-        from amaze.core import matx_usd
+        from amaze.conversion.materials import usd_to_mtlx
         parts = [tuple(part) for part in record.payload.get("parts") or ()]
         member = str(record.payload.get("member") or "")
         if not parts or not self.MATERIAL.fullmatch(member):
@@ -1547,10 +1547,10 @@ class SimReadySource(MatxSource):
         bundle, remote = open_remote_zip(parts)
         usda = self._extract(bundle, remote, member, dest_dir)
         self._extract(bundle, remote, self.BASE_CLASS, dest_dir)    # extracted at NVIDIA's relative path
-        spec = matx_usd.material_spec(usda)
+        spec = usd_to_mtlx.material_spec(usda)
         folder, held = posixpath.dirname(member), set(bundle.namelist())
         textures, unsafe = [], []
-        for ref in matx_usd.texture_files(spec):
+        for ref in usd_to_mtlx.texture_files(spec):
             name = posixpath.normpath(posixpath.join(folder, ref.replace("\\", "/")))
             try:
                 hostos.contained_join(dest_dir, name)
@@ -1583,7 +1583,7 @@ class SimReadySource(MatxSource):
                    record.title, "; ".join(spec["unread"])))
         if not record.tags:
             record.tags = spec["labels"]    # the material's own labels become the library asset's tags
-        mtlx = matx_usd.write_mtlx(spec, os.path.splitext(usda)[0] + ".mtlx")
+        mtlx = usd_to_mtlx.write_mtlx(spec, os.path.splitext(usda)[0] + ".mtlx")
         if progress:
             progress(1.0)
         return {"mtlx": mtlx}

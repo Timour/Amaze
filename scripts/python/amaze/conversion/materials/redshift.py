@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+from amaze.conversion.materials import engine, redshift_reader, redshift_writer
 from amaze.core import renderers
-from amaze.render import material_converter, nodes, redshift_converter
-from amaze.render.material_conversion import engine
+from amaze.render import nodes
 
 
 class RedshiftAPI(engine.RendererAPI):
-    """Reads with `material_converter`, writes with `redshift_converter`."""
+    """Reads with `redshift_reader`, writes with `redshift_writer`."""
 
     name = renderers.REDSHIFT.key
 
@@ -18,16 +18,16 @@ class RedshiftAPI(engine.RendererAPI):
             renderers.REDSHIFT.classic_container, renderers.REDSHIFT.usd_builder))
 
     def build(self, parent, name, produce):
-        return nodes.build_material(parent, name, redshift_converter.make_redshift_builder, produce)
+        return nodes.build_material(parent, name, redshift_writer.make_redshift_builder, produce)
 
     def to_materialx(self, container, builder, report):
-        return material_converter.convert_redshift_container(container, builder, report)
+        return redshift_reader.convert_redshift_container(container, builder, report)
 
     def from_materialx(self, container, parent, name, report):
-        return redshift_converter.convert_karma_builder(container, parent, name, report=report)
+        return redshift_writer.convert_karma_builder(container, parent, name, report=report)
 
     def for_solaris(self, container):
-        return redshift_converter.upgrade_to_usd_builder(container)
+        return redshift_writer.upgrade_to_usd_builder(container)
 
 
 API = RedshiftAPI()

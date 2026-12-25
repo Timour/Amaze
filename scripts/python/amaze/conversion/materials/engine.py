@@ -7,8 +7,8 @@ from typing import NamedTuple
 
 import hou
 
+from amaze.conversion.materials.report import ConversionReport
 from amaze.core import renderers
-from amaze.render.material_conversion.report import ConversionReport
 
 INTERMEDIATE = renderers.INTERMEDIATE.key
 API_MODULES = tuple(renderer.converter for renderer in renderers.ALL)
@@ -58,8 +58,7 @@ def apis() -> dict:
     """Each renderer's API by stored name, in menu order, imported on first use."""
     if not _registry:
         for module_name in API_MODULES:
-            module = importlib.import_module(
-                "amaze.render.material_conversion." + module_name)
+            module = importlib.import_module("amaze.conversion.materials." + module_name)
             _registry[module.API.name] = module.API
     return _registry
 

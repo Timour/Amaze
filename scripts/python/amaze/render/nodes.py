@@ -15,7 +15,7 @@ from amaze.prefs import prefs
 from amaze.core import debug
 from amaze.helpers import hostos, wording
 from amaze.render import cop_nodes, node_paths
-from amaze.render.material_conversion import engine
+from amaze.conversion.materials import engine
 
 
 BUILDER_TYPE = "subnet"    # the node type of the USD MaterialX Builder Amaze makes
@@ -1356,7 +1356,7 @@ class NodeHandler:
         """Karma's load: the wrap is kept; a saved collect picks the terminal, else the data type."""
         loaded = self._load_into_holder(mat)
         from amaze.helpers import helpers
-        from amaze.render.material_conversion import materialx
+        from amaze.conversion.materials import materialx
         if len(loaded) == 1 and loaded[0].type().name() == "subnet":
             self._place_whole_builder(mat, loaded[0])
             return

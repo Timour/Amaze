@@ -20,7 +20,7 @@ sys.path.insert(
 from amaze.actions import materials as material_actions  # noqa: E402
 from amaze.core import guard, library_files, material as matmod  # noqa: E402
 from amaze.render import nodes  # noqa: E402
-from amaze.render.material_conversion.report import ConversionReport  # noqa: E402
+from amaze.conversion.materials.report import ConversionReport  # noqa: E402
 
 
 def library_materials(library_dir: str) -> list:

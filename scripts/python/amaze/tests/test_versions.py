@@ -10,8 +10,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")    # the first app picks t
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 import hou  # noqa: E402
 
-from amaze import messages, preview
+from amaze import messages
 from amaze.actions import materials as material_actions
+from amaze.conversion.pictures import render_to_tile
 from amaze.core import asset_files, asset_record, captures, documents, guard, library, library_db
 from amaze.core import library_files, library_settings, notes, packages, texstore, versions
 from amaze.dialogs import versions_window
@@ -500,7 +501,7 @@ class StoreTest(unittest.TestCase):
             test_support.put(job_dir, "f1.exr", b"exr")
             for step in steps:
                 step(model, model.find_asset_row_by_id(GOLD))
-            with mock.patch.object(preview, "exr_to_png", lambda exr, out, *_rest: test_support.put(
+            with mock.patch.object(render_to_tile, "exr_to_png", lambda exr, out, *_rest: test_support.put(
                     os.path.dirname(out), os.path.basename(out), look)):
                 jobs._frame_done(job, 1)    # husk finished the frame after all that
             kept = self.archive(2, ".png")

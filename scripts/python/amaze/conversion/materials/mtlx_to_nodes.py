@@ -6,9 +6,9 @@ import os
 
 import hou
 
+from amaze.conversion.materials import walker
 from amaze.core import debug
 from amaze.helpers import hostos
-from amaze.render.material_conversion import walker
 
 
 _TYPE_OVERRIDES = {  # categories whose VOP type is not mtlx<category> or its ::2.0

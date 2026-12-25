@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hou
 
+from amaze.conversion.materials import engine, materialx, octane_reader, walker
 from amaze.core import debug, renderers
 from amaze.render import nodes
-from amaze.render.material_conversion import engine, materialx, octane_reader, walker
 
 BUILDER_SHADER = "octane::NT_MAT_STANDARD_SURFACE"    # what Octane's own builder starts with
 SUBNET_IO = ("subinput", "suboutput")

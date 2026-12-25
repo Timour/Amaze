@@ -11,8 +11,8 @@ from amaze.core import debug, geo_library, guard, library_db, lop_assign, materi
 from amaze.core import versions
 from amaze.helpers import helpers
 from amaze.render import husk_job, material_usd, nodes
-from amaze.render.material_conversion import engine as conversion_engine
-from amaze.render.material_conversion import report as conversion_report
+from amaze.conversion.materials import engine as conversion_engine
+from amaze.conversion.materials import report as conversion_report
 
 
 def connect(model) -> None:

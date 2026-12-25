@@ -355,7 +355,7 @@ engines only: **OpenImageIO** reads every picture, the tile and the image
 view's alike, and **iconvert** is used only when the user picks Render Image
 on a file whose format OpenImageIO has no reader for. Qt only draws.
 
-- **File:** `core/conversion.py` · **Entry point:**
+- **File:** `conversion/pictures/file_to_tile.py` · **Entry point:**
   `convert_image(path, size, cancelled, hfs, render) -> (image or None, unfinished)`,
   run by the convert workers of `core/thumbnails.py`, its PNG kept in the
   thumbnail cache of `core/texture_library.py`.
@@ -479,18 +479,18 @@ handles the container, the wiring, activation and verification; each input is an
 
 - **File:** `render/nodes.py` · **Entry point:**
   `build_material(parent, name, make, produce)`, returning `engine.Converted`;
-  `make` is `make_karma_builder` or `redshift_converter.make_redshift_builder`
+  `make` is `make_karma_builder` or `redshift_writer.make_redshift_builder`
 - **Adapter API:** `produce(builder) -> (shader, displacement)`
 - **Adapters:**
-  - **MaterialX Translator** (`core/matx_translate.py`) — online `.mtlx`
+  - **MaterialX Translator** (`conversion/materials/mtlx_to_nodes.py`) — online `.mtlx`
     → clean VOP nodes, via Houdini's MaterialX Python API.
-  - **USD Reader** (`core/matx_usd.py`) — a SimReady USD material's
+  - **USD Reader** (`conversion/materials/usd_to_mtlx.py`) — a SimReady USD material's
     composed OpenPBR graph → the flat `.mtlx` the translator builds; the
     SimReady source reads its release zips by ranged requests
     (`matx_sources.open_remote_zip`, split archives included).
-  - **Redshift Converter** (`render/material_converter.py`) — a Redshift
+  - **Redshift Converter** (`conversion/materials/redshift_reader.py`) — a Redshift
     material → equivalent Karma nodes.
-  - **Karma → Redshift** (`render/redshift_converter.py`) — the reverse:
+  - **Karma → Redshift** (`conversion/materials/redshift_writer.py`) — the reverse:
     any Karma container → a Redshift builder (`make_redshift_builder`
     creates the container and its USD terminal), the online sources imported
     as Redshift through `matx_import`'s `renderer` switch.
@@ -500,7 +500,7 @@ handles the container, the wiring, activation and verification; each input is an
   `make_karma_builder()` → a MaterialX Material Builder subnet matching
   **KARMA_REF** (see §8). Wired via `wire_builder_output()`; verified by
   `surface_terminal_wired()`.
-- **The Material Conversion Engine** (`render/material_conversion/`) — every
+- **The Material Conversion Engine** (`conversion/materials/`) — every
   conversion between renderers, converted through MaterialX as the middle step.
   `engine.py` provides: `targets()` in menu order, `can_convert(source,
   target)` and `why_not` (a route exists and both plugins are loaded),
@@ -669,8 +669,7 @@ Engine** and the thumbnail runner (`render/thumbs.py`), its callers.
 
 - **Package:** `preview/` · **Imported only as:** `amaze.preview`
 - **API:** `ocio_from_viewer()` · `safe_set(node, parm, value)` ·
-  `build_usd_scaffold(prefs, renderer)` · `write_batch(scaffold, items, out_dir)` ·
-  `exr_to_png(exr, png, ocio, id)`
+  `build_usd_scaffold(prefs, renderer)` · `write_batch(scaffold, items, out_dir)`
 - **One scene.** Karma, Octane and Redshift render the SAME USD stage
   (`preview/usd_scene.py`): the shaderball USD with its own USD lights, a
   MaterialX floor, and per renderer only the render settings LOP, the USD
@@ -687,8 +686,9 @@ Engine** and the thumbnail runner (`render/thumbs.py`), its callers.
   USD Render ROP's Run Command off; `render/husk_job.py` then runs ONE
   husk over it, frame N rendering material N — a pre-frame script binds
   it to the ball, since a binding cannot be animated — and a post-frame
-  script names each frame's EXR, which `exr_to_png` turns into the tile's
-  PNG as it is written. husk starts without the Houdini plugins of renderers
+  script names each frame's EXR, which `exr_to_png(exr, png, ocio, id)` in
+  `conversion/pictures/render_to_tile.py` turns into the tile's PNG as it is
+  written. husk starts without the Houdini plugins of renderers
   it does not use; Octane restarts its delegate per frame or keeps the
   first material. Most of a thumbnail was husk starting, once per
   material (▸r/husk-startup). Like the `/obj` scene, it
@@ -1261,7 +1261,9 @@ ui/shared/*.qml           the parts every view shares: TileGrid, Tile,
                           SidePane, DialogRoot, AmazeText, AmazeButton
                           and the rest
 core/thumbnails.py        THUMBNAIL ENGINE (conversions, picture changes)
-core/conversion.py        CONVERSION ENGINE (file -> tile QImage: OpenImageIO, iconvert on Render Image)
+conversion/pictures/file_to_tile.py     CONVERSION ENGINE (file -> tile QImage: OpenImageIO, iconvert on Render Image)
+conversion/pictures/render_to_tile.py   a render's EXR -> the tile's PNG, through the viewer's OCIO
+conversion/pictures/picture_format.py   Convert Image: a picture file in another format, by hoiiotool
 core/guard.py             DATABASE ENGINE: the only module that reads and writes a library's files
 core/documents.py         each database as keyed sections, the merge
 core/library_db.py        one Library per open library, the save timer
@@ -1297,17 +1299,17 @@ core/renderers.py         the renderer table: names, icons, switches, samples, c
 core/category.py          Categories Model + Sidebar Proxy
 core/sidebar_model.py     SidebarModel: what every sidebar list is (All, top rows, rows under a row)
 core/multifilterproxy_model.py   Filter Proxy
-core/matx_translate.py    Adapter: online .mtlx -> clean VOP
-core/matx_usd.py          Adapter: a USD OpenPBR material -> that .mtlx
-render/material_converter.py     Adapter: Redshift -> Karma
-render/redshift_converter.py     Engine + adapter: Karma -> Redshift
-render/material_conversion/engine.py      Material Conversion Engine: every pair via MaterialX
-render/material_conversion/materialx.py   its MaterialX API, the middle step of every pair
-render/material_conversion/redshift.py    its Redshift API, over the two converters above
-render/material_conversion/octane.py      its Octane API: the MaterialX copy, classic -> Solaris
-render/material_conversion/octane_reader.py   Adapter: Octane -> MaterialX
-render/material_conversion/walker.py      the one node walker every reader and writer uses
-render/material_conversion/report.py      ConversionReport: what a conversion skipped
+conversion/materials/mtlx_to_nodes.py     Adapter: online .mtlx -> clean VOP
+conversion/materials/usd_to_mtlx.py       Adapter: a USD OpenPBR material -> that .mtlx
+conversion/materials/redshift_reader.py   Adapter: Redshift -> Karma
+conversion/materials/redshift_writer.py   Engine + adapter: Karma -> Redshift
+conversion/materials/engine.py            Material Conversion Engine: every pair via MaterialX
+conversion/materials/materialx.py         its MaterialX API, the middle step of every pair
+conversion/materials/redshift.py          its Redshift API, over the two converters above
+conversion/materials/octane.py            its Octane API: the MaterialX copy, classic -> Solaris
+conversion/materials/octane_reader.py     Adapter: Octane -> MaterialX
+conversion/materials/walker.py            the one node walker every reader and writer uses
+conversion/materials/report.py            ConversionReport: what a conversion skipped
 core/matx_sources.py      Online source adapters (GPUOpen/PolyHaven/...)
 core/background.py        The background work engine (`works`): one Work at a time,
                           its items fetched on a thread, each then taken in a

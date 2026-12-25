@@ -20,7 +20,7 @@ try:    # without Houdini every test here skips
     from amaze.actions import materials as material_actions
     from amaze.pane import saving as pane_saving
     from amaze.render import material_usd, nodes
-    from amaze.render.material_conversion import engine
+    from amaze.conversion.materials import engine
     from amaze.utils import rc_calls
 except ImportError:
     hou = None

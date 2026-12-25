@@ -21,9 +21,10 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 import amaze  # noqa: E402
 from amaze import amazetheme, messages  # noqa: E402
+from amaze.conversion.pictures import file_to_tile, picture_format  # noqa: E402
 from amaze.core import category, documents, file_library, file_moves, folders, grid_columns  # noqa: E402
 from amaze.core import grid_engine, guard  # noqa: E402
-from amaze.core import image_convert, image_preview, locations, notes, texture_library, tile_icons, users  # noqa: E402
+from amaze.core import image_preview, locations, notes, texture_library, tile_icons, users  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.prefs import persistence, prefs as prefs_mod  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
@@ -347,7 +348,7 @@ class LocationsTest(_Folders):
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fi50_render_image_keeps_the_picture_a_file_has_until_the_new_one_is_in(self):
-        from amaze.core import conversion, thumbnails
+        from amaze.core import thumbnails
 
         def painted(path) -> bool:
             image = QtGui.QImage(8, 8, QtGui.QImage.Format.Format_RGB32)
@@ -376,7 +377,7 @@ class LocationsTest(_Folders):
         grid.cancel_conversions()    # Cancel while the conversion waits
         self.assertEqual((True, True), kept(), "a Render Image that was stopped took the picture")
         grid.render_geo = lambda misses: files_actions.render_geo_misses(grid, misses)
-        with mock.patch.object(conversion, "convert_image", lambda *args, **named: (None, False)), \
+        with mock.patch.object(file_to_tile, "convert_image", lambda *args, **named: (None, False)), \
                 mock.patch.object(files_actions.thumbs, "ThumbNailRenderer") as renderer:
             renderer.return_value.create_thumb_geo_file.return_value = False
             grid.rerender_thumbnails([plate, cube])
@@ -390,7 +391,6 @@ class LocationsTest(_Folders):
 
     def pictures_made(self, during=lambda path: None):
         """Converter and geometry render replaced: `during(path)` runs mid-work, a `part.*` file fails."""
-        from amaze.core import conversion
         made = []
 
         def picture(path):    # an image, or None for a file named `part.*`
@@ -406,7 +406,7 @@ class LocationsTest(_Folders):
         def render(path, png, _size) -> bool:
             image = picture(path)
             return image is not None and image.save(png, "PNG")
-        for patch in (mock.patch.object(conversion, "convert_image", convert),
+        for patch in (mock.patch.object(file_to_tile, "convert_image", convert),
                       mock.patch.object(files_actions.thumbs, "ThumbNailRenderer")):
             renderer = patch.start()
             self.addCleanup(patch.stop)
@@ -1425,7 +1425,7 @@ class FolderTilesTest(_Folders):
             self.assertTrue(file_moves.mover.start([(self.at("a", "notes.txt"), self.at("c", "notes.txt"))],
                                                    self.prefs, lambda *_: None, lambda _r: None, copying=True))
             offered = section.menu_convert_enabled([picture], picture)
-            section._convert([self.at("a", "top.png")], image_convert.FORMATS[0].key, [])    # the Format window's OK
+            section._convert([self.at("a", "top.png")], picture_format.FORMATS[0].key, [])    # the Format window's OK
             said = [call.args[0] for call in refused.call_args_list]
             release.set()
             test_support.pump_until(lambda: not file_moves.mover.busy())

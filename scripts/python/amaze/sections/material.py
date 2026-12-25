@@ -130,7 +130,7 @@ class MaterialSection(base.AssetSection):
 
     def _convertible_renderers(self, indexes) -> frozenset:
         """The renderers among these rows that convert: one loop over the rows per menu."""
-        from amaze.render.material_conversion import engine as conversion_engine
+        from amaze.conversion.materials import engine as conversion_engine
         cached = getattr(self, "_convertible_cache", None)
         if cached is not None and cached[0] is indexes:
             return cached[1]
@@ -152,7 +152,7 @@ class MaterialSection(base.AssetSection):
 
     def convert_targets(self, indexes, current) -> tuple:
         """Renderers to convert TO: a child is enabled when a selected material converts to it."""
-        from amaze.render.material_conversion import engine as conversion_engine
+        from amaze.conversion.materials import engine as conversion_engine
         convertible = self._convertible_renderers(indexes)
         return tuple(
             (renderer.label, renderer.key, renderer.icon,

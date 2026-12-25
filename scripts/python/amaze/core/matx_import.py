@@ -11,11 +11,12 @@ import tempfile
 import hou
 
 from amaze import messages
-from amaze.core import debug, library_files, material, matx_sources, matx_translate, renderers
+from amaze.conversion.materials import engine as conversion_engine
+from amaze.conversion.materials import mtlx_to_nodes
+from amaze.core import debug, library_files, material, matx_sources, renderers
 from amaze.core import texstore
 from amaze.helpers import helpers, hostos, wording
 from amaze.render import nodes as nodes_mod
-from amaze.render.material_conversion import engine as conversion_engine
 
 SCENE_DOWNLOADS = "tex"    # in `$HIP`: the packages built in the scene, which reads them there
 
@@ -331,7 +332,7 @@ def _producer_for(record, source, resolution, dest, progress=None):
             debug.note(messages.DOWNLOAD_TEXTURES_MISSING % (name, wording.and_list(unresolved)))
 
     def produce(builder):
-        return matx_translate.build_material(mtlx_path, builder, name)
+        return mtlx_to_nodes.build_material(mtlx_path, builder, name)
 
     return (produce, "", "")
 

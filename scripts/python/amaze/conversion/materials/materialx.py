@@ -5,9 +5,9 @@ from __future__ import annotations
 import hou
 
 from amaze import messages
+from amaze.conversion.materials import engine, walker
 from amaze.helpers import wording
 from amaze.render import nodes
-from amaze.render.material_conversion import engine, walker
 
 SHADERS = ("mtlxstandard_surface", "mtlxopen_pbr_surface")
 CONDUCTOR = "mtlxconductor_bsdf"

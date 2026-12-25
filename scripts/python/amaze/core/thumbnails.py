@@ -67,7 +67,7 @@ class _ConvertLoader(QtCore.QThread):
 
     def run(self) -> None:
         """One Conversion Engine call per item taken from the queue, off the UI thread, until canceled."""
-        from amaze.core import conversion
+        from amaze.conversion.pictures import file_to_tile
         while not self._canceled:
             with self._lock:    # taking and noting the item is one step for `cancel_pending_converts`
                 self._item = item = self._queue.popleft() if self._queue else None
@@ -75,7 +75,7 @@ class _ConvertLoader(QtCore.QThread):
                 return
             key, full_path, size, dest, render, token = item
             try:
-                image, unfinished = conversion.convert_image(
+                image, unfinished = file_to_tile.convert_image(
                     full_path, size, cancelled=self._cancelled, hfs=self._hfs, render=render)
             except Exception as exc:                          # noqa: BLE001 - a last-resort catch only
                 debug.event(

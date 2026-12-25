@@ -1,7 +1,6 @@
 # Material conversion: requirements
 
-What Convert to must do. The engine is `render/material_conversion/`,
-`render/material_converter.py`, `render/redshift_converter.py`, and `convert` and
+What Convert to must do. The engine is `conversion/materials/`, and `convert` and
 `convert_rows` in `actions/materials.py`; the pane only shows the message. The node menu's
 Convert to is its own engine. The levels and the rules for tests are in the [README](README.md).
 

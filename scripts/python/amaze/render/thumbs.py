@@ -11,7 +11,7 @@ import amaze
 from amaze.core import tile_icons
 from amaze.render import husk_job
 from amaze.render import nodes
-from amaze.render.material_conversion import engine as conversion_engine
+from amaze.conversion.materials import engine as conversion_engine
 from amaze import messages
 from amaze import preview
 from amaze.prefs import prefs

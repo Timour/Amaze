@@ -2,7 +2,8 @@
 
 What importing from the online sources must do: the catalogues, a download saved into the library,
 and a build in the scene. The engine is `core/matx_sources.py`, `core/background.py`, `core/downloads.py`,
-`core/matx_import.py`, `core/matx_translate.py`, `core/matx_usd.py`, `core/matx_library.py`,
+`core/matx_import.py`, `conversion/materials/mtlx_to_nodes.py`,
+`conversion/materials/usd_to_mtlx.py`, `core/matx_library.py`,
 `render/generator.py` and `pane/online_import.py`; the bar is in `pane/pane.py`. A store `.amazepkg` is in [packages](packages.md); the save is SL; the
 folder and textures are LS-36 and LS-37 in [library storage](library-storage.md); a converted
 import's report is MC-26. The levels and the rules for tests are in the [README](README.md).

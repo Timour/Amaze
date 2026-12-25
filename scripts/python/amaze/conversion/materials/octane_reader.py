@@ -7,9 +7,9 @@ import math
 import hou
 
 from amaze import messages
+from amaze.conversion.materials import walker
 from amaze.core import debug, texstore
 from amaze.helpers import wording
-from amaze.render.material_conversion import walker
 
 SIGNATURE = {"float": "default", "color3": "color3", "vector3": "vector3"}
 
@@ -305,7 +305,7 @@ def _metal_ior(reader, node, shader) -> bool:
     """RGB IOR mode: each channel's (n, k) as its head-on reflectance, metalness 1."""
     if _token(node, "metallicMode") != "2":
         return False
-    from amaze.render.material_conversion import materialx    # one home for the physics
+    from amaze.conversion.materials import materialx    # one home for the physics
     channels = [_values(node, name) for name in ("index", "index2", "index3")]
     shader.setInput(shader.inputIndex("base_color"), None)    # the measured colour replaces it
     shader.parmTuple("base_color").set(tuple(

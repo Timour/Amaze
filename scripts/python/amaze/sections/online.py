@@ -79,7 +79,7 @@ class OnlineContext(base.Section):
 
     def import_targets(self, indexes, current) -> tuple:
         """The renderer the import CREATES, as in C06a/C06b; disabled without its plugin."""
-        from amaze.render.material_conversion import engine as conversion_engine
+        from amaze.conversion.materials import engine as conversion_engine
         intermediate = renderers.INTERMEDIATE.key
         return tuple(
             (renderer.label, renderer.key, renderer.icon,

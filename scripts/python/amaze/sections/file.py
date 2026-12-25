@@ -9,7 +9,8 @@ from PySide6 import QtCore
 
 from amaze import messages
 from amaze.actions import files as files_actions
-from amaze.core import (debug, file_library, file_moves, grid_columns, image_convert, image_preview,
+from amaze.conversion.pictures import picture_format
+from amaze.core import (debug, file_library, file_moves, grid_columns, image_preview,
                         locations, notes, scene_captures, section_list, sidebar_model)
 from amaze.helpers import hostos, wording
 from amaze.pane import file_imports, files as pane_files
@@ -239,7 +240,7 @@ class FolderSection(base.Section):
     def menu_copy_path(self, indexes, current, payload=None) -> None:
         self.pane.files.copy_paths(indexes)
 
-    _convert_key = image_convert.FORMATS[0].key    # the Format window opens on the last one picked
+    _convert_key = picture_format.FORMATS[0].key    # the Format window opens on the last one picked
 
     def menu_convert_image(self, indexes, current, payload=None) -> None:
         """The Format window, then each readable picture written beside itself in that format."""
@@ -249,21 +250,21 @@ class FolderSection(base.Section):
             return
         unread = [messages.CONVERT_NO_READER % os.path.basename(path)
                   for path in paths if path not in readable]
-        self.pane.ui.ask_format(messages.TITLE_CONVERT_IMAGE, image_convert.CHOICES,
+        self.pane.ui.ask_format(messages.TITLE_CONVERT_IMAGE, picture_format.CHOICES,
                                 self._convert_key, lambda key: self._convert(readable, key, unread))
 
     def _convert(self, paths, key, notices) -> None:
         """Convert `paths` to the format `key` on the move worker; names in use are asked once."""
-        fmt = image_convert.by_key(key)
+        fmt = picture_format.by_key(key)
         if fmt is None or self._engine_busy():    # a job begun while the Format window was open
             return
         self._convert_key = key
-        pairs = [(path, image_convert.destination(path, fmt)) for path in paths]
+        pairs = [(path, picture_format.destination(path, fmt)) for path in paths]
         asked = self._asked(pairs, [pair for pair in pairs if os.path.lexists(pair[1])])
         if asked is not None:    # the picture's own name, an EXR made mipmapped, is asked about too
             pairs, answer = asked
             self._start_job(pairs, "convert", fmt.label, notices,
-                            replace=answer == "overwrite", write=image_convert.writer(fmt))
+                            replace=answer == "overwrite", write=picture_format.writer(fmt))
 
     def menu_reveal(self, indexes, current, payload=None) -> None:
         path = self._path_of(current)

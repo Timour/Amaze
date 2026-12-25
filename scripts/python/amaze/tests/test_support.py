@@ -482,7 +482,7 @@ def row_moves_inside_a_layout_change(*models):
 def plugins_loaded(*renderers):
     """Each material conversion API reports loaded only for `renderers`, MaterialX always."""
     from unittest import mock
-    from amaze.render.material_conversion import engine
+    from amaze.conversion.materials import engine
     stack = contextlib.ExitStack()
     for each in engine.apis().values():
         if each.name != engine.INTERMEDIATE:
@@ -493,7 +493,7 @@ def plugins_loaded(*renderers):
 
 def renderer_loaded(key: str) -> bool:
     """Whether `key`'s plugin is loaded, via `engine.api`: the check `plugins_loaded` patches."""
-    from amaze.render.material_conversion import engine
+    from amaze.conversion.materials import engine
     return engine.api(key).available()
 
 

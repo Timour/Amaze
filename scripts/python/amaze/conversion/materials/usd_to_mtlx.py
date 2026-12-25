@@ -1,4 +1,4 @@
-"""A USD OpenPBR material as a flat .mtlx for `matx_translate`. ▸r/simready-graph"""
+"""A USD OpenPBR material as a flat .mtlx for `mtlx_to_nodes`. ▸r/simready-graph"""
 
 from __future__ import annotations
 

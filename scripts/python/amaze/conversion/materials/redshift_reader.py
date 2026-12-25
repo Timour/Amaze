@@ -3,11 +3,11 @@
 import hou
 
 from amaze import messages
+from amaze.conversion.materials import walker
 from amaze.core import debug
 from amaze.core import texstore
 
 from amaze.render import nodes
-from amaze.render.material_conversion import walker
 
 STANDARD_MATERIAL_PARM_MAP = [    # redshift::StandardMaterial -> mtlxstandard_surface; a bad name no-ops
     ("base_color", "base_color"),

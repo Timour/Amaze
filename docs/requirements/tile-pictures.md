@@ -2,7 +2,8 @@
 
 What giving an asset or a file its picture must do: rendering a material, a SOP or a COP network,
 capturing the Scene View, and finding the picture a tile shows. The engine is `render/thumbs.py`,
-`render/husk_job.py`, `preview/`, `core/scene_captures.py`, `core/captures.py`, the picture paths
+`render/husk_job.py`, `preview/`, `conversion/pictures/render_to_tile.py`,
+`core/scene_captures.py`, `core/captures.py`, the picture paths
 in `core/tile_icons.py` and the loader in `core/thumbnails.py`. Where an asset's folder is, and how
 a file is written whole, belong to the [library storage](library-storage.md) list (LS-01, LS-36).
 Turning a user's picture file into a tile picture is its own [list](picture-conversion.md). The

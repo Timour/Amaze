@@ -23,8 +23,9 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 import hou  # noqa: E402
 
 from amaze import messages  # noqa: E402
+from amaze.conversion.materials import mtlx_to_nodes  # noqa: E402
 from amaze.core import (background, check_library, debug, downloads, material, matx_import,  # noqa: E402
-                        matx_library, matx_sources, matx_translate, notes, packages, workers)
+                        matx_library, matx_sources, notes, packages, workers)
 from amaze.dialogs import check_dialog, prefs_window  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.render import nodes, thumbs  # noqa: E402
@@ -321,7 +322,7 @@ class OnlineSourceTest(unittest.TestCase):
         for value, resolved in (("wood.png", inside), ("../../outside.png", ""),
                                 (os.path.join(self.dir, "outside.png"), "")):
             self.assertEqual(os.path.normpath(resolved) if resolved else "",
-                             matx_translate._resolve_file(value, dest, ""), value)
+                             mtlx_to_nodes._resolve_file(value, dest, ""), value)
 
     def test_on02_a_download_arrives_whole_or_not_at_all(self):
         path = os.path.join(self.dir, "brick.zip")
@@ -996,7 +997,7 @@ class InThePaneTest(unittest.TestCase):
             builder = hou.node("/mat").createNode("subnet")
         self.addCleanup(test_support.drop_node, builder)
         with test_support.captured_log() as log:
-            matx_translate.build_material(document, builder, "Parts")
+            mtlx_to_nodes.build_material(document, builder, "Parts")
         self.assertEqual(({"specular_roughness": ("split", "outz"), "metalness": ("parts", "outy"),
                            "base_color": ("tinted", "out")}, (0.2, 0.4, 0.6)), (
             {wire.outputName(): (wire.inputNode().name(), wire.inputName())    # hou names a wire by its ends
@@ -1017,7 +1018,7 @@ class InThePaneTest(unittest.TestCase):
                 with hou.undos.disabler():
                     built = hou.node("/mat").createNode("subnet")
                 self.addCleanup(test_support.drop_node, built)
-                shader, _displacement = matx_translate.build_material(document, built, "Paint")
+                shader, _displacement = mtlx_to_nodes.build_material(document, built, "Paint")
                 self.assertEqual(named, shader.name() if shader is not None else None)
         with self.subTest("an input Houdini's node does not have is left out and named"):
             document = test_support.put(folder, "unknown.mtlx", (
@@ -1030,7 +1031,7 @@ class InThePaneTest(unittest.TestCase):
                 built = hou.node("/mat").createNode("subnet")
             self.addCleanup(test_support.drop_node, built)
             with test_support.captured_log() as log:
-                shader, _displacement = matx_translate.build_material(document, built, "Paint")
+                shader, _displacement = mtlx_to_nodes.build_material(document, built, "Paint")
             self.assertEqual("paint", shader.name() if shader is not None else None)
             self.assertTrue(any("no_such_input" in line for line in log.messages()), log.messages())
         target = next((key for key in ("Redshift", "Octane") if test_support.renderer_loaded(key)), "")
@@ -1143,12 +1144,12 @@ class InThePaneTest(unittest.TestCase):
 
     def building(self, before_build):
         """`before_build(name)` is called on the main thread as each material is about to be built."""
-        real = matx_translate.build_material
+        real = mtlx_to_nodes.build_material
 
         def build(path, builder, name):
             before_build(name)
             return real(path, builder, name)
-        return mock.patch.object(matx_translate, "build_material", build)
+        return mock.patch.object(mtlx_to_nodes, "build_material", build)
 
     def test_on36_files_come_together_up_to_the_setting_and_the_next_ones_while_one_is_built(self):
         self.pane.prefs.matx_parallel_downloads = 3

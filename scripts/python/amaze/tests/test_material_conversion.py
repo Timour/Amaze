@@ -17,8 +17,8 @@ from amaze import messages  # noqa: E402
 from amaze.actions import materials as material_actions  # noqa: E402
 from amaze.core import guard, library, library_db, library_files, locations, notes  # noqa: E402
 from amaze.render import node_paths, nodes  # noqa: E402
-from amaze.render.material_conversion import engine  # noqa: E402
-from amaze.render.material_conversion.report import ConversionReport  # noqa: E402
+from amaze.conversion.materials import engine  # noqa: E402
+from amaze.conversion.materials.report import ConversionReport  # noqa: E402
 from amaze.tests import faults, test_support  # noqa: E402
 
 TARGET = next((key for key in ("Redshift", "Octane") if test_support.renderer_loaded(key)), "")
@@ -61,8 +61,8 @@ def wires(node) -> dict:
 
 def redshift_material(parent, shader_type: str = "redshift::StandardMaterial"):
     """A Redshift builder with a `shader_type` shader wired to its surface: (builder, shader)."""
-    from amaze.render import redshift_converter
-    builder = redshift_converter.make_redshift_builder(parent, "rs_source")
+    from amaze.conversion.materials import redshift_writer
+    builder = redshift_writer.make_redshift_builder(parent, "rs_source")
     shader = builder.createNode(shader_type)
     nodes.wire_builder_output(builder, shader)
     return builder, shader
@@ -82,10 +82,10 @@ WRITTEN = dict(SMALL, Octane=SMALL["Karma"])    # Octane renders MaterialX in it
 def small_material(parent, renderer: str, texture: str):
     """`renderer`'s own builder: a rough surface whose colour is an image of `texture`."""
     from amaze.core import renderers
-    from amaze.render import redshift_converter
+    from amaze.conversion.materials import redshift_writer
     kind, rough, colour, image_kind, file_parm = SMALL[renderer]
     builder = {"Karma": lambda: nodes.make_karma_builder(parent, "small"),
-               "Redshift": lambda: redshift_converter.make_redshift_builder(parent, "small"),
+               "Redshift": lambda: redshift_writer.make_redshift_builder(parent, "small"),
                "Octane": lambda: parent.createNode(renderers.OCTANE.usd_builder)}[renderer]()
     shader, image = builder.createNode(kind), builder.createNode(image_kind)
     shader.parm(rough).set(ROUGH)
@@ -613,7 +613,7 @@ class ConvertTest(_Convert):
             self.assertTrue([line for line in made.report.skipped if "dents" in line],
                             made.report.summary_lines())
         with self.subTest("a measured metal in a BSDF mix is named, not orphaned"):
-            from amaze.render.material_conversion import materialx
+            from amaze.conversion.materials import materialx
             scratch = self.scratch()
             karma = nodes.make_karma_builder(scratch, "worn")
             gold = karma.createNode("mtlxconductor_bsdf", "gold")
@@ -628,7 +628,7 @@ class ConvertTest(_Convert):
         with self.subTest("a node Octane's builder refuses takes its wires with it"):
             if not test_support.renderer_loaded("Octane"):
                 self.skipTest("Octane is not loaded")
-            from amaze.render.material_conversion import octane
+            from amaze.conversion.materials import octane
             scratch = hou.node("/obj").createNode("matnet")
             self.addCleanup(test_support.drop_node, scratch)
             karma = nodes.make_karma_builder(scratch, "ramped")
@@ -729,8 +729,8 @@ class ConvertTest(_Convert):
             shown.status.assert_not_called()
 
     def test_mc28_redshifts_mix_splitter_and_math_nodes_convert_to_materialx(self):
-        from amaze.render import material_converter
-        from amaze.render.material_conversion import walker
+        from amaze.conversion.materials import redshift_reader
+        from amaze.conversion.materials import walker
         scratch = hou.node("/obj").createNode("matnet")
         self.addCleanup(test_support.drop_node, scratch)
         builder = nodes.make_karma_builder(scratch, "from_redshift")
@@ -754,7 +754,7 @@ class ConvertTest(_Convert):
                               {"input1": (0.1, 0.2, 0.3, 1.0), "mixAmount": (0.3,)}, {"input2": colour("dirt")})
         curve = _RedshiftNode("redshift::RSMathPow", "curve", {"exponent": (2.0,)}, {"base": (split, 0)})
         report = ConversionReport("from_redshift")
-        reader = material_converter.RedshiftReader(builder, report)
+        reader = redshift_reader.RedshiftReader(builder, report)
         rough, metal = reader.read(split, "data", 1), reader.read(split, "data", 2)
         self.assertIsNotNone(rough, report.summary_lines())
         self.assertEqual(("mtlxseparate3v", 1, 2, "mtlxconstant"), (
@@ -872,12 +872,12 @@ class RedshiftWriterTest(unittest.TestCase):
     """Karma nodes written through the Redshift writer into stand-ins, so no plugin is needed."""
 
     def setUp(self):
-        from amaze.render import redshift_converter
+        from amaze.conversion.materials import redshift_writer
         scratch = hou.node("/obj").createNode("matnet")
         self.addCleanup(test_support.drop_node, scratch)
         self.karma = nodes.make_karma_builder(scratch, "written")
         self.report = ConversionReport("written")
-        self.writer = redshift_converter.RedshiftWriter(_RedshiftBuilt(), self.report)
+        self.writer = redshift_writer.RedshiftWriter(_RedshiftBuilt(), self.report)
 
     def fed(self, kind: str, name: str, **inputs):
         """A `kind` node named `name`, each of `inputs` wired from (node, output) or a new image."""
@@ -929,11 +929,11 @@ class RedshiftReaderTest(unittest.TestCase):
     """Redshift stand-ins read through the Redshift reader into a Karma builder: no plugin needed."""
 
     def setUp(self):
-        from amaze.render import material_converter
+        from amaze.conversion.materials import redshift_reader
         scratch = hou.node("/obj").createNode("matnet")
         self.addCleanup(test_support.drop_node, scratch)
         self.report = ConversionReport("read")
-        self.reader = material_converter.RedshiftReader(nodes.make_karma_builder(scratch, "read"), self.report)
+        self.reader = redshift_reader.RedshiftReader(nodes.make_karma_builder(scratch, "read"), self.report)
 
     def upstream(self, node, *names) -> list:
         """The node on each input of `names` in turn, walking up from `node`; ends at an unwired one."""
@@ -949,7 +949,7 @@ class RedshiftReaderTest(unittest.TestCase):
         return [node.type().name().split("::")[0] for node in found]
 
     def held(self, node, name: str) -> tuple:
-        from amaze.render.material_conversion import walker
+        from amaze.conversion.materials import walker
         return tuple(round(value, 4) for value in walker.input_parm(
             node, name, walker.effective_signature(node)).eval())
 

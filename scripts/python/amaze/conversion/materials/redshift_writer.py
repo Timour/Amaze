@@ -7,11 +7,8 @@ import math
 import hou
 
 from amaze import messages
-from amaze.core import debug, renderers, texstore
-from amaze.render import nodes
-from amaze.render.material_conversion import materialx, walker
-from amaze.render.material_conversion.report import ConversionReport
-from amaze.render.material_converter import (    # the forward converter's tables
+from amaze.conversion.materials import materialx, walker
+from amaze.conversion.materials.redshift_reader import (    # the forward converter's tables
     BUMP_MAP,
     COLOR_MIX,
     COLOUR_INPUTS,
@@ -26,6 +23,9 @@ from amaze.render.material_converter import (    # the forward converter's table
     STANDARD_MATERIAL_PARM_MAP,
     TANGENT_SPACE_NORMAL,
 )
+from amaze.conversion.materials.report import ConversionReport
+from amaze.core import debug, renderers, texstore
+from amaze.render import nodes
 
 GEOMETRY_TYPES = ("mtlxtexcoord", "mtlxtangent", "mtlxnormal", "mtlxposition")    # Redshift supplies these itself: nothing to build
 

@@ -230,7 +230,7 @@ def _source_renderer(node) -> str:
 def convertible(node, target) -> bool:
     """Whether the right-click offers `Convert to <target>`: no dialog, no panel, as context code must."""
     from amaze.core import renderers
-    from amaze.render.material_conversion import engine
+    from amaze.conversion.materials import engine
     renderer = _source_renderer(node)
     return bool(renderer) and renderers.normalized(renderer) != target \
         and engine.can_convert(renderer, target)    # a target whose plugin is not loaded is not offered
@@ -238,7 +238,7 @@ def convertible(node, target) -> bool:
 
 def _refusal(node, renderer, target) -> str:
     """Why `node` cannot be converted to `target`, or `""` when it can."""
-    from amaze.render.material_conversion import engine
+    from amaze.conversion.materials import engine
     if not renderer:
         return messages.NODE_NOT_A_MATERIAL % node.name()
     return engine.why_not(renderer, target)
@@ -246,7 +246,7 @@ def _refusal(node, renderer, target) -> str:
 
 def _convert_one(node, renderer, target, word, swap, report):
     """One node's copy beside it, or with `swap` in its place once whole; a failed copy is removed."""
-    from amaze.render.material_conversion import engine
+    from amaze.conversion.materials import engine
     parent, old_name, old_position = node.parent(), node.name(), node.position()
     before = set(parent.children())
     try:
@@ -289,8 +289,8 @@ def convert(node, target, swap=None) -> None:
     if node is None:
         return
     from amaze.core import renderers
-    from amaze.render.material_conversion import engine
-    from amaze.render.material_conversion.report import ConversionReport, summary
+    from amaze.conversion.materials import engine
+    from amaze.conversion.materials.report import ConversionReport, summary
     ui = getattr(hou, "ui", None)
     chosen = helpers.chosen_with(node)
     word = renderers.get(target).engine    # the menu item's name, Karma, where the library label shows MaterialX

@@ -25,6 +25,7 @@ except ImportError:    # without Houdini: the engine modules import it; no test 
 
 import amaze  # noqa: E402
 from amaze import messages  # noqa: E402
+from amaze.conversion.pictures import file_to_tile, render_to_tile  # noqa: E402
 from amaze.core import guard, library_files, scene_captures, thumbnails, tile_icons  # noqa: E402
 from amaze.core import texture_library, workers  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
@@ -132,12 +133,11 @@ class _Library(unittest.TestCase):
                 if library_files.is_scratch(name)]
 
     def husk(self, job_dir: str, frames, script: str):
-        """A job whose stand-in husk runs `script`; preview's EXR to PNG writes NEW."""
-        from amaze import preview
+        """A job whose stand-in husk runs `script`; the EXR to PNG converter writes NEW."""
         job = husk_job.HuskJob(batch(), job_dir, frames)
         for patcher in (mock.patch.object(job, "command", lambda: [
                 test_support.plain_python(), "-c", script]),
-                mock.patch.object(preview, "exr_to_png", lambda exr, out, *a: write(NEW)(out))):
+                mock.patch.object(render_to_tile, "exr_to_png", lambda exr, out, *a: write(NEW)(out))):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.addCleanup(lambda: job._proc and job._proc.poll() is None and job._proc.kill())
@@ -147,13 +147,12 @@ class _Library(unittest.TestCase):
 class PicturesTest(_Library):
 
     def rendered(self, made):
-        """The render route: husk finished frame 1, whose EXR preview turns into the picture."""
-        from amaze import preview
+        """The render route: husk finished frame 1, whose EXR is turned into the picture."""
         job_dir = test_support.scratch_dir("amaze_job_")
         self.addCleanup(shutil.rmtree, job_dir, True)
         job = husk_job.HuskJob(batch(), job_dir, [("A1", self.picture)])
         test_support.put(job_dir, "f1.exr", b"exr")
-        with mock.patch.object(preview, "exr_to_png", lambda exr, out, *a: made(out)):
+        with mock.patch.object(render_to_tile, "exr_to_png", lambda exr, out, *a: made(out)):
             husk_job.Jobs()._frame_done(job, 1)
 
     def captured(self, made):
@@ -416,14 +415,14 @@ class PicturesTest(_Library):
                     self.assertEqual(taken, bool(calls), "a capture was drawn through " + renderer)
 
     def test_tp14_a_reload_while_pictures_load_frees_no_running_thread(self):
-        from amaze.core import conversion, houdini_tools
+        from amaze.core import houdini_tools
 
         def slow(_path, _size, cancelled, **_options):
             """A conversion that runs until its loader stops; it needs no OpenImageIO."""
             houdini_tools.run(test_support.plain_python(), ["-c", "import time; time.sleep(30)"],
                               30000, cancelled)
             return None, True
-        with mock.patch.object(conversion, "convert_image", slow):
+        with mock.patch.object(file_to_tile, "convert_image", slow):
             before = thumbnails.engine
             before.request_convert(("reload", self.picture), self.picture, 64,
                                    os.path.join(self.dir, "plate.png"))
@@ -1030,7 +1029,7 @@ class PicturesTest(_Library):
             before = thumbnails.engine.generation(grid._thumb_key(row))
             test_support.put(job.job_dir, "f1.exr", b"exr")
             with self.subTest(grid=type(grid).__name__), mock.patch.object(
-                    preview, "exr_to_png", lambda exr, out, *a: write(NEW)(out)):
+                    render_to_tile, "exr_to_png", lambda exr, out, *a: write(NEW)(out)):
                 husk_job.jobs._frame_done(job, 1)
                 self.assertEqual((NEW, True, True), (
                     self.shown(picture), row in painted,
@@ -1070,7 +1069,6 @@ class PicturesTest(_Library):
 
     @needs_houdini
     def test_tp36_a_capture_taken_during_a_render_is_not_replaced_by_it(self):
-        from amaze import preview
         from amaze.actions import materials as material_actions
         from amaze.core import captures, model_registry
         test_support.reset_database_singletons()
@@ -1087,7 +1085,7 @@ class PicturesTest(_Library):
                                job_dir, [(model.tile_key(0), target)])
         test_support.put(job_dir, "f1.exr", b"exr")
         with mock.patch.object(husk_job.jobs, "_running", job), mock.patch.object(
-                preview, "exr_to_png", lambda exr, out, *_rest: test_support.put(
+                render_to_tile, "exr_to_png", lambda exr, out, *_rest: test_support.put(
                     os.path.dirname(out), os.path.basename(out), FLAT)):
             test_support.put(os.path.dirname(target), os.path.basename(target), NEW)    # the capture
             captures.signal_capture_saved(model.tile_key(0))

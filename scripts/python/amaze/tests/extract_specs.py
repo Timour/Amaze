@@ -19,7 +19,7 @@ sys.path.insert(
 
 from amaze.actions import materials as material_actions  # noqa: E402
 from amaze.core import guard, library_files  # noqa: E402
-from amaze.render.material_conversion.report import ConversionReport  # noqa: E402
+from amaze.conversion.materials.report import ConversionReport  # noqa: E402
 from amaze.tests.conversion_report import _Prefs, _material  # noqa: E402
 
 SPEC_PARMS = (

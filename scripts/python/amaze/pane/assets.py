@@ -70,7 +70,7 @@ class Assets:
 
     def convert_selected(self, target: str) -> None:
         """`Convert to`: a converted copy of each selected material with a route to `target`."""
-        from amaze.render.material_conversion import engine as conversion_engine
+        from amaze.conversion.materials import engine as conversion_engine
         pane = self.pane
         if not pane.material_model or target not in conversion_engine.targets():
             return
