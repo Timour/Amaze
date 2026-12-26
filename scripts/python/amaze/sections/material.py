@@ -7,7 +7,7 @@ import hou
 from amaze import conversion, messages
 from amaze.actions import materials as material_actions
 from amaze.core import debug, geo_library, renderers, section_list
-from amaze.render import cop_nodes, material_usd, nodes as nodes_mod
+from amaze.render import cop_nodes, nodes as nodes_mod
 from amaze.sections import base
 from amaze.utils import rc_calls
 
@@ -38,10 +38,9 @@ class MaterialSection(base.AssetSection):
                     holder_node_type="material_holder_node_type",    # the outline asks where it is made
                     on_viewer="drop_material_in_viewer")    # an object gets it; a prim, Houdini's rows
 
-    @staticmethod
-    def reference_file(preferences, asset) -> bool:
-        """Import As Reference points at the material's `<id>.usd`: written when it has none."""
-        return material_usd.ensure(preferences, asset)
+    def offers_import_as(self, _indexes) -> bool:
+        """Every material's import can point at its `<id>.usd`."""
+        return True
 
     def material_holder_node_type(self, index, dest) -> str:
         """What a release makes in `dest`: a builder, a Reference LOP, or "" where neither goes."""

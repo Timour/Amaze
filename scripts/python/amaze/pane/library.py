@@ -13,6 +13,7 @@ from amaze import messages
 from amaze.actions import files as files_actions
 from amaze.actions import library as library_actions
 from amaze.actions import materials as material_actions
+from amaze.actions import usd_files as usd_actions
 from amaze.core import (background, category, debug, documents, file_library, gradient_library, library_db,
                         library_files, library_settings, locations, matx_library, model_registry,
                         multifilterproxy_model, texstore, texture_library, users, workers)
@@ -141,8 +142,9 @@ class Library(QtCore.QObject):
 
     @staticmethod
     def stop_imports() -> None:
-        """Every online import stopped and ended in the library it saved into, before that changes."""
+        """Every online import, and a library's USD files, ended in their library before that changes."""
         background.works.cancel(now=True)
+        usd_actions.stop()    # the opening that follows writes the rest
 
     def reload(self) -> None:
         """Reload Library: save, re-read the settings, then open the library they name."""
@@ -219,19 +221,23 @@ class Library(QtCore.QObject):
         if hou.isUIAvailable() and prefs.dir not in _FOLDERS_GIVEN_ICONS:    # once a session, off the UI thread
             _FOLDERS_GIVEN_ICONS.add(prefs.dir)
             workers.start(threading.Thread(target=_give_folder_icons, daemon=True, args=(prefs.dir,)))
+        usd_actions.write_waiting(prefs)    # last: it runs once the pane shows the library
         return True
 
     def reread_settings(self) -> bool:
         """Preferences applied: read the settings again, and open the library if it is another."""
         prefs = self.pane.prefs
-        if background.works.busy() and self._settings_name_another():
+        if ((background.works.busy() or background.library_works.busy())
+                and self._settings_name_another()):
             self.stop_imports()
         prefs.load()    # the debug log and the cache folder follow on Apply, where they change
         switched = prefs.dir != self.models_dir
         if switched:    # only a library the models do not hold yet gets a full re-read
             self.open_library()
-        elif str(prefs.library_user or "") != self.models_user:    # the same library, another user
+            return switched
+        if str(prefs.library_user or "") != self.models_user:    # the same library, another user
             self._user_switched()
+        usd_actions.write_waiting(prefs)    # goes on when the change of user stopped it
         return switched
 
     def _settings_name_another(self) -> bool:

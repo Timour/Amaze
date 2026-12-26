@@ -5,7 +5,7 @@ import hou
 
 from amaze import conversion, messages
 from amaze.actions import materials as material_actions
-from amaze.core import captures, debug, grid_columns, guard, library_db, tile_icons, versions
+from amaze.core import captures, debug, grid_columns, guard, library_db, material, tile_icons, versions
 from amaze.helpers import wording
 from amaze.pane import asks
 from amaze.render import material_usd
@@ -145,7 +145,7 @@ class Assets:
         listed, active = model.version_list(mat_id)
         return {"listed": listed, "active": active}
 
-    def edit_tile_icon(self, model, proxy, proxy_indexes, categories=(), reference_file=None,
+    def edit_tile_icon(self, model, proxy, proxy_indexes, categories=(), offers_import_as: bool = False,
                        noun: str = "material", import_tip: str = "") -> None:
         """Customize on any tile: one handler for every section, applied to the WHOLE selection."""
         if model is None or not proxy_indexes:
@@ -181,7 +181,7 @@ class Assets:
             """The Import As `rows` share, "" when they differ."""
             shared = {model.tile_import_as(row) for row in rows}
             return shared.pop() if len(shared) == 1 else ""
-        import_as = import_as_of(rows) if reference_file is not None else None    # None: no row
+        import_as = import_as_of(rows) if offers_import_as else None    # None: no row
         question = asks.CustomizeQuestion(
             icon=model.tile_icon(rows[0]),
             stroke=tile_icons.stroke_for(self.pane.prefs),
@@ -199,18 +199,15 @@ class Assets:
 
         def apply(answer, tile_keys=frozenset(tile_keys)):
             """The answer as written, Import As as the tiles hold it now; False when refused."""
-            unwritten = []
-
-            def written(preferences, asset) -> bool:
-                if reference_file(preferences, asset):
-                    return True
-                unwritten.append(asset)
-                return False
             if model.TILE_FIELDS and not model.edit_tiles(
-                    tile_keys, answer.name, answer.tags, answer.category, answer.import_as, written):
+                    tile_keys, answer.name, answer.tags, answer.category, answer.import_as):
                 return False    # refused, and the user told: the icon is not written either
-            if unwritten:
-                debug.refuse(messages.IMPORT_AS_KEPT_COPY % wording.count(len(unwritten), noun))
+            kept = [why for why in (model.why_no_usd(row) for row in rows_of(model, tile_keys)
+                                    if model.tile_import_as(row) != material.REFERENCE) if why
+                    ] if answer.import_as == material.REFERENCE else []
+            if kept:
+                debug.refuse(messages.IMPORT_AS_KEPT_COPY % (
+                    wording.count(len(kept), noun), "; ".join(dict.fromkeys(kept))))
             rows = rows_of(model, tile_keys)    # after that save: rows move
             if rows and answer.spec is not None \
                     and not self.apply_icon_spec(model, rows, answer.spec):

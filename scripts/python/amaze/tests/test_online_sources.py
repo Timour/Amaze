@@ -487,7 +487,7 @@ class OnlineSourceTest(unittest.TestCase):
             names = [messages.STATUS_LINE % ("%s %d/3  %s" % (title, number, name)) for number, name in (
                 (1, "Granite"), (2, "Marble"), (3, "Slate"))]
             stopped = [messages.STATUS_LINE % (messages.ONLINE_IMPORT_STOPPED % (done, 3)) for done in (0, 1)]
-            pane.progress_shown.connect(bar.append)
+            pane.work_shown.connect(lambda kind, _done, _total: bar.append(kind is not None))
             with mock.patch.object(hou, "ui", ui, create=True), \
                     mock.patch.object(debug, "_ui", rc_calls.HoudiniUI), \
                     mock.patch.object(thumbs.ThumbNailRenderer, "render_assets", lambda *a, **k: None):
@@ -499,13 +499,13 @@ class OnlineSourceTest(unittest.TestCase):
                     shown, len(test_support.arrived(model, before)), (bar[0], bar[-1])))
                 before, shown[:] = test_support.asset_ids(model), []
 
-                def cancel_after_one(done, _total):
+                def cancel_after_one(_kind, _done, _total):
                     if len(test_support.arrived(model, before)) == 1:
                         pane.cancel_work()
-                pane.progress.connect(cancel_after_one)
+                pane.work_shown.connect(cancel_after_one)
                 pane.online_import.import_records(stones)
                 test_support.finish_imports()
-                pane.progress.disconnect(cancel_after_one)
+                pane.work_shown.disconnect(cancel_after_one)
                 self.assertEqual((["Granite"], ["", stopped[1]]), (
                     [made.name for made in test_support.arrived(model, before)], shown[-2:]))
                 shown[:], scene = [], hou.node("/mat").children()
@@ -1371,22 +1371,25 @@ class InThePaneTest(unittest.TestCase):
                     self.assertEqual(messages.STATUS_LINE % (messages.ONLINE_IMPORT_STOPPED % (0, 3)), self.bar[-1])
             shown[0] = later
 
-    def test_on62_the_bar_shows_one_kind_of_work_in_order_and_cancel_stops_that_one(self):
+    def test_on62_the_bar_shows_one_kind_of_work_in_order_and_stop_stops_that_one(self):
         from amaze.render import husk_job
         pane, shown, stopped = self.pane, [None, None], []
-        pane.progress_shown.connect(lambda visible: shown.__setitem__(0, visible))
-        pane.progress.connect(lambda done, total: shown.__setitem__(1, (done, total)))
+
+        def followed(kind, done, total):
+            shown[:] = [kind is not None, (done, total)]
+        pane.work_shown.connect(followed)
         imports, renders, files = background.works, husk_job.jobs, pane.file_files_model
-        previews = pane.matx_online_model
+        previews, library = pane.matx_online_model, background.library_works
         for owner, name, kind in ((imports, "cancel", "import"), (renders, "cancel", "render"),
+                                  (library, "cancel", "library"),
                                   (files, "cancel_conversions", "file")):
             patcher = mock.patch.object(owner, name, lambda kind=kind: stopped.append(kind))
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.addCleanup(lambda: (renders.activeChanged.emit(False), imports.activeChanged.emit(False)))
+        self.addCleanup(lambda: [each.activeChanged.emit(False) for each in (renders, imports, library)])
 
         def bar(*told) -> tuple:
-            """What the bar shows after each signal, and what Cancel then stops."""
+            """What the bar shows after each signal, and what the stop button then stops."""
             for signal, args in told:
                 signal.emit(*args)
             del stopped[:]
@@ -1409,6 +1412,15 @@ class InThePaneTest(unittest.TestCase):
         pane.choose_tab("material")
         self.assertEqual((True, (0, 100), ["render"]), bar(), "another section took a render off the bar")
         self.assertEqual((False, None, []), bar((renders.activeChanged, (False,))), "File's work, on Material")
+        self.assertEqual((True, (3, 200), []), bar((library.activeChanged, (True,)), (library.progressed, (3, 200))))
+        with mock.patch.object(pane, "is_online", lambda: True):
+            self.assertEqual((True, (3, 200), []), bar((previews.progress_changed, (1, 9))), "previews over a library")
+        self.assertEqual((True, (0, 100), ["render"]), bar((renders.activeChanged, (True,))))
+        bar((renders.activeChanged, (False,)))
+        pane.choose_tab("file")
+        self.assertEqual((True, (1, 4), ["file"]), bar((files.progress_changed, (1, 4))))
+        self.assertEqual((True, (3, 200), []), bar((files.progress_changed, (4, 4))))
+        self.assertEqual((False, None, []), bar((library.activeChanged, (False,))))
 
     def test_on55_each_import_summary_lists_ten_failures_and_says_how_many_more(self):
         online, package = self.pane.online_import, self.pane.package_import

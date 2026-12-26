@@ -1,10 +1,12 @@
 """The pane engine object: what one pane shows, its sections, and the signals its host follows."""
 
 import contextlib
+import typing
 
 from PySide6 import QtCore
 
 from amaze import amazetheme, messages
+from amaze.actions import usd_files
 from amaze.core import background, debug, section_list
 from amaze.helpers import hostos
 from amaze.pane import (assets, comments, drop_placement, empty_state, files, image_view, info, library,
@@ -13,8 +15,21 @@ from amaze.prefs import prefs
 from amaze.render import husk_job
 
 FILTER_DEBOUNCE_MS = 180    #: the search box's pause before it filters ▸p/filter-pass-cost
-IMPORTS, RENDERS, FILE_PICTURES, PREVIEWS = "imports", "renders", "file pictures", "previews"
-WORK_KINDS = (IMPORTS, RENDERS, FILE_PICTURES, PREVIEWS)    # what uses the bar; the first going on is shown
+
+
+class WorkKind(typing.NamedTuple):
+    """A kind of background work that uses the bar: its work label, and `stop(pane)`, None without one."""
+
+    text: str
+    stop: typing.Callable | None = None
+
+
+IMPORTS = WorkKind(messages.WORK_IMPORTS, lambda pane: background.works.cancel())
+RENDERS = WorkKind(messages.WORK_RENDERS, lambda pane: husk_job.jobs.cancel())
+FILE_PICTURES = WorkKind(messages.WORK_FILE_PICTURES, lambda pane: pane.file_files_model.cancel_conversions())
+LIBRARY_USD = WorkKind(usd_files.TITLE)    # what is left when Houdini closes is written at the next open
+PREVIEWS = WorkKind(messages.WORK_PREVIEWS)
+WORK_KINDS = (IMPORTS, RENDERS, FILE_PICTURES, LIBRARY_USD, PREVIEWS)    # the first one going on is shown
 
 
 class Pane(QtCore.QObject):
@@ -35,8 +50,7 @@ class Pane(QtCore.QObject):
     grid_reordered = QtCore.Signal()    # a grid proxy was sorted, maybe by another pane
     grid_to_top = QtCore.Signal()    # the grid shows its first row
     asset_shown = QtCore.Signal()    # one tile is selected and every filter cleared: the host follows
-    progress_shown = QtCore.Signal(bool)    # background work's bar shown or hidden
-    progress = QtCore.Signal(int, int)    # background work done, of total
+    work_shown = QtCore.Signal(object, int, int)    # the `WorkKind` on the bar or None, done, of total
     empty_changed = QtCore.Signal()    # the shown grid's rows changed: `empty_state.verdict()` may differ
     grid_selection_changed = QtCore.Signal()    # a grid's selection changed, or its rows were reset
 
@@ -82,6 +96,8 @@ class Pane(QtCore.QObject):
         self._work = {}    # the kinds of background work going on -> (done, total)
         background.works.progressed.connect(self._on_import_progress)    # bound: both queues outlive the pane
         background.works.activeChanged.connect(self._on_import_active)
+        background.library_works.progressed.connect(self._on_library_progress)
+        background.library_works.activeChanged.connect(self._on_library_active)
         husk_job.jobs.progressed.connect(self._on_render_progress)
         husk_job.jobs.activeChanged.connect(self._on_render_active)
 
@@ -386,10 +402,6 @@ class Pane(QtCore.QObject):
             proxy.set_hide_empty(self.prefs.hide_empty_categories)
         self.enabled_sections_changed()    # the enabled sections may be others now
 
-    def show_progress(self, visible: bool) -> None:
-        """Background work's bar shown or hidden; the host shows its Cancel button with it."""
-        self.progress_shown.emit(bool(visible))
-
     def _shown_work(self):
         """The kind of background work the bar shows: the first in WORK_KINDS that is going on."""
         return next((kind for kind in WORK_KINDS if kind in self._work), None)
@@ -407,19 +419,23 @@ class Pane(QtCore.QObject):
 
     def _show_work(self) -> None:
         kind = self._shown_work()
-        self.show_progress(kind is not None)
-        if kind is not None:
-            self.progress.emit(*self._work[kind])
+        self.work_shown.emit(kind, *self._work.get(kind, (0, 0)))
 
     def cancel_work(self) -> None:
-        """The Cancel button: stop the kind of work the bar shows; online previews go on."""
+        """The stop button: stop the kind of work the bar shows, when that kind can be stopped."""
         kind = self._shown_work()
-        if kind == IMPORTS:
-            background.works.cancel()
-        elif kind == RENDERS:
-            husk_job.jobs.cancel()
-        elif kind == FILE_PICTURES:
-            self.file_files_model.cancel_conversions()    # the model owns the pair and its order
+        if kind is not None and kind.stop is not None:
+            kind.stop(self)
+
+    def _on_library_progress(self, done: int, total: int) -> None:
+        """The library's own USD files, on the bar whichever tab shows."""
+        self._work_going(LIBRARY_USD, done, total)
+
+    def _on_library_active(self, active: bool) -> None:
+        if active:
+            self._work_going(LIBRARY_USD, 0, 100)
+        else:
+            self._work_ended(LIBRARY_USD)
 
     def _on_import_progress(self, done: int, total: int) -> None:
         """An online import's progress, on the bar whichever tab shows."""

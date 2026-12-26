@@ -18,12 +18,14 @@ from amaze.core import locations
 from amaze.core import material, renderers, thumbnails, tile_icons
 from amaze.core import material_files
 from amaze.core import texstore
+from amaze.core import usd_files
 from amaze.core import versions
 from amaze.helpers import hostos
 from amaze import messages
 from amaze.prefs import prefs
 
 ROWS, CATEGORIES = "assets", "categories"    # a section database's rows, and its categories
+BELONGING = ("comments", "icons", usd_files.NO_USD)    # the shared entries under an asset's id beside its row
 
 
 def stored(row: dict) -> dict:
@@ -279,8 +281,7 @@ class AssetLibrary(grid_engine.GridEngine,
             return self._assets[row]
         return None
 
-    def edit_tiles(self, keys, name: str = "", tags=None, category: str = "", import_as: str = "",
-                   reference_file=None) -> bool:
+    def edit_tiles(self, keys, name: str = "", tags=None, category: str = "", import_as: str = "") -> bool:
         """Customize on the tiles keyed `keys`, in one save; False, the user told, when refused."""
         if not self.takes_edits():
             return False
@@ -297,7 +298,7 @@ class AssetLibrary(grid_engine.GridEngine,
             edited.update(row for row in rows if self.set_tile_category(row, category, save=False))
         if import_as:
             edited.update(row for row in rows
-                          if self.set_tile_import_as(row, import_as, reference_file, save=False))
+                          if self.set_tile_import_as(row, import_as, save=False))
         if edited:
             self.commit_tile_edits({self.tile_key(row) for row in edited})
         return True
@@ -345,11 +346,15 @@ class AssetLibrary(grid_engine.GridEngine,
             return ""
         return self._assets[row].import_as
 
-    def set_tile_import_as(self, row: int, value: str, reference_file, save: bool = True) -> bool:
-        """Set Import As; REFERENCE only once `reference_file(preferences, asset)` says its file is there."""
+    def why_no_usd(self, row: int) -> str:
+        """Why the asset at `row` has no USD file for a Reference to point at; "" when it has."""
+        return usd_files.why_none(self.preferences, self.DB_FILENAME, self._assets[row].mat_id)
+
+    def set_tile_import_as(self, row: int, value: str, save: bool = True) -> bool:
+        """Set Import As; REFERENCE only for an asset whose USD file is there."""
         asset = self._changeable(row)
         if asset is None or value == asset.import_as or (
-                value == material.REFERENCE and not reference_file(self.preferences, asset)):
+                value == material.REFERENCE and self.why_no_usd(row)):
             return False
         asset.import_as = value
         self._edited(asset, save)
@@ -623,6 +628,7 @@ class AssetLibrary(grid_engine.GridEngine,
         self._content_state.pop(str(record.mat_id), None)
         with library_db.library_for(self.preferences).holding():
             self._doc().drop(ROWS, str(record.mat_id))
+            self._doc().drop(usd_files.NO_USD, str(record.mat_id))
 
     def save_new(self, record, save) -> bool:
         """`save(staging, folder)` writes a new asset's files, kept with its row as one change."""
@@ -851,25 +857,24 @@ class AssetLibrary(grid_engine.GridEngine,
         return messages.ASSET_NOT_DELETED_LIST_NOT_UPDATED % asset.name
 
     def _unlist_what_belongs(self, going) -> dict:
-        """Drop each deleted asset's comments, icon and every user's favorite; {id: what they were}."""
+        """Drop each deleted asset's entries beside its row, every user's favorite too; {id: they}."""
         held, taken = self._doc(), {}
         for _row, asset in going:
             key = str(asset.mat_id)
-            taken[key] = (held.get("comments", key), held.get("icons", key),
+            taken[key] = ({section: held.get(section, key) for section in BELONGING},
                           held.take_everyones("favorites", key))
-            held.drop("comments", key)
-            held.drop("icons", key)
+            for section in BELONGING:
+                held.drop(section, key)
         return taken
 
     def _relist_what_belongs(self, taken) -> None:
-        """Put back the comments, icon and favorites `_unlist_what_belongs` took, unsaved."""
+        """Put back what `_unlist_what_belongs` took, unsaved."""
         held = self._doc()
         with library_db.library_for(self.preferences).holding():
-            for key, (page, icon, stars) in taken.items():
-                if page is not None:
-                    held.put("comments", key, page)
-                if icon is not None:
-                    held.put("icons", key, icon)
+            for key, (entries, stars) in taken.items():
+                for section, entry in entries.items():
+                    if entry is not None:
+                        held.put(section, key, entry)
                 held.put_everyones("favorites", key, stars)
 
     def relist_kept(self, taken) -> int:
@@ -928,7 +933,7 @@ class AssetLibrary(grid_engine.GridEngine,
                 versions.active_version(self.preferences, mat_id))
 
     def switch_version(self, mat_id: str, number: int, usd_for) -> bool:
-        """Put version `number` on `mat_id`, with the `<id>.usd` `usd_for(prefs, mat, n)` stages."""
+        """Put version `number` on `mat_id`, with what `usd_for(prefs, mat, n)` gives: `asset_usd.staged`."""
         row = self._version_row(mat_id)
         if row < 0:
             return False
@@ -940,8 +945,8 @@ class AssetLibrary(grid_engine.GridEngine,
         library_db.flush(self.preferences)    # the material's files as the switch will find them
         versions.keep_base(self.preferences, mat_id)    # so they have a number; the switch checks it
         before = versions.active_version(self.preferences, mat_id)
-        if not versions.switch_active(self.preferences, mat_id, number, staged=usd):
-            asset_record.discard(usd)
+        if not versions.switch_active(self.preferences, mat_id, number, usd=usd):
+            asset_record.discard(usd[0])
             return False
         self.versionReplaced.emit(str(mat_id), before)    # a render still running is of that one
         self.apply_refresh()    # the row's fields a version keeps, saved with its files

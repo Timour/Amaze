@@ -17,7 +17,6 @@ Rectangle {
         y: root.drawn.inset
         width: root.total > 0 ? root.width * Math.min(root.done / root.total, 1) : 0
         height: root.height - 2 * y
-        radius: height / 2
         color: Theme.highlight
     }
 }

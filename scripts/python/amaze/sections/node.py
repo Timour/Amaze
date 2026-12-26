@@ -39,16 +39,10 @@ class CopSection(base.AssetSection):
 
     import_as_tip = tooltips.CUSTOMIZE_IMPORT_AS_SETUP
 
-    @staticmethod
-    def reference_file(preferences, asset) -> bool:
-        """Import As Reference points at a LOP setup's `<id>.usd`: written when it has none."""
-        return setup_usd.ensure(preferences, asset)
-
-    def import_as_writer(self, indexes):
-        """Import As is for LOP setups: `reference_file` when every tile at `indexes` is one."""
+    def offers_import_as(self, indexes) -> bool:
+        """Import As is for LOP setups: whether every tile at `indexes` is one."""
         model, rows = self._model_and_rows(indexes)
-        lops = rows and all(setup_usd.is_setup(model.assets[row]) for row in rows)
-        return self.reference_file if lops else None
+        return bool(rows) and all(setup_usd.is_setup(model.assets[row]) for row in rows)
 
     def click_import_cop(self, _index) -> bool:
         self.pane.loading.import_cop_assets()

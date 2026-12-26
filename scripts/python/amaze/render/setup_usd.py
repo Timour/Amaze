@@ -4,13 +4,13 @@ import contextlib
 
 import hou
 
-from amaze import preview
-from amaze.core import library_files, material
+from amaze import messages, preview
+from amaze.core import library_files, material, usd_files
 from amaze.helpers import helpers
 from amaze.render import asset_usd, nodes
 
 NODES = library_files.NODES
-CONTEXT = "Lop"    # the one context whose setups are written as USD
+CONTEXT = usd_files.SETUP_CONTEXT
 
 
 def usd_path(preferences, asset_id) -> str:
@@ -20,7 +20,7 @@ def usd_path(preferences, asset_id) -> str:
 
 def is_setup(asset) -> bool:
     """Whether the Node asset `asset` was saved from a LOP network."""
-    return str(getattr(asset, "renderer", "") or "").strip().title() == CONTEXT
+    return usd_files.is_setup(getattr(asset, "renderer", ""))
 
 
 @contextlib.contextmanager
@@ -36,15 +36,21 @@ def _alone(items, shown):
         yield net.node(shown.name())
 
 
-def staged(preferences, asset_id, items, shown) -> list:
-    """`<id>.usd` of the LOP nodes in `items`, the stage of `shown` among them: staged with a save."""
+def _write(shown, path: str) -> None:
+    if shown is None:
+        raise asset_usd.NotWritten(messages.USD_SETUP_IS_EMPTY)
+    preview.write_stage(shown, path)
+
+
+def staged(preferences, asset_id, items, shown) -> tuple:
+    """`asset_usd.staged` for the LOP nodes in `items`: the stage of `shown`, one of them or None."""
     def write(_folder, path):
-        with _alone(items, shown) as node:
-            preview.write_stage(node, path)
+        with _alone(items, shown) if shown is not None else contextlib.nullcontext() as node:
+            _write(node, path)
     return asset_usd.staged(preferences, asset_id, NODES, write)
 
 
-def staged_from_saved(preferences, asset) -> list:
+def staged_from_saved(preferences, asset) -> tuple:
     """`staged` for the setup `asset` loaded from its saved network."""
     archive = material.payload_path(preferences, asset.mat_id, library_files.NETWORK_SUFFIX, NODES)
     named = str((asset.cop_net or {}).get("thumb_node", ""))    # the node shown when it was saved
@@ -52,18 +58,8 @@ def staged_from_saved(preferences, asset) -> list:
     def write(_folder, path):
         with helpers.preserving_selection_and_current(), hou.undos.disabler(), \
                 nodes.scratch_network("lopnet") as net:
-            try:
-                net.loadItemsFromFile(archive)
-            except OSError as exc:
-                raise hou.OperationFailed(str(exc)) from exc
-            shown = (net.node(named) if named else None) or helpers.pick_cop_display_child(net)
-            if shown is None:
-                raise hou.OperationFailed("the setup holds no node")
-            preview.write_stage(shown, path)
+            missing = nodes.load_items(net, archive)
+            if missing:
+                raise asset_usd.NotWritten(missing, nodes.lacked_type(missing))
+            _write((net.node(named) if named else None) or helpers.pick_cop_display_child(net), path)
     return asset_usd.staged(preferences, asset.mat_id, NODES, write)
-
-
-def ensure(preferences, asset) -> bool:
-    """Write the setup's `<id>.usd` from its saved network when it has none; True when it is there."""
-    return asset_usd.ensure(preferences, asset.mat_id, NODES,
-                            lambda: staged_from_saved(preferences, asset))

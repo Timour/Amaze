@@ -902,12 +902,12 @@ def dispose_panel(panel) -> None:
         pass                     # already gone, which is the point
 
 
-def finish_imports(timeout=60.0) -> None:
-    """Run Houdini's loop until every online import submitted has ended, its worker too."""
+def finish_imports(timeout=60.0, works=None) -> None:
+    """Run Houdini's loop until every work of the queue `works`, online imports by default, has ended."""
     from amaze.core import background
-    works = background.works
+    works = works or background.works
     if not pump_until(lambda: not works.busy() and not works._cancelled and works._thread is None, timeout):
-        raise AssertionError("an online import did not end in %s s" % timeout)
+        raise AssertionError("background work did not end in %s s" % timeout)
 
 
 def import_into_library(record, source, resolution, model, preferences, renderer="Karma", **how):
@@ -924,8 +924,9 @@ def stop_panel_workers(panel) -> None:
     """Every thread a panel may have started, stopped as quitting would. ▸p/harness-isolation"""
     from amaze.core import background, thumbnails
 
-    background.works.cancel(now=True)
-    finish_imports()
+    for works in (background.works, background.library_works):
+        works.cancel(now=True)
+        finish_imports(works=works)
     try:
         model = getattr(panel.pane, "matx_online_model", None)
     except RuntimeError:

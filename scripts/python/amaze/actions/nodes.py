@@ -4,7 +4,7 @@ import hou
 
 from amaze import messages
 from amaze.actions import materials as material_actions
-from amaze.core import debug, material, tile_icons
+from amaze.core import debug, material, tile_icons, usd_files
 from amaze.helpers import helpers
 from amaze.render import cop_nodes, nodes, setup_usd
 
@@ -24,6 +24,7 @@ def add_asset(model, node: hou.Node, cats: str, tags: str,
         handler.save_node_cop(node, new_mat.mat_id, items=items)
         new_mat.cop_net = handler.cop_info    # holds `thumb_node`, read from the display flag
         material_actions.keep_textures(new_mat, handler.texture_inventory)    # its linked nodes' files
+        usd_files.note(model.preferences, nodes.NODES, new_mat.mat_id, handler.no_usd)
         return True
     if not model.save_new(new_mat, save):
         return ""
@@ -42,7 +43,7 @@ def import_asset_to_scene(model, index, context_node=None):
     """Rebuild the saved network in the scene, in `context_node` when given: (ok, reason, created)."""
     asset, preferences = model.assets[index.row()], model.preferences
     lopnet = material_actions.reference_network(context_node)
-    path = (material_actions.reference_file(preferences, asset, setup_usd)
+    path = (material_actions.reference_file(preferences, asset, nodes.NODES)
             if lopnet is not None and setup_usd.is_setup(asset) else None)
     if path is not None:    # a LOP setup set to Reference, into a LOP network: its file, no nodes
         if not path:
@@ -58,8 +59,9 @@ def _render_setup(model, asset) -> str:
     from amaze import preview
     from amaze.render import thumbs
     asset_id = str(asset.mat_id)
-    if not setup_usd.ensure(model.preferences, asset):    # written first when the setup has none
-        return ""
+    why = usd_files.why_none(model.preferences, nodes.NODES, asset_id)
+    if why:
+        return messages.SETUP_HAS_NO_USD % (asset.name, why)
     if not preview.ocio_from_viewer():
         return messages.NO_SCENE_VIEWER_FOR_THUMBNAIL
     material_actions.connect(model)    # its tile is repainted when the picture is in

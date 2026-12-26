@@ -15,7 +15,7 @@ import hou
 from amaze import messages, preview
 from amaze.actions import materials as material_actions, nodes as node_actions
 from amaze.core import asset_record, guard, library, library_db, library_files, library_settings
-from amaze.core import cop_library, debug, material, renderers
+from amaze.core import cop_library, debug, material, renderers, usd_files
 from amaze.pane import asks, menus, node_drop, pane as pane_mod
 from amaze.prefs import prefs as prefs_mod
 from amaze.render import husk_job, nodes, thumbs
@@ -544,7 +544,7 @@ class SavingTest(unittest.TestCase):
 
     def test_sl33_a_lop_setup_set_to_reference_comes_into_a_lop_network_as_its_usd_file(self):
         from amaze.sections import node as node_section
-        model, writer = cop_library.CopLibrary(preferences=self.prefs), node_section.CopSection.reference_file
+        model = cop_library.CopLibrary(preferences=self.prefs)
         with hou.undos.disabler():
             setup = hou.node("/stage").createNode("lopnet", "sl33_setup")
             setup.createNode("sphere", "ball").parm("primpath").set("/ball")
@@ -557,15 +557,19 @@ class SavingTest(unittest.TestCase):
         self.assertEqual(("LOP", "SOP"), (node_actions.add_asset(model, setup, "", ""),
                                           node_actions.add_asset(model, sops, "", "")))
         lop, sop = (model.find_asset_row_by_id(node.userData("assetlib_id")) for node in (setup, sops))
-        section = types.SimpleNamespace(reference_file=writer, _model_and_rows=lambda rows: (model, rows))
+        section = types.SimpleNamespace(_model_and_rows=lambda rows: (model, rows))
         self.assertEqual([True, False, False],
-                         [node_section.CopSection.import_as_writer(section, rows) is not None
+                         [node_section.CopSection.offers_import_as(section, rows)
                           for rows in ([lop], [sop], [lop, sop])], "Import As is for LOP setups alone")
         asset_id = model.assets[lop].mat_id
         usd = material.payload_path(self.prefs, asset_id, library_files.USD_SUFFIX, nodes.NODES)
-        os.remove(usd)    # as a setup saved before the file was written
-        model.edit_tiles({model.tile_key(lop)}, import_as="reference", reference_file=writer)
-        self.assertEqual(("reference", True), (model.assets[lop].import_as, os.path.isfile(usd)))
+        os.rename(usd, usd + ".away")
+        model.edit_tiles({model.tile_key(lop)}, import_as="reference")
+        self.assertEqual(("copy", messages.USD_NOT_IN_LIBRARY, False),
+                         (model.assets[lop].import_as, model.why_no_usd(lop), os.path.isfile(usd)))
+        os.rename(usd + ".away", usd)
+        model.edit_tiles({model.tile_key(lop)}, import_as="reference")
+        self.assertEqual("reference", model.assets[lop].import_as)
 
         def brought_in(where) -> tuple:    # (the node types made, its file is the setup's, the id it carries)
             ok, reason, created = node_actions.import_asset_to_scene(model, model.index(lop, 0), context_node=where)
@@ -896,19 +900,31 @@ class SavingTest(unittest.TestCase):
         self.assertEqual(("sl_loose", 0.123, {"./textures/brick.png"}, []), (
             prim, round(values["sl_loose.specular_roughness"], 4), set(assets), unresolved))
 
-    def test_sl30_an_older_material_gets_its_usd_only_when_it_is_asked_for(self):
-        from amaze.render import material_usd
-        self.add()
-        path, _found = self.usd()
-        shutil.rmtree(path + ".textures")
-        os.remove(path)
-        test_support.reset_database_singletons()
-        self.model = library.MaterialLibrary(preferences=self.prefs)    # the library opened again
-        row = self.model.find_asset_row_by_id(self.saved()[0])
-        self.assertFalse(os.path.exists(path))
-        self.assertTrue(material_usd.ensure(self.prefs, self.model.assets[row]))
-        prim, _values, assets, unresolved = self.usd()[1]
-        self.assertEqual(("sl_brick", True, []), (prim, "./textures/brick.png" in assets, unresolved))
+    def test_sl30_a_reference_without_its_usd_file_is_refused_with_the_reason_a_save_left(self):
+        with hou.undos.disabler():
+            stage = hou.node("/stage").createNode("lopnet", "sl30_into")
+        self.addCleanup(test_support.drop_node, stage)
+        with mock.patch.object(preview, "write_material", side_effect=hou.OperationFailed("no surface")):
+            self.add()
+        asset_id, row, _files = self.saved()
+        self.model.assets[row].import_as = material.REFERENCE
+        before, files = scene(), state(self.prefs.dir)
+        with mock.patch.object(debug, "refuse") as told:
+            brought = material_actions.import_asset_to_scene(
+                self.model, self.model.index(row, 0), context_node=stage)
+        self.assertEqual(((False, "", []), [mock.call(messages.REFERENCE_HAS_NO_USD % ("sl_brick", "no surface"))]),
+                         (brought, told.call_args_list))
+        self.assertEqual((before, files), (scene(), state(self.prefs.dir)), "something was made or written")
+        self.assertTrue(self.save_over())
+        self.assertEqual((True, None), (self.usd()[1] is not None,
+                                        usd_files.listed(self.prefs, MATERIALS, asset_id)))
+        self.change()
+        with mock.patch.object(preview, "write_material", side_effect=OSError("the disk is full")):
+            self.assertTrue(self.save_over())
+        library_db.flush(self.prefs)
+        held = library_db.guard_of(self.prefs).read(MATERIALS).document[usd_files.NO_USD]
+        self.assertEqual((None, usd_files.entry("the disk is full", again=True)),
+                         (self.usd()[1], {key: held[asset_id][key] for key in ("why", "needs", "again")}))
 
     def vase(self):
         """A geo that names the scene material twice; the material reads a COP network inside it."""

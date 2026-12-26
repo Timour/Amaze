@@ -8,9 +8,9 @@ from PySide6 import QtCore
 
 from amaze import conversion, messages
 from amaze.core import debug, geo_library, guard, library_db, lop_assign, material, renderers, texstore
-from amaze.core import versions
+from amaze.core import usd_files, versions
 from amaze.helpers import helpers
-from amaze.render import husk_job, material_usd, nodes
+from amaze.render import asset_usd, husk_job, nodes
 from amaze.conversion.materials import ConversionReport, summary
 
 
@@ -57,6 +57,7 @@ def add_asset(model, node: hou.Node, cats: str, tags: str,
             texstore.copy_file_into_library(path, model.preferences, own, staging, "")
         new_mat.cop_net = handler.cop_info
         keep_textures(new_mat, handler.texture_inventory)
+        usd_files.note(model.preferences, nodes.MATERIALS, new_mat.mat_id, handler.no_usd)
         return True
     saved = model.save_new(new_mat, save)    # per row, so each tile appears as soon as it is saved
     debug.event("save", "save_node result", ok=saved, name=new_mat.name, renderer=renderer,
@@ -127,6 +128,7 @@ def update_asset_content(model, row: int, node: hou.Node) -> Saved:
     model.rebase_content(mat.mat_id)  # our own write is the new baseline for this id
     mat.cop_net = handler.cop_info
     keep_textures(mat, handler.texture_inventory)    # the new content's references replace the old
+    usd_files.note(model.preferences, nodes.MATERIALS, mat.mat_id, handler.no_usd)
     if renderer:
         mat.renderer = renderer
     mat.node_color = nodes.custom_node_color(node)
@@ -171,14 +173,15 @@ def render_thumbnails(model, rows) -> str:
     return said
 
 
-def reference_file(preferences, mat, writer=material_usd):
-    """The USD file of an asset set to Reference: None for a copy, "" once told it is not there."""
+def reference_file(preferences, mat, section=nodes.MATERIALS):
+    """The USD file of an asset set to Reference: None for a copy, "" once told why it has none."""
     if mat.import_as != material.REFERENCE:
         return None
-    if not writer.ensure(preferences, mat):    # `material_usd`, or `setup_usd` for a LOP setup
-        debug.refuse(messages.MATERIAL_USD_NOT_WRITTEN % mat.name)
+    why = usd_files.why_none(preferences, section, mat.mat_id)
+    if why:
+        debug.refuse(messages.REFERENCE_HAS_NO_USD % (mat.name, why))
         return ""
-    return writer.usd_path(preferences, mat.mat_id)
+    return asset_usd.usd_path(preferences, mat.mat_id, section)
 
 
 def reference_network(network=None):

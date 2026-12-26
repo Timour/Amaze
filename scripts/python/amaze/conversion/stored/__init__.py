@@ -27,6 +27,7 @@ FORMS = tuple("3.%d" % step for step in range(    # what a library is converted 
 
 MATERIAL = "material"    # what a step takes: a material's records and version list, as the walk has them
 DOCUMENT, ROWS, MASTER = "document", "rows", "master"    # any file, one of assets' rows, DataBase.json
+FOLDERS = "folders"    # a database whose assets have folders, with the library's folder beside it
 
 
 class Step(NamedTuple):
@@ -44,6 +45,7 @@ STEPS = (    # in the order they run; a library's start at what Amaze 2.0.0 wrot
     Step(VERSION, 6, 12, "old_settings", "master", MASTER),
     Step(DATABASE, 6, 7, "old_rows", "database", ROWS),
     Step(DATABASE, 6, 7, "saves_record", "database"),
+    Step(DATABASE, 6, 8, "no_usd", "database", FOLDERS),
     Step(RECORD, 2, 3, "ramp_counts", "record", ROWS),
     Step(RECORD, 2, 4, "expression_keys", "record", ROWS),
     Step(RECORD, 2, 4, "old_rows", "record", ROWS),
@@ -88,21 +90,23 @@ def function(step: Step):
     return getattr(importlib.import_module("amaze.conversion.stored." + step.module), step.function)
 
 
-def brought(store: str, document, section: str = ""):
-    """A `section`'s database or record, or a file, in this Amaze's format; one in it as it is."""
+def brought(store: str, document, section: str = "", library_dir: str = ""):
+    """A database, with its library's folder, a record or a file, in this Amaze's format."""
     this, was = {**STORES, **FILES}[store], format_of(document)
     if not isinstance(document, dict) or was >= this:
         return document
     steps = [step for step in STEPS if step.store == store and was < step.to]
-    return dict(through(steps, document, section), format=this)    # a file no step takes is in the form already
+    return dict(through(steps, document, section, library_dir), format=this)    # no step: in the form already
 
 
-def through(steps, document: dict, section: str = "") -> dict:
+def through(steps, document: dict, section: str = "", library_dir: str = "") -> dict:
     """A document through those of `steps` that take one of its section."""
     taken = [DOCUMENT] + [ROWS] * (section in library_files.LISTS) + [MASTER] * (section == library_files.MASTER)
     for step in steps:
         if step.takes in taken:
             document = function(step)(document, section)
+        elif step.takes == FOLDERS and section in library_files.ASSET_SECTIONS:
+            document = function(step)(document, section, library_dir)
     return document
 
 

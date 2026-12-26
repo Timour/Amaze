@@ -8,7 +8,8 @@ import os
 import time
 
 from amaze import messages
-from amaze.core import asset_files, asset_record, debug, guard, library_db, library_files, material, users
+from amaze.core import asset_files, asset_record, debug, guard, library_db, library_files, material
+from amaze.core import usd_files, users
 from amaze.core.material import RECORD_SUFFIX
 from amaze.helpers import hostos
 
@@ -302,8 +303,8 @@ def keep_base(preferences, mat_id: str, base_paths: dict = None, name: str = "")
 
 
 def switch_active(preferences, mat_id: str, number: int, base_paths: dict = None,
-                  base_name: str = "", staged=()) -> bool:
-    """Copy version `number` and the `staged` files over the base, marked active; the base kept first."""
+                  base_name: str = "", usd=None) -> bool:
+    """Version `number`, and `usd` as `asset_usd.staged` gives it, over the base; that is kept first."""
     library_db.flush(preferences)    # every pending change is saved to the base's record before it is read
     ledger = read_ledger(preferences, mat_id)
     if ledger.get("unreadable"):
@@ -325,13 +326,17 @@ def switch_active(preferences, mat_id: str, number: int, base_paths: dict = None
     if not isinstance(was, dict):
         return _not_selected(row)
     kept = archived(preferences, mat_id, number)[1]
+    lacked = usd_files.listed(preferences, library_files.MATERIALS, mat_id)
+    staged, lacks = usd or ((), lacked)
     with library_db.library_for(preferences).holding():    # saved below with the files, at once
         edited = held.edit("assets", mat_id, **{
             field: value for field, value in kept.items()
             if (was.get(field) or NETWORK_FIELDS[field]()) != value})    # a row leaves an empty one out
+        usd_files.note(preferences, library_files.MATERIALS, mat_id, lacks)
     saved = library_db.save(preferences, library_files.MATERIALS, also=lambda change: _restore(
         change, held, preferences, mat_id, int(number), base, staged), report=False)    # told below
     if not saved:
+        usd_files.note(preferences, library_files.MATERIALS, mat_id, lacked)
         if edited:
             with library_db.library_for(preferences).holding():
                 held.put("assets", mat_id, was)    # the row as it was, the files not switched

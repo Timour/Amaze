@@ -66,7 +66,7 @@ LIST_TEXT_COLOR = "#d8d6d4"            # a table is read down its columns, so ev
 SIDEBAR_PICKER_START = "#4af2a1"    # the colour picker's starting colour for a row that has none
 
 BTN_APPLY = "Apply"                 # ▸ THE WORDS, from here down. Buttons first
-BTN_CANCEL = "Cancel"
+WORK_LABEL_COLOR, WORK_LABEL_SIZE = "#a6a6a6", 12    # ▸ the tab strip's work label (QML S03), its size in px
 BTN_ACCEPT = "Accept"               # commits and CLOSES; Apply commits and stays open - Houdini's own pair (ref ▸ windows/optype)
 LABEL_CUSTOM_COLOR = "Custom Color"      # a LABEL since the 2026-08-27 overhaul: the chip beside it is the button
 BTN_CLEAR_SEARCH = "Clear Search"
@@ -943,6 +943,14 @@ DIALOG_LAYOUT["QML S04"] = {    # the File section's strip: S01's nodes, the ima
         ("icon ▸ btn_refresh ▸ icon_refresh.svg", 819, 9, 14, 12, None),
     ),
 }
+DIALOG_LAYOUT["QML S03"] = {    # the strip while work that can be stopped runs: the stop button in Refresh's place
+    "frame": DIALOG_LAYOUT["S01"]["frame"],
+    "nodes": DIALOG_LAYOUT["S01"]["nodes"] + (
+        ("label ▸ work", 806, 6.5, 0, 15, None),    # right aligned: x is its right edge, whatever its width
+        ("button ▸ btn_stop", 814, 3, 24, 24, None),
+        ("icon ▸ btn_stop ▸ icon_stop.svg", 818, 7, 16, 16, None),
+    ),
+}
 DIALOG_LAYOUT["QML S04B"] = {    # S04 while an image is maximized: the image button checked, with its other art
     "frame": DIALOG_LAYOUT["QML S04"]["frame"],
     "nodes": tuple(("icon ▸ btn_image_view ▸ icon_minimize.svg",) + node[1:]
@@ -1318,6 +1326,13 @@ def drawn_strip_buttons(frame_key: str = "QML S04") -> dict:
                         left=button[1], right=width - (button[1] + button[3]),
                         bottom=height - (button[2] + button[4]), art=drawn_name(icons[owner])[2])
             for owner, button in drawn_by_owner(frame_key, "button").items()}
+
+
+def drawn_work_label(frame_key: str = "QML S03") -> dict:
+    """The strip's work label: its right edge from the strip's, its gap to a button, height and text."""
+    label, button = drawn_node(frame_key, "label", "work"), drawn_node(frame_key, "button", "btn_stop")
+    return {"right": DIALOG_LAYOUT[frame_key]["frame"][0] - label[1], "gap": button[1] - label[1],
+            "top": label[2], "height": label[4], "size": WORK_LABEL_SIZE, "color": WORK_LABEL_COLOR}
 
 
 def drawn_histogram() -> dict:

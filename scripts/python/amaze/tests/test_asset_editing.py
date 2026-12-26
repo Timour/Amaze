@@ -12,7 +12,7 @@ from PySide6 import QtCore, QtGui, QtTest, QtWidgets  # noqa: E402
 
 from amaze import messages
 from amaze.core import category, code_library, debug, documents, gradient_library, library, library_db
-from amaze.core import grid_columns, library_files, locations, material, sidebar_model, tile_icons
+from amaze.core import grid_columns, library_files, locations, material, sidebar_model, tile_icons, usd_files
 from amaze.pane import asks, customize
 from amaze.tests import test_support
 
@@ -23,7 +23,6 @@ try:    # without Houdini the tests through the pane, the Name window and the pa
     from amaze.pane import menus
     from amaze.pane import sidebar as pane_sidebar
     from amaze.qml import pane as qml_pane
-    from amaze.render import material_usd
     from amaze.sections import color as color_section
     from amaze.sections import material as material_section
 except ImportError:
@@ -312,47 +311,51 @@ class AssetEditingTest(_Edits):
                          "(stored, (gold's icon, its list tick, Favorites only), after two left clicks and an "
                          "unknown name, a file's icon and heart)")
 
-    def settings(self, names, reference_file):
-        """Settings' engine as the pane opens it on the tiles `names`, with a section's Reference writer."""
+    def settings(self, names, offers_import_as=True):
+        """Settings' engine as the pane opens it on the tiles `names`."""
         opened = []
         pane = types.SimpleNamespace(prefs=self.prefs, ui=types.SimpleNamespace(
             open_customize=lambda question, apply: opened.append((question, apply))))
         pane_assets.Assets(pane).edit_tile_icon(
             self.model, None, [self.model.index(self.row(name), 0) for name in names],
-            reference_file=reference_file)
+            offers_import_as=offers_import_as)
         return customize.Customize(*opened[0], ask_colour=None)
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_ed40_a_materials_import_as_is_copy_or_reference_kept_in_its_record(self):
         blank = material.Material.from_dict({})
         self.assertEqual(("copy", False), (blank.import_as, "import_as" in blank.get_as_dict()))
-        offered = self.settings(["gold"], lambda _prefs, _asset: True)
-        not_offered = self.settings(["gold"], None)
+        offered = self.settings(["gold"])
+        not_offered = self.settings(["gold"], offers_import_as=False)
         self.assertEqual((True, False), tuple(customize_window.CustomizeState(engine).question["hasImportAs"]
                                               for engine in (offered, not_offered)))
-        window = self.settings(["gold", "Bricks"], lambda _prefs, _asset: True)
+        window = self.settings(["gold", "Bricks"])
         self.assertIsNone(window.commit("", "").import_as, "Import As written without a pick")
         window.commit("", "", "", "reference")
         stored = self.on_disk()["assets"]
         self.assertEqual(["reference", "reference"],
                          [stored[self.key(name)].get("import_as") for name in ("gold", "Bricks")])
         self.model.edit_tiles({self.key("gold")}, import_as="copy")
-        mixed = self.settings(["gold", "Bricks"], lambda _prefs, _asset: True)
+        mixed = self.settings(["gold", "Bricks"])
         self.assertEqual(("", ("", "")), (mixed.import_as, mixed.import_choices[0]))
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
-    def test_ed41_reference_writes_the_usd_file_and_one_not_written_keeps_copy(self):
-        with mock.patch.object(material_usd, "ensure",
-                               side_effect=lambda _prefs, asset: asset.name == "gold") as ensure, \
-                mock.patch.object(debug, "refuse") as told:
-            window = self.settings(["gold", "Bricks"], material_section.MaterialSection.reference_file)
+    def test_ed41_a_material_without_a_usd_file_stays_copy_and_the_reasons_are_given_once(self):
+        lacking = {"Bricks": "no surface", "glass": "no surface", "plastic": "no node"}
+        for name, why in lacking.items():
+            os.remove(material.payload_path(self.prefs, self.key(name), library_files.USD_SUFFIX, MATERIALS))
+            usd_files.note(self.prefs, MATERIALS, self.key(name), usd_files.entry(why))
+        with mock.patch.object(debug, "refuse") as told:
+            window = self.settings(["gold"] + list(lacking))
             window.commit("", "", "", "reference")
-            again = window.answer("", "", "", "reference").import_as    # still to write for Bricks
-        self.assertEqual((["Bricks", "gold"], "reference", "copy",
-                          [messages.IMPORT_AS_KEPT_COPY % "1 material"], "reference"),
-                         (sorted(call.args[1].name for call in ensure.call_args_list),
-                          self.field("gold", "import_as"), self.field("Bricks", "import_as"),
-                          [call.args[0] for call in told.call_args_list], again))
+            again = window.answer("", "", "", "reference").import_as    # still to set for the others
+        said = [call.args[0] for call in told.call_args_list]
+        self.assertEqual((1, True, True), (len(said), "3 materials" in said[0], all(
+            said[0].count(why) == 1 for why in lacking.values())), said)
+        self.assertEqual((["reference", "copy", "copy", "copy"], "reference", [False] * 3), (
+            [self.field(name, "import_as") for name in ["gold"] + list(lacking)], again,
+            [os.path.isfile(material.payload_path(self.prefs, self.key(name), library_files.USD_SUFFIX, MATERIALS))
+             for name in lacking]))
 
     def test_ed28_customize_writes_one_save_for_the_whole_selection(self):
         keys, shelf = {self.key(name) for name in ("gold", "glass", "Bricks")}, self.cat("Shelf")

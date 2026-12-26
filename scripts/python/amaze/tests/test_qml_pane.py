@@ -4,6 +4,7 @@ import re
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")   # the first QApplication picks the platform ▸p/first-app-picks-the-platform
 from PySide6 import QtCore, QtGui, QtQuick, QtTest, QtWidgets
@@ -13,6 +14,7 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 import hou  # noqa: E402,F401
 from amaze.core import grid_columns, matx_sources  # noqa: E402
+from amaze.pane import pane as pane_mod  # noqa: E402
 from amaze.qml import pane as qml_pane  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
 
@@ -94,8 +96,7 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
 
     def test_qm25_the_progress_bar_is_amazes_own_and_fills_by_the_share_done(self):
         panel = test_support.fixture_qml_pane(self)
-        panel.pane.show_progress(True)
-        panel.pane.progress.emit(1, 4)
+        panel.pane._work_going(pane_mod.RENDERS, 1, 4)
         QtWidgets.QApplication.processEvents()
         bar = panel.view.rootObject().findChild(QtCore.QObject, "progressBar")
         self.assertIsNotNone(bar, "the pane has no progress bar of Amaze's own")
@@ -104,10 +105,56 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         using = [name for folder, _dirs, names in os.walk(os.path.dirname(qml_pane.PANE_QML) + "/..")
                  for name in names if name.endswith(".qml")
                  and houdinis.search(open(os.path.join(folder, name), encoding="utf-8").read())]
-        self.assertEqual((True, (6, 1, 4), bar.width() / 4, []),
-                         (bar.isVisible(), (bar.height(), fill.y(), fill.height()), fill.width(), using),
-                         "(shown, QML S03b's track height with the fill's inset and height, a quarter filled, "
-                         "QML files using a Houdini control that loads Qt's Basic style plugin)")
+        self.assertEqual((True, (6, 3, 1, 4, 0), bar.width() / 4, []),
+                         (bar.isVisible(), (bar.height(), bar.property("radius"), fill.y(), fill.height(),
+                                            fill.property("radius")), fill.width(), using),
+                         "(shown, QML S03b's track height and radius with the fill's inset, height and radius, a "
+                         "quarter filled, QML files using a Houdini control that loads Qt's Basic style plugin)")
+
+    def test_qm42_the_strip_says_what_the_work_is_and_offers_stop_where_it_can_stop(self):
+        panel = test_support.fixture_qml_pane(self)
+        pane, drawn = panel.pane, panel.view.rootObject().findChildren(QtQuick.QQuickItem)
+        label = next(item for item in drawn if item.objectName() == "work")
+        refresh, stop = (next(item for item in drawn if item.property("node") == node)
+                         for node in ("btn_refresh", "btn_stop"))
+        pane.choose_tab("file")
+        test_support.listed(pane.file_files_model)
+        test_support.pump_until(lambda: not panel.state.progressShown)
+
+        def shown() -> tuple:
+            QtWidgets.QApplication.processEvents()
+            return (label.isVisible(), refresh.isVisible(), stop.isVisible(), label.property("text"))
+        self.assertEqual((False, True, False, ""), shown(), "at rest")
+        stops = {}
+        for kind in pane_mod.WORK_KINDS:
+            with self.subTest(kind.text):
+                self.assertTrue(0 < len(kind.text) <= 30, len(kind.text))
+                pane._work_going(kind, 1, 4)
+                self.addCleanup(pane._work_ended, kind)
+                stops[kind] = shown()[2]
+                self.assertEqual((True, not stops[kind], stops[kind], kind.text), shown())
+                pane._work_ended(kind)
+        self.assertEqual([pane_mod.IMPORTS, pane_mod.RENDERS, pane_mod.FILE_PICTURES],
+                         [kind for kind, offered in stops.items() if offered])
+        self.assertEqual(len(pane_mod.WORK_KINDS), len({kind.text for kind in pane_mod.WORK_KINDS}))
+        pane.choose_tab("material")    # no image button: the label ends where S03 draws it
+        pane._work_going(pane_mod.RENDERS, 1, 4)
+        with mock.patch.object(pane, "cancel_work") as cancelled:
+            at = stop.mapToScene(QtCore.QPointF(stop.width() / 2, stop.height() / 2)).toPoint()
+            QtTest.QTest.mouseClick(panel.view, QtCore.Qt.MouseButton.LeftButton,
+                                    QtCore.Qt.KeyboardModifier.NoModifier, at)
+        self.assertEqual((840, (806, 6.5, 15, 12, "#a6a6a6"), (814, 3, 24, 24), 1, (True, False, True)), (
+            stop.parentItem().width(), (label.x() + label.width(), label.y(), label.height(),
+                                        label.property("font").pixelSize(), label.property("color").name()),
+            (stop.x(), stop.y(), stop.width(), stop.height()), cancelled.call_count, shown()[:3]))
+        tabs = next(item for item in drawn if item.metaObject().className().startswith("SectionTabs"))
+        for width in range(840, 200, -20):
+            panel.resize(width, 420)
+            shown()
+            ends = tabs.x() + tabs.property("implicitWidth")
+            for item in (label, stop):
+                self.assertTrue(not item.isVisible() or item.x() >= ends, "over a tab at %d" % width)
+        self.assertEqual((False, False, False), shown()[:3], "premise: the last width has no room")
 
     def test_qm16_qt_acts_once_on_a_click_on_a_sidebar_row(self):
         panel = test_support.fixture_qml_pane(self)

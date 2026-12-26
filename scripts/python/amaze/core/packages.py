@@ -8,7 +8,7 @@ import zipfile
 from amaze import branding, messages
 from amaze.conversion import stored
 from amaze.core import asset_record, debug, library_files, material, notes
-from amaze.core import texstore
+from amaze.core import texstore, usd_files
 from amaze.helpers import hostos, wording
 
 FORMAT = 5    # the newest this build reads, and what it writes for assets; 5: `$AMAZEASSET/` textures
@@ -376,6 +376,9 @@ def _save_model_rows(prefs, model, items, going=()) -> str:
     else:
         with library_db.library_for(prefs).holding():
             model._stage_rows(model._doc())
+    for _model, asset, _entry, _row, _written in items:
+        if usd_files.gets_one(model.DB_FILENAME, asset.renderer):    # no package holds one
+            usd_files.note(prefs, model.DB_FILENAME, asset.mat_id, usd_files.entry())
 
     def files(change):
         if trash is not None:

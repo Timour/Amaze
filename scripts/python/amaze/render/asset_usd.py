@@ -7,7 +7,16 @@ import tempfile
 
 import hou
 
-from amaze.core import asset_record, debug, library_files, material
+from amaze import messages
+from amaze.core import asset_record, debug, library_files, material, usd_files
+
+
+class NotWritten(Exception):
+    """Why an asset gets no `<id>.usd`; `needs`: the node type this session lacks, when that is why."""
+
+    def __init__(self, why: str, needs: str = "") -> None:
+        super().__init__(why)
+        self.needs = needs
 
 
 def usd_path(preferences, asset_id, section: str) -> str:
@@ -25,8 +34,8 @@ def files_under(folder: str, usd_name: str) -> list:
     return found
 
 
-def staged(preferences, asset_id, section: str, write) -> list:
-    """`<id>.usd` written by `write(folder, path)` and staged; an older write's files staged to go."""
+def staged(preferences, asset_id, section: str, write) -> tuple:
+    """(`<id>.usd` by `write(folder, path)` staged, an older one's files to go; its entry or None)."""
     target = usd_path(preferences, asset_id, section)
     own, usd_name = os.path.split(target)
     older = files_under(own, usd_name)    # before any scratch file is put beside them
@@ -35,11 +44,10 @@ def staged(preferences, asset_id, section: str, write) -> list:
     try:
         out = os.path.join(scratch, os.path.basename(own))    # the asset folder's depth: paths out agree
         os.mkdir(out)
-        try:
-            write(out, os.path.join(out, usd_name))
-        except hou.OperationFailed as exc:    # the asset is saved without the file
-            debug.event("save", "usd not written", asset_id=str(asset_id), error=str(exc))
-        written = files_under(out, usd_name)
+        lacks = _written(write, out, os.path.join(out, usd_name))
+        if lacks is not None:    # the asset is saved without the file
+            debug.event("save", "usd not written", asset_id=str(asset_id), **lacks)
+        written = files_under(out, usd_name) if lacks is None else []
         for relative in written:
             entries.append(asset_record.staged_write(os.path.join(own, *relative.split("/")),
                                                      functools.partial(os.replace, os.path.join(
@@ -50,17 +58,19 @@ def staged(preferences, asset_id, section: str, write) -> list:
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     return entries + [(asset_record.TRASH, os.path.join(own, *relative.split("/")), None)
-                      for relative in older if relative not in written]
+                      for relative in older if relative not in written], lacks
 
 
-def ensure(preferences, asset_id, section: str, staged_from_saved) -> bool:
-    """Commit `staged_from_saved()` when the asset has no `<id>.usd`; True when it is there."""
-    path = usd_path(preferences, asset_id, section)
-    if os.path.isfile(path):
-        return True
+def _written(write, folder: str, path: str):
+    """None once `write(folder, path)` made the file, else the asset's `usd_files` entry."""
     try:
-        asset_record.commit_staged_files(preferences, staged_from_saved())
-    except OSError as exc:
-        debug.event("save", "usd not committed", asset_id=str(asset_id), error=str(exc))
-        return False
-    return os.path.isfile(path)
+        write(folder, path)
+    except hou.OperationInterrupted:    # an Esc is no verdict
+        raise
+    except NotWritten as exc:
+        return usd_files.entry(str(exc), exc.needs)
+    except hou.Error as exc:    # its nodes give none
+        return usd_files.entry(exc.instanceMessage().strip() or str(exc).strip())
+    except OSError as exc:    # a full disk, or a file still being synced: another time it may go
+        return usd_files.entry(str(exc), again=True)
+    return None if os.path.isfile(path) else usd_files.entry(messages.USD_NO_FILE_MADE)

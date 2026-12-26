@@ -2,13 +2,16 @@
 import os
 import shutil
 import sys
+import types
 
 import hou
+from pxr import Sdf
 
 sys.path.insert(
     0, os.path.dirname(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))))
 
+from amaze import preview
 from amaze.conversion import stored
 from amaze.core import asset_record, library_files, material
 from amaze.core import guard as library_guard
@@ -87,7 +90,7 @@ def main() -> int:
     scratch = guard.neutral_scratch("library")
     guard.neutral_scene_vars(scratch)
     parent = hou.node("/mat")
-    written = []
+    preferences, written = types.SimpleNamespace(dir=OUT), []
     for asset_id, name, _category, colour in MATERIALS:
         own = os.path.join(assets, material.folder_name(name, asset_id))    # 3.0: one folder per asset
         os.makedirs(own)
@@ -95,6 +98,13 @@ def main() -> int:
         save_pair(builder, asset_id, own)
         thumb = os.path.join(own, asset_id + ".png")    # the asset's only thumbnail, in the folder with its files
         make_thumbnail(thumb, colour)
+        usd = os.path.join(own, asset_id + library_files.USD_SUFFIX)
+        preview.write_material(builder, usd, nodes_mod.usd_name(name), asset_id, preferences)
+        text = os.path.join(scratch, asset_id + ".usda")    # the file is compressed: it is checked as text
+        Sdf.Layer.FindOrOpen(usd).Export(text)
+        if guard.complaints(text):
+            print("REFUSED: %s carries %s" % (usd, guard.complaints(text)))
+            return 1
         builder.destroy()
         written += [os.path.join(own, asset_id + ".mat"),
                     os.path.join(own, asset_id + ".json"),
@@ -110,7 +120,7 @@ def main() -> int:
     change = held.change("")
     change.put(reading.ticket, stored.brought(stored.DATABASE, {    # its names given their ids
         "categories": {name: {"order": order} for order, name in enumerate(CATEGORIES[1:])},
-        "assets": {str(row["id"]): dict(row, id=str(row["id"])) for row in rows}}, library_files.MATERIALS))
+        "assets": {str(row["id"]): dict(row, id=str(row["id"])) for row in rows}}, library_files.MATERIALS, OUT))
     change.commit()
     written += [os.path.join(OUT, name) for name in (library_files.MATERIALS, library_files.MASTER)]
     shutil.rmtree(guard.SCRATCH_ROOT, ignore_errors=True)

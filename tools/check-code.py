@@ -39,7 +39,7 @@ MODULE_LAYER = {    # one row per module in core/, helpers/, conversion/ and the
     "core.notes": "library", "core.users": "library", "core.versions": "library",
     "core.captures": "library", "core.library_policy": "base","core.file_moves": "library",
     "core.tile_icons": "library", "core.texstore": "library", "core.check_library": "library",
-    "core.asset_files": "library", "core.asset_record": "library",
+    "core.asset_files": "library", "core.asset_record": "library", "core.usd_files": "library",
     "core.category_list": "library",
     "core.packages": "formats", "core.addons": "formats", "core.matx_sources": "formats",
     "core.bsdf_reader": "formats", "core.downloads": "formats",
@@ -69,7 +69,8 @@ MODULE_LAYER = {    # one row per module in core/, helpers/, conversion/ and the
     "conversion.stored.version_textures": "library", "conversion.stored.ramp_counts": "base",
     "conversion.stored.old_rows": "library", "conversion.stored.expression_keys": "base",
     "conversion.stored.old_settings": "base", "conversion.stored.failure_tags": "base",
-    "conversion.stored.saves_record": "library",
+    "conversion.stored.saves_record": "library", "conversion.stored.no_usd": "library",
+    "conversion.stored.asset_usd": "houdini",
     "core.updater": "actions",
     "helpers.ui_helpers": "interface", "helpers.theme": "interface",
 }

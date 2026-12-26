@@ -248,8 +248,16 @@ def _placed(lib, source, asset_id) -> list:
     return list(source(lib)) if callable(source) else _copied_into(lib, source, asset_id)
 
 
+def _render(rop) -> None:
+    """The file of the USD ROP `rop` written; OSError when that fails, its nodes being sound."""
+    try:
+        rop.render()
+    except hou.OperationFailed as exc:
+        raise OSError(exc.instanceMessage().strip() or str(exc).strip()) from exc
+
+
 def write_material(source, path: str, prim_name: str, asset_id, preferences) -> None:
-    """Write what `source` places to the USD file `path`, the material its default prim; hou.Error."""
+    """What `source` places as the USD file `path`, the material its default prim; hou.Error, OSError."""
     from amaze.render import nodes    # late, as above
     with helpers.preserving_selection_and_current(), hou.undos.disabler(), \
             nodes.scratch_network("lopnet") as net:    # copyNodesTo clears the selection ▸r/node-graph
@@ -263,11 +271,11 @@ def write_material(source, path: str, prim_name: str, asset_id, preferences) -> 
         rop.parm("lopoutput").set(path)
         rop.parm("defaultprim").set("/" + prim.strip("/").split("/")[0])    # a reference names no prim
         with debug.timed("save", "write material usd", asset_id=str(asset_id)):
-            rop.render()
+            _render(rop)
 
 
 def write_stage(node, path: str) -> None:
-    """Write the LOP `node`'s stage to the one USD file `path`; hou.Error, also for no stage or prim."""
+    """The LOP `node`'s stage as the one USD file `path`; hou.Error for no stage or prim, OSError."""
     from amaze.render import nodes    # late, as above
     stage = node.stage()
     if stage is None:    # a LOP with an error has no stage
@@ -284,7 +292,7 @@ def write_stage(node, path: str) -> None:
         if len(roots) == 1:    # a reference then names no prim
             rop.parm("defaultprim").set("/" + roots[0])
         with debug.timed("save", "write setup usd", node=node.path()):
-            rop.render()
+            _render(rop)
 
 
 def write_batch(scaffold, items, out_dir: str) -> dict:

@@ -12,6 +12,7 @@ from amaze.core import debug, renderers
 PICTURE, MATERIAL, MATERIAL_FILE, LIBRARY = "picture", "material", "material file", "library"    # kinds
 FILE, RENDER, TILE, PNG = "file", "render", "tile", "png"    # a picture's forms, with the file formats'
 USD, MTLX = "usd", "mtlx"    # a material file's forms; a material's are the renderers' keys
+ASSET, NETWORK = "asset", "network"    # a library's asset, from its saved nodes to its `<id>.usd`
 _FORMATS = tuple(fmt.key for fmt in pictures.FORMATS)
 _RENDERERS = tuple(renderer.key for renderer in renderers.ALL)
 
@@ -35,6 +36,7 @@ ROUTES = (
     Route(MATERIAL_FILE, (USD,), (MTLX,), "materials.usd_to_mtlx", houdini=False),
     Route(MATERIAL_FILE, (MTLX,), (renderers.INTERMEDIATE.key,), "materials.mtlx_to_nodes", houdini=True),
     Route(LIBRARY, stored.FORMS, (stored.CURRENT,), "stored.library", houdini=False),
+    Route(ASSET, (NETWORK,), (USD,), "stored.asset_usd", houdini=True),
 )
 
 

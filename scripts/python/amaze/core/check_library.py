@@ -7,7 +7,7 @@ import time
 from amaze import branding, conversion, messages
 from amaze.conversion import stored
 from amaze.core import asset_record, category_list, debug, documents, guard, library_db
-from amaze.core import library_files, library_settings, locations, material, notes, renderers
+from amaze.core import library_files, library_settings, locations, material, notes, renderers, usd_files
 from amaze.helpers import hostos, wording
 
 SCRATCH_MIN_AGE = 60 * 60    # a younger scratch may be another session's live write
@@ -641,7 +641,8 @@ def recover(library_dir: str, user: str = "", walked=None):
                     section, one["id"], one["record"], one["names"])
                 added += 1
         change = held.change(user)
-        change.put(reading.ticket, _with_rows(reading, rows, wanted))
+        change.put(reading.ticket, usd_files.marked(
+            _with_rows(reading, rows, wanted), section, held.dir, wanted))
         change.commit()
         yield added
 
@@ -664,7 +665,8 @@ def restore(library_dir: str, name: str, backup: str, user: str = "") -> int:
             rows[asset_id], wanted[asset_id] = dict(rows.get(asset_id) or {}, **newer), named
     if wanted:
         change = held.change(user)
-        change.put(reading.ticket, _with_rows(reading, rows, wanted))
+        change.put(reading.ticket, usd_files.marked(
+            _with_rows(reading, rows, wanted), name, held.dir, wanted))
         change.commit()
     return len(wanted)
 
@@ -679,8 +681,8 @@ def rebuild(library_dir: str, name: str, user: str = "") -> int:
             for asset_id, (record, names) in _records_of(library_dir, name).items()}
     rows = {asset_id: row for asset_id, (row, _named) in made.items()}
     change = held.change(user)
-    change.replace(name, _with_rows(guard.Reading(name, guard.FRESH, {}), rows, {
-        asset_id: named for asset_id, (_row, named) in made.items()}))
+    change.replace(name, usd_files.marked(_with_rows(guard.Reading(name, guard.FRESH, {}), rows, {
+        asset_id: named for asset_id, (_row, named) in made.items()}), name, held.dir))
     change.commit()
     return len(rows)
 

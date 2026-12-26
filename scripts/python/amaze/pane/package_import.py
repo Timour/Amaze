@@ -5,6 +5,7 @@ import os
 import hou
 
 from amaze import messages
+from amaze.actions import usd_files as usd_actions
 from amaze.core import debug
 from amaze.helpers import hostos, wording
 from amaze import sections
@@ -23,8 +24,13 @@ class PackageImport:
         summary = packages.import_package(self.models(), self.categories(),
                                           self.pane.prefs, path,
                                           restore=restore)
-        self.show_import_folder(summary)
+        self._after_import(summary)
         return summary
+
+    def _after_import(self, summary) -> None:
+        """The imported files' folder shown, and the USD files the imported assets lack written."""
+        self.show_import_folder(summary)
+        usd_actions.write_waiting(self.pane.prefs)
 
     def import_package(self) -> None:
         """Package Import: the picker, the import, then one summary; no dialog when headless."""
@@ -147,7 +153,7 @@ class PackageImport:
             summary = packages.import_entries(
                 self.models(), self.categories(), self.pane.prefs, bundle, entries,
                 restore=restore)
-            self.show_import_folder(summary)
+            self._after_import(summary)
         except hou.OperationInterrupted:
             raise    # Esc stops the whole import, not only this tile
         except Exception as exc:                          # noqa: BLE001

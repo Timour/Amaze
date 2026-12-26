@@ -39,4 +39,5 @@ the [README](README.md).
 - PK-34 Wrong output: An asset in a package that an older Amaze wrote gets its builder in this Amaze's format as it is imported. One whose builder a newer Amaze wrote, or one older than 2.0, is refused alone, with the reason.
 - PK-35 Wrong output: An export of an asset whose record is refused, one from an older or a newer Amaze, writes no package and names the asset and the reason.
 - PK-36 Wrong output: An asset in a package whose row an earlier Amaze wrote gets its row in this Amaze's form as it is imported, as LS-49 has it for a library.
+- PK-37 Wrong output: A material or a LOP setup that comes from a package gets its USD file after the import, as LS-62 has it for a library: until then it is recorded as without one.
 - PK-33 Wrong output: An import into a section whose database takes no change writes nothing there, and the user is told for each of its assets why: no user is picked, the database is read-only, or the save failed.

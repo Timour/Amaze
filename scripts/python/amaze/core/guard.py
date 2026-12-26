@@ -61,8 +61,9 @@ class Kind:
         return sum(len(table) for table in held.values() if isinstance(table, dict))
 
 
+NO_USD = "no_usd"    # why a material or a LOP setup has no `<id>.usd`, `core/usd_files`; no entry: it has one
 _ASSETS = {"assets": SHARED, "categories": SHARED, "comments": SHARED, "icons": SHARED,
-           "favorites": PER_USER}
+           "favorites": PER_USER, NO_USD: SHARED}
 
 DATABASES = {
     MASTER: Kind({"policy": SHARED, "settings": SHARED, "users": SHARED, MANIFEST: SHARED,
@@ -637,7 +638,7 @@ class Guard:
         if _before_2_0(name, document):
             raise Refused(messages.LIBRARY_BEFORE_2_0)
         if _is_older(document, name):
-            data = encode(stored.brought(stored.DATABASE, document, name))
+            data = encode(stored.brought(stored.DATABASE, document, name, self.dir))
         change = Change(self, user, setup=name == MASTER)    # its users list: needed to pick a user
         change._forced[name] = data
         change.commit()

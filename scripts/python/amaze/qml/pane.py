@@ -175,6 +175,8 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     tileStepped: bool = False
     searchHint: str = ""
     progressShown: bool = False
+    workText: str = ""    # what the bar's work is: the strip's work label
+    workStops: bool = False    # that work can be stopped: the strip shows btn_stop
     progressDone: int = 0
     progressTotal: int = 0
     progressBar: dict = amazetheme.drawn_progress()    # frame QML S03b's figures
@@ -281,20 +283,22 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         buttons = drawn_strip_buttons()
         self.strip = {"height": tabs["height"], "left": tabs["left"], "refresh": buttons["btn_refresh"],
                       "image": dict(buttons["btn_image_view"], art_on=amazetheme.drawn_strip_buttons(
-                          "QML S04B")["btn_image_view"]["art"])}    # S04B's art while an image is maximized
+                          "QML S04B")["btn_image_view"]["art"]),    # S04B's art while an image is maximized
+                      "stop": drawn_strip_buttons("QML S03")["btn_stop"],
+                      "work": amazetheme.drawn_work_label()}
         self.histogram = dict(amazetheme.drawn_histogram(), open=drawn_strip_buttons("QML V01")["btn_histogram"],
                               close=drawn_strip_buttons("QML V01B")["btn_histogram_close"])
         self.tips = {"online": tooltips.PANEL_ONLINE, "favourites": tooltips.PANEL_FAVORITES,
                      "viewMode": tooltips.PANEL_VIEW_MODE, "viewMenu": tooltips.PANEL_VIEW_MENU,
                      "prefs": tooltips.PANEL_PREFERENCES, "refresh": tooltips.PANEL_REFRESH,
+                     "stop": tooltips.PANEL_STOP,
                      "maximizeImage": tooltips.PANEL_IMAGE_MAXIMIZE,
                      "minimizeImage": tooltips.PANEL_IMAGE_MINIMIZE,
                      "showHistogram": tooltips.PANEL_HISTOGRAM_SHOW, "hideHistogram": tooltips.PANEL_HISTOGRAM_HIDE,
                      "tileSize": tooltips.PANEL_TILE_SIZE, "tileSizeList": tooltips.PANEL_TILE_SIZE_LIST,
                      "search": tooltips.PANEL_SEARCH, "sidebar": tooltips.PANEL_CATEGORIES,
                      "sidePane": tooltips.PANEL_SIDE_PANE, "addToComment": tooltips.NOTES_ADD_TODO}
-        self.words = {"cancel": amazetheme.BTN_CANCEL, "search": "Search",
-                      "writeComment": amazetheme.COMMENT_PLACEHOLDER}
+        self.words = {"search": "Search", "writeComment": amazetheme.COMMENT_PLACEHOLDER}
         self.sidebar = amazetheme.drawn_sidebar()
         self.info = drawn_side_pane(amazetheme.drawn_info(), "pad", color=amazetheme.INFO_ICON_COLOR)
         panes = {"comments": ("icon_comments.svg", amazetheme.COMMENT_ICON_COLOR, tooltips.PANEL_COMMENTS),
@@ -326,8 +330,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         pane.library_switched.connect(self._show_settings)
         pane.library_switching.connect(self.library_switching)
         pane.library_updated.connect(self._refresh_open_prefs)
-        pane.progress_shown.connect(self._show_progress)
-        pane.progress.connect(self._set_progress)
+        pane.work_shown.connect(self._show_work)
         pane.empty_changed.connect(self._show_empty)
         pane.filter_changed.connect(self._show_filter)
         pane.info.changed.connect(self._show_info)
@@ -551,11 +554,12 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self._menu = self.pane.comments.add_menu(position, host=self)
         return self._menu.rows[0].get("rows", [])
 
-    def _show_progress(self, visible: bool) -> None:
-        self.progressShown = bool(visible)
-
-    def _set_progress(self, done: int, total: int) -> None:
+    def _show_work(self, kind, done: int, total: int) -> None:
+        """The engine's `work_shown`: the bar, its work label and btn_stop, from the kind it shows."""
         self.progressDone, self.progressTotal = done, total
+        self.workText = kind.text if kind is not None else ""
+        self.workStops = kind is not None and kind.stop is not None
+        self.progressShown = kind is not None
 
     def _show_empty(self) -> None:
         """The engine's empty state, its button only where this host has the handler it names."""

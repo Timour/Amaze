@@ -500,6 +500,12 @@ def missing_node_type(warning) -> str:
     return next((line.strip() for line in str(warning).splitlines() if "Bad node type" in line), "")
 
 
+def lacked_type(reason) -> str:
+    """The node type that `missing_node_type`'s line in `reason` names; "" without one."""
+    found = re.search(r"Bad node type found: (\S+)", str(reason))
+    return found.group(1) if found else ""
+
+
 def load_items(node: hou.Node, file_name: str) -> str:
     """Every load of a saved file into `node`: the node type it lacks here, or ""; a failure raises."""
     try:
@@ -902,6 +908,8 @@ class NodeHandler:
         self.texture_inventory, self.sequence_paths = [], []    # what the last save copied and left
         self.files = {}    # {suffix: path} a load reads instead of the asset's own, such as a version's
         self.own_dir = ""    # where a load reads `$AMAZEASSET/` paths; "" for the asset's own folder
+        self.lacks = ""    # the node type this session lacks, when the last import was refused for it
+        self.no_usd = None    # the `usd_files` entry of the last save, None when it wrote the file
         # Promoted with the .mat/.json unit ▸p/asset-write-unit
         self._pending_cop_promote = None
         self._context_override = None
@@ -978,6 +986,11 @@ class NodeHandler:
                         '"%s" cannot be imported: its files resolve to '
                         "somewhere outside your library" % mat.name))
 
+    def unreadable_payload(self, mat, section=MATERIALS) -> str:
+        """Why an asset's saved network cannot be read now: another format, empty or gone; else ""."""
+        payload, refusal = self._payload_or_refusal(mat, section)
+        return refusal or empty_file_reason(payload)
+
     def import_asset_to_scene(
         self,
         mat: material.Material,
@@ -991,8 +1004,11 @@ class NodeHandler:
         self._context_override = context_node    # the network the target is read from, this import only
         self._replacing = replacing    # built in its network, then at its name and position in its place
         self._builder_cache = {}    # the builder is read once for this import, and only for it
+        self.lacks = ""
         try:
             ok, reason = self._import_asset_to_scene_inner(mat, target)
+            if not ok:
+                self.lacks = self.lacks or lacked_type(reason)
             if ok and verify:    # a staging import gets no warning and no cook of its library
                 reason = self._verify_import_registration(mat)
         finally:
@@ -1015,6 +1031,7 @@ class NodeHandler:
 
         saved_type = self._saved_builder(mat).get("type", "")
         if saved_type and not node_type_available(saved_type):
+            self.lacks = saved_type
             return (False, messages.MATERIAL_NEEDS_NODE_TYPE % (mat.name, saved_type, mat.renderer))
 
         try:
@@ -1745,8 +1762,8 @@ class NodeHandler:
         source = helpers.pick_cop_display_child(      # by NAME, read NOW from the scene
             net, children=selection_nodes)
         context = cop_nodes.context_of(node, items)
-        staged = list(setup_usd.staged(self._preferences, str(asset_id), saved_items, source)
-                      if context == setup_usd.CONTEXT and source is not None else ())
+        staged, self.no_usd = (setup_usd.staged(self._preferences, str(asset_id), saved_items, source)
+                               if context == setup_usd.CONTEXT else ([], None))
         self.texture_inventory, self.sequence_paths = [], []    # what the linked nodes' save fills
         try:
             staged += self._staged_links(selection_nodes or [net], str(asset_id))
@@ -1970,9 +1987,10 @@ class NodeHandler:
                     root, os.path.dirname(file_name), staged)
                 holder, items = ((staging, (root,)) if whole    # a builder subnet keeps its own data
                                  else (root, root.allItems()))    # NOT children(): a dot is no child ▸r/node-items
-                staged.extend(material_usd.staged(    # before the rewrite: the scene's COPs are baked
+                usd, self.no_usd = material_usd.staged(    # before the rewrite: the scene's COPs are baked
                     self._preferences, asset_id, name,
-                    lambda _folder: list(items) if loose else root))    # a builder goes whole, as it is
+                    lambda _folder: list(items) if loose else root)    # a builder goes whole, as it is
+                staged.extend(usd)
                 if path_map:
                     self.rewrite_cop_refs((root,), path_map)
                 handed = True

@@ -10,11 +10,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")    # the first app picks t
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 import hou  # noqa: E402
 
-from amaze import messages
+from amaze import messages, preview
 from amaze.actions import materials as material_actions
 from amaze.conversion.pictures import render_to_tile
 from amaze.core import asset_files, asset_record, captures, documents, guard, library, library_db
-from amaze.core import library_files, library_settings, notes, packages, texstore, versions
+from amaze.core import library_files, library_settings, notes, packages, texstore, usd_files, versions
 from amaze.dialogs import versions_window
 from amaze.pane import assets, saving
 from amaze.render import husk_job, material_usd
@@ -757,6 +757,21 @@ class SavedOverTest(unittest.TestCase):
         self.assertEqual(([], []), (
             test_support.usd_material(os.path.splitext(self.mat)[0] + ".usd")[3],
             [name for name in os.listdir(versions.versions_dir(self.prefs, GOLD)) if ".usd" in name]))
+
+        def recorded():
+            return library_db.guard_of(self.prefs).read(MATERIALS).document.get("no_usd", {}).get(GOLD, {}).get("why")
+        with mock.patch.object(preview, "write_material", side_effect=hou.OperationFailed("no surface")):
+            assets.Assets(None).select_version(self.model, GOLD, 2)
+        self.assertEqual((None, "no surface"), (self.roughness(), recorded()))
+        assets.Assets(None).select_version(self.model, GOLD, 1)
+        self.assertEqual((round(first, 4), None), (self.roughness(), recorded()))
+        with mock.patch.object(preview, "write_material", side_effect=hou.OperationFailed("no surface")), \
+                test_support.full_disk_for(os.path.join(self.prefs.dir, MATERIALS)):
+            self.model.switch_version(GOLD, 2, USD)
+        self.assertEqual((round(first, 4), None, None), (
+            self.roughness(), recorded(), usd_files.listed(self.prefs, MATERIALS, GOLD)), "a switch not saved")
+        self.assertTrue(self.model.delete_version(GOLD, 1, USD))    # the one in use: version 2 takes its place
+        self.assertEqual((second, None), (self.roughness(), recorded()))
 
     def test_vs26_with_versions_off_a_save_over_makes_no_version(self):
         self.change()

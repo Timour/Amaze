@@ -100,5 +100,12 @@
    "order": 1
   }
  },
- "format": 7
+ "format": 8,
+ "no_usd": {
+  "-1": {
+   "again": false,
+   "needs": "",
+   "why": ""
+  }
+ }
 }

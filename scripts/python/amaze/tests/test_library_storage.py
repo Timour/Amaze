@@ -25,10 +25,15 @@ from amaze.conversion import stored
 from amaze.core import asset_record, check_library, documents, guard, library_db
 from amaze.core import library_files, library_policy, library_settings
 from amaze.core import material, texstore, tile_icons
-from amaze.core import versions
+from amaze.core import usd_files, versions
 from amaze.helpers import hostos
 from amaze.prefs import prefs as prefs_mod
 from amaze.tests import faults, test_support
+
+try:    # without Houdini the tests that write USD files skip
+    import hou
+except ImportError:
+    hou = None
 
 MATERIALS, NODES, CODE, COLORS = "materials.json", "nodes.json", "code.json", "colors.json"
 ASSETS, STARS = "assets", "favorites"
@@ -313,6 +318,30 @@ class UpdateTest(unittest.TestCase):
         with mock.patch.object(branding, "LIBRARY_FORMAT", this[1] - 1):
             self.assertEqual([guard.NEWER] * 2, [guard.Guard(folder).read(name).verdict
                                                  for name in (MATERIALS, NODES)])
+
+    def test_ls61_an_update_records_each_material_and_lop_setup_without_its_usd_file(self):
+        folder = self.library()
+        held = json.loads(bytes_at(os.path.join(folder, NODES)))
+        for key, context in (("N2", "Lop"), ("N3", "SOP")):
+            held[ASSETS][key] = {"name": context, "categories": ["c-rigs"], "renderer": context}
+            put(folder, "nodes/%s__%s/%s.json" % (context, key, key), as_given({
+                "format": 2, "builder": BUILT, "metadata": held[ASSETS][key], "category_names": {}}))
+        put(folder, NODES, as_given(held))
+        put(folder, "materials/Oak__A1/A1.usd", b"usd")
+        convert(folder)
+
+        def recorded() -> dict:
+            return {name: json.loads(bytes_at(os.path.join(folder, name))).get(usd_files.NO_USD)
+                    for name in (MATERIALS, NODES)}
+        lacking = {MATERIALS: {"A2": usd_files.entry()}, NODES: {"N2": usd_files.entry()}}
+        self.assertEqual(lacking, recorded())
+        os.remove(os.path.join(folder, "materials/Oak__A1/A1.usd"))
+        convert(folder)
+        self.assertEqual(lacking, recorded(), "the disk was looked at again")
+        put(folder, "materials/Oak__A1/A1.usd", b"usd")
+        put(folder, MATERIALS, b"{ not a database")
+        check_library.rebuild(folder, MATERIALS, "u1")
+        self.assertEqual({"A2"}, set(recorded()[MATERIALS]), "Check Library")
 
     def fixed(self, folder: str) -> None:
         """Check Library's Fix Safe on `folder`, by its own report."""
@@ -1021,6 +1050,151 @@ class LibraryFilesTest(_Library):
         self.assertTrue(held.recover() is False and guard.FINE == held.read(MATERIALS).verdict)
 
 
+
+@unittest.skipUnless(hou, "Houdini is not loaded")
+class TheUsdFilesTest(unittest.TestCase):
+    """A pane on the fixture library in the format before this one, none of its USD files there."""
+
+    def setUp(self):
+        from amaze.core import background
+        self.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])    # its events run the work
+        self.works = background.library_works
+        test_support.pin_env(self, "OCIO", "/dev/null")    # a save checks it
+        self.pane = test_support.fixture_pane(self)
+        self.prefs = self.pane.prefs
+        self.ids = {asset.name: str(asset.mat_id) for asset in self.pane.material_model.assets if asset.name}
+        library_db.flush()
+        folder = self.prefs.dir
+        for asset_id in self.ids.values():
+            os.remove(self.usd(asset_id))
+        rows = json.loads(bytes_at(os.path.join(folder, MATERIALS)))
+        rows.pop(usd_files.NO_USD)
+        put(folder, MATERIALS, as_given(dict(rows, format=7)))
+        for name in guard.DATABASES:    # the numbers of Amaze 2.25.0
+            path = os.path.join(folder, name)
+            held = json.loads(bytes_at(path)) if os.path.isfile(path) else None
+            if name == guard.MASTER:
+                held["policy"]["library"].update(version=12, database=7, record=4)
+            if held is not None:
+                put(folder, name, as_given(dict(held, format=7)))
+
+    def usd(self, asset_id: str, folder: str = "") -> str:
+        return material.payload_path(types.SimpleNamespace(dir=folder or self.prefs.dir), asset_id,
+                                     library_files.USD_SUFFIX, MATERIALS)
+
+    def open(self) -> None:
+        """The library read from disk and opened, as after a restart."""
+        from amaze.actions import check
+        check.reload_after_check(self.pane)
+
+    def recorded(self, folder: str = "") -> dict:
+        """{asset name: its entry on disk}."""
+        held = json.loads(bytes_at(os.path.join(folder or self.prefs.dir, MATERIALS)))[usd_files.NO_USD]
+        return {name: {key: held[asset_id][key] for key in ("why", "needs", "again")}
+                for name, asset_id in self.ids.items() if asset_id in held}
+
+    def written(self, folder: str = "") -> set:
+        return {name for name, asset_id in self.ids.items() if os.path.isfile(self.usd(asset_id, folder))}
+
+    def finish(self) -> None:
+        test_support.finish_imports(works=self.works)
+
+    def test_ls62_the_open_library_gets_its_usd_files_while_the_pane_is_used(self):
+        from amaze import preview
+        from amaze.actions import materials as material_actions
+        self.open()
+        self.assertEqual((set(self.ids), set()), (set(self.recorded()), self.written()), "the open waited")
+        self.assertTrue(test_support.pump_until(lambda: len(self.written()) == 2))
+        self.assertTrue(self.works.busy(), "premise: it is still writing")
+        killed = test_support.scratch_dir("amaze_ls62_") + "/library"    # the disk as a kill leaves it here
+        self.addCleanup(shutil.rmtree, os.path.dirname(killed), True)
+        shutil.copytree(self.prefs.dir, killed)
+        first = self.written()
+        model, before = self.pane.material_model, len(self.pane.material_model.assets)
+        ok, reason, created = material_actions.import_asset_to_scene(    # one still without its file
+            model, model.index(model.find_asset_row_by_id(self.ids["plastic"]), 0), target="mat")
+        self.assertTrue(ok, reason)
+        for node in created:
+            self.addCleanup(test_support.drop_node, node)
+        self.pane.choose_tab("code")
+        saved = material_actions.add_asset(model, created[0], "", "", name="Meanwhile", render=False)
+        self.pane.choose_tab("material")
+        self.assertEqual(("Karma", before + 1, True), (str(saved), len(model.assets), self.works.busy()))
+        self.finish()
+        self.assertEqual((set(self.ids), {}), (self.written(), self.recorded()))
+        for asset_id in self.ids.values():
+            _prim, values, _assets, unresolved = test_support.usd_material(self.usd(asset_id))
+            self.assertTrue(values and not unresolved)
+        left = set(self.ids) - first
+        self.assertEqual((first, left), (self.written(killed), left & set(self.recorded(killed))))
+        settings = json.loads(bytes_at(os.path.join(self.prefs.path, "settings.json")))
+        put(self.prefs.path, "settings.json", json.dumps(dict(settings, directory=killed)))
+        with mock.patch.object(preview, "write_material", side_effect=preview.write_material) as writing:
+            self.open()
+            self.assertEqual(killed, self.prefs.dir.rstrip("/"))
+            self.finish()
+            self.assertEqual((set(self.ids), {}), (self.written(killed), self.recorded(killed)))
+            self.assertEqual({self.ids[name] for name in left},
+                             {str(call.args[3]) for call in writing.call_args_list}, "one was written again")
+            self.open()
+            self.assertFalse(self.works.busy(), "a library with all its files is written again")
+        self.assertEqual([], [name for name in state(killed) if "scratch" in name or name.endswith(guard.SCRATCH)])
+
+    def test_ls63_an_asset_that_cannot_be_written_keeps_why_and_is_tried_where_it_can_help(self):
+        from amaze import preview
+        from amaze.render import nodes
+        record = os.path.splitext(self.usd(self.ids["Metal"]))[0] + ".json"
+        whole = bytes_at(record)
+        lacking = json.loads(whole)
+        lacking["builder"]["type"] = "a_renderers_own_builder"
+        put(os.path.dirname(record), os.path.basename(record), as_given(lacking))
+        real, outcomes = preview.write_material, {
+            self.ids["Bricks"]: hou.OperationFailed("no surface"), self.ids["gold"]: OSError("the disk is full")}
+        asked = []
+
+        def write(source, path, prim_name, asset_id, preferences):
+            asked.append(next(name for name, key in self.ids.items() if key == str(asset_id)))
+            if str(asset_id) in outcomes:
+                raise outcomes[str(asset_id)]
+            real(source, path, prim_name, asset_id, preferences)
+        with mock.patch.object(preview, "write_material", write):
+            self.open()
+            self.finish()
+            found = self.recorded()
+            self.assertEqual({"Metal", "Bricks", "gold"}, set(found))
+            self.assertEqual((usd_files.entry("no surface"), usd_files.entry("the disk is full", again=True),
+                              "a_renderers_own_builder"),
+                             (found["Bricks"], found["gold"], found["Metal"]["needs"]), found["Metal"])
+            self.assertIn("a_renderers_own_builder", found["Metal"]["why"])
+            self.assertEqual(messages.USD_NEEDS_NODE_TYPE % "a_renderers_own_builder", usd_files.why_none(
+                self.prefs, MATERIALS, self.ids["Metal"]))
+            del asked[:]
+            self.open()    # the disk is still full, the renderer still missing
+            self.finish()
+            self.assertEqual((["gold"], found), (asked, self.recorded()))
+            outcomes.clear()
+            del asked[:]
+            put(os.path.dirname(record), os.path.basename(record), whole)
+            with mock.patch.object(nodes, "node_type_available", return_value=True):    # it is installed here
+                self.open()
+                self.finish()
+        self.assertEqual((["Metal", "gold"], {"Bricks": usd_files.entry("no surface")}),
+                         (sorted(asked), self.recorded()))
+
+    def test_ls64_the_record_goes_with_its_asset_and_is_back_when_the_delete_fails(self):
+        self.open()
+        self.works.cancel(now=True)
+        model, gold = self.pane.material_model, self.ids["gold"]
+        with test_support.full_disk_for(os.path.join(self.prefs.dir, MATERIALS)), \
+                mock.patch.object(library_db.debug, "refuse"):
+            self.assertEqual(0, model.remove_rows([model.find_asset_row_by_id(gold)]))
+        self.assertEqual(usd_files.entry(), {key: usd_files.listed(self.prefs, MATERIALS, gold)[key]
+                                             for key in ("why", "needs", "again")})
+        self.assertEqual(1, model.remove_rows([model.find_asset_row_by_id(gold)]))
+        self.assertEqual((None, set(self.ids) - {"gold"}),
+                         (usd_files.listed(self.prefs, MATERIALS, gold), set(self.recorded())))
+
+
 class _TwoUsers(unittest.TestCase):
     """One library folder opened by two users, each in a session of their own."""
 
@@ -1473,8 +1647,8 @@ class ThroughThePreferencesTest(_Settings):
                          "library_policy.py names a number the code does not write")
         self.assertTrue(prefs_mod.create_library(self.dir))
         self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(self.dir))
-        self.assertEqual("3.12", library_settings.version_label(
-            library_settings.library_formats(self.dir)), "one form for every row: twelve steps up")
+        self.assertEqual("3.13", library_settings.version_label(
+            library_settings.library_formats(self.dir)), "no USD file recorded: thirteen steps up")
         test_support.set_library_version(test_support.with_fixture_user(self.dir), 10)    # one behind
         test_support.reset_database_singletons()
         before = {path: data for path, data in state(self.dir).items() if path != guard.MASTER}

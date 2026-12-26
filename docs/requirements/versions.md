@@ -30,7 +30,7 @@ for tests are in the [README](README.md).
 - VS-21 Wrong output: Changing a material's name, category, tags or comments makes no new version.
 - VS-22 Wrong output: A render of the material as it is goes into the active version only, and only while that version holds the material; every other version keeps its own picture.
 - VS-24 Wrong output: After a switch, saving over that material is not refused as changed elsewhere.
-- VS-25 Wrong output: Select in the Versions window writes the material's `<id>.usd` again, from the version selected. A stored version has no USD file of its own.
+- VS-25 Wrong output: Select in the Versions window writes the material's `<id>.usd` again, from the version selected, as does Delete of the version in use for the one that takes its place. When that version gives no USD file, the library holds the reason. A stored version has no USD file of its own.
 - VS-26 Wrong output: With Versions off, saving over a material replaces it and makes no version; the versions it already has stay as they are.
 - VS-55 Wrong output: When a save-over saves the material but cannot write its new version, the user is told every time, with the material's name and the reason, and the material keeps what was saved.
 - VS-27 Wrong output: The Versions window opens for the material whose Versions row was picked; a row that is gone opens none.

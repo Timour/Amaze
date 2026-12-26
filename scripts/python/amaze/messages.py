@@ -94,7 +94,7 @@ AMAZE_COULD_NOT = "%d of %d items could not be imported."
 MORE_LINES = "... and %d more."
 SCENE_BUILD_PARTIAL_FAILURE = "%d of %d could not be built."
 TILE_ICON_SAVE_FAILED = "%s could not be saved - check that the library folder is writable."
-IMPORT_AS_KEPT_COPY = "Import As stays Copy for %s: its USD file could not be written."
+IMPORT_AS_KEPT_COPY = "Import As stays Copy for %s without a USD file: %s."
 CAPTURE_NO_FILE = "No file was given for the capture."
 CAPTURE_NO_ASSETUTILS = "This Houdini has no husd.assetutils (%s), so the viewport cannot be captured."
 CAPTURE_NO_VIEWER = "No scene viewer is open - the capture needs a visible viewport to capture."
@@ -192,7 +192,18 @@ CONVERT_NO_TOOL = "Houdini's hoiiotool was not found"
 STOCK_LOP_HELPERS_UNAVAILABLE = "Could not load Houdini's material-assignment helpers — material not imported."
 NETWORK_REFUSED_MATERIAL_LIBRARY = "%s can't take a Material Library, so the material was not imported.\n\n%s"
 MATERIAL_ASSIGN_FAILED = "Imported, but assigning failed: %s"
-MATERIAL_USD_NOT_WRITTEN = '"%s" is set to Reference, and its USD file could not be written.'
+REFERENCE_HAS_NO_USD = '"%s" is set to Reference and has no USD file: %s.'
+SETUP_HAS_NO_USD = '"%s" has no USD file to render: %s.'
+
+USD_NOT_WRITTEN_YET = 'the file is not written yet'    # ▸ the reasons in the messages above
+
+USD_NOT_IN_LIBRARY = 'the file is missing from the library folder'
+
+USD_NEEDS_NODE_TYPE = 'it needs the node type %s, and no computer that has it has written the file yet'
+
+USD_NO_FILE_MADE = 'its nodes gave no USD file'
+
+USD_SETUP_IS_EMPTY = 'the setup holds no node'
 NO_MATERIAL_DESTINATION_NETWORK = "No place to create the material — dive into a Material Library, /mat or a Material Network first."
 
 IMPORTING_ONLINE_MATERIALS = 'Importing online materials'
@@ -202,6 +213,16 @@ SAVING_MATERIALS = 'Saving materials'
 UPDATING_MATERIALS = 'Updating materials'
 
 UPDATING_LIBRARY = 'Updating the library'
+
+WORK_IMPORTS = IMPORTING_ONLINE_MATERIALS    # ▸ the tab strip's work label, at most 30 characters each
+
+WORK_RENDERS = 'Rendering thumbnails'
+
+WORK_FILE_PICTURES = 'Converting pictures'
+
+WORK_LIBRARY_USD = 'Updating library to %s'
+
+WORK_PREVIEWS = 'Loading online previews'
 
 ONLINE_IMPORT_STOPPED = 'Import stopped after %d of %d.'
 

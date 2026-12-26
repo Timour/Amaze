@@ -117,7 +117,7 @@ PaneRoot {
             onMenuAsked: (rows, under) => under.menu = root.openMenu(rows, under)
         }
 
-        Item {    // the strip: the tabs on its bottom row at S01's left edge; Cancel and Refresh at the right
+        Item {    // the strip: the tabs on its bottom row at S01's left edge; its work label and buttons at the right
             Layout.fillWidth: true
             Layout.preferredHeight: SharedState.strip.height
 
@@ -131,7 +131,6 @@ PaneRoot {
                 onTabChosen: index => SharedState.chooseTab(index)
             }
             Rectangle {    // the strip's bottom row, drawn over the tab bar
-                id: line
                 anchors.bottom: parent.bottom
                 width: parent.width
                 height: 1
@@ -146,8 +145,20 @@ PaneRoot {
                 anchors.right: parent.right
                 anchors.rightMargin: drawn.right
                 y: drawn.top
-                visible: SharedState.refreshOffered && x >= tabs.x + tabs.implicitWidth + 8
+                visible: SharedState.refreshOffered && !SharedState.workStops && x >= tabs.x + tabs.implicitWidth + 8
                 onClicked: SharedState.refreshSection()
+            }
+            ToolbarButton {    // S03's btn_stop, in Refresh's place while the work shown can be stopped
+                objectName: "btn_stop"
+                drawn: SharedState.strip.stop
+                node: drawn.node
+                art: drawn.art
+                tip: SharedState.tips.stop
+                anchors.right: parent.right
+                anchors.rightMargin: drawn.right
+                y: drawn.top
+                visible: SharedState.workStops && x >= tabs.x + tabs.implicitWidth + 8
+                onClicked: SharedState.cancelWork()
             }
             ToolbarButton {    // S04's image button left of Refresh; S04B's checked chip and art while maximized
                 id: maximize
@@ -163,14 +174,18 @@ PaneRoot {
                 visible: SharedState.imageViewOffered && x >= tabs.x + tabs.implicitWidth + 8
                 onClicked: SharedState.toggleImageView()
             }
-            AmazeButton {
-                anchors.right: maximize.visible ? maximize.left : refresh.visible ? refresh.left : parent.right
-                anchors.rightMargin: 8    // as S03 draws it, from the strip's end or from its leftmost button
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.verticalCenterOffset: -line.height / 2
+            AmazeText {    // S03's work label: what the bar's work is, left of the strip's buttons
+                objectName: "work"
+                readonly property var drawn: SharedState.strip.work
+                anchors.right: maximize.visible ? maximize.left : parent.right
+                anchors.rightMargin: maximize.visible ? drawn.gap : drawn.right
+                y: drawn.top
+                height: drawn.height
+                verticalAlignment: Text.AlignVCenter
+                color: drawn.color
+                font.pixelSize: drawn.size
+                text: SharedState.workText
                 visible: SharedState.progressShown && x >= tabs.x + tabs.implicitWidth + 8    // never over a tab
-                text: SharedState.words.cancel
-                onClicked: SharedState.cancelWork()
             }
         }
 

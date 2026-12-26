@@ -197,12 +197,11 @@ class Section:
         return list(self.pane.sidebar.rows())
 
     takes_language = False    # D09's Language row is enabled only for a section that stores one
-    reference_file = None    # Settings' Import As row: `(preferences, asset) -> bool`, its file written
-    import_as_tip = ""    # that row's tooltip, when it is not a material's
+    import_as_tip = ""    # the tooltip of Settings' Import As row, when it is not a material's
 
-    def import_as_writer(self, indexes):
-        """`reference_file` when Settings offers Import As for the tiles at `indexes`, else None."""
-        return self.reference_file
+    def offers_import_as(self, indexes) -> bool:
+        """Whether Settings shows Import As for the tiles at `indexes`."""
+        return False
 
     def can_save(self, nodes) -> bool:
         """Whether these scene nodes can be saved into this section. ▸p/save-section-row"""
@@ -418,7 +417,7 @@ class Section:
             return
         self.pane.assets.edit_tile_icon(model, proxy, indexes,
                                         categories=self.save_categories()[0],    # THIS section's list
-                                        reference_file=self.import_as_writer(indexes),
+                                        offers_import_as=self.offers_import_as(indexes),
                                         noun=self.empty_noun, import_tip=self.import_as_tip)
 
     def menu_capture_enabled(self, indexes, current) -> bool:

@@ -90,4 +90,4 @@ def _database(change, section: str, rows: dict) -> None:
 def database(held, section: str) -> tuple:
     """(ticket, document) of a section's database, converted; Refused unless it reads."""
     reading = library_db.readable(held, section, older=True)
-    return reading.ticket, stored.brought(stored.DATABASE, reading.document, section)
+    return reading.ticket, stored.brought(stored.DATABASE, reading.document, section, held.dir)

@@ -134,6 +134,8 @@ PANEL_PREFERENCES = 'Open preferences.'
 
 PANEL_REFRESH = 'Refresh this folder.'   # ▸ the section tab strip, File only
 
+PANEL_STOP = 'Stop'   # ▸ the section tab strip, in Refresh's place while work that can be stopped runs
+
 PANEL_IMAGE_MAXIMIZE = 'Maximize the selected image.'   # ▸ the section tab strip, File only
 
 PANEL_IMAGE_MINIMIZE = 'Minimize the image.'   # ▸ the same button while an image is maximized

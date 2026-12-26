@@ -540,14 +540,15 @@ class PicturesTest(_Library):
         picture = tile_icons.thumbnail_path(prefs, asset_id, library_files.NODES)
         self.assertTrue(os.path.isfile(picture), "the save made no picture")
         self.assertEqual((b"\x89PNG", (96, 96)), (self.shown(picture)[:4], QtGui.QImage(picture).size().toTuple()))
-        for gone in (picture, setup_usd.usd_path(prefs, asset_id)):    # as a setup saved before 3.6
+        row, usd = networks.find_asset_row_by_id(asset_id), setup_usd.usd_path(prefs, asset_id)
+        self.assertEqual(messages.NO_SCENE_VIEWER_FOR_THUMBNAIL, node_actions.render_thumbnail(networks, row))
+        for gone in (picture, usd):
             os.remove(gone)
         self.assertIs(False, thumbs.ThumbNailRenderer(prefs).render_network_thumbnail("LOP", asset_id),
                       "a setup with no USD file was pictured")
-        said = node_actions.render_thumbnail(networks, networks.find_asset_row_by_id(asset_id))    # Render Image
-        self.assertEqual((True, messages.NO_SCENE_VIEWER_FOR_THUMBNAIL),
-                         (os.path.isfile(setup_usd.usd_path(prefs, asset_id)), said),
-                         "(its USD file written, what Render Image says with no Scene Viewer open)")
+        said = node_actions.render_thumbnail(networks, row)    # Render Image
+        self.assertEqual((messages.SETUP_HAS_NO_USD % ("tp33_setup", messages.USD_NOT_IN_LIBRARY), False, False),
+                         (said, os.path.isfile(usd), os.path.isfile(picture)))
 
     @needs_houdini
     def test_tp34_render_image_on_a_lop_setup_renders_its_usd_file_through_husk(self):

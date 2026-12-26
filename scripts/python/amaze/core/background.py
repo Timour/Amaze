@@ -21,12 +21,12 @@ class Stopped(BaseException):
 
 
 class Work:
-    """One piece of background work; the pane that asked for it is its `owner`."""
+    """One piece of background work; `owner`: the pane that asked for it, or the library it is for."""
 
     def __init__(self, title: str, items, outside, inside, finished, *, parallel: int,
                  name=str, discard=None, owner=None) -> None:
         self.title, self.items, self.owner = title, list(items), owner
-        self.outside = outside    # outside(item, progress) on the thread: a value, or it raises
+        self.outside = outside    # outside(item, progress) on the thread: a value, or it raises; None: no thread
         self.inside = inside    # inside(item, outcome) on the main thread; outcome: value or exception
         self.finished = finished    # finished(stopped) on the main thread, once
         self.parallel = max(1, int(parallel))    # connections, and how far `outside` may be ahead
@@ -34,13 +34,15 @@ class Work:
         self.discard = discard or (lambda outcomes: None)    # removes what `inside` never took; any thread
         self.ready = collections.deque()    # the outcomes `inside` has not taken, in order
         self.fetched = self.taken = 0    # items `outside` and `inside` are done with
+        if outside is None:    # all of it is Houdini's: nothing to wait for
+            self.ready.extend([None] * len(self.items))
         self.fraction = 0.0    # of the item `outside` is at
         self.stopped = False
         self.shown = self.named = -1    # the progress sent last, the item named last
 
 
 class Works(QtCore.QObject):
-    """The session's single queue of background work, one at a time."""
+    """A queue of background work, one at a time; `works` and `library_works` are the session's."""
 
     activeChanged = QtCore.Signal(bool)    # the first work was submitted, or the last one ended
     progressed = QtCore.Signal(int, int)    # the running work's share done, never decreasing
@@ -61,6 +63,11 @@ class Works(QtCore.QObject):
 
     def busy(self) -> bool:
         return self._running is not None or bool(self._waiting)
+
+    def items_of(self, owner) -> set:
+        """The items of every work of `owner` that runs or waits."""
+        return {item for work in [self._running] + self._waiting
+                if work is not None and work.owner == owner for item in work.items}
 
     def submit(self, work: Work) -> None:
         """Run `work` after any before it."""
@@ -120,9 +127,10 @@ class Works(QtCore.QObject):
             return
         work = self._running = self._waiting.pop(0)
         debug.event("background", "work started", title=work.title, items=len(work.items))
-        self._thread = threading.Thread(
-            target=self._work, args=(work,), name="amaze background work", daemon=True)
-        workers.start(self._thread)
+        if work.outside is not None:
+            self._thread = threading.Thread(
+                target=self._work, args=(work,), name="amaze background work", daemon=True)
+            workers.start(self._thread)
         self._tell_progress()
         self._schedule()    # names the first item
 
@@ -202,7 +210,8 @@ class Works(QtCore.QObject):
         if work is None:
             return
         with self._changed:    # an item fetched and not taken yet counts whole, the ones past it not
-            done = min(work.taken + 1, work.fetched + work.fraction)
+            done = (work.taken if work.outside is None
+                    else min(work.taken + 1, work.fetched + work.fraction))
         work.shown = max(work.shown, int(done * UNITS))
         self.progressed.emit(work.shown, len(work.items) * UNITS)
 
@@ -283,3 +292,5 @@ class Works(QtCore.QObject):
 
 
 works = workers.install(__name__, Works, QtCore.QCoreApplication.instance())
+library_works = workers.install(    # apart: an import never waits for a library's own files
+    __name__ + ".library", Works, QtCore.QCoreApplication.instance())

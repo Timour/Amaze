@@ -4,7 +4,7 @@ import copy
 
 import hou
 
-from amaze import preview
+from amaze import messages, preview
 from amaze.core import library_files, versions
 from amaze.helpers import helpers
 from amaze.render import asset_usd, nodes, thumbs
@@ -17,23 +17,27 @@ def usd_path(preferences, mat_id) -> str:
     return asset_usd.usd_path(preferences, mat_id, MATERIALS)
 
 
-def staged(preferences, mat_id, name: str, source_of) -> list:
-    """`<id>.usd` written from `source_of(folder)` and staged; an older write's files staged to go."""
+def staged(preferences, mat_id, name: str, source_of) -> tuple:
+    """`asset_usd.staged` for a material: written from `source_of(folder)`."""
     return asset_usd.staged(preferences, mat_id, MATERIALS, lambda folder, path: preview.write_material(
         source_of(folder), path, nodes.usd_name(name), mat_id, preferences))
 
 
-def staged_from_saved(preferences, mat, files=None) -> list:
+def staged_from_saved(preferences, mat, files=None) -> tuple:
     """`staged` for `mat` loaded from its saved files, or from `files` such as a version's."""
     handler, refused, handlers = nodes.NodeHandler(preferences), [], []
     handler.files = dict(files or {})
 
+    def loaded(made):
+        """What the load made; NotWritten with the cause when it was refused."""
+        if refused or made is None:
+            raise asset_usd.NotWritten("; ".join(refused) or messages.USD_NO_FILE_MADE, handler.lacks)
+        return made
+
     def source_of(folder):
         handler.own_dir = folder
-        source = thumbs.stage_source(handler, mat, refused, handlers)
-        if source is None:
-            raise hou.OperationFailed("; ".join(refused) or "it could not be loaded")
-        return source
+        source = loaded(thumbs.stage_source(handler, mat, refused, handlers))
+        return (lambda library: loaded(source(library))) if callable(source) else source
     with helpers.preserving_selection_and_current(), hou.undos.disabler():    # ▸r/undo-groups
         try:
             return staged(preferences, mat.mat_id, mat.name, source_of)
@@ -42,16 +46,10 @@ def staged_from_saved(preferences, mat, files=None) -> list:
                 each.cleanup()
 
 
-def staged_for_version(preferences, mat, number: int) -> list:
+def staged_for_version(preferences, mat, number: int) -> tuple:
     """`staged` for version `number` of `mat`: its network, builder and COP companion."""
     files, fields = versions.archived(preferences, mat.mat_id, number)
     version = copy.copy(mat)
     for field, value in fields.items():
         setattr(version, field, value)
     return staged_from_saved(preferences, version, files)
-
-
-def ensure(preferences, mat) -> bool:
-    """Write `mat`'s `<id>.usd` from its saved files when it has none; True when it is there."""
-    return asset_usd.ensure(preferences, mat.mat_id, MATERIALS,
-                            lambda: staged_from_saved(preferences, mat))

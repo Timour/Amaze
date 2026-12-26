@@ -928,7 +928,7 @@ class TheRefreshButtonTest(_Folders):
         panel = test_support.fixture_qml_pane(self)
         pane, drawn = panel.pane, panel.view.rootObject().findChildren(QtQuick.QQuickItem)
         button = next(item for item in drawn if item.property("node") == "btn_refresh")
-        cancel = next(item for item in drawn if item.property("text") == panel.state.words["cancel"])
+        stop = next(item for item in drawn if item.property("node") == "btn_stop")
         offered = [button.property("visible")]    # Material, the section a pane opens on
         self.assertTrue(pane.file_folders_model.add_folder(self.key(self.c)))
         pane.choose_tab("file")
@@ -941,11 +941,15 @@ class TheRefreshButtonTest(_Folders):
             QtTest.QTest.mouseClick(panel.view, QtCore.Qt.MouseButton.LeftButton,
                                     QtCore.Qt.KeyboardModifier.NoModifier, at)
         test_support.listed(files)
-        pane.show_progress(True)    # thumbnails are being made: Cancel shows too
-        self.assertEqual(([False, True], True, 1, True),
+        test_support.pump_until(lambda: not panel.state.progressShown)    # the folder's own pictures
+        shown = [(button.isVisible(), stop.isVisible())]
+        files.progress_changed.emit(1, 4)    # pictures are being made
+        shown.append((button.isVisible(), stop.isVisible()))
+        self.assertEqual(([False, True], True, 1, [(True, False), (False, True)], (button.x(), button.y())),
                          (offered, test_support.file_row(files, self.at("c", "late.txt")) >= 0,
-                          sidebar_read.call_count, cancel.x() + cancel.width() <= button.x()),
-                         "(offered on Material then File, the late file listed, sidebar reads, Cancel left of it)")
+                          sidebar_read.call_count, shown, (stop.x(), stop.y())),
+                         "(offered on Material then File, the late file listed, sidebar reads, "
+                         "(Refresh, the stop button) at rest then working, the one place of both)")
 
 
 @unittest.skipUnless(hou, "Houdini is not loaded")

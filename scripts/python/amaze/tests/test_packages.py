@@ -16,9 +16,10 @@ from PySide6 import QtWidgets  # noqa: E402
 import hou  # noqa: E402
 
 from amaze import messages  # noqa: E402
-from amaze.core import (addons, asset_record, category, debug, documents, gradient_library,  # noqa: E402
+from amaze.core import (addons, asset_record, background, category, debug, documents, gradient_library,  # noqa: E402
                         guard, library, library_db, matx_sources, notes, packages)
 from amaze.helpers import hostos  # noqa: E402
+from amaze.render import asset_usd  # noqa: E402
 from amaze.tests import faults, test_support  # noqa: E402
 
 PICTURE = "$AMAZEASSET/comments/" + "a" * 32 + ".png"
@@ -632,6 +633,26 @@ class InThePaneTest(unittest.TestCase):
             with open(index.data(files.PathRole), "rb") as handle:
                 wanted.append((index.data(files.KindRole), handle.read()))
         self.assertEqual(wanted, [(entry["kind"], self.bundle[entry["arc"]]) for entry in entries])
+
+    def test_pk37_an_imported_materials_usd_file_is_written_after_the_import(self):
+        materials, model = self.pane.sections["material"], self.pane.material_model
+        prefs, path = self.pane.prefs, os.path.join(self.out, "gold.amazepkg")
+        row = next(row for row in range(model.rowCount()) if model.assets[row].name == "gold")
+        materials.export_package_to([self.pane.material_sorted_model.mapFromSource(model.index(row, 0))], path)
+        before = test_support.asset_ids(model)
+        self.pane.package_import.import_file(path)
+        made, = test_support.arrived(model, before)
+
+        def held() -> tuple:    # (its entry on disk, whether its file is there)
+            entry = guard.Guard(prefs.dir).read("materials.json").document.get("no_usd", {}).get(made.mat_id)
+            usd = asset_usd.usd_path(prefs, made.mat_id, "materials.json")
+            return entry and entry["why"], os.path.isfile(usd)
+        self.assertEqual(("", False), held(), "an import that is not recorded as without its file")
+        test_support.finish_imports(works=background.library_works)
+        self.assertEqual((None, True), held())
+        prim, values, _assets, unresolved = test_support.usd_material(
+            asset_usd.usd_path(prefs, made.mat_id, "materials.json"))
+        self.assertEqual(("gold", True, []), (prim, bool(values), unresolved))
 
 if __name__ == "__main__":
     unittest.main()

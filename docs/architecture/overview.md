@@ -36,7 +36,7 @@ backed by a **Library** folder on disk.
 |---|---|---|
 | **Panel** | The Amaze pane tab. `QmlPanel` is the tab Houdini creates; it holds one QML view, `PaneView`, which loads `ui/pane/Pane.qml`. `PaneView` is `QmlPanel`'s focus proxy: the keyboard Houdini gives the tab goes to the view. `PaneState` is the QML side's state: it is fed by the pane engine (`pane/pane.py`) and answers the engine's asks (`pane/asks.py`). The engine holds the data and builds no view. | `qml/pane.py` → `QmlPanel`, `PaneView`, `PaneState` |
 | **Toolbar** | The top strip, in frame B01's order: Categories, the Renderer and View menus, Online, Info, Comments, Favourites, the list/grid strip, the size slider, the Search box, and Preferences at the right end. The buttons are Houdini's own controls with Amaze's art. The View menu holds Generate Material, the imports and the package exports; each export is greyed unless the shown context has what it writes. A button that toggles state is a button, not a menu row. | `ui/pane/Toolbar.qml`, `ui/pane/ToolbarButton.qml`; the menus in `pane/toolbar_menus.py` |
-| **Section Tab Strip** | The Material, Color, Node, Code and File tabs: Houdini's own QML TabBar and TabButton, each tab with its section icon (`ui/shared/AmazeIcon.qml`) where frame S01 draws it. The strip's rows come from `ui_helpers.section_tab_rows`. A **Cancel button** at its right end shows while the progress line shows (`show_progress` in the pane engine); it calls `cancel_work`, which stops the kind of work the line shows. That is the first one going on in `WORK_KINDS`: an online import, a background thumbnail render, the File section's image batch, the online previews (which go on). | `ui/pane/SectionTabs.qml`, `ui/pane/Pane.qml` |
+| **Section Tab Strip** | The Material, Color, Node, Code and File tabs: Houdini's own QML TabBar and TabButton, each tab with its section icon (`ui/shared/AmazeIcon.qml`) where frame S01 draws it. The strip's rows come from `ui_helpers.section_tab_rows`. While work runs, the **work label** at its right end says what is done (frame QML S03) and the progress line shows how far it is. Both show one kind of work, the first one going on in `WORK_KINDS` of the pane engine: an online import, a background thumbnail render, the File section's pictures, the library's own USD files, the online previews. A `WorkKind` holds the text and what stops it. The engine sends the kind and its count together (`work_shown`). For a kind that can be stopped (the first three) the **stop button** (`btn_stop`) stands in Refresh's place and calls `cancel_work`; for the others Refresh stays. Neither covers a tab. | `ui/pane/SectionTabs.qml`, `ui/pane/Pane.qml` |
 | **Sidebar** | The left list: categories (asset sections and Color) or folders (File). Houdini's TreeView over the engine's rows, for every section; in File each location unfolds to its subfolders. Rows keep the STORED order, with "All" fixed at row 0 (and, in File, `$HIP` at row 1), and the order is the user's: a row dragged between rows (`SidebarReorder`) is dropped through the model's `RowMoves` mixin, which answers `canDropMimeData` and writes the order once in `dropMimeData`. A model that cannot be reordered (Online) gives no drag flag. Whether a dragged tile may drop on a row is the context's: `Section.takes_category_drops` and `accepts_category_drop`, asked through `Sidebar.drop_target`; `DropRows` in `qml/pane.py` lights that row. | `ui/shared/SidebarTree.qml`, `pane/sidebar.py`, `core/sidebar_model.py` |
 | **Grid** | The main area. GRID mode is Qt's GridView of tiles, sized 64-512 by the slider. LIST mode is a table (`RowsTable`) over the same rows, one size, its columns in `core/grid_columns.py` ▸ `COLUMNS`. `HeadingCell`, drawn as Houdini's heading cell, draws a heading. A click on a heading sorts the list, and a drag on the border between two headings sets the width of the column left of it. The click and the border grips are `RowsTable`'s own and sit over the heading cells. Qt's own resize and click handling are off in the heading row. Both views share the section's own selection model. A selection is read in ROWS: every caller reduces it to one index per row at column 0 through `grid_columns.selected_rows`, and the current index the same way (`live_current_index`). Every grid model reads the column order, and sorts its rows, through the **Grid Engine** (§4i). With nothing to show, `ui/pane/EmptyState.qml` shows the engine's words and button (`pane/empty_state.py`). | `ui/shared/TileGrid.qml`, `ui/shared/RowsTable.qml` |
 | **Tile** | One item in the Grid: picture, name, subtitle, the category strip, its buttons and its marks, as frames T01 and QML T20-T26 draw them. Its picture is painted by the shown model and served by `TilePictures`. | `ui/shared/Tile.qml`; `drawn_tile`, `TilePictures` in `qml/pane.py` |
@@ -376,6 +376,7 @@ what only one kind does.
 | material file | `.usda` | `.mtlx` | `materials/usd_to_mtlx.py` | the SimReady download |
 | material file | `.mtlx` | MaterialX nodes | `materials/mtlx_to_nodes.py` | an online import |
 | library | each older format | this Amaze's format | `stored/library.py` | `library_settings.bring_to_format`, at open |
+| asset | its saved nodes | its `<id>.usd` | `stored/asset_usd.py` | `actions/usd_files.py`, once the library is open |
 
 - **One loop**: an item is refused with its reason before any work on it, made, or failed;
   a failure never stops the others. An outcome with `unfinished` set broke, and is no
@@ -494,14 +495,15 @@ picks Render Image on a file whose format OpenImageIO has no reader for. Qt only
 
 ### 4c. The **Database Engine**: guard, documents, library_db {#o/keyed-store}
 
-Library format 3.12 (library version 12, database format 7, record format 4,
-`Current Library Format: 3.12`) keeps six databases at the library root, each a
+Library format 3.13 (library version 12, database format 8, record format 4,
+`Current Library Format: 3.13`) keeps six databases at the library root, each a
 JSON document of named sections, every section a table keyed by id or key:
 
 | File | Sections |
 |---|---|
 | `DataBase.json` | `policy`, `settings` (shared settings), `users`, `manifest`, `marks` |
 | `materials.json`, `nodes.json`, `code.json`, `colors.json` | `assets`, `categories`, `comments`, `icons`, `favorites` (per user) |
+| the same four | `no_usd`: why an asset has no `<id>.usd`; only materials and LOP setups get one |
 | `files.json` | `locations` (per user), `paths`, `comments`, `icons`, `favorites` (per user) |
 | all six | `saves`, the record of each computer's last saves |
 
@@ -813,7 +815,7 @@ Engine** and the thumbnail runner (`render/thumbs.py`), its callers.
   material (▸r/husk-startup). Like the `/obj` scene, it
   writes where the caller says: `png_path` is the caller's, per material.
 - **The background job** (`husk_job.jobs`): one husk at a time, the rest
-  queued; `progressed` updates the panel's thin bar, the Cancel button calls
+  queued; `progressed` updates the panel's thin bar, the stop button calls
   `jobs.cancel()` (husk is stopped, finished PNGs stay), and
   `thumbnailWritten(asset_id)` repaints that one tile. With no event loop
   (hython, the suite) `render_batch` runs the same husk to the end.
@@ -936,7 +938,7 @@ shows it.
 | **Save window** | the Amaze pane | `dialogs/save_window.py` on **DialogWindow** — D09's rows in Houdini's controls: Section, Name, Category (the picked section's (key, name) list), Language (for a section that stores one), Tags; OK hands on a SaveAnswer. Its drop-down lists are `ui/shared/MenuBox.qml`, Houdini's ComboBox with its menu sized by its rows |
 | **Versions window** | the Amaze pane | `dialogs/versions_window.py` on **DialogWindow** — a material's versions newest first in the shared `RowsTable` (name, then the day it was saved), the active one picked; Select makes the picked one active. Opened by the tile's versions badge |
 | **Name window** | the Amaze pane | `dialogs/name_window.py` on **DialogWindow** — the one name field (`ui/shared/NameForm.qml`), OK and Cancel; asked by Add, Rename, New Folder and Save Scene. Not modal: Houdini stays usable while it is open |
-| **Settings window** | the Amaze pane | `dialogs/customize_window.py` on **DialogWindow** — the second view of `pane/customize.py`, in Houdini's controls at the places `amazetheme.drawn_customize` reads off the design record: Name, Category, Tags, Import As (shown where the section names a `reference_file` writer: Material, whose `material_usd.ensure` writes `<id>.usd` before a Reference is kept; the record's `import_as`, stored only as `reference`, is read through `Material.import_as`), the preview, the Image menu, Light Icons, the colour chip and presets (Houdini's ColorChip), Houdini's SearchField over the icons (a GridView of Houdini's tool buttons, made only while on screen), then Apply and Accept. Apply commits and keeps the window, Accept closes it and then commits, Esc and the window's close commit nothing. The colour chip opens the host's `ask_colour` |
+| **Settings window** | the Amaze pane | `dialogs/customize_window.py` on **DialogWindow** — the second view of `pane/customize.py`, in Houdini's controls at the places `amazetheme.drawn_customize` reads off the design record: Name, Category, Tags, Import As (shown where the section offers it for these tiles, `offers_import_as`: materials and LOP setups; Reference is refused with the reason for an asset without its `<id>.usd`, `Library.why_no_usd`; the record's `import_as`, stored only as `reference`, is read through `Material.import_as`), the preview, the Image menu, Light Icons, the colour chip and presets (Houdini's ColorChip), Houdini's SearchField over the icons (a GridView of Houdini's tool buttons, made only while on screen), then Apply and Accept. Apply commits and keeps the window, Accept closes it and then commits, Esc and the window's close commit nothing. The colour chip opens the host's `ask_colour` |
 
 The pane's dialogs are separate windows on one engine, **DialogWindow**
 (`qml/dialog_window.py`), made as Houdini makes its own (`qmlviews.BaseQmlView`,
@@ -1044,12 +1046,36 @@ name>/`, at the asset folder's depth, so a relative path to anything outside the
 out as it will be read; the material's own `$AMAZEASSET/` paths are read in that scratch
 folder. Each file is then staged beside its target and goes in with the save's other files as
 one change; files an older write left that this one did not make are staged to the trash.
-A write that fails leaves the material saved without a `.usd` (logged as `material usd not
-written`). It is written at a first save and a save over (`NodeHandler._save_copy`, from the
+A write that fails leaves the material saved without a `.usd`, and the reason is recorded
+(below). It is written at a first save and a save over (`NodeHandler._save_copy`, from the
 staged copy before its COP references are rewritten, so the scene's COP nodes are baked) and
 at a version switch (`library.switch_version`, loaded from the version's own files through
-`NodeHandler.files` and `own_dir`). A version keeps no `.usd`; packages do not carry it. A
-material saved before 3.5 has none until `material_usd.ensure` writes it.
+`NodeHandler.files` and `own_dir`). A version keeps no `.usd`; packages do not carry it, since
+an imported asset gets a new id and its file is written here.
+
+### An asset without its `<id>.usd`
+
+Every material and LOP setup has its file, or an entry in the `no_usd` section of its database
+(`core/usd_files.py`): `{why, needs, again}`. No entry means the file is there.
+
+| Entry | Meaning | Tried |
+|---|---|---|
+| all empty | not written yet | at the next open |
+| `needs` a node type | this computer lacks the type, such as a renderer's plug-in | where the type is there |
+| `again` | the disk or an unsynced file stopped it, not the nodes | at the next open |
+| `why` alone | the nodes themselves give no file | never, until the asset is saved again or another version is used |
+
+- **What records it**: the update to database format 8 (`conversion/stored/no_usd.py`, one look
+  at the disk), a rebuild or recovery in Check Library, Import Package, a save, a version
+  switch. Deleting the asset deletes the entry in the same change.
+- **What writes the files**: `actions/usd_files.write_waiting`, called when a library has
+  opened and after Import Package. It is one `Work` of `background.library_works`, without a
+  thread: each asset is converted by the Conversion Engine in its own turn of Houdini's loop,
+  so the pane stays usable. The record is saved with any save meanwhile and once at the end. It
+  cannot be stopped from the strip; a closed Houdini or another library leaves the entries, and
+  the next open goes on from them.
+- **Nothing else writes on demand**: Reference and a LOP setup's Render Image say why there is
+  no file.
 
 ### A LOP setup's `<id>.usd`
 
@@ -1147,7 +1173,7 @@ offers Overwrite. The value is stored in the library, so two machines
 using one library have the same value. A policy that cannot be read
 allows no save-over at all (`library_settings.policy_readable`, LS-20),
 checked in the function every caller calls. `library` holds the
-library's version (12, shown with the database and record formats as `3.12`).
+library's version (12, shown with the database and record formats as `3.13`).
 
 ### Housekeeping semantics (settled 2026-07-31)
 
@@ -1388,6 +1414,8 @@ conversion/stored/expression_keys.py    an expression with its language beside i
 conversion/stored/old_settings.py       a settings.json without a number: drops what nothing reads
 conversion/stored/saves_record.py       the record of saves among icons or marks: its own section
 conversion/stored/failure_tags.py       failed pictures marked with their converter: unmarks them
+conversion/stored/no_usd.py             assets without their `<id>.usd`: records each
+conversion/stored/asset_usd.py          an asset's saved nodes -> its `<id>.usd`
 core/guard.py             DATABASE ENGINE: the only module that reads and writes a library's files
 core/documents.py         each database as keyed sections, the merge
 core/library_db.py        one Library per open library, the save timer
@@ -1436,8 +1464,9 @@ conversion/materials/report.py            ConversionReport: what a conversion sk
 core/matx_sources.py      Online source adapters (GPUOpen/PolyHaven/...)
 core/background.py        The background work engine (`works`): one Work at a time,
                           its items fetched on a thread, each then taken in a
-                          turn of Houdini's own loop; progress, Cancel. An
-                          online import is one Work
+                          turn of Houdini's own loop; progress, stop. An
+                          online import is one Work; `library_works`, a
+                          queue of its own, writes a library's USD files
 core/downloads.py         The download engine: an import's files fetched several at
                           a time on threads, the next materials' files ahead
 core/matx_import.py       Online import: a record fetched (any thread), then saved or
@@ -1490,6 +1519,9 @@ actions/materials.py      the Material section's Houdini actions: saving a
                           material, updating one in place, converting it
                           to another renderer, loading it and
                           re-rendering its tile in one batch
+actions/usd_files.py      the `<id>.usd` of each asset recorded without one,
+                          written while the library is open
+core/usd_files.py         the record of which assets have no `<id>.usd`, and why
 actions/library.py        the steps of opening a library that need no
                           panel: rejecting one a newer Amaze updated,
                           preparing its folder, updating it to this
