@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.26.0
+
+- A library update writes the USD file of every material and LOP setup. It runs after the library opens, and the panel can be used meanwhile. An asset that needs a renderer this computer lacks is written by a computer that has it.
+- Import Package writes the USD file of what it imports.
+- Import As Reference and Render Image give the reason when an asset has no USD file.
+- The tab row shows a text for the work in progress, and a stop button for work that can be stopped.
+- Libraries updated by this version open in Amaze 2.26.0 and later.
+
 ## 2.25.0
 
 - A library made with an Amaze older than 2.0 is no longer opened or converted. Amaze says so when such a library is chosen, and writes nothing into it.

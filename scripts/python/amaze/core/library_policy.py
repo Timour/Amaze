@@ -1,7 +1,7 @@
 """The library version this Amaze writes; an older Amaze's updater reads this file from a release."""
 
 LIBRARY_VERSION = 12    # 12: every row and version list in one form; 11: a version's texture list
-LIBRARY_VERSION_SINCE = "2.24.0"    # the first released Amaze that reads it, quoted by Check for Updates
+LIBRARY_VERSION_SINCE = "2.26.0"    # the first released Amaze that reads it, quoted by Check for Updates
 DATABASE_FORMAT = 8   # `branding.LIBRARY_FORMAT`, the `format` of each database; a test holds them equal
 RECORD_FORMAT = 4    # the `format` of each `<id>.json`
 FORMAT_3_0 = (5, 5, 1)    # the three numbers at format 3.0; each step above one of them adds one to 3.x
