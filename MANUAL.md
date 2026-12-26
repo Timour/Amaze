@@ -73,8 +73,9 @@ Code and File. Each tab shows the section's icon before its name. Each
 section keeps its own category, view mode and scroll position. Preferences ▸ General ▸ Sections sets which sections are
 shown.
 
-At the right end of the tab row, **Cancel** stops an online import, a
-thumbnail render or a conversion while its progress bar shows. The File section adds two
+At the right end of the tab row, a short text names the work while its
+progress bar shows. The **Stop** button beside it stops an online import, a
+thumbnail render or a conversion of pictures. The File section adds two
 buttons there: one shows the selected image across the grid area and
 the grid again, as **G** does (see [Image view](#image-view)), and
 **Refresh** lists the folder again.
@@ -197,7 +198,7 @@ whole selection. A progress bar above the grid follows the render, and
 each tile updates when its preview is done.
 
 **Render Image**, on the tile menu, renders the selected materials
-again. **Cancel**, at the right end of the tab row, stops the render.
+again. **Stop**, at the right end of the tab row, stops the render.
 
 ### Versions
 
@@ -311,7 +312,7 @@ The right-click menu acts on one material or a selection:
   downloads the material, builds it for that renderer and saves it to
   the library, with a preview when renders are on. The import runs in the
   background. The bar in the panel shows its progress, and Houdini's
-  status line names the material in work. **Cancel**, at the right end of
+  status line names the material in work. **Stop**, at the right end of
   the tab row, stops it after the current material and keeps the
   materials already saved. A MaterialX import
   from SimReady, PhysicallyBased, RGL or PolyHaven keeps the
@@ -320,7 +321,7 @@ The right-click menu acts on one material or a selection:
 - **Import to Scene ▸ MaterialX**, **Redshift** or **Octane** builds the
   material in the Material Library, `/mat` or Material Network the
   network editor shows. A selection is built once every material is
-  downloaded, as one undo step; after **Cancel** none is built. Its textures
+  downloaded, as one undo step; after **Stop** none is built. Its textures
   download into `$HIP/tex`, the `tex` folder beside the scene file, and
   their paths follow **Write Paths As**.
 - **Restore**, on Amaze packages, puts Amaze's presets back as the
@@ -511,7 +512,7 @@ Browses folders on disk.
   the file on any parameter field. With
   **Double-Click Maximizes Images** on in Preferences ▸ General, a double-click
   shows the picture across the grid area instead, and a double-click on
-  the picture shows the grid again. **Cancel**,
+  the picture shows the grid again. **Stop**,
   at the right end of the tab row, stops the conversion and keeps the
   thumbnails already made. EXR, HDR and other float files are shown with
   the OCIO display view. A format OpenImageIO cannot read, such as RAT,
@@ -747,10 +748,9 @@ every selected tile. With none picked, each tile keeps its own.
 
 For a material, **Import As** after Tags decides what an import to
 Solaris creates. **Copy**, the default, builds the material in the scene.
-**Reference** points at the material's USD file in the library. Setting
-Reference writes the material's `<id>.usd` if it has none yet. If the
-file cannot be written, the material stays Copy and the status line says
-so.
+**Reference** points at the material's USD file in the library. A
+library update writes each material's `<id>.usd`. A material without the
+file stays Copy, and the status line gives the reason.
 
 - Changes apply to the whole selection.
 - A custom icon is stored next to the render, and a capture in the
