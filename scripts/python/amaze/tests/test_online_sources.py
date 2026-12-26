@@ -276,7 +276,7 @@ class BackgroundWorkTest(unittest.TestCase):
                                        <= {text for text, _thread in self.said}))
         self.assertEqual({threading.main_thread()}, {thread for _text, thread in self.said})
 
-    def test_on65_houdinis_exit_waits_once_for_the_downloads(self):
+    def test_on66_houdinis_exit_waits_once_for_the_downloads(self):
         beside = background.Works()    # a queue that fetches nothing, as a library's USD files
         self.addCleanup(beside.shutdown)
         self.works.submit(self.work("a"))
