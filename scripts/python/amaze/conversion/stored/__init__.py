@@ -47,6 +47,7 @@ STEPS = (    # in the order they run; each store's in the order of its formats
     Step(VERSION, 0, 12, "old_settings", "master", MASTER),
     Step(DATABASE, 0, 6, "category_ids", "database", ROWS),
     Step(DATABASE, 0, 7, "old_rows", "database", ROWS),
+    Step(DATABASE, 0, 7, "saves_record", "database"),
     Step(RECORD, 0, 2, "category_ids", "record", ROWS),
     Step(RECORD, 0, 3, "ramp_counts", "record", ROWS),
     Step(RECORD, 0, 4, "expression_keys", "record", ROWS),

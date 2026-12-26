@@ -444,7 +444,8 @@ Brings what a library holds to the format this Amaze writes.
   reads), **`stored/version_numbers.py`** a version list without its highest number,
   **`stored/version_textures.py`** a version without a texture list,
   **`stored/old_settings.py`** a `settings.json` without a number and the shared settings
-  nothing reads in a library's `DataBase.json`, **`stored/addon_license.py`**
+  nothing reads in a library's `DataBase.json`, **`stored/saves_record.py`** the record of
+  saves among a database's icons or marks, **`stored/addon_license.py`**
   an add-on that states no license, **`stored/failure_tags.py`** a failed picture marked with
   its converter: a converter that reads more files is a new step there, which drops the
   failures of the one before, so those files are tried again. An expression saved without
@@ -501,6 +502,7 @@ JSON document of named sections, every section a table keyed by id or key:
 | `DataBase.json` | `policy`, `settings` (shared settings), `users`, `manifest`, `marks` |
 | `materials.json`, `nodes.json`, `code.json`, `colors.json` | `assets`, `categories`, `comments`, `icons`, `favorites` (per user) |
 | `files.json` | `locations` (per user), `paths`, `comments`, `icons`, `favorites` (per user) |
+| all six | `saves`, the record of each computer's last saves |
 
 Beside them: `backup/` (every backup, named by database, date and time;
 the newest 3 and one a day for 30 days; an unreadable copy once per
@@ -523,15 +525,15 @@ change of several files is being applied.
   Its requirements and their tests: `docs/requirements/library-storage.md`.
 - **`core/documents.py`** holds each database as keyed sections and
   merges two users' changes per entry and per field. Each save also writes
-  its id into the database's record of saves, `icons` ▸ `amaze:saves` (`marks` in
-  `DataBase.json`): computer (`hostos.computer_id`, a random id) → `{at, saves}`, the ids of its
+  its id into the database's record of saves, its section `saves` (`guard.saves_in`
+  reads it): computer (`hostos.computer_id`, a random id) → `{at, saves}`, the ids of its
   last 10 saves, for at most 50 computers. Two computers that save in the same moment
   replace each other's file, as the lock is per computer. The one whose last save is
   not in the record merges against the file as it was before that save, so its changes
   go back in; with its save recorded, what is missing was removed. A save found in a
-  restore's undo copy was removed too (`Guard.restored_over`). The record is in a
-  section every Amaze that opens this format merges, so an older one keeps it right; `Document` never
-  shows it as an entry.
+  restore's undo copy was removed too (`Guard.restored_over`). The record is
+  no section of `Kind.sections`: `Document` never merges it by entry or shows it, and writes what
+  the file on disk held plus its own save.
 - **`core/library_db.py`** keeps one `Library` per open library and
   keeps a pending save until the panel's timer writes it.
 - **No code knows format 3's files**: a format 3 file left in a library is an
@@ -1375,6 +1377,7 @@ conversion/stored/old_rows.py           what earlier Amazes left in an asset's r
 conversion/stored/expression_keys.py    an expression with its language beside it: makes it a key
 conversion/stored/version_numbers.py    a version list without its highest number: gives it one
 conversion/stored/old_settings.py       a settings.json without a number: drops what nothing reads
+conversion/stored/saves_record.py       the record of saves among icons or marks: its own section
 conversion/stored/addon_license.py      an add-on that states no license: gives it an empty one
 conversion/stored/failure_tags.py       failed pictures marked with their converter: unmarks them
 core/guard.py             DATABASE ENGINE: the only module that reads and writes a library's files

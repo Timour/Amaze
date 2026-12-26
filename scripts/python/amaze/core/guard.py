@@ -38,7 +38,7 @@ BACKUP_SPACING_S = 30 * 60    # a save sooner than this after the newest backup 
 TRASH_DAYS = 30
 SHRUNK_FLOOR = 4    # a database this small or smaller in its backup is never called shrunk
 COMMIT_TRIES = 3    # reads of a file that keeps moving before a change gives up
-SAVES = "amaze:saves"    # the key of the record of each computer's last saves, in `Kind.saves`
+SAVES = "saves"    # in every database: the record of each computer's last saves, `saves_in`
 SAVES_KEPT = 10    # the ids of its last saves recorded for one computer
 COMPUTERS_KEPT = 50    # the computers in the record: the one that saved longest ago goes first
 UNCHECKED = object()    # `Change.put_file` without the bytes its content was made from
@@ -47,21 +47,9 @@ UNCHECKED = object()    # `Change.put_file` without the bytes its content was ma
 class Kind:
     """One database a library holds: its sections and the one counted."""
 
-    def __init__(self, sections: dict, counted: str = "", saves="icons") -> None:
+    def __init__(self, sections: dict, counted: str = "") -> None:
         self.sections = dict(sections)
         self.counted = counted
-        self.saves = saves    # the shared section holding SAVES: an older Amaze merges it there
-
-    def saves_in(self, document: dict) -> dict:
-        """{computer: {"at", "saves": [id]}}: the last saves of each computer a document contains."""
-        found = (document.get(self.saves) or {}).get(SAVES)
-        return {computer: one for computer, one in found.items()
-                if isinstance(one, dict) and isinstance(one.get("saves"), list)
-                } if isinstance(found, dict) else {}
-
-    def with_saves(self, document: dict, saves: dict) -> dict:
-        """The document holding `saves` as its record of each computer's last saves."""
-        return dict(document, **{self.saves: dict(document.get(self.saves) or {}, **{SAVES: saves})})
 
     def rows(self, document) -> int:
         """How many entries the counted section holds; a per-user one sums every user's table."""
@@ -76,7 +64,7 @@ _ASSETS = {"assets": SHARED, "categories": SHARED, "comments": SHARED, "icons": 
 
 DATABASES = {
     MASTER: Kind({"policy": SHARED, "settings": SHARED, "users": SHARED, MANIFEST: SHARED,
-                  "marks": SHARED}, saves="marks"),
+                  "marks": SHARED}),
     "materials.json": Kind(_ASSETS, "assets"),
     "nodes.json": Kind(_ASSETS, "assets"),
     "code.json": Kind(_ASSETS, "assets"),
@@ -251,6 +239,14 @@ def _parse(raw: bytes, kind: Kind) -> tuple:
             return None, "its %s section is %s, not a table" % (
                 section, type(document[section]).__name__)
     return document, ""
+
+
+def saves_in(document: dict) -> dict:
+    """{computer: {"at", "saves": [id]}}: the last saves of each computer a database contains."""
+    found = document.get(SAVES)
+    return {computer: one for computer, one in found.items()
+            if isinstance(one, dict) and isinstance(one.get("saves"), list)
+            } if isinstance(found, dict) else {}
 
 
 def _is_older(document: dict, name: str) -> bool:
@@ -591,7 +587,7 @@ class Guard:
                 document, _why = _parse(self.disk.read(self.path(BACKUP_DIR, entry)), kind)
             except OSError:
                 continue
-            if any(save_id in one["saves"] for one in kind.saves_in(document or {}).values()):
+            if any(save_id in one["saves"] for one in saves_in(document or {}).values()):
                 return True
         return False
 

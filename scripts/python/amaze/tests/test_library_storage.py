@@ -581,6 +581,33 @@ class CategoryIdsTest(unittest.TestCase):
             self.fixed(folder)
             self.assertEqual({name: after[name] for name in others}, {name: state(folder)[name] for name in others})
 
+    def test_ls53_an_update_moves_the_record_of_saves_into_its_own_section(self):
+        preferences, own, kept = self.older(), hostos.computer_id(), {"kept": {"face": "x"}}
+        folder, holders = preferences.dir, {name: "marks" if name == guard.MASTER else "icons" for name in guard.DATABASES}
+        record = {one: {"at": "2026-01-01_000000", "saves": ["old"]} for one in ("other", own)}
+        for name, holder in holders.items():
+            path = os.path.join(folder, name)
+            document = json.loads(bytes_at(path)) if os.path.exists(path) else {"format": 6}
+            put(folder, name, by_name(dict(document, **{holder: dict(kept, **{"amaze:saves": record})})))
+        before = state(folder)
+        master = library_db.document(preferences, guard.MASTER)    # saved once before the update, as a new user is
+        self.assertTrue(master.put("users", "u2", {"name": "Second"}) and library_db.save(preferences, guard.MASTER))
+        first = json.loads(bytes_at(os.path.join(folder, guard.MASTER)))["saves"][own]
+        self.assertNotIn("old", first["saves"])
+        self.assertEqual("", library_settings.bring_to_format(preferences))
+
+        def check(name: str, saves: dict) -> None:
+            found = json.loads(bytes_at(os.path.join(folder, name)))
+            self.assertEqual((kept, saves), (found[holders[name]], found["saves"]), name)
+            held = documents.Library(folder, "u1").document(name)
+            self.assertEqual((kept, saves), (held.table(holders[name]), guard.saves_in(found)), name)
+            self.assertNotIn("saves", held.kind.sections)
+        for name in holders:
+            check(name, dict(record, **{own: first}) if name == guard.MASTER else record)
+        put(folder, library_files.FILES, before[library_files.FILES])    # a late sync from an older Amaze
+        self.fixed(folder)
+        check(library_files.FILES, record)
+
     def test_ls50_an_update_removes_the_shared_settings_nothing_reads_and_keeps_the_others(self):
         kept = {"rendersize": {"value": 512, documents.BY: "u1"}, "later": {"value": "x"}}
         gone = {"extension": {"value": ".mat"}, "img_extension": {"value": ".png"}, "img_dir": {"value": "/img/"}}
@@ -1234,15 +1261,13 @@ class TwoSessionsTest(_TwoUsers):
                          "a restored backup was undone")
 
     def test_ls95_an_amaze_without_the_record_of_saves_keeps_it_when_it_saves(self):
-        for name, kind in guard.DATABASES.items():    # the sections an older Amaze merges
-            self.assertEqual(guard.SHARED, kind.sections.get(kind.saves), name)
-        with mock.patch.object(guard, "SAVES", "unknown:here"):    # reads the record as any entry
+        with mock.patch.object(guard, "SAVES", "unknown:here"):    # keeps the record as any unknown key
             older = self.open(ERIK).document(MATERIALS)
         self.anna.put(ASSETS, "A3", {"name": "Anna's"})
         self.assertTrue(self.anna.save())
 
         def record():
-            return self.on_disk()[guard.DATABASES[MATERIALS].saves][guard.SAVES]
+            return self.on_disk()["saves"]
         written = record()
         with mock.patch.object(guard, "SAVES", "unknown:here"):
             older.put(ASSETS, "E1", {"name": "Erik's"})
@@ -1261,7 +1286,7 @@ class TwoSessionsTest(_TwoUsers):
         with open(kept, encoding="ascii") as handle:
             ident = handle.read()
         self.assertRegex(ident, "^[0-9a-f]{12}$")
-        self.assertEqual([ident], list(self.on_disk()["icons"][guard.SAVES]))
+        self.assertEqual([ident], list(self.on_disk()[guard.SAVES]))
         self.assertNotIn(hostos.machine_name(), json.dumps(self.on_disk()))
         self.addCleanup(test_support.put, os.path.dirname(kept), hostos.COMPUTER_ID, ident.encode())
         test_support.put(os.path.dirname(kept), hostos.COMPUTER_ID, b"0123456789ab")
@@ -1281,12 +1306,11 @@ class TwoSessionsTest(_TwoUsers):
             self.now += datetime.timedelta(minutes=1)
             self.anna.edit(ASSETS, "A2", name="Oak %d" % number)
             self.assertTrue(self.anna.save())
-        record = self.on_disk()[guard.DATABASES[MATERIALS].saves][guard.SAVES]
+        record = self.on_disk()[guard.SAVES]
         self.assertEqual((guard.COMPUTERS_KEPT, guard.SAVES_KEPT),
                          (len(record), len(record[hostos.computer_id()]["saves"])))
         self.assertNotIn("computer-0", record, "the computer that saved longest ago goes first")
-        self.assertEqual([], self.anna.changed("icons") + list(self.anna.table("icons")),
-                         "the record showed as an icon")
+        self.assertRaises(KeyError, self.anna.table, guard.SAVES)    # no section of entries
 
     def test_ls04_one_field_changed_by_two_users_keeps_one_and_names_the_other(self):
         self.anna.edit(ASSETS, "A1", name="Anna's name")

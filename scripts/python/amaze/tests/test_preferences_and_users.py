@@ -396,7 +396,7 @@ class UsersTest(_Settings):
                 continue
             was, now = json.loads(data), json.loads(after[path])
             for one in (was, now):    # which computer saved last is no user's data
-                one.get(guard.DATABASES[path].saves, {}).pop(guard.SAVES, None)
+                one.pop(guard.SAVES, None)
             if path == guard.MASTER:
                 was[users.SECTION].pop(erik)
             for section in (STARS, FOLDERS):

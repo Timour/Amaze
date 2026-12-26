@@ -164,7 +164,7 @@ class Document:
         self._dirty = False
         self._own_save = ""    # the id of this document's last save, "" for none
         self._bases = {}    # save id of this computer -> the data of the file while it was the last
-        self._contains(self.kind.saves_in(reading.document or {}))
+        self._contains(guard.saves_in(reading.document or {}))
         self._count(self.kind.sections)
 
     def _save_ids(self, saves: dict) -> list:
@@ -204,12 +204,10 @@ class Document:
         return {computer: saves[computer] for computer in newest}
 
     def _split(self, document: dict) -> tuple:
-        """(the declared sections, every other key) of a file just parsed: taken as they are."""
+        """(the declared sections, every key not known here) of a file just parsed: as they are."""
         sections = {name: document.get(name) or {} for name in self.kind.sections}
-        sections[self.kind.saves] = {key: one for key, one in sections[self.kind.saves].items()
-                                     if key != guard.SAVES}
         extra = {key: value for key, value in document.items()
-                 if key not in self.kind.sections and key != "format"}
+                 if key not in self.kind.sections and key not in ("format", guard.SAVES)}
         return sections, extra
 
     def _snapshot(self) -> dict:
@@ -221,8 +219,7 @@ class Document:
 
     def _whole(self, saves: dict) -> dict:
         """The file's content: the sections, the keys not known here, and the record of saves."""
-        whole = dict(self._extra, **self._data)
-        return self.kind.with_saves(whole, saves) if saves else whole
+        return dict(self._extra, **self._data, **({guard.SAVES: saves} if saves else {}))
 
     @property
     def writable(self) -> bool:
@@ -369,7 +366,7 @@ class Document:
     def _merge(self, theirs_document: dict) -> None:
         """Merge the file on disk into memory; the disk copy becomes the base of the next merge."""
         theirs, extra = self._split(theirs_document)
-        saves = self.kind.saves_in(theirs_document)
+        saves = guard.saves_in(theirs_document)
         lost = self._replaced_at(saves)    # our changes since are ours again, not removed by others
         merged = {}
         for section, how in self.kind.sections.items():
