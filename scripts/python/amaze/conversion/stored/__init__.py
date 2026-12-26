@@ -14,10 +14,9 @@ STORES = {    # store: the format this Amaze writes; an older Amaze reads the nu
     DATABASE: policy.DATABASE_FORMAT,    # each section's database
     RECORD: policy.RECORD_FORMAT,    # each asset's `<id>.json`
 }
-SETTINGS, ADDON, THUMBNAILS = "settings", "add-on", "thumbnails"
+SETTINGS, THUMBNAILS = "settings", "thumbnails"
 FILES = {    # file outside a library, on one computer: the format this Amaze writes
     SETTINGS: 1,    # `settings.json`
-    ADDON: 6,    # an installed add-on's `package.json`, and the package it came in
     THUMBNAILS: 1,    # a thumbnail cache's `manifest.json`
 }
 POLICY, VERSION_ENTRY = "policy", "library"    # DataBase.json's section and its entry of a library's numbers
@@ -55,7 +54,6 @@ STEPS = (    # in the order they run; each store's in the order of its formats
     Step(RECORD, 0, 4, "old_rows", "record", ROWS),
     Step(RECORD, 0, 3, "version_textures", "material", MATERIAL),    # compares builders: after their steps
     Step(SETTINGS, 0, 1, "old_settings", "settings"),
-    Step(ADDON, 0, 6, "addon_license", "manifest"),
     Step(THUMBNAILS, 0, 1, "failure_tags", "entries"),
 )
 

@@ -400,11 +400,11 @@ Brings what a library holds to the format this Amaze writes.
   from and to, the function that does it). The numbers themselves are in
   `core/library_policy.py`, because an older Amaze reads them from that file of a release.
   A new format is a new number there and a new step here.
-- **Files outside a library** (`FILES` in the same module) are on one computer: `settings.json`,
-  an installed add-on's `package.json`, and a thumbnail cache's `manifest.json`. Each has its
-  number there and its steps in the same `STEPS`. The one module that reads such a file brings
-  it with `brought` before any other code sees it: `prefs/settings_store.py` (the next save
-  writes it), `core/addons.py` and `core/texture_library.py` (each writes it once).
+- **Files outside a library** (`FILES` in the same module) are on one computer: `settings.json`
+  and a thumbnail cache's `manifest.json`. Each has its number there and its steps in the same
+  `STEPS`. The one module that reads such a file brings it with `brought` before any other
+  code sees it: `prefs/settings_store.py` (the next save writes it) and
+  `core/texture_library.py` (it writes it once).
   A thumbnail list from a newer Amaze is not written over. A `settings.json` from a newer
   Amaze is read and saved, and keeps its number and the keys this Amaze does not know.
 - **`standing(formats)`** gives the steps a library still needs, from its three stamped
@@ -415,7 +415,8 @@ Brings what a library holds to the format this Amaze writes.
   through every step it needs, and written only when its bytes change. It fills one change, which
   `library_settings.bring_to_format` commits with the stamp in it, so files and stamp are
   all old or all new. A library with no step standing only gets its new stamp. A `tell` given
-  to `bring_to_format` reaches that commit (see the guard); no caller shows a bar yet.
+  to `bring_to_format` reaches that commit (see the guard): `pane/library.py` gives it the
+  step of `helpers.batch_operation`, so the pop-up shows `Updating the library` and its count.
 - **Convert, then load**: the open (`pane/library.py`) runs it before any model reads a
   record. A library that cannot be converted stays closed and says why
   (`messages.LIBRARY_NOT_UPDATED`), so the code that loads knows one form. No shared setting
@@ -445,8 +446,7 @@ Brings what a library holds to the format this Amaze writes.
   **`stored/version_textures.py`** a version without a texture list,
   **`stored/old_settings.py`** a `settings.json` without a number and the shared settings
   nothing reads in a library's `DataBase.json`, **`stored/saves_record.py`** the record of
-  saves among a database's icons or marks, **`stored/addon_license.py`**
-  an add-on that states no license, **`stored/failure_tags.py`** a failed picture marked with
+  saves among a database's icons or marks, **`stored/failure_tags.py`** a failed picture marked with
   its converter: a converter that reads more files is a new step there, which drops the
   failures of the one before, so those files are tried again. An expression saved without
   its language stays as it is: only Houdini knows the language, so `render/nodes.py` sets it.
@@ -774,7 +774,8 @@ test `sys.platform` or hardcode an OS path convention.
   fingerprints instead, through `file_fingerprint` and `peer_read`.
 - **`why_failed(exc, path)` → `(cause, sentence)`** — the ONE place an
   `OSError` becomes something a user can act on: unreachable /
-  read-only / full / held, from the errno. `database.save()` handled
+  read-only / full / held, from the errno. Like every reason, it has no
+  closing full stop: the message it goes into sets it. `database.save()` handled
   this inline and gave the same cause every time — *the file is
   held by another program* — which measured on macOS cannot happen at
   all, so a dropped synced folder was reported as a program holding the
@@ -1397,7 +1398,6 @@ conversion/stored/expression_keys.py    an expression with its language beside i
 conversion/stored/version_numbers.py    a version list without its highest number: gives it one
 conversion/stored/old_settings.py       a settings.json without a number: drops what nothing reads
 conversion/stored/saves_record.py       the record of saves among icons or marks: its own section
-conversion/stored/addon_license.py      an add-on that states no license: gives it an empty one
 conversion/stored/failure_tags.py       failed pictures marked with their converter: unmarks them
 core/guard.py             DATABASE ENGINE: the only module that reads and writes a library's files
 core/documents.py         each database as keyed sections, the merge
@@ -1469,8 +1469,7 @@ core/packages.py          the .amazepkg container (library packages are
                           rejects a malformed package
 core/addons.py            add-on packages (format 6, a Houdini package;
                           6 holds `license`, the Houdini licence its nodes
-                          were built under, where 4 held `author`; an
-                          installed 4 is listed with no license):
+                          were built under, where 4 held `author`):
                           the one writer, the reader, the Add-On tab's
                           rows, the store's newest versions, the installer
                           into $AMAZE/addons/<folder> with the package file

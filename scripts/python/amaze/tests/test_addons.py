@@ -12,7 +12,6 @@ from unittest import mock
 from amaze import messages
 from amaze.actions import addons as addon_actions
 from amaze.core import addons, packages, updater
-from amaze.helpers import hostos
 from amaze.tests import faults, test_support
 
 HOUDINI = (22, 0, 466)
@@ -254,30 +253,9 @@ class AddOnTest(_AddOns):
         manifest = self.install(self.package())
         self.assertEqual(["Pair", "Three"], [row["name"] for row in addons.rows(manifest)])
         test_support.put(self.amaze, "addons/other/package.json", "{not json")
-        test_support.put(self.amaze, "addons/older/package.json", json.dumps(dict(manifest, nodes=[])))
+        unlicensed = {key: value for key, value in manifest.items() if key != "license"}
+        test_support.put(self.amaze, "addons/older/package.json", json.dumps(unlicensed))
         self.assertEqual(["example"], [folder for folder, _m in addons.installed_all(self.amaze)])
-
-    def test_ao25_an_add_on_from_before_licenses_is_listed_without_one(self):
-        new = self.install(self.package())
-        old = dict({key: value for key, value in new.items() if key != "license"},
-                   format=4, author="Somebody", app="2.1.1")
-        place = os.path.join(self.amaze, "addons/example/package.json")
-        test_support.put(self.amaze, "addons/example/package.json", json.dumps(old))
-        with addons.install_lock(self.amaze), mock.patch.object(hostos, "LOCK_TRIES", 1):
-            self.assertEqual(["example"], [folder for folder, _m in addons.installed_all(self.amaze)])
-        with open(place, encoding="utf-8") as handle:
-            self.assertEqual(old, json.load(handle), "it was written during another session's install")
-        listed = dict(addons.installed_all(self.amaze))
-        self.assertEqual(["Pair", "Three"], [row["name"] for row in addons.rows(listed["example"])])
-        self.assertEqual(("no license", "license: Indie"), (
-            addons.license_line(listed["example"]), addons.license_line(new)))
-        with open(place, encoding="utf-8") as handle:
-            self.assertEqual(dict(old, format=packages.ADDON_FORMAT, license=""), json.load(handle))
-        with mock.patch.object(hostos, "write_json_atomic", side_effect=AssertionError("written twice")):
-            self.assertEqual(listed, dict(addons.installed_all(self.amaze)))
-        with mock.patch.object(updater, "install_root", return_value=self.amaze), \
-                mock.patch.object(addons, "store_versions", return_value={"Example": ("1.2.3", "u")}):
-            self.assertEqual([], addon_actions.check(False)[0], "the version installed was offered again")
 
 
 if __name__ == "__main__":

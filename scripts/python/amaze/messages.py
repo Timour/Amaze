@@ -9,12 +9,13 @@ LIBRARY_FORMAT_AHEAD_READ_ONLY = "This library was saved by a newer Amaze, so th
 DATABASE_OLDER_READ_ONLY = "Your %s database was saved by an older Amaze, so Amaze does not show or change it yet. Use Check in Preferences ▸ Library to update it."
 SAVED_BY_OLDER = "it was saved by an older Amaze; use Check in Preferences ▸ Library to update it"
 SAVED_BY_NEWER = "it was saved by a newer Amaze"
-LIBRARY_WRITE_FAILED = "Amaze could not save the library: %s The change is kept in memory and is written with the next successful save, but it is lost if Houdini closes first."
+LIBRARY_SAVED_BY_NEWER = "the library was saved by a newer Amaze"
+LIBRARY_WRITE_FAILED = "Amaze could not save the library: %s.\nThe change is kept in memory and Amaze writes it with the next save that works. It is lost if Houdini closes first."
 PALETTE_NOT_DELETED = "\"%s\" was not deleted because the colors database is read-only right now. Use Check in Preferences ▸ Library, then try again."
 ASSET_NOT_SAVED_DATABASE_REFUSED = "\"%s\" was not saved: its database is read-only right now, so neither its files nor its entry were written. Use Check in Preferences ▸ Library, then save again."
 ASSET_NOT_DELETED_LIST_NOT_UPDATED = "\"%s\" was not deleted because its database could not be updated. Use Check in Preferences ▸ Library, then try again."
-SAVE_KEPT_MOVING = "another Amaze session kept saving the %s database at the same moment."
-LIBRARY_BUSY_HERE = "another Amaze session on this computer is saving to the library right now."
+SAVE_KEPT_MOVING = "another Amaze session kept saving the %s database at the same moment"
+LIBRARY_BUSY_HERE = "another Amaze session on this computer is saving to the library right now"
 CHANGE_REFUSED_READ_ONLY = "The change was not made: your %s database is read-only right now. Use Check in Preferences ▸ Library, then try again."
 COMMENT_NOT_SAVED = "Not saved"
 CHANGE_REFUSED_FOLDER_AWAY = "The change was not made: Amaze cannot reach the library folder. Connect its drive or network folder, then try again."
@@ -40,18 +41,19 @@ SETTINGS_NOT_READ = "Amaze could not read its settings file (%s), so nothing was
 LIBRARY_SETTING_NOT_WRITTEN = "The setting could not be written to the library folder, so it was not changed."
 PICTURE_NOT_COPIED_TO_LIBRARY = "That picture could not be copied into the library, so it was not added."
 PICTURE_COPIED_BUT_UNREADABLE = "That file was copied but couldn't be read as a picture, so it was not added."
-LIBRARY_INDEX_UNREADABLE = "The %s database in this library cannot be read."
+DATABASE_NOT_READ = "The %s database in this library cannot be read"    # as a reason; the next one is the same said alone
+LIBRARY_INDEX_UNREADABLE = DATABASE_NOT_READ + "."
 DATABASE_STILL_UNREADABLE = "The %s database cannot be read. Check Library on the Amaze shelf can restore a backup or rebuild it."
 DATABASE_STILL_UNREADABLE_SWITCHING = "The %s database cannot be read."
-LIBRARY_INDEX_READ_NOT_PERMITTED = 'this account is not allowed to read it:\n%s\n\nThe permissions on the file, or on a folder above it, have to let this account read it.'
+LIBRARY_INDEX_READ_NOT_PERMITTED = 'this account is not allowed to read it:\n%s\n\nThe permissions on the file, or on a folder above it, have to let this account read it'
 
-LIBRARY_NOT_OPENED = 'The library could not be opened because %s\n\nAmaze will open without a library.'
+LIBRARY_NOT_OPENED = 'The library could not be opened because %s.\n\nAmaze will open without a library.'
 
-LIBRARY_NOT_OPENED_SWITCHING = 'The library could not be opened because %s\n\nAmaze keeps the library you have open.'
+LIBRARY_NOT_OPENED_SWITCHING = 'The library could not be opened because %s.\n\nAmaze keeps the library you have open.'
 
-LIBRARY_NOT_UPDATED = 'it could not be updated for this Amaze: %s\n\nOnce that is solved, open the library again.'
+LIBRARY_NOT_UPDATED = 'it could not be updated for this Amaze: %s.\n\nOnce that is solved, open the library again'
 
-LIBRARY_LIST_NOT_LOADED = 'one of its databases could not be loaded (%s).'
+LIBRARY_LIST_NOT_LOADED = 'one of its databases could not be loaded (%s)'
 
 LIBRARY_FOLDER_NOT_EMPTY = "This folder is not empty. Pick an empty folder for a new library."
 NO_FOLDER_SELECTED_TO_RELOCATE = "Select the registered folder to re-point first (\"All\" is not a real folder)."
@@ -198,6 +200,8 @@ SAVING_MATERIALS = 'Saving materials'
 
 UPDATING_MATERIALS = 'Updating materials'
 
+UPDATING_LIBRARY = 'Updating the library'
+
 ONLINE_IMPORT_STOPPED = 'Import stopped after %d of %d.'
 
 SAVE_STOPPED = 'Saving stopped after %d of %d.'
@@ -213,7 +217,7 @@ MATERIALS_NOT_UPDATED = "Some materials were not updated."
 MATERIAL_NOT_UPDATED_LINE = "\"%s\": %s"
 UPDATE_REFUSED_GONE = "it is no longer in the library."
 UPDATE_REFUSED_LIBRARY_UNREADABLE = "the Library database cannot be read."
-UPDATE_REFUSED_NOT_KEPT = "its current state could not be kept as a version. Save it as a new material instead."
+UPDATE_REFUSED_NOT_KEPT = "its current state could not be kept as a version, so nothing was changed."
 UPDATE_REFUSED_CHANGED_ON_DISK = "it was changed on disk since this session read it. Save it as a new material, or reopen the Amaze panel to load the other version first."
 UPDATE_REFUSED_NOT_A_BUILDER = "the node is not a Material Builder."
 SCENE_FILE_MISSING = "That scene file no longer exists: %s"
@@ -246,7 +250,7 @@ UPDATE_OFFER = "%s\n\nRestart Houdini after installing."
 UPDATE_LIBRARY_AVAILABLE = "Amaze v%s is available. The library will be updated to v%s."
 LIBRARY_UPDATE_WARNING = "The library will be updated and won't work with Amaze versions older than %s."
 LIBRARY_NEEDS_NEWER_AMAZE = "This library is version %s and needs a newer Amaze. Update Amaze to open it."
-LIBRARY_OLDER_THAN_2_0 = "it is older than version 2.0, which this Amaze cannot convert. Open it once in Amaze 1.48, which updates it to 2.0, then open it here."
+LIBRARY_OLDER_THAN_2_0 = "it is older than version 2.0, which this Amaze cannot convert. Open it once in Amaze 1.48, which updates it to 2.0, then open it here"
 LIBRARY_NEEDS_CONVERSION = ("This library is version 2.0. To open it, Amaze converts it to version 3.0: "
                             "each material and node gets its own folder with all its files, and the "
                             "matX folder goes to the library's trash. An older Amaze can't open it after that.")

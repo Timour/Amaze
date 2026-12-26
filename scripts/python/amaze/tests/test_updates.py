@@ -444,6 +444,47 @@ class OpeningTest(unittest.TestCase):
         self.assertEqual(([], library_settings.THIS_AMAZE),
                          (self.asked, library_settings.library_formats(older)))
 
+    def test_up30_an_update_shows_its_files_in_the_one_pop_up_and_esc_stops_nothing(self):
+        import hou
+        titles, shown, esc = [], [], [False]
+
+        class PopUp:
+            """`hou.InterruptableOperation`, with what it was asked to show and an Esc held down."""
+
+            def __init__(self, *names, **_how) -> None:
+                titles.append(names)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc) -> bool:
+                return False
+
+            @staticmethod
+            def updateLongProgress(_share, text) -> None:
+                shown.append(text)
+                if esc[0]:
+                    raise hou.OperationInterrupted()
+        updated, opening = [], self.pane.library
+        for esc[0] in (False, True):
+            older, sage = self.library(library_policy.FORMAT_3_0[0])
+            shown.clear()
+            titles.clear()
+            with self.subTest(esc=esc[0]), mock.patch.object(hou, "InterruptableOperation", PopUp):
+                self.assertTrue(opening.switch_to(older, sage))
+                self.assertEqual([("Updating the library",) * 2], titles)
+                total = len(shown)
+                self.assertEqual(["%d/%d" % (n + 1, total) for n in range(total)],
+                                 [text.split("  ")[0] for text in shown])
+                self.assertIn(guard.MASTER, [text.split("  ")[1] for text in shown])
+                self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(older))
+                self.assertTrue(opening.switch_to(older, sage))
+                self.assertEqual(1, len(titles), "a library in this format showed the pop-up")
+            updated.append(len(shown))
+        self.assertEqual(updated[0], updated[1], "Esc stopped the update")
+        older, sage = self.library(library_policy.FORMAT_3_0[0])
+        self.assertTrue(opening.switch_to(older, sage), "it fails without a window")
+
     def test_up24_a_library_a_newer_amaze_wrote_stays_closed_and_update_is_offered_once_idle(self):
         newer, sage = self.library(library_policy.LIBRARY_VERSION + 1)
         settings = os.path.join(self.pane.prefs.path, "settings.json")

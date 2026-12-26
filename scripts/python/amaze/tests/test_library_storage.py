@@ -3,6 +3,7 @@
 import collections
 import contextlib
 import datetime
+import errno
 import hashlib
 import itertools
 import json
@@ -703,7 +704,7 @@ class CategoryIdsTest(unittest.TestCase):
                 self.assertIn(state(preferences.dir), (old, new), "cut at step %d" % step)
         for write in range(1, counting.writes + 1):
             said, preferences = self.brought(faults.FaultDisk(full_from=write))
-            self.assertEqual(("the disk is full.", old), (said, state(preferences.dir)), "write %d" % write)
+            self.assertEqual(("the disk is full", old), (said, state(preferences.dir)), "write %d" % write)
         disk = faults.FaultDisk(busy="A2.json")
         said, preferences = self.brought(disk)
         self.assertIn("a file that is in use", said, "opened with some of its files still old")
@@ -713,7 +714,7 @@ class CategoryIdsTest(unittest.TestCase):
         preferences = self.older()
         put(preferences.dir, NODES, b"{ ruined")
         before = state(preferences.dir)
-        self.assertEqual(messages.LIBRARY_INDEX_UNREADABLE % "Nodes", library_settings.bring_to_format(preferences))
+        self.assertEqual(messages.DATABASE_NOT_READ % "Nodes", library_settings.bring_to_format(preferences))
         self.assertEqual(before, state(preferences.dir))
 
     def test_ls46_the_amaze_before_texture_lists_does_not_open_a_library_that_has_them(self):
@@ -1055,7 +1056,7 @@ class LibraryFilesTest(_Library):
         busy.put(ASSETS, "A8", {"name": "mine"})
         with hostos.file_lock(self.at(guard.JOURNAL)):    # another session here is saving
             refused = busy.save()
-        for failed, said in ((saved, "the disk is full."),
+        for failed, said in ((saved, "the disk is full"),
                              (documents.Saved(False, documents.MOVED),
                               messages.SAVE_KEPT_MOVING % "Materials"),
                              (refused, messages.LIBRARY_BUSY_HERE)):
@@ -1066,7 +1067,7 @@ class LibraryFilesTest(_Library):
         path = held.path(MATERIALS)
         with mock.patch.object(held.disk, "read", side_effect=PermissionError(13, "denied", path)):
             reading = held.read(MATERIALS)    # this account may not read the file
-        self.assertEqual((guard.HELD, "the file cannot be read:\n%s." % path),
+        self.assertEqual((guard.HELD, "the file cannot be read:\n%s" % path),
                          (reading.verdict, reading.why))
 
     def test_ls41_a_save_whose_written_file_was_moved_away_writes_nothing_and_fails(self):
@@ -1615,6 +1616,42 @@ class ThroughThePreferencesTest(_Settings):
                         library_db.flush(prefs)
                         self.assertEqual(before, state(prefs.dir), "written into a newer Amaze's library")
         self.assertEqual([messages.LIBRARY_FORMAT_AHEAD_READ_ONLY], told, "not said once")
+        held = guard.Guard(prefs.dir)
+        self.assertEqual([messages.LIBRARY_SAVED_BY_NEWER] * 2, [
+            library_db.commit(prefs, lambda change, _held: change.put_file("materials/x.png", b"x"), "test"),
+            held.read(MATERIALS).why], "the library's refusal, told as one file's")
+        test_support.set_library_version(prefs.dir, **this)
+        put(prefs.dir, MATERIALS, dict(held.read(MATERIALS).document, format=branding.LIBRARY_FORMAT + 1))
+        self.assertEqual((guard.NEWER, messages.SAVED_BY_NEWER), (held.read(MATERIALS).verdict,
+                                                                  held.read(MATERIALS).why))
+
+    def test_ls59_the_reason_of_a_failure_carries_no_full_stop_of_its_own(self):
+        path, folder = os.path.join(self.dir, MATERIALS), hostos.why_not_there(self.dir)
+        causes = {cause: hostos.why_failed(OSError(number, "Odd", path), path) for number, cause in (
+            (errno.ENOENT, hostos.FAILED_UNREACHABLE), (errno.EROFS, hostos.FAILED_READ_ONLY),
+            (errno.ENOSPC, hostos.FAILED_FULL), (errno.EBUSY, hostos.FAILED_IN_USE),
+            (errno.EIO, hostos.FAILED_UNKNOWN))}
+        self.assertEqual({cause: cause for cause in causes}, {cause: found[0] for cause, found in causes.items()})
+        with mock.patch.object(hostos, "_windows_file_cause", lambda _path: hostos.FAILED_READ_ONLY):
+            read_only_file = hostos.why_failed(PermissionError(errno.EACCES, "denied"), path)[1]
+        reasons = [found[1] for found in causes.values()] + [
+            read_only_file, folder, hostos.why_not_read(PermissionError(errno.EACCES, "denied"), path),
+            messages.SAVE_KEPT_MOVING % "Materials", messages.LIBRARY_BUSY_HERE,
+            messages.SAVED_BY_OLDER, messages.SAVED_BY_NEWER, messages.LIBRARY_SAVED_BY_NEWER,
+            messages.LIBRARY_INDEX_READ_NOT_PERMITTED % path, messages.LIBRARY_LIST_NOT_LOADED % "x",
+            messages.LIBRARY_OLDER_THAN_2_0, messages.DATABASE_NOT_READ % "Nodes",
+            messages.LIBRARY_NOT_UPDATED % "the disk is full"]
+        for reason in reasons:
+            with self.subTest(reason=reason):
+                self.assertNotRegex(reason, r"[.\s]$")
+        with mock.patch.object(library_db.debug, "alert") as alert:
+            library_db.report_save(documents.Saved(False, documents.DENIED, causes[hostos.FAILED_FULL][1]), MATERIALS)
+        self.assertEqual("Amaze could not save the library: the disk is full.\nThe change is kept in memory and "
+                         "Amaze writes it with the next save that works. It is lost if Houdini closes first.",
+                         alert.call_args[0][0])
+        self.assertEqual("The library could not be opened because it could not be updated for this Amaze: the "
+                         "disk is full.\n\nOnce that is solved, open the library again.\n\nAmaze keeps the "
+                         "library you have open.", messages.LIBRARY_NOT_OPENED_SWITCHING % reasons[-1])
 
     def test_ls57_a_change_a_newer_amaze_refuses_leaves_every_view_as_the_files_are(self):
         app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])    # its events list a folder

@@ -283,7 +283,7 @@ def readable(held, name: str, older: bool = False) -> guard.Reading:
     """Database `name` as `guard.read` gives it; Refused, with the user's sentence, unless it reads."""
     reading = held.read(name, older)
     if not reading.writable:
-        raise guard.Refused(messages.LIBRARY_INDEX_UNREADABLE % library_files.section_label(name)
+        raise guard.Refused(messages.DATABASE_NOT_READ % library_files.section_label(name)
                             if reading.verdict == guard.CORRUPT else reading.why)
     return reading
 

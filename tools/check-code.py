@@ -70,8 +70,7 @@ MODULE_LAYER = {    # one row per module in core/, helpers/, conversion/ and the
     "conversion.stored.version_textures": "library", "conversion.stored.ramp_counts": "base",
     "conversion.stored.old_rows": "library", "conversion.stored.expression_keys": "base",
     "conversion.stored.version_numbers": "base", "conversion.stored.old_settings": "base",
-    "conversion.stored.addon_license": "base", "conversion.stored.failure_tags": "base",
-    "conversion.stored.saves_record": "library",
+    "conversion.stored.failure_tags": "base", "conversion.stored.saves_record": "library",
     "core.updater": "actions",
     "helpers.ui_helpers": "interface", "helpers.theme": "interface",
 }

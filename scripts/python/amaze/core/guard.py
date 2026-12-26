@@ -461,7 +461,9 @@ class Guard:
         if document is None:
             self._keep_unreadable(name, raw)
             return Reading(name, CORRUPT, why=why)
-        if stored.format_of(document) > branding.LIBRARY_FORMAT or self._still_newer():
+        if self._still_newer():
+            return Reading(name, NEWER, document, why=messages.LIBRARY_SAVED_BY_NEWER)
+        if stored.format_of(document) > branding.LIBRARY_FORMAT:
             return Reading(name, NEWER, document, why=messages.SAVED_BY_NEWER)
         if not older and _is_older(document, name):
             return Reading(name, OLDER, why=messages.SAVED_BY_OLDER)
@@ -827,7 +829,7 @@ class Change:
                 listener(guard.dir)
             except Exception as exc:                         # noqa: BLE001 - refused all the same
                 debug.event("guard", "a listener failed after a refusal", error=str(exc))
-        raise Newer(messages.SAVED_BY_NEWER)
+        raise Newer(messages.LIBRARY_SAVED_BY_NEWER)
 
     def _files_as_read(self) -> None:
         """Moved, before any write, when a file holds other bytes than `put_file` was told."""

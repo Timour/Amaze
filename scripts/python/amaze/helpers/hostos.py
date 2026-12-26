@@ -869,7 +869,7 @@ def _windows_file_cause(path: str):
 
 
 def why_failed(exc: OSError, path: str = "") -> tuple:
-    """(cause, sentence) for a write that raised, naming what the user must fix. ▸r/failed-write"""
+    """(cause, sentence without its full stop) for a write that raised: what to fix. ▸r/failed-write"""
     cause = _FAILURE_CAUSES.get(getattr(exc, "errno", None),
                                 FAILED_UNKNOWN)
     if getattr(exc, "winerror", None) in _IN_USE_WINERRORS:
@@ -879,24 +879,24 @@ def why_failed(exc: OSError, path: str = "") -> tuple:
     where = os.path.dirname(path) or path
     if target == FAILED_READ_ONLY:
         sentence = ("the file is read-only" + (":\n" + path if path else "")
-                    + "\n\nClear Read-only in its Properties and save again.")
+                    + "\n\nClear Read-only in its Properties and save again")
     elif cause == FAILED_UNREACHABLE:
         sentence = ("its folder cannot be reached right now"
                     + (":\n" + where if where else "")
                     + "\n\nIf it is in a synced or network folder, it "
-                      "will work again once that folder is available.")
+                      "will work again once that folder is available")
     elif cause == FAILED_READ_ONLY:
         sentence = ("its folder is read-only"
                     + (":\n" + where if where else "")
                     + "\n\nThe file itself being read-only would not "
-                      "stop this - it is the folder's permissions.")
+                      "stop this - it is the folder's permissions")
     elif cause == FAILED_FULL:
-        sentence = "the disk is full."
+        sentence = "the disk is full"
     elif cause == FAILED_IN_USE:
         sentence = ("another program is holding the file open"
-                    + (":\n" + path if path else "") + ".")
+                    + (":\n" + path if path else ""))
     else:
-        sentence = ("the disk reported: %s."
+        sentence = ("the disk reported: %s"
                     % (getattr(exc, "strerror", None) or exc))
     return cause, sentence
 
@@ -909,7 +909,7 @@ def why_not_there(folder: str) -> str:
 def why_not_read(exc: OSError, path: str) -> str:
     """The sentence for a read that raised: a permission names the file, else as `why_failed`."""
     cause, sentence = why_failed(exc, path)
-    return "the file cannot be read:\n%s." % path if cause == FAILED_READ_ONLY else sentence
+    return "the file cannot be read:\n%s" % path if cause == FAILED_READ_ONLY else sentence
 
 
 def disk_state(path: str):

@@ -16,7 +16,7 @@ from amaze.actions import materials as material_actions
 from amaze.core import (background, category, debug, documents, file_library, gradient_library, library_db,
                         library_files, library_settings, locations, matx_library, model_registry,
                         multifilterproxy_model, texstore, texture_library, users, workers)
-from amaze.helpers import hostos
+from amaze.helpers import helpers, hostos
 from amaze import sections
 from amaze.utils import rc_calls
 from amaze.sections import color as color_section
@@ -370,9 +370,10 @@ class Library(QtCore.QObject):
 
     @staticmethod
     def _bring_to_format(preferences, agreed: bool = False) -> str:
-        """An older library's files in this Amaze's format: "", or why not, whatever failed."""
+        """An older library's files in this Amaze's format, counted in the pop-up: "", or why not."""
         try:
-            return library_settings.bring_to_format(preferences, agreed)
+            with helpers.batch_operation(messages.UPDATING_LIBRARY) as step:    # its Esc stops nothing here
+                return library_settings.bring_to_format(preferences, agreed, step)
         except Exception as exc:                          # noqa: BLE001 - any failure: it stays closed
             debug.exception("library update", exc)
             return str(exc) or type(exc).__name__

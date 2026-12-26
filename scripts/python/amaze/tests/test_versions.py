@@ -719,11 +719,15 @@ class SavedOverTest(unittest.TestCase):
         self.assertTrue(self.save_over())
         self.assertTrue(library_settings.set_allow_overwrite(self.prefs, True))
         unkept = self.change()
+        library_db.flush(self.prefs)
+        before = test_support.library_state(self.prefs.dir)
         with test_support.full_disk_for(os.path.join(
                 versions.versions_dir(self.prefs, GOLD), library_files.LEDGER)):
             with self.assertRaises(material_actions.UpdateRefused) as refused:
                 self.save_over()
         self.assertEqual(messages.UPDATE_REFUSED_NOT_KEPT, str(refused.exception))
+        library_db.flush(self.prefs)    # nothing of the save over waits for the timer either
+        self.assertEqual(before, test_support.library_state(self.prefs.dir), "the message says nothing changed")
         self.assertEqual((unkept, (3, 0)), (read(self.mat), self.count()))    # VS-35: none in use
         for keeps in (True, False):    # a newer Amaze updated the library meanwhile: said as that alone
             self.assertTrue(library_settings.set_allow_overwrite(self.prefs, keeps))

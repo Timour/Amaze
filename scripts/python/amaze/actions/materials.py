@@ -153,7 +153,7 @@ def update_asset_content(model, row: int, node: hou.Node) -> Saved:
         made = versions.create_version(model.preferences, mat.mat_id)  # the new state, active
         model.versions_changed(mat.mat_id)
         if not made and not found_newer(model):
-            saved.no_version = messages.NEW_VERSION_NOT_WRITTEN % (mat.name, made.why.rstrip("."))
+            saved.no_version = messages.NEW_VERSION_NOT_WRITTEN % (mat.name, made.why)
     nodes.stamp_asset_id(node, mat.mat_id)
     return saved
 
