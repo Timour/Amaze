@@ -885,7 +885,8 @@ class AssetLibrary(grid_engine.GridEngine,
         """Put back `(row, record)` pairs whose delete failed to save, in the model and the database."""
         self._relist_what_belongs(taken or {})
         for row, asset in going:    # ascending, so each returns to its old row
-            self._put_rows(min(max(row, 0), len(self._assets)), [asset])
+            if self.find_asset_row_by_id(asset.mat_id) < 0:    # else the refused save read it again
+                self._put_rows(min(max(row, 0), len(self._assets)), [asset])
         self.rebuild_thumbs()
         self.resort()
         with library_db.library_for(self.preferences).holding():

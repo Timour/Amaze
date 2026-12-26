@@ -61,6 +61,13 @@ def _identified(value) -> bool:
         isinstance(item, dict) and "id" in item for item in value)
 
 
+def _differing(one: dict, other: dict) -> set:
+    """The keys whose entries differ in content between two tables, stamps aside."""
+    return {key for key in set(one) | set(other)
+            if one.get(key, _GONE) is not other.get(key, _GONE)
+            and not _same(one.get(key, _GONE), other.get(key, _GONE))}
+
+
 def _writes(key, value) -> bool:
     """Whether an entry can be written to its file; a file name that is not UTF-8 cannot."""
     try:
@@ -146,6 +153,8 @@ class Document:
         self._defer = defer    # `defer(save)`: the caller's timer, so many quick changes make one save
         self.collisions = []
         self._last_change = {}    # section -> the number of its last change in memory
+        self.reread = {}    # section -> the keys rereads changed, until `take_reread`
+        self._data = None
         self.load()
 
     def user(self) -> str:
@@ -159,7 +168,9 @@ class Document:
     def _use_reading(self, reading: guard.Reading) -> None:
         self.verdict, self.why, self.shrunk = reading.verdict, reading.why, reading.shrunk
         self._ticket = reading.ticket
-        self._data, self._extra = self._split(reading.document or {})
+        was, (self._data, self._extra) = self._data, self._split(reading.document or {})
+        if was is not None:
+            self._note_reread(was)
         self._base = self._snapshot()
         self._dirty = False
         self._own_save = ""    # the id of this document's last save, "" for none
@@ -352,10 +363,22 @@ class Document:
 
     def changed(self, section: str) -> list:
         """The keys of a section that differ from the file as last read: what the next save writes."""
-        ours, base = self._data[section], self._base.get(section) or {}
-        return sorted(key for key in set(ours) | set(base)
-                      if ours.get(key, _GONE) is not base.get(key, _GONE)
-                      and not _same(ours.get(key, _GONE), base.get(key, _GONE)))
+        return sorted(_differing(self._data[section], self._base.get(section) or {}))
+
+    def _note_reread(self, was: dict) -> None:
+        """Keep which entries this user sees differ from `was`, the data before a reread."""
+        for section, how in self.kind.sections.items():
+            one, other = was[section], self._data[section]
+            if how == guard.PER_USER:
+                one, other = (table.get(self.user()) or {} for table in (one, other))
+            keys = _differing(one, other)
+            if keys:
+                self.reread.setdefault(section, set()).update(keys)
+
+    def take_reread(self) -> dict:
+        """{section: the keys} rereads changed in memory since the last call; once."""
+        found, self.reread = self.reread, {}
+        return found
 
     def take_collisions(self, wanted=None) -> list:
         """Each field two users changed at once where ours was kept, or those `wanted` picks; once."""
@@ -384,12 +407,24 @@ class Document:
             else:
                 table = merge_table(ours, theirs[section], base, collide)
             merged[section] = table
+        was = self._data
         self._data, self._base, self._extra = merged, theirs, extra    # never edited here: the disk's
+        self._note_reread(was)
         self._contains(saves)
         self._count(self.kind.sections)
         if lost is not None:
             self._dirty = True
             debug.event("documents", "a save another computer replaced is put back", file=self.name)
+
+    def _read_only(self, reading: guard.Reading) -> bool:
+        """Take no change: a newer Amaze's file replaces memory, else memory stays; whether it moved."""
+        was = (self.verdict, self._data)
+        if reading.verdict == guard.NEWER:    # this Amaze never saves what waits: it is dropped
+            self._use_reading(reading)
+            self.collisions = []
+        else:    # the data in memory is kept while the file cannot be read
+            self.verdict, self.why, self._ticket = reading.verdict, reading.why, None
+        return was != (self.verdict, self._data)
 
     def refresh(self) -> bool:
         """Read in what another session saved; True when the data in memory changed."""
@@ -398,12 +433,7 @@ class Document:
                 and reading.ticket.raw == self._ticket.raw):
             return False
         if not reading.writable:
-            moved = (self.verdict, self.writable) != (reading.verdict, reading.writable)
-            if reading.verdict == guard.NEWER and not self._dirty:
-                self._use_reading(reading)
-            else:    # the data in memory is kept while the file cannot be read
-                self.verdict, self.why, self._ticket = reading.verdict, reading.why, None
-            return moved
+            return self._read_only(reading)
         reopened = self._ticket is None and not self._dirty
         if reopened and not self._own_save:
             self._use_reading(reading)
@@ -442,7 +472,7 @@ class Document:
             nonlocal merged
             reading = self.guard.read(self.name)
             if not reading.writable:
-                self.verdict, self.why, self._ticket = reading.verdict, reading.why, None
+                merged = self._read_only(reading) or merged
                 debug.event("documents", "save stopped - the file can no longer be read",
                             file=self.name, verdict=reading.verdict)
                 return False
@@ -459,9 +489,9 @@ class Document:
             debug.event("documents", "save failed", file=self.name, error=str(exc))
             told = hostos.why_failed(exc, exc.filename or "")[1] if exc.errno else str(exc)
             return Saved(False, DENIED, told, merged)
-        except guard.Newer as exc:    # as when a read finds it: read-only until the numbers are ours
-            self.verdict, self.why, self._ticket = guard.NEWER, str(exc), None
-            return Saved(False, self.verdict, self.why, merged)
+        except guard.Newer as exc:    # read-only until the numbers are ours, showing what the file holds
+            merged = self.refresh() or merged
+            return Saved(False, guard.NEWER, str(exc), merged)
         except (guard.Refused, ValueError) as exc:
             return Saved(False, DENIED, str(exc), merged)
         self._ticket = tickets.get(self.name, self._ticket)
@@ -509,4 +539,4 @@ class Library:
 
     def refresh(self) -> list:
         """Read in what other sessions saved; the names of the documents that changed."""
-        return [name for name, document in self._open.items() if document.refresh()]
+        return [name for name, document in self.opened().items() if document.refresh()]

@@ -240,8 +240,10 @@ def _record(change, held, own: str, asset_id: str, row: dict) -> bool:
 def _save_one(key: str, held: documents.Document, also=None, report=True) -> documents.Saved:
     """Save one database, its records and the caller's files; `report` False: the caller tells."""
     from amaze.core import notes
-    moved = []    # the asset folders this save renames
+    moved, waiting = [], held.dirty    # the asset folders this save renames; a change to save
     _read_again(key, held)
+    if waiting and not held.dirty:    # a newer Amaze's library: the change is dropped, never saved
+        return documents.Saved(False, held.verdict, held.why)
     steps = [step for step in (notes.pictures_follow(held) if held.dirty else None,
                                _records(key, held, moved) if held.dirty else None,
                                also) if step is not None]    # last: a record written whole wins
@@ -252,8 +254,9 @@ def _save_one(key: str, held: documents.Document, also=None, report=True) -> doc
     saved = held.save(also=every if steps else None)
     report_save(saved, held.name, report)
     alert_database_problem(key, held)
-    if saved.merged or (saved and moved):    # rows the models lack, or folders their tiles name
+    if saved.merged or held.reread or (saved and moved):    # entries the models lack, or folders their tiles name
         _call_listeners(key, held.name)
+        held.take_reread()    # with no model open, nobody took them
     return saved
 
 

@@ -263,6 +263,23 @@ class GridEngine:
         if role is not None and self.rowCount():
             self._repaint_rows(0, self.rowCount() - 1, [role])
 
+    @classmethod
+    def reread_roles(cls, reread: dict) -> dict:
+        """{roles: the tile keys shown in them} for what a reread changed, {section: keys}."""
+        by_key, found = {}, {}
+        for section, role in ((locations.ICONS, DECORATION), (locations.FAVORITES, cls.FavoriteRole),
+                              (locations.COMMENTS, cls.NotesRole)):
+            for key in reread.get(section, ()):
+                by_key[key] = by_key.get(key, ()) + (role,)
+        for key, roles in by_key.items():
+            found.setdefault(roles, set()).add(key)
+        return found
+
+    def stored_reread(self, reread: dict) -> None:
+        """Repaint the rows whose icon, heart or comment a reread changed, and no other."""
+        for roles, keys in self.reread_roles(reread).items():
+            self.stored_changed([row for row in range(self.rowCount()) if self.tile_key(row) in keys], roles)
+
     def _repaint_rows(self, first: int, last: int, roles) -> None:
         top = self.index(first, 0)
         bottom = self.index(last, self.last_column())

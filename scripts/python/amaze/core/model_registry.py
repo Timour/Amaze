@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from PySide6 import QtCore
 
-from amaze.core import (category, code_library, cop_library, debug, file_library,
+from amaze.core import (captures, category, code_library, cop_library, debug, file_library,
                         gradient_library, library, library_db, library_files, locations,
                         sidebar_model)
+from amaze.helpers import hostos
 
 SOURCE_MODELS = (    # attribute on the pane engine -> the class that builds it, each taking `preferences` alone
     ("category_model", category.Categories),
@@ -109,6 +110,13 @@ def apply_merged(preferences, name: str, also=None) -> list:
         except Exception as exc:                             # noqa: BLE001
             debug.event("database", "model refresh failed", model=type(model).__name__,
                         store=name, error=str(exc))
+    reread = library_db.document(preferences, name).take_reread()
+    for model in sharing:
+        if isinstance(model, library.AssetLibrary):
+            model.stored_reread(reread)
+    if name == library_files.FILES:    # the File grids are the panes' own: the relay reaches each
+        for roles, keys in file_library.FileFiles.reread_roles(reread).items():
+            captures.signal_tiles_changed([hostos.expand_storage_path(key) for key in keys], roles)
     return moved
 
 

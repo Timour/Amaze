@@ -531,6 +531,16 @@ change of several files is being applied.
   with no pane it is an alert. Each read after that looks at the numbers again, so a library
   put back in this Amaze's format takes changes again. A `DataBase.json` missing, damaged
   or in use has no numbers to compare and passes, for Check Library's repair.
+  A change waiting in a `Document` when its library turns out newer is dropped, and the data
+  is the file's again (`Document._read_only`); the models then load it as they load another
+  session's save (`library_db.on_saved`, `apply_refresh`). A write that failed for another
+  reason keeps its change in memory, and the next save writes it. Locations and file keys are
+  still read there (`locations.readable`), and the shared settings, which `Prefs` holds as its
+  own attributes, are read from the library again (`_drop_refused_settings`).
+  Every reread, after a refusal or of another session's save, notes the entries that differ
+  from memory (`Document.take_reread`, section → keys). Tiles read icons, hearts and comments
+  live from the Document, so `model_registry.apply_merged` tells exactly the rows of those
+  keys: `GridEngine.stored_reread`, and the captures relay for the panes' File grids.
   Its requirements and their tests: `docs/requirements/library-storage.md`.
 - **`core/documents.py`** holds each database as keyed sections and
   merges two users' changes per entry and per field. Each save also writes

@@ -325,6 +325,45 @@ class PreferencesWindowTest(_Settings):
         self.assertEqual(own, shown.cachePath, "Default pressed, the row still shows the custom folder")
         self.assertEqual(custom, hostos.cache_root(), "the cache moved before Apply")
 
+    def test_pr50_a_shared_setting_a_newer_amaze_refuses_is_the_librarys_again(self):
+        import hou
+        from amaze import messages
+        from amaze.core import debug
+        from amaze.dialogs import prefs_window
+        p, _users = self.library("Anna")
+        p.save()
+        master, this = os.path.join(p.dir, guard.MASTER), library_settings.THIS_AMAZE
+        said, bar = [], []
+        ui = types.SimpleNamespace(displayMessage=lambda text, **how: said.append(text))
+        self.addCleanup(debug.set_ui, debug._ui)
+        debug.set_ui(types.SimpleNamespace(dialog=said.append, status=bar.append))
+        shown = prefs_window.AmazePrefsState(p)
+
+        def applied(size: int) -> tuple:
+            shown.setPref("rendersize", str(size))
+            shown.apply()
+            return p.rendersize, shown.getPref("rendersize")
+        with mock.patch.object(hou, "ui", ui, create=True):
+            with test_support.full_disk_for(master):
+                self.assertEqual((512, "512"), applied(512), "a change a full disk refused was dropped")
+            p.save()
+            self.assertEqual(512, library_settings.all_values(p)["rendersize"], "not written by the next save")
+            said.clear(), bar.clear()
+            test_support.set_library_version(p.dir, this[0] + 1, database=this[1], record=this[2])
+            before = test_support.library_state(p.dir)
+            for what, size in (("the first refused", 128), ("a later one", 1024)):
+                with self.subTest(what):
+                    self.assertEqual((512, "512"), applied(size))
+                    self.assertEqual(messages.LIBRARY_FORMAT_AHEAD_READ_ONLY, bar[-1])
+                    bar.append("")
+            self.assertEqual(512, self.stored()["shared_settings"]["rendersize"])
+            shown.setPref(prefs_window.OVERWRITE, "0")
+            shown.apply()
+            self.assertEqual(("1", messages.LIBRARY_FORMAT_AHEAD_READ_ONLY), (
+                shown.getPref(prefs_window.OVERWRITE), bar[-1]))
+        self.assertEqual([messages.LIBRARY_FORMAT_AHEAD_READ_ONLY], said, "more than one window")
+        self.assertEqual(before, test_support.library_state(p.dir))
+
     def test_pr48_an_unreadable_settings_file_is_told_and_saved_to_once_repaired(self):
         import hou
         from amaze.core import debug

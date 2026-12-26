@@ -59,10 +59,15 @@ def _files(preferences):
 
 def ready(preferences) -> bool:
     """Whether file keys can be read and written now: files.json is readable and a user is selected."""
+    return readable(preferences) and _files(preferences).writable
+
+
+def readable(preferences) -> bool:
+    """`ready` for reading alone: also once a newer Amaze updated the library while it was open."""
     if not str(getattr(preferences, "library_user", "") or ""):
         return False
     held = _files(preferences)
-    return held.writable and bool(held.user())
+    return (held.writable or held.guard.newer) and bool(held.user())
 
 
 def generation() -> int:
@@ -176,7 +181,7 @@ def innermost(bases, path: str) -> str:
 
 def file_ident(preferences, full_path: str) -> str:
     """`loc:<id>/<relative>` under the innermost location, or empty; the form of every per-file key."""
-    if not ready(preferences):
+    if not readable(preferences):
         return ""
     return _ident_under(_id_table(preferences), hostos.storage_path_key(str(full_path)))
 
@@ -216,7 +221,7 @@ def registered_paths(preferences) -> list:
 
 
 def _registered_stored(preferences) -> list:
-    if not ready(preferences):
+    if not readable(preferences):
         return []
     live = set()
     for key, rec in _mine(preferences, LOCATIONS).items():

@@ -230,6 +230,7 @@ class _Persistence:
             return  # no library directory: write nothing, never a relative path
         from amaze.core import library_settings
         if not library_settings.takes_writes(self):
+            self._drop_refused_settings()
             return
         self._apply_shared_settings(unchanged_only=True)    # first read what other sessions wrote, for each key unchanged here
         seen = self._shared_seen
@@ -241,6 +242,28 @@ class _Persistence:
         if changed and library_settings.set_values(self, changed):    # on failure: retried at the next save
             seen.update(changed)
             self._apply_shared_settings(unchanged_only=True)    # the commit may have merged in another session's keys
+        elif changed:
+            self._drop_refused_settings()
+
+    def _drop_refused_settings(self) -> None:
+        """A newer Amaze's library takes no setting: each is again as a load reads it, and it is told."""
+        from amaze.core import library_db
+        if not library_db.guard_of(self).newer:
+            return    # another failure: the change is kept for the next save
+        was = self._shared_document()
+        self._apply_shared_copy(self.data.get("shared_settings", {}))
+        self._apply_shared_settings()
+        if self._shared_document() != was:
+            debug.refuse(messages.LIBRARY_FORMAT_AHEAD_READ_ONLY)
+
+    def _shared_document(self) -> dict:
+        """The shared settings in use now, as their stored keys."""
+        return {stored: getattr(self, attr) for stored, (_prop, attr, _default) in SHARED_KEYS.items()}
+
+    def _apply_shared_copy(self, copy: dict) -> None:
+        """Apply this computer's last-known copy of the shared settings, a default for a key not in it."""
+        for stored, (prop, _attr, default) in SHARED_KEYS.items():
+            _through_setter(self, prop, copy.get(stored, default), default)
 
     def _user_state_document(self) -> dict:
         """The current per-user state as its stored keys."""
@@ -359,9 +382,7 @@ class _Persistence:
         self._directory = _normalised_dir(self._directory)
         self.data["directory"] = _encode_path(self._directory)
         self.data["libraries"] = _encode_paths(self.libraries)
-        self.data["shared_settings"] = {  # the last-known copy, for a session whose library is unreachable
-            stored: getattr(self, attr)
-            for stored, (_prop, attr, _default) in SHARED_KEYS.items()}
+        self.data["shared_settings"] = self._shared_document()    # for a session whose library is unreachable
         self.data["library_user"] = self._library_user
         self.data["cache_dir"] = _encode_path(self._cache_dir)
         if self._library_user:  # view state is stored only in a user's block; with no user chosen, only in memory
@@ -398,7 +419,6 @@ class _Persistence:
             return False  # the store kept the `.unreadable` copy; no save until the file reads again
         data = store.whole_document()    # in settings_store.LAYOUT, or the store calls it unreadable
         self.data = dict(data)  # a copy: refresh_data() mutates it, and the store's document must not change
-        shared = data.get("shared_settings", {})
         self._library_user = data.get("library_user", "").strip()  # the user, before any per-user read: it selects which `users.<uid>` block is loaded
         self._users_blocks = {
             uid: dict(block) for uid, block in data.get("users", {}).items()
@@ -407,8 +427,7 @@ class _Persistence:
         if self._library_user:    # no user chosen: the current view state is the only copy and is kept
             self._apply_user_block(self._users_blocks.get(self._library_user, {}))
         self._directory = _decode_path(data.get("directory", ""))
-        for stored, (prop, _attr, default) in SHARED_KEYS.items():
-            _through_setter(self, prop, shared.get(stored, default), default)
+        self._apply_shared_copy(data.get("shared_settings", {}))
         self._cache_dir = _decode_path(data.get("cache_dir", ""))
         self._libraries = _listed_libraries(data.get("libraries"))
         return True

@@ -95,7 +95,8 @@ def bring_to_format(preferences, agreed: bool = False, tell=None) -> str:
 
 def policy_readable(preferences) -> bool:
     """Whether the library's policy can be read; nothing is saved over an asset without it."""
-    return _master(preferences).verdict in (guard.FINE, guard.FRESH)
+    held = _master(preferences)    # a library open here that a newer Amaze updated still reads
+    return held.verdict in (guard.FINE, guard.FRESH) or held.guard.newer
 
 
 def allow_overwrite(library_dir_or_preferences) -> bool:

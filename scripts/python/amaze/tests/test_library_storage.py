@@ -14,6 +14,10 @@ import types
 import unittest
 from unittest import mock
 
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")    # the first app picks the platform
+
+from PySide6 import QtWidgets
+
 from amaze import branding, conversion, messages
 from amaze.actions import library as library_actions
 from amaze.conversion import stored
@@ -1611,6 +1615,131 @@ class ThroughThePreferencesTest(_Settings):
                         library_db.flush(prefs)
                         self.assertEqual(before, state(prefs.dir), "written into a newer Amaze's library")
         self.assertEqual([messages.LIBRARY_FORMAT_AHEAD_READ_ONLY], told, "not said once")
+
+    def test_ls57_a_change_a_newer_amaze_refuses_leaves_every_view_as_the_files_are(self):
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])    # its events list a folder
+        self.addCleanup(app.processEvents)
+        pane, gold = test_support.fixture_pane(self), "139888336889814930"
+        prefs, model, sidebar = pane.prefs, pane.material_model, pane.category_model
+        this, told, repainted = dict(zip(library_settings.STAMPED, library_settings.THIS_AMAZE)), [], []
+        pane.choose_tab("file")
+        files = pane.file_files_model
+        pane.sections["file"].select_sidebar_key(prefs.file_folders[0])
+        test_support.listed(files)
+        files.toggle_favs([0])
+        for grid in (model, files):
+            grid.dataChanged.connect(lambda _first, _last, roles=(), grid=grid: repainted.extend(
+                grid for role in roles if role == grid.PictureRole))
+        held, key = library_db.document(prefs, MATERIALS), sidebar.top_keys()[0]
+        picture = os.path.join(material.asset_dir(prefs, MATERIALS, gold), gold + ".png")
+        library_db.set_scheduler(lambda: None)    # the save timer of a panel, not yet fired
+
+        def row() -> int:
+            return model.find_asset_row_by_id(gold)
+
+        def shown() -> tuple:
+            return ([str(asset.mat_id) for asset in model.assets].count(gold), model.tile_tags(row()),
+                    sidebar.data(sidebar.index_of(key)), model.tile_icon(row()), files.tile_icon(0),
+                    files.data(files.index(0, 0), files.FavoriteRole), len(prefs.file_folders))
+
+        def edit() -> None:
+            self.assertTrue(model.set_tile_tags(row(), "refused"))
+            sidebar.set_name(key, "Refused")
+            self.assertEqual((0, 0), (model.set_tile_icons([row()], {"face": "generic"}),
+                                      files.set_tile_icons([0], {"face": "generic"})))
+
+        def refused_file() -> None:
+            guard.put_rendered(picture, lambda scratch: put(os.path.dirname(scratch), os.path.basename(
+                scratch), b"picture"), prefs.library_user)
+        stored_state = shown()
+        with mock.patch.object(library_db.debug, "alert", lambda text, **_how: told.append(text)), \
+                mock.patch.object(library_db.debug, "refuse"):
+            for what, act in {"the save": lambda: None, "a file write first": refused_file,
+                              "a delete": lambda: self.assertEqual(0, model.remove_rows([row()]))}.items():
+                with self.subTest(what):
+                    test_support.set_library_version(prefs.dir, **this)
+                    library_db.refresh(prefs)
+                    edit()
+                    self.assertNotEqual(stored_state, shown(), "premise: the edit shows")
+                    test_support.set_library_version(prefs.dir, **dict(this, version=this["version"] + 1))
+                    before = state(prefs.dir)
+                    repainted.clear()
+                    act()
+                    self.assertFalse(any(library_db.flush(prefs).values()), "a dropped change told as saved")
+                    self.assertEqual((stored_state, False), (shown(), held.dirty))
+                    self.assertEqual((what != "a delete", True), (model in repainted, files in repainted),
+                                     "a refused icon stayed painted")    # a deleted row comes back whole
+                    self.assertFalse(model.set_tile_tags(row(), "later"))
+                    self.assertEqual((stored_state, before), (shown(), state(prefs.dir)))
+            self.assertEqual([messages.LIBRARY_FORMAT_AHEAD_READ_ONLY], told, "not said once")
+            test_support.set_library_version(prefs.dir, **this)
+            library_db.refresh(prefs)
+            edit()
+            with test_support.full_disk_for(os.path.join(prefs.dir, MATERIALS)):
+                library_db.flush(prefs)
+            self.assertEqual(("refused", True), (model.tile_tags(row()), held.dirty))
+        library_db.flush(prefs)
+        self.assertEqual(["refused"], guard.Guard(prefs.dir).read(MATERIALS).document[ASSETS][gold]["tags"])
+
+    def test_ls58_a_reread_tells_exactly_the_rows_whose_icon_heart_or_comment_differs(self):
+        from amaze.core import model_registry, notes
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])    # its events list a folder
+        self.addCleanup(app.processEvents)
+        pane, gold = test_support.fixture_pane(self), "139888336889814930"
+        prefs, model, files, told = pane.prefs, pane.material_model, pane.file_files_model, []
+        pane.choose_tab("file")
+        pane.sections["file"].select_sidebar_key(prefs.file_folders[0])
+        test_support.listed(files)
+        for grid in (model, files):
+            grid.dataChanged.connect(lambda first, last, _roles=(), grid=grid: told.append(
+                (grid, first.row(), last.row())))
+        page = {"items": [{"t": "text", "text": "theirs", "id": "t1", "author": ERIK}]}
+
+        def theirs(name: str, change) -> None:
+            held = documents.Library(prefs.dir, prefs.library_user).document(name)
+            self.assertTrue(change(held) and held.save())
+
+        def merged(name: str, turn=itertools.count()) -> None:
+            library_db.document(prefs, name).put_mine(STARS, "elsewhere%d" % next(turn), True)
+            library_db.save(prefs, name)
+
+        def reread(_name: str) -> None:
+            model_registry.refresh_all(prefs)
+
+        def told_by(name: str, change, how) -> list:
+            theirs(name, change)
+            told.clear()
+            how(name)
+            return list(told)
+        outside = test_support.scratch_dir("amaze_outside_")    # its files are keyed by path
+        self.addCleanup(shutil.rmtree, outside, True)
+        for name in ("a.png", "b.png"):
+            put(outside, name, b"png")
+        rows = {MATERIALS: (model, model.find_asset_row_by_id(gold)), library_files.FILES: (files, 1)}
+        for place in ("a location", "a folder outside every location"):
+            for name, (grid, row) in rows.items():
+                key = grid.tile_key(row)
+                star = key if name == MATERIALS else hostos.storage_path_key(key) if key[:1] == "/" else key
+                for what, change in {"icon": lambda held: held.put(tile_icons.SECTION, key, {"face": "generic"}),
+                                     "heart": lambda held: held.put_mine(STARS, star, True),
+                                     "comment": lambda held: held.put(notes.SECTION, key, page)}.items():
+                    with self.subTest(what, place=place, database=name):
+                        self.assertEqual([(grid, row, row)], told_by(name, change, merged))
+                for undo in (lambda held: held.drop(tile_icons.SECTION, key),
+                             lambda held: held.put_mine(STARS, star, None),
+                             lambda held: held.drop(notes.SECTION, key)):
+                    with self.subTest("undone", place=place, database=name):
+                        self.assertEqual([(grid, row, row)], told_by(name, undo, reread))
+                with self.subTest("nothing shown differs", place=place, database=name):
+                    self.assertEqual([], told_by(name, lambda held: held.put(
+                        tile_icons.SECTION, "gone", {"face": "generic"}), reread))
+                    self.assertTrue(library_db.document(prefs, name).drop(tile_icons.SECTION, "gone"))
+                    library_db.save(prefs, name)
+                    told.clear()
+                    reread(name)
+                    self.assertEqual([], told)
+            files.set_folder(outside + "/")
+            test_support.listed(files)
 
     def test_ls55_a_damaged_missing_or_older_master_stops_no_change_and_the_update_writes(self):
         master, user = os.path.join(self.dir, guard.MASTER), test_support.FIXTURE_USER

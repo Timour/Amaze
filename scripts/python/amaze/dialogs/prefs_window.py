@@ -795,7 +795,11 @@ class AmazePrefsState(mainprefs.PrefsState):
 
     def _set_overwrite(self, on: bool) -> None:
         """Versions applied: written to the library's policy; a failed write says so."""
-        if not library_settings.set_allow_overwrite(self._prefs, on):
+        if library_settings.set_allow_overwrite(self._prefs, on):
+            return
+        if library_db.guard_of(self._prefs).newer:    # its one window is the offer to update
+            debug.refuse(messages.LIBRARY_FORMAT_AHEAD_READ_ONLY)
+        else:
             rc_calls.warn(messages.LIBRARY_SETTING_NOT_WRITTEN)
 
     def _fill_addon_rows(self) -> None:
