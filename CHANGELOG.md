@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.24.0
+
+- A library update now also brings older entries to today's form: renderer names, assets with several categories, palettes without a ramp and fields no longer used. The library format is now 3.12, and an Amaze older than 2.24.0 does not open an updated library.
+- While a library is updated, a progress window shows **Updating the library** and the files done.
+- A save is refused once a newer Amaze on another computer has updated the library. The panel then shows what the library holds and offers **Update Amaze**. Before, the open session kept saving in the older form.
+- An icon, a favorite or a comment saved by another session shows on the open panel's tiles. Before, it showed after the panel was opened again.
+- The File section keeps its locations in a library that is read-only.
+- When a save over a material cannot keep the old state as a version, the message says that nothing was changed. Before, it advised saving as a new material.
+- The message for a failed save of the library reads as two sentences, with the reason first.
+
 ## 2.23.0
 
 - A library saved by an older Amaze is updated when it is opened, before anything is read from it. The library format is now 3.9, and an Amaze older than 2.23.0 does not open an updated library.
