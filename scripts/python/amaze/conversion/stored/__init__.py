@@ -20,6 +20,7 @@ FILES = {    # file outside a library, on one computer: the format this Amaze wr
     ADDON: 6,    # an installed add-on's `package.json`, and the package it came in
     THUMBNAILS: 1,    # a thumbnail cache's `manifest.json`
 }
+POLICY, VERSION_ENTRY = "policy", "library"    # DataBase.json's section and its entry of a library's numbers
 CURRENT = policy.format_label(*STORES.values())
 FORMS = ("0", "2.0") + tuple(    # what a library is converted from; "0" records no format
     "3.%d" % step for step in range(sum(STORES.values()) - sum(policy.FORMAT_3_0)))
@@ -57,6 +58,22 @@ STEPS = (    # in the order they run; each store's in the order of its formats
     Step(ADDON, 0, 6, "addon_license", "manifest"),
     Step(THUMBNAILS, 0, 1, "failure_tags", "entries"),
 )
+
+
+def stamped(master) -> tuple:
+    """A library's three numbers, in the order of STORES, from its DataBase.json; zeros for none."""
+    entry = ((master or {}).get(POLICY) or {}).get(VERSION_ENTRY)
+    found = [entry.get(store) if isinstance(entry, dict) else None for store in STORES]
+    found = [one if isinstance(one, int) and not isinstance(one, bool) and one > 0 else 0
+             for one in found]
+    if not found[0]:
+        return 0, 0, 0
+    return tuple(one or base for one, base in zip(found, policy.FORMAT_3_0))
+
+
+def written_by_newer(found) -> bool:
+    """Whether any of a library's three numbers is above this Amaze's: asked at open and at each write."""
+    return any(one > ours for one, ours in zip(found, STORES.values()))
 
 
 def standing(formats) -> tuple:

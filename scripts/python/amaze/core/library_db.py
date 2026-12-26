@@ -13,7 +13,8 @@ from amaze.helpers import hostos
 _libraries: dict = globals().get("_libraries", {})    # library key -> documents.Library
 _preferences: dict = globals().get("_preferences", {})    # library key -> the Prefs last passed in
 _schedulers: list = globals().get("_schedulers", [])    # the panels' save timers, newest last
-_alerted: dict = globals().get("_alerted", {})    # (library key, database) -> the verdict last alerted
+_offers: list = globals().get("_offers", [])    # the panels' offers of Update Amaze, newest last
+_alerted: dict = globals().get("_alerted", {})    # (library key, database or none) -> the verdict last alerted
 _listeners: dict = globals().get("_listeners", {})    # called after each save: the models
 _in_use: set = globals().get("_in_use", set())    # library keys in use by a panel's models
 _users: dict = globals().get("_users", {})    # library key -> the user last making changes there
@@ -82,6 +83,7 @@ def why_refused(preferences, name: str) -> str:
     if found.writable and found.user():
         return ""
     return (messages.CHANGE_REFUSED_FOLDER_AWAY if found.guard.unreachable()
+            else messages.LIBRARY_FORMAT_AHEAD_READ_ONLY if found.verdict == guard.NEWER or found.guard.newer
             else messages.NO_USER_PICKED if not found.user()
             else messages.CHANGE_REFUSED_READ_ONLY % library_files.section_label(name))
 
@@ -92,6 +94,11 @@ def accepts(preferences, name: str, tell: bool = False) -> bool:
     if reason and tell:    # an edit the user made: the status line says why it was not made
         debug.refuse(reason)
     return not reason
+
+
+def refuse(preferences, reason: str) -> None:
+    """Tell why an action failed: `reason`, or that a newer Amaze updated the library when it did."""
+    debug.refuse(messages.LIBRARY_FORMAT_AHEAD_READ_ONLY if guard_of(preferences).newer else reason)
 
 
 def takes_change(model, tell: bool = False) -> bool:
@@ -321,6 +328,8 @@ def why_not_saved(saved, name: str) -> str:
     """The sentence for a failed save of database `name`: what the user can act on."""
     if saved.reason == documents.MOVED:
         return messages.SAVE_KEPT_MOVING % library_files.section_label(name)
+    if saved.reason == guard.NEWER:
+        return messages.LIBRARY_FORMAT_AHEAD_READ_ONLY
     return saved.detail or (messages.NO_USER_PICKED if saved.reason == documents.NO_USER
                             else saved.reason)
 
@@ -355,6 +364,30 @@ def display_name(key: str, uid: str) -> str:
     return str(record.get("name") or "")
 
 
+def set_offer(offer) -> None:
+    """A panel's Update Amaze: `offer(folder)` is True once it says and offers it for that library."""
+    if offer not in _offers:
+        _offers.append(offer)
+
+
+def drop_offer(offer) -> None:
+    if offer in _offers:
+        _offers.remove(offer)
+
+
+def alert_newer(folder: str) -> None:
+    """Once per library and session: it is read-only now, by the panel showing it or as an alert."""
+    where = (folder_key(folder), "")
+    if where in _alerted:
+        return
+    _alerted[where] = guard.NEWER
+    if not any(offer(where[0]) for offer in reversed(_offers)):
+        debug.alert(messages.LIBRARY_FORMAT_AHEAD_READ_ONLY, key="library-newer-%s" % where[0])
+
+
+guard.when_newer(alert_newer)
+
+
 def alert_database_problem(key: str, held: documents.Document) -> None:
     """Alert a database's problem once per file per session; cleared when it reads again."""
     where = (key, held.name)
@@ -371,15 +404,17 @@ def alert_database_problem(key: str, held: documents.Document) -> None:
         label = library_files.section_label(held.name)
         debug.event("database", "database refused - read-only", file=held.name,
                     verdict=verdict, why=held.why)
+        text = ""
         if verdict == guard.NEWER:
-            text = messages.LIBRARY_FORMAT_AHEAD_READ_ONLY
+            alert_newer(key)    # of the library, not of each database
         elif verdict == guard.OLDER:
             text = messages.DATABASE_OLDER_READ_ONLY % label
         elif verdict == guard.MISSING:
             text = messages.DATABASE_MISSING_READ_ONLY % label
         else:
             text = messages.DATABASE_CORRUPT_READ_ONLY % label
-        debug.alert(text, key="database-%s-%s-%s" % (verdict, key, held.name))
+        if text:
+            debug.alert(text, key="database-%s-%s-%s" % (verdict, key, held.name))
     shrunk = where + ("shrunk",)
     if not held.shrunk:
         _alerted.pop(shrunk, None)

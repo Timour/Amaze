@@ -673,17 +673,12 @@ def serves(name: str, library) -> bool:
                if getattr(model, "DB_FILENAME", None) == name)
 
 
-def set_library_version(library, version: int) -> None:
-    """The library's recorded version set to `version`, as a newer or older Amaze would leave it."""
+def set_library_version(library, version: int, **others) -> None:
+    """The library stamped `version`, and `database` and `record`, as another Amaze leaves it."""
     from amaze.core import guard
-    held = guard.Guard(str(library))
-    reading = held.read("DataBase.json")
-    document = dict(reading.document or {})
-    policy = dict(document.get("policy") or {})
-    policy["library"] = {"version": int(version)}
-    change = held.change(FIXTURE_USER)
-    change.replace("DataBase.json", dict(document, policy=policy))
-    change.commit()
+    document = dict(guard.Guard(str(library)).read("DataBase.json").document or {})
+    policy = dict(document.get("policy") or {}, library=dict(others, version=int(version)))
+    put(str(library), "DataBase.json", dict(document, policy=policy))    # not a change of this Amaze
 
 
 def updated(testcase, preferences) -> None:

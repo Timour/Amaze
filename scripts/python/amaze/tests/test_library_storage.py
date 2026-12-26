@@ -4,6 +4,7 @@ import collections
 import contextlib
 import datetime
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -28,6 +29,7 @@ from amaze.tests import faults, test_support
 MATERIALS, NODES, CODE, COLORS = "materials.json", "nodes.json", "code.json", "colors.json"
 ASSETS, STARS = "assets", "favorites"
 ANNA, ERIK = "u-anna", "u-erik"
+AMAZE_2_22_2 = {stored.VERSION: 10, stored.DATABASE: 6, stored.RECORD: 2}    # the numbers it writes
 
 
 class Clock:
@@ -403,8 +405,8 @@ class CategoryIdsTest(unittest.TestCase):
         self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(folder))
         this = library_settings.THIS_AMAZE
         for at in range(3):    # an Amaze one behind in the version, the database or the record format
-            behind = tuple(number - (place == at) for place, number in enumerate(this))
-            with mock.patch.object(library_settings, "THIS_AMAZE", behind):
+            behind = {library_settings.STAMPED[at]: this[at] - 1}
+            with mock.patch.dict(stored.STORES, behind):
                 self.assertEqual(this[0], library_actions.newer_version(preferences),
                                  "an Amaze behind in number %d would open it" % at)
         with mock.patch.object(branding, "LIBRARY_FORMAT", library_policy.FORMAT_3_0[1]):
@@ -712,8 +714,8 @@ class CategoryIdsTest(unittest.TestCase):
 
     def test_ls46_the_amaze_before_texture_lists_does_not_open_a_library_that_has_them(self):
         _said, preferences = self.brought(faults.FaultDisk())
-        with mock.patch.object(library_settings, "THIS_AMAZE", (10, 6, 2)):    # as Amaze 2.22.2 writes it
-            self.assertEqual("3.7", library_settings.version_label(library_settings.THIS_AMAZE))
+        with mock.patch.dict(stored.STORES, AMAZE_2_22_2):
+            self.assertEqual("3.7", library_settings.version_label(tuple(stored.STORES.values())))
             self.assertTrue(library_actions.newer_version(preferences))
             self.assertTrue(library_actions.stays_closed(preferences.dir))
 
@@ -726,7 +728,7 @@ class CategoryIdsTest(unittest.TestCase):
         check_library.start_empty(folder, guard.MASTER, "u1")
         entry = json.loads(bytes_at(master))["policy"]["library"]
         self.assertEqual({"version", "database", "record", documents.BY, documents.AT}, set(entry))
-        with mock.patch.object(library_settings, "THIS_AMAZE", (10, 6, 2)):
+        with mock.patch.dict(stored.STORES, AMAZE_2_22_2):
             self.assertTrue(library_actions.newer_version(preferences), "an older Amaze would open it")
         self.assertTrue(library_settings.older_than_this_amaze(folder), "its records count as converted")
         library_db.release(preferences)    # the users went with the old one: one is made anew
@@ -1573,6 +1575,85 @@ class ThroughThePreferencesTest(_Settings):
                              ((version + 1, database + 1, record + 2), "3.4"),
                              ((library_policy.LAYOUT_2_0, 0, 0), "2.0")):
             self.assertEqual(shown, library_settings.version_label(found), found)
+
+    def test_ls54_an_open_library_takes_no_change_once_a_newer_amaze_updated_it(self):
+        from amaze.core import library, notes
+        prefs, gold, turn = test_support.fixture_prefs(self), "139888336889814930", itertools.count(1)
+        model = library.MaterialLibrary(prefs)
+        self.assertEqual(1, versions.create_version(prefs, gold))
+        shot = put(tempfile.mkdtemp(prefix="amaze_storage_shot_"), "shot.png", b"pasted")
+        self.addCleanup(shutil.rmtree, os.path.dirname(shot), True)
+        picture = os.path.join(material.asset_dir(prefs, MATERIALS, gold), gold + ".png")
+
+        def drawn(scratch):
+            with open(scratch, "wb") as handle:
+                handle.write(b"picture %d" % next(turn))
+        acts = {"tag edit": lambda: model.set_tile_tags(model.find_asset_row_by_id(gold), "tag%d" % next(turn)),
+                "new version": lambda: versions.create_version(prefs, gold),
+                "renamed version": lambda: versions.rename_version(prefs, gold, 1, "Hero %d" % next(turn)),
+                "tile picture": lambda: guard.put_rendered(picture, drawn, prefs.library_user),
+                "pasted picture": lambda: notes.copy_image_into_library(
+                    prefs, shot, notes.note_key("material", gold))}
+        this, told = dict(zip(library_settings.STAMPED, library_settings.THIS_AMAZE)), []
+        with mock.patch.object(library_db.debug, "alert", lambda text, **_how: told.append(text)):
+            for number in this:
+                for what, act in acts.items():
+                    with self.subTest(what, raised=number):
+                        test_support.set_library_version(prefs.dir, **this)    # it takes changes again
+                        library_db.refresh(prefs)
+                        before = state(prefs.dir)
+                        self.assertTrue(act())
+                        library_db.flush(prefs)
+                        self.assertNotEqual(before, state(prefs.dir), "premise: it writes")
+                        test_support.set_library_version(prefs.dir, **dict(this, **{number: this[number] + 1}))
+                        before = state(prefs.dir)
+                        act()
+                        library_db.flush(prefs)
+                        self.assertEqual(before, state(prefs.dir), "written into a newer Amaze's library")
+        self.assertEqual([messages.LIBRARY_FORMAT_AHEAD_READ_ONLY], told, "not said once")
+
+    def test_ls55_a_damaged_missing_or_older_master_stops_no_change_and_the_update_writes(self):
+        master, user = os.path.join(self.dir, guard.MASTER), test_support.FIXTURE_USER
+        held, whole = guard.Guard(self.dir), bytes_at(master)
+        put(self.dir, MATERIALS, {ASSETS: {"A1": {"name": "Brick"}}})    # so a missing master is no folder gone
+
+        def pictured(name: str) -> bool:
+            held.put_whole(held.path("materials", name), data=b"picture", user=user)
+            return os.path.isfile(held.path("materials", name))
+        put(self.dir, guard.MASTER, b"{ ruined")
+        self.assertTrue(pictured("damaged.png"))
+        check_library.start_empty(self.dir, guard.MASTER, user)
+        self.assertEqual(guard.FINE, held.read(guard.MASTER).verdict)
+        os.remove(master)
+        self.assertTrue(pictured("missing.png"))
+        put(self.dir, guard.MASTER, whole)
+        with test_support.refused_at_open(master):    # another program has it
+            self.assertTrue(pictured("held.png"))
+        test_support.set_library_version(self.dir, 10)
+        self.assertTrue(pictured("older.png"))
+        self.assertEqual("", library_settings.bring_to_format(self.prefs))
+        self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(self.dir))
+
+    def test_ls56_a_change_reads_the_master_once(self):
+        class Counted(guard.Disk):
+            """The real disk, with each read of `DataBase.json` counted."""
+
+            reads = 0
+
+            def read(self, path):
+                self.reads += os.path.basename(path) == guard.MASTER
+                return super().read(path)
+        disk = Counted()
+        held, reads = guard.Guard(self.dir, disk), []
+        reading = held.read(guard.MASTER)
+        picture, shared = (held.change(test_support.FIXTURE_USER) for _ in range(2))
+        picture.put_file("materials/x.png", b"picture")
+        shared.put(reading.ticket, dict(reading.document, settings={"rendersize": {"value": 256}}))
+        for change in (picture, shared):
+            disk.reads = 0
+            change.commit()
+            reads.append(disk.reads)
+        self.assertEqual([1, 1], reads)
 
     def test_ls36_each_asset_has_its_own_named_folder_and_a_rename_moves_it(self):
         for ident, still in (("A1", False), ("A2", True)):    # NTFS keeps a folder's time ▸r/ntfs-folder-mtime

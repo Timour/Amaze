@@ -78,6 +78,11 @@ class UpdateRefused(Exception):
     """Raised when an update wrote nothing; its text goes in the one message after the save."""
 
 
+def found_newer(model) -> bool:
+    """Whether a write found the library updated by a newer Amaze; the write gate tells the user."""
+    return library_db.guard_of(model.preferences).newer and not model.takes_edits()
+
+
 def update_asset_content(model, row: int, node: hou.Node) -> Saved:
     """Rewrite `row`'s files from `node`: its `Saved`, empty when it was not saved; refusals raise."""
     from amaze.core import library_settings
@@ -110,8 +115,15 @@ def update_asset_content(model, row: int, node: hou.Node) -> Saved:
         if not kept:
             debug.event("versions", "overwrite refused - the material as it was "
                         "could not be kept as a version", mat_id=str(mat.mat_id), name=mat.name)
+            if found_newer(model):
+                return Saved()
             raise UpdateRefused(messages.UPDATE_REFUSED_NOT_KEPT)
-    handler.save_node(node, mat.mat_id, True, mat.name)  # its two checks already ran above
+    try:
+        handler.save_node(node, mat.mat_id, True, mat.name)  # its two checks already ran above
+    except OSError:
+        if found_newer(model):
+            return Saved()
+        raise
     model.rebase_content(mat.mat_id)  # our own write is the new baseline for this id
     mat.cop_net = handler.cop_info
     keep_textures(mat, handler.texture_inventory)    # the new content's references replace the old
@@ -140,7 +152,7 @@ def update_asset_content(model, row: int, node: hou.Node) -> Saved:
     if keeps_versions:    # after the row and its companion are settled: the version keeps both
         made = versions.create_version(model.preferences, mat.mat_id)  # the new state, active
         model.versions_changed(mat.mat_id)
-        if not made:
+        if not made and not found_newer(model):
             saved.no_version = messages.NEW_VERSION_NOT_WRITTEN % (mat.name, made.why.rstrip("."))
     nodes.stamp_asset_id(node, mat.mat_id)
     return saved

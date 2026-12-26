@@ -522,6 +522,15 @@ change of several files is being applied.
   again and makes its change again (`guard.retried`, which `Document.save` uses too).
   `Change.commit(tell)` tells each file as `tell(done, total, name)`, once before it is
   written and once before it is put in place; a `tell` that raises, on an Esc too, stops nothing.
+  Under its lock, before anything is written, `commit` reads `DataBase.json` and compares the
+  library's three numbers (`stored.stamped`, `stored.written_by_newer`, which the open uses too):
+  while any is above this Amaze's, the whole change is refused (`guard.Newer`). The refusal
+  makes every open `Document` of the library read-only (`Guard.newer`) and goes to
+  `library_db.alert_newer`: once per library and session, the pane showing it makes the offer
+  the open makes (`pane/library.py`'s `offer_update`), in one window that says it is read-only;
+  with no pane it is an alert. Each read after that looks at the numbers again, so a library
+  put back in this Amaze's format takes changes again. A `DataBase.json` missing, damaged
+  or in use has no numbers to compare and passes, for Check Library's repair.
   Its requirements and their tests: `docs/requirements/library-storage.md`.
 - **`core/documents.py`** holds each database as keyed sections and
   merges two users' changes per entry and per field. Each save also writes
@@ -897,7 +906,7 @@ one, and no text is left to Qt's default font.
 
 `DataBase.json` ▸ `policy` ▸ `library` ▸ `version` (`library_policy`)
 decides what this build may do: a library with a newer version is not opened,
-and the update is offered. A 2.0 library (version 4) is converted to 3.0 once,
+and the update is offered; one updated while open here takes no more changes (§4c). A 2.0 library (version 4) is converted to 3.0 once,
 on the user's yes, before this Amaze opens it (`conversion/stored/layout.py`).
 A 3.x library with categories by name is given ids at open, with no question,
 by the same step that records this Amaze's format (`conversion/stored/category_ids.py`).

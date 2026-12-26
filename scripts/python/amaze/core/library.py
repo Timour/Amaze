@@ -638,7 +638,7 @@ class AssetLibrary(grid_engine.GridEngine,
         if saved and not self.add_saved(record, staging):
             debug.event("save", "asset not saved - its database took neither row nor files",
                         name=record.name, mat_id=record.mat_id)
-            debug.refuse(messages.ASSET_NOT_SAVED_DATABASE_REFUSED % record.name)
+            library_db.refuse(self.preferences, messages.ASSET_NOT_SAVED_DATABASE_REFUSED % record.name)
             saved = False
         if not saved:
             asset_record.discard(staging)
@@ -844,7 +844,7 @@ class AssetLibrary(grid_engine.GridEngine,
         debug.event("library", "delete refused - the library list "
                     "could not be written", name=asset.name,
                     mat_id=str(asset.mat_id))
-        debug.refuse(debug.Damage(self._delete_refused_text(asset)))
+        library_db.refuse(self.preferences, debug.Damage(self._delete_refused_text(asset)))
 
     def _delete_refused_text(self, asset) -> str:
         """The sentence for a delete the database refused; a section overrides it with its own."""

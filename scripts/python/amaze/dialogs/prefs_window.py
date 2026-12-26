@@ -9,6 +9,7 @@ import amaze
 from amaze import amazetheme, branding, messages, tooltips
 from amaze.actions import check as check_actions
 from amaze.actions import library as library_actions
+from amaze.conversion import stored
 from amaze.core import (check_library, debug, library_db, library_settings, model_registry,
                         renderers, section_list, texture_library, tile_icons, updater, users)
 from amaze.helpers import hostos, ui_helpers
@@ -479,7 +480,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         shown = amazetheme.LABEL_LIBRARY_FORMAT % label(found)
         if library_actions.index_unopenable(folder):
             return shown, "", True    # Apply does nothing to it: the open says why
-        if library_settings.written_by_newer(found):
+        if stored.written_by_newer(found):
             return shown, amazetheme.LABEL_LIBRARY_TOO_NEW, False
         if any(one < ours for one, ours in zip(found, known)):
             return shown, amazetheme.LABEL_UPGRADES_LIBRARY % label(known), True

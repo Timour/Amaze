@@ -223,7 +223,7 @@ class Document:
 
     @property
     def writable(self) -> bool:
-        return self._ticket is not None
+        return self._ticket is not None and not self.guard.newer
 
     @property
     def dirty(self) -> bool:
@@ -420,7 +420,7 @@ class Document:
         """Write what changed, merging in what another session saved; `also(change)` adds files."""
         if not self._dirty and also is None:
             return Saved(True, UNCHANGED)
-        if not self.writable:
+        if self._ticket is None:
             return Saved(False, self.verdict, self.why)
         user = self.user()
         if not user:
@@ -459,6 +459,9 @@ class Document:
             debug.event("documents", "save failed", file=self.name, error=str(exc))
             told = hostos.why_failed(exc, exc.filename or "")[1] if exc.errno else str(exc)
             return Saved(False, DENIED, told, merged)
+        except guard.Newer as exc:    # as when a read finds it: read-only until the numbers are ours
+            self.verdict, self.why, self._ticket = guard.NEWER, str(exc), None
+            return Saved(False, self.verdict, self.why, merged)
         except (guard.Refused, ValueError) as exc:
             return Saved(False, DENIED, str(exc), merged)
         self._ticket = tickets.get(self.name, self._ticket)

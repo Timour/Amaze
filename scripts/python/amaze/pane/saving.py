@@ -115,6 +115,8 @@ class Saving:
         if not model:
             rc_calls.warn(messages.NO_LIBRARY_CONFIGURED_2)
             return
+        if material_actions.found_newer(model):    # neither a save over nor a new material is taken
+            return
         existing = []    # (asset id, node) per node in the library: ONE choice for all; ids, as saves move rows
         new_nodes = []
         for node in sel:

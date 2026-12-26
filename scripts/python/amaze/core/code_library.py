@@ -8,7 +8,7 @@ from PySide6 import QtCore, QtGui
 import amaze
 from amaze import amazetheme
 from amaze import messages
-from amaze.core import debug, grid_engine, library, library_files, category, material
+from amaze.core import debug, grid_engine, library, library_db, library_files, category, material
 
 LANGUAGES = ("VEX", "OpenCL", "Python", "Code")
 _STARTER_DEF = "res/def/starter_snippets.json"  # shipped example snippets, seeded once per library
@@ -113,7 +113,7 @@ class CodeLibrary(library.AssetLibrary):
         new_mat.set_data(name.strip() or "Snippet", cats, tags, language or "Code")
         new_mat.code = code
         if not self.add_saved(new_mat):    # nothing was saved: no row is shown
-            debug.refuse(messages.ASSET_NOT_SAVED_DATABASE_REFUSED % new_mat.name)
+            library_db.refuse(self.preferences, messages.ASSET_NOT_SAVED_DATABASE_REFUSED % new_mat.name)
             return ""
         return str(new_mat.mat_id)
 

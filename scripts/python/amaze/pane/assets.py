@@ -5,7 +5,7 @@ import hou
 
 from amaze import conversion, messages
 from amaze.actions import materials as material_actions
-from amaze.core import captures, debug, grid_columns, guard, tile_icons, versions
+from amaze.core import captures, debug, grid_columns, guard, library_db, tile_icons, versions
 from amaze.helpers import wording
 from amaze.pane import asks
 from amaze.render import material_usd
@@ -223,7 +223,9 @@ class Assets:
         """One icon-store write for the selection's new icons; False, shown once, when one failed."""
         failed = model.set_tile_icons(rows, spec)    # one icon-store write for the whole selection
         model.commit_tile_icons(rows)    # once per selection, never per row
-        if failed:
+        if failed and library_db.guard_of(model.preferences).newer:
+            debug.refuse(messages.LIBRARY_FORMAT_AHEAD_READ_ONLY)
+        elif failed:
             rc_calls.warn(messages.TILE_ICON_SAVE_FAILED % wording.count(failed, "tile icon"))
         return not failed
 

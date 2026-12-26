@@ -725,6 +725,31 @@ class SavedOverTest(unittest.TestCase):
                 self.save_over()
         self.assertEqual(messages.UPDATE_REFUSED_NOT_KEPT, str(refused.exception))
         self.assertEqual((unkept, (3, 0)), (read(self.mat), self.count()))    # VS-35: none in use
+        for keeps in (True, False):    # a newer Amaze updated the library meanwhile: said as that alone
+            self.assertTrue(library_settings.set_allow_overwrite(self.prefs, keeps))
+            number, *others = library_settings.THIS_AMAZE
+            others = dict(zip(library_settings.STAMPED[1:], others))
+            test_support.set_library_version(self.prefs.dir, number + 1, **others)
+            before = test_support.library_state(self.prefs.dir)
+            with mock.patch.object(library_db.debug, "refuse") as told, \
+                    mock.patch.object(library_db.debug, "alert"):
+                self.assertFalse(self.save_over())
+            self.assertEqual(before, test_support.library_state(self.prefs.dir))
+            told.assert_called_once_with(messages.LIBRARY_FORMAT_AHEAD_READ_ONLY)
+            test_support.set_library_version(self.prefs.dir, number, **others)
+            library_db.refresh(self.prefs)
+        make = versions.create_version
+
+        def updated_first(*args):    # between the material's own files and its new version
+            test_support.set_library_version(self.prefs.dir, number + 1, **others)
+            return make(*args)
+        self.assertTrue(library_settings.set_allow_overwrite(self.prefs, True))
+        self.assertTrue(versions.keep_base(self.prefs, GOLD), "premise: a version holds the material")
+        with mock.patch.object(versions, "create_version", updated_first), \
+                mock.patch.object(library_db.debug, "refuse") as told, \
+                mock.patch.object(library_db.debug, "alert"):
+            self.assertFalse(self.save_over().no_version, "a reason that reads as the material's")
+        told.assert_called_with(messages.LIBRARY_FORMAT_AHEAD_READ_ONLY)
 
     def test_vs24_after_a_switch_saving_over_is_not_refused(self):
         self.change()

@@ -291,7 +291,7 @@ class UpdateTest(_Install):
         starts = {"the shelf tool": lambda: exec(compile(script, "Amaze.shelf", "exec"), {}),
                   "Install Update in Preferences": install_update,
                   "Update Amaze in the pane": lambda: pane_library.Library._offer_amaze_update(
-                      types.SimpleNamespace(_update_for=library))}
+                      types.SimpleNamespace(_update_for=library, serves=lambda folder: False))}
         cases = {"Continue": (lambda default, close: 0, True),
                  "Cancel": (lambda default, close: 1, False),
                  "Esc": (lambda default, close: close, False),
@@ -460,6 +460,33 @@ class OpeningTest(unittest.TestCase):
         self.assertEqual((self.first, self.first, []), stayed, "it opened, or asked at once")
         self.assertEqual([messages.LIBRARY_NEEDS_NEWER_AMAZE % library_settings.version_label(
             library_settings.library_formats(newer))], self.asked)
+
+    def test_up29_an_open_library_a_newer_amaze_updated_turns_read_only_and_offers_the_update(self):
+        import hou
+        model, code = self.pane.material_model, self.pane.code_model
+        said, status, this = [], [], library_settings.THIS_AMAZE
+        sentence, icon = messages.LIBRARY_FORMAT_AHEAD_READ_ONLY, {"face": "icon", "name": "cube"}
+        ui = types.SimpleNamespace(
+            displayMessage=lambda text, buttons=("OK",), **_how: said.append((text, buttons)) or len(buttons) - 1)
+        test_support.set_library_version(self.first, this[0] + 1, database=this[1], record=this[2])
+        with mock.patch.object(hou, "ui", ui, create=True), \
+                mock.patch.object(debug, "refuse", lambda reason, **_data: status.append(reason)):
+            before = test_support.library_state(self.first)
+            self.assertEqual("", code.add_snippet("print(1)", "Loop", "Python", "", ""))    # the write finds it
+            self.assertEqual([], said, "a window opened inside the write")
+            test_support.pump_until(lambda: said, 2)
+            self.assertEqual(0, model.remove_rows([0]))
+            self.assertFalse(self.pane.assets.apply_icon_spec(model, [0], icon))
+            saved_before = types.SimpleNamespace(name=lambda: "gold", userData=lambda _key: model.tile_key(0))
+            self.pane.saving.save_asset([saved_before], saved_before, [saved_before])
+            test_support.pump_until(lambda: len(said) > 1, 0.5)    # a second window
+            self.assertEqual([(sentence, messages.BUTTONS_UPDATE_AMAZE)], said)
+            self.assertEqual([sentence] * len(status), status)
+            self.assertLessEqual(4, len(status), "one of the four actions said nothing")
+            self.assertEqual(before, test_support.library_state(self.first))
+            test_support.set_library_version(self.first, this[0], database=this[1], record=this[2])
+            self.assertTrue(model.takes_edits(), "it stays read-only in the format of this Amaze")
+            self.assertTrue(code.add_snippet("print(1)", "Loop", "Python", "", ""))
 
     def test_up25_preferences_says_what_apply_will_do_and_shows_the_format_after_it(self):
         from amaze.dialogs import prefs_window

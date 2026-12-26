@@ -3,6 +3,7 @@
 import os
 
 from amaze import messages
+from amaze.conversion import stored
 from amaze.core import debug, guard, library_files, library_policy
 from amaze.core import library_settings, material
 from amaze.helpers import hostos
@@ -71,7 +72,7 @@ def newer_version(preferences) -> int:
     """The library's version if a newer Amaze wrote it, so this one does not open it; else 0."""
     library_dir = str(preferences.dir or "")
     found = library_settings.library_formats(library_dir) if library_dir else (0, 0, 0)
-    return found[0] if library_settings.written_by_newer(found) else 0
+    return found[0] if stored.written_by_newer(found) else 0
 
 
 def starter_would_overwrite(lib_dir: str) -> list:

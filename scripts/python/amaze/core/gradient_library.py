@@ -11,6 +11,7 @@ from amaze.core import category
 from amaze.core import category_list
 from amaze.core import debug
 from amaze.core import library
+from amaze.core import library_db
 from amaze.core import library_files
 from amaze.core import material
 from amaze.core import multifilterproxy_model
@@ -199,7 +200,7 @@ class GradientLibrary(library.AssetLibrary):
         mat.set_data((name or "Gradient").strip() or "Gradient", category_name, tags, "")
         mat._extra = {"colors": colors, "ramp": ramp_data}
         if not self.add_saved(mat):    # nothing was saved: no row is shown
-            debug.refuse(messages.ASSET_NOT_SAVED_DATABASE_REFUSED % mat.name)
+            library_db.refuse(self.preferences, messages.ASSET_NOT_SAVED_DATABASE_REFUSED % mat.name)
 
     def _delete_refused_text(self, asset) -> str:
         """A palette's failed delete, said with the Colors section's message."""

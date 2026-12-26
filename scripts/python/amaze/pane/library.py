@@ -31,9 +31,10 @@ def _give_folder_icons(library_dir: str) -> None:
         library_files.MATERIALS]), amaze.package_file("ui", "matx_folder"))
 
 
-def _flush_saves_on_close(schedule, *_destroyed) -> None:
-    """On pane close: drop its save timer and save every pending change now."""
+def _flush_saves_on_close(schedule, offer, *_destroyed) -> None:
+    """On pane close: drop its save timer and its update offer, and save every pending change now."""
     library_db.drop_scheduler(schedule)
+    library_db.drop_offer(offer)
     library_db.flush()
 
 
@@ -383,14 +384,19 @@ class Library(QtCore.QObject):
         except Exception as exc:                          # noqa: BLE001 - never blocks the pane
             debug.exception("library tidy", exc)
 
+    def offer_update(self, folder: str) -> bool:
+        """A newer Amaze updated `folder` while this pane shows it: the offer an open makes, or False."""
+        return (self.serves(folder) and getattr(hou, "ui", None) is not None
+                and self._library_too_new())
+
     def _library_too_new(self) -> bool:
-        """A library a newer Amaze updated is not opened; the update is offered once Qt is idle."""
+        """Whether a newer Amaze updated the library; if so the update is offered once Qt is idle."""
         from amaze.core import library_policy
         found = library_actions.newer_version(self.pane.prefs)
         if not found:
             return False
-        debug.event("session", "library is newer than this Amaze - not opened",
-                    found=found, known=library_policy.LIBRARY_VERSION)
+        debug.event("session", "library is newer than this Amaze",
+                    open=self.serves(self.pane.prefs.dir), found=found, known=library_policy.LIBRARY_VERSION)
         self._update_for = str(self.pane.prefs.dir)    # `_stay_closed` resets prefs
         self._when_idle(self._offer_amaze_update)
         return True
@@ -432,14 +438,15 @@ class Library(QtCore.QObject):
         self.pane.library_updated.emit()    # stamped here, so the open's own update finds no change
 
     def _offer_amaze_update(self) -> None:
-        """Update Amaze or Cancel, for the library left closed; headless, no dialog is shown."""
+        """Update Amaze or Cancel, for the library left closed or now read-only; headless, no dialog."""
         from amaze.dialogs import update_dialog
         ui = getattr(hou, "ui", None)
         if ui is None:
             return
         library_dir = self._update_for
         if ui.displayMessage(
-                messages.LIBRARY_NEEDS_NEWER_AMAZE % library_settings.version_label(
+                messages.LIBRARY_FORMAT_AHEAD_READ_ONLY if self.serves(library_dir)
+                else messages.LIBRARY_NEEDS_NEWER_AMAZE % library_settings.version_label(
                     library_settings.library_formats(library_dir)),
                 buttons=messages.BUTTONS_UPDATE_AMAZE, default_choice=0, close_choice=1,
                 severity=hou.severityType.Warning, title=messages.TITLE_AMAZE) != 0:
@@ -482,9 +489,10 @@ class Library(QtCore.QObject):
         timer.setSingleShot(True)
         timer.setInterval(documents.SAVE_DELAY_MS)
         timer.timeout.connect(library_db.flush)
-        schedule = timer.start
+        schedule, offer = timer.start, self.offer_update
         library_db.set_scheduler(schedule)
-        self.pane.destroyed.connect(functools.partial(_flush_saves_on_close, schedule))
+        library_db.set_offer(offer)
+        self.pane.destroyed.connect(functools.partial(_flush_saves_on_close, schedule, offer))
         app = QtCore.QCoreApplication.instance()
         if app is not None and not getattr(app, "_amaze_flush_at_quit", False):
             app.aboutToQuit.connect(library_db.flush)

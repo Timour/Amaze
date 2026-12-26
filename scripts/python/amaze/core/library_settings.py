@@ -8,8 +8,8 @@ from amaze import conversion
 from amaze.conversion import stored
 from amaze.core import debug, documents, guard, library_db, library_files, library_policy
 
-POLICY, SETTINGS, MARKS = "policy", "settings", "marks"
-VERSION_ENTRY = "library"    # in `policy`: {"version": n}, the library's own version
+POLICY, VERSION_ENTRY = stored.POLICY, stored.VERSION_ENTRY    # where a library's three numbers are
+SETTINGS, MARKS = "settings", "marks"
 OVERWRITE_ENTRY = "allow_overwrite"    # in `policy`: {"value": bool}; Preferences > Versions, on or off
 DEFAULTS = {OVERWRITE_ENTRY: True}
 
@@ -41,27 +41,12 @@ def library_formats(library_dir: str) -> tuple:
     if not library_dir:
         return 0, 0, 0
     reading = guard.Guard(str(library_dir)).read(library_files.MASTER)
-    return _formats(((reading.document or {}).get(POLICY) or {}).get(VERSION_ENTRY))
-
-
-def _formats(entry) -> tuple:
-    """`library_formats` from the policy's `library` entry."""
-    found = [entry.get(field) if isinstance(entry, dict) else None for field in STAMPED]
-    found = [one if isinstance(one, int) and not isinstance(one, bool) and one > 0 else 0
-             for one in found]
-    if not found[0]:
-        return 0, 0, 0
-    return tuple(one or base for one, base in zip(found, library_policy.FORMAT_3_0))
-
-
-def written_by_newer(found) -> bool:
-    """Whether any of a library's three format numbers is above the one this Amaze writes."""
-    return any(one > ours for one, ours in zip(found, THIS_AMAZE))
+    return stored.stamped(reading.document)
 
 
 def opened_as_is(found) -> bool:
     """Whether this Amaze opens a library of these formats as it is: 3.0 or later, none above its own."""
-    return not 0 < found[0] < library_policy.FORMAT_3_0[0] and not written_by_newer(found)
+    return not 0 < found[0] < library_policy.FORMAT_3_0[0] and not stored.written_by_newer(found)
 
 
 def needs_conversion(library_dir: str) -> bool:
@@ -159,7 +144,7 @@ def takes_writes(preferences) -> bool:
     held = _master(preferences)
     if held.verdict != guard.FINE:
         return False    # no `DataBase.json` yet: creating a library writes the first one
-    if _formats(held.get(POLICY, VERSION_ENTRY)) != THIS_AMAZE:
+    if stored.stamped({POLICY: held.table(POLICY)}) != THIS_AMAZE:
         return False    # an older library is first written by its conversion, a newer one never
     return library_db.accepts(preferences, library_files.MASTER)
 
