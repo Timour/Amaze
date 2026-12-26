@@ -7,7 +7,7 @@ from PySide6 import QtCore
 
 from amaze import amazetheme, messages
 from amaze.actions import usd_files
-from amaze.core import background, debug, section_list
+from amaze.core import background, debug, library_db, section_list
 from amaze.helpers import hostos
 from amaze.pane import (assets, comments, drop_placement, empty_state, files, image_view, info, library,
                         loading, online_import, package_import, saving, sidebar, tile_capture, toolbar_menus)
@@ -27,9 +27,30 @@ class WorkKind(typing.NamedTuple):
 IMPORTS = WorkKind(messages.WORK_IMPORTS, lambda pane: background.works.cancel())
 RENDERS = WorkKind(messages.WORK_RENDERS, lambda pane: husk_job.jobs.cancel())
 FILE_PICTURES = WorkKind(messages.WORK_FILE_PICTURES, lambda pane: pane.file_files_model.cancel_conversions())
-LIBRARY_USD = WorkKind(usd_files.TITLE)    # what is left when Houdini closes is written at the next open
+LIBRARY_UPDATE = WorkKind(usd_files.UPDATE)    # what is left when Houdini closes is written at the next open
+USD_FILES = WorkKind(usd_files.OTHER)
 PREVIEWS = WorkKind(messages.WORK_PREVIEWS)
-WORK_KINDS = (IMPORTS, RENDERS, FILE_PICTURES, LIBRARY_USD, PREVIEWS)    # the first one going on is shown
+WORK_KINDS = (IMPORTS, RENDERS, FILE_PICTURES, LIBRARY_UPDATE, USD_FILES, PREVIEWS)    # the first one going on is shown
+
+
+class _QueueShown(QtCore.QObject):
+    """All that `queue` does, on `pane`'s bar as `kind`; the pane's child, so Qt disconnects it."""
+
+    def __init__(self, pane, kind: WorkKind, queue) -> None:
+        super().__init__(pane)
+        self.pane, self.kind = pane, kind
+        queue.progressed.connect(self._moved)
+        queue.activeChanged.connect(self._active)
+
+    def _moved(self, done: int, total: int) -> None:
+        self.pane._work_going(self.kind, done, total)
+
+    def _active(self, active: bool) -> None:
+        """It uses the bar from the first work's start until the last one ends."""
+        if active:
+            self._moved(0, 100)
+        else:
+            self.pane._work_ended(self.kind)
 
 
 class Pane(QtCore.QObject):
@@ -94,12 +115,11 @@ class Pane(QtCore.QObject):
         self.comments = comments.Comments(self)
         self.toolbar_menus = toolbar_menus.ToolbarMenus(self)
         self._work = {}    # the kinds of background work going on -> (done, total)
-        background.works.progressed.connect(self._on_import_progress)    # bound: both queues outlive the pane
-        background.works.activeChanged.connect(self._on_import_active)
-        background.library_works.progressed.connect(self._on_library_progress)
-        background.library_works.activeChanged.connect(self._on_library_active)
-        husk_job.jobs.progressed.connect(self._on_render_progress)
-        husk_job.jobs.activeChanged.connect(self._on_render_active)
+        for kind, queue in ((IMPORTS, background.works), (RENDERS, husk_job.jobs)):
+            _QueueShown(self, kind, queue)
+        for signal in (background.library_works.progressed, background.library_works.activeChanged,
+                       self.library_switched):
+            signal.connect(self._follow_library_work)    # bound: the queue outlives the pane
 
     def active_section(self):
         """The active context: a Section, or the online section while it is shown."""
@@ -427,36 +447,14 @@ class Pane(QtCore.QObject):
         if kind is not None and kind.stop is not None:
             kind.stop(self)
 
-    def _on_library_progress(self, done: int, total: int) -> None:
-        """The library's own USD files, on the bar whichever tab shows."""
-        self._work_going(LIBRARY_USD, done, total)
-
-    def _on_library_active(self, active: bool) -> None:
-        if active:
-            self._work_going(LIBRARY_USD, 0, 100)
-        else:
-            self._work_ended(LIBRARY_USD)
-
-    def _on_import_progress(self, done: int, total: int) -> None:
-        """An online import's progress, on the bar whichever tab shows."""
-        self._work_going(IMPORTS, done, total)
-
-    def _on_import_active(self, active: bool) -> None:
-        if active:
-            self._work_going(IMPORTS, 0, 100)
-        else:
-            self._work_ended(IMPORTS)
-
-    def _on_render_progress(self, done: int, total: int) -> None:
-        """A background thumbnail render's progress, on the bar whichever tab shows."""
-        self._work_going(RENDERS, done, total)
-
-    def _on_render_active(self, active: bool) -> None:
-        """Renders use the bar from the first one's start until the last one ends."""
-        if active:
-            self._work_going(RENDERS, 0, 100)
-        else:
-            self._work_ended(RENDERS)
+    def _follow_library_work(self, *_told) -> None:
+        """The USD files of this pane's own library, on the bar whichever tab shows."""
+        work = background.library_works.work_of(library_db.key_of(self.prefs))
+        self._work_ended(*(kind for kind in (LIBRARY_UPDATE, USD_FILES)
+                           if work is None or kind.text != work.title))
+        if work is not None:
+            self._work_going(LIBRARY_UPDATE if work.title == LIBRARY_UPDATE.text else USD_FILES,
+                             *work.progress())
 
     def _on_pictures_progress(self, kind: str, done: int, total: int) -> None:
         """Pictures for a grid's tiles, `kind`: they use the bar until none is left to make."""

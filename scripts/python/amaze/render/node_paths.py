@@ -33,6 +33,11 @@ def op_path_parms(nodes):
     return ((parm, raw) for parm, raw in _texts(nodes) if OP in raw)
 
 
+def op_paths(text: str) -> list:
+    """Each node path `text` names after `op:`."""
+    return _OP_PATH.findall(text)
+
+
 def _moved(path: str, table: dict, alone=()) -> str:
     """`path` with the longest key of `table` that is it, or above it unless in `alone`, replaced."""
     for key in sorted(table, key=len, reverse=True):

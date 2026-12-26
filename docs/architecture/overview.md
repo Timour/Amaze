@@ -36,7 +36,7 @@ backed by a **Library** folder on disk.
 |---|---|---|
 | **Panel** | The Amaze pane tab. `QmlPanel` is the tab Houdini creates; it holds one QML view, `PaneView`, which loads `ui/pane/Pane.qml`. `PaneView` is `QmlPanel`'s focus proxy: the keyboard Houdini gives the tab goes to the view. `PaneState` is the QML side's state: it is fed by the pane engine (`pane/pane.py`) and answers the engine's asks (`pane/asks.py`). The engine holds the data and builds no view. | `qml/pane.py` → `QmlPanel`, `PaneView`, `PaneState` |
 | **Toolbar** | The top strip, in frame B01's order: Categories, the Renderer and View menus, Online, Info, Comments, Favourites, the list/grid strip, the size slider, the Search box, and Preferences at the right end. The buttons are Houdini's own controls with Amaze's art. The View menu holds Generate Material, the imports and the package exports; each export is greyed unless the shown context has what it writes. A button that toggles state is a button, not a menu row. | `ui/pane/Toolbar.qml`, `ui/pane/ToolbarButton.qml`; the menus in `pane/toolbar_menus.py` |
-| **Section Tab Strip** | The Material, Color, Node, Code and File tabs: Houdini's own QML TabBar and TabButton, each tab with its section icon (`ui/shared/AmazeIcon.qml`) where frame S01 draws it. The strip's rows come from `ui_helpers.section_tab_rows`. While work runs, the **work label** at its right end says what is done (frame QML S03) and the progress line shows how far it is. Both show one kind of work, the first one going on in `WORK_KINDS` of the pane engine: an online import, a background thumbnail render, the File section's pictures, the library's own USD files, the online previews. A `WorkKind` holds the text and what stops it. The engine sends the kind and its count together (`work_shown`). For a kind that can be stopped (the first three) the **stop button** (`btn_stop`) stands in Refresh's place and calls `cancel_work`; for the others Refresh stays. Neither covers a tab. | `ui/pane/SectionTabs.qml`, `ui/pane/Pane.qml` |
+| **Section Tab Strip** | The Material, Color, Node, Code and File tabs: Houdini's own QML TabBar and TabButton, each tab with its section icon (`ui/shared/AmazeIcon.qml`) where frame S01 draws it. The strip's rows come from `ui_helpers.section_tab_rows`. While work runs, the **work label** at its right end says what is done (frame QML S03) and the progress line shows how far it is. Both show one kind of work, the first one going on in `WORK_KINDS` of the pane engine: an online import, a background thumbnail render, the File section's pictures, the USD files of the pane's own library after an update, the same files at any other time, the online previews. A `WorkKind` holds the text and what stops it. The engine sends the kind and its count together (`work_shown`). For a kind that can be stopped (the first three) the **stop button** (`btn_stop`) stands in Refresh's place and calls `cancel_work`; for the others Refresh stays. Neither covers a tab. | `ui/pane/SectionTabs.qml`, `ui/pane/Pane.qml` |
 | **Sidebar** | The left list: categories (asset sections and Color) or folders (File). Houdini's TreeView over the engine's rows, for every section; in File each location unfolds to its subfolders. Rows keep the STORED order, with "All" fixed at row 0 (and, in File, `$HIP` at row 1), and the order is the user's: a row dragged between rows (`SidebarReorder`) is dropped through the model's `RowMoves` mixin, which answers `canDropMimeData` and writes the order once in `dropMimeData`. A model that cannot be reordered (Online) gives no drag flag. Whether a dragged tile may drop on a row is the context's: `Section.takes_category_drops` and `accepts_category_drop`, asked through `Sidebar.drop_target`; `DropRows` in `qml/pane.py` lights that row. | `ui/shared/SidebarTree.qml`, `pane/sidebar.py`, `core/sidebar_model.py` |
 | **Grid** | The main area. GRID mode is Qt's GridView of tiles, sized 64-512 by the slider. LIST mode is a table (`RowsTable`) over the same rows, one size, its columns in `core/grid_columns.py` ▸ `COLUMNS`. `HeadingCell`, drawn as Houdini's heading cell, draws a heading. A click on a heading sorts the list, and a drag on the border between two headings sets the width of the column left of it. The click and the border grips are `RowsTable`'s own and sit over the heading cells. Qt's own resize and click handling are off in the heading row. Both views share the section's own selection model. A selection is read in ROWS: every caller reduces it to one index per row at column 0 through `grid_columns.selected_rows`, and the current index the same way (`live_current_index`). Every grid model reads the column order, and sorts its rows, through the **Grid Engine** (§4i). With nothing to show, `ui/pane/EmptyState.qml` shows the engine's words and button (`pane/empty_state.py`). | `ui/shared/TileGrid.qml`, `ui/shared/RowsTable.qml` |
 | **Tile** | One item in the Grid: picture, name, subtitle, the category strip, its buttons and its marks, as frames T01 and QML T20-T26 draw them. Its picture is painted by the shown model and served by `TilePictures`. | `ui/shared/Tile.qml`; `drawn_tile`, `TilePictures` in `qml/pane.py` |
@@ -1047,7 +1047,10 @@ out as it will be read; the material's own `$AMAZEASSET/` paths are read in that
 folder. Each file is then staged beside its target and goes in with the save's other files as
 one change; files an older write left that this one did not make are staged to the trash.
 A write that fails leaves the material saved without a `.usd`, and the reason is recorded
-(below). It is written at a first save and a save over (`NodeHandler._save_copy`, from the
+(below). Files, row and entry are one change in every save: a new asset through
+`library.add_all`, a save over, a version switch and the writing after an update through
+`usd_files.save_asset`. The picture is rendered once that change is saved
+(`NodeHandler.committed`). It is written at a first save and a save over (`NodeHandler._save_copy`, from the
 staged copy before its COP references are rewritten, so the scene's COP nodes are baked) and
 at a version switch (`library.switch_version`, loaded from the version's own files through
 `NodeHandler.files` and `own_dir`). A version keeps no `.usd`; packages do not carry it, since
@@ -1067,13 +1070,24 @@ Every material and LOP setup has its file, or an entry in the `no_usd` section o
 
 - **What records it**: the update to database format 8 (`conversion/stored/no_usd.py`, one look
   at the disk), a rebuild or recovery in Check Library, Import Package, a save, a version
-  switch. Deleting the asset deletes the entry in the same change.
+  switch. Deleting the asset, also in Check Library, deletes the entry in the same change.
+- **The nodes or the disk**: the USD ROP raises the same error for both, so the nodes are asked
+  (`usd_scene._own_failure`): the LOP's own errors, and each COP the stage reads, cooked again.
+  They fail: `why` alone. They are sound: the disk, `again`. A missing node type whose name
+  cannot be read from Houdini's warning is `again` too.
+- **No path in a reason**: every computer reads it. An `OSError` becomes a reason only in
+  `usd_files.stopped_by`, through `hostos.why_failed`.
 - **What writes the files**: `actions/usd_files.write_waiting`, called when a library has
-  opened and after Import Package. It is one `Work` of `background.library_works`, without a
-  thread: each asset is converted by the Conversion Engine in its own turn of Houdini's loop,
-  so the pane stays usable. The record is saved with any save meanwhile and once at the end. It
-  cannot be stopped from the strip; a closed Houdini or another library leaves the entries, and
-  the next open goes on from them.
+  opened and after Import Package. It is one `Work` of `background.library_works`, owned by the
+  library, without a thread: each asset is converted by the Conversion Engine in its own turn of
+  Houdini's loop, so the pane stays usable, and its file and entry are saved before the next. When
+  the database takes nothing, the writing for that library ends until its next open.
+- **What stops it**: `Library.writing_stopped`, the one place, around every opening and Check
+  Library's fixes. It ends the writing of the open library only, and starts it again for the
+  library that is open after the block, another one or the same. The strip cannot stop it; a
+  closed Houdini leaves the entries, and the next open goes on from them.
+- **What the strip says**: a pane shows the work of its own library (`Works.work_of`), named by
+  what started it, an update or anything else.
 - **Nothing else writes on demand**: Reference and a LOP setup's Render Image say why there is
   no file.
 
@@ -1543,7 +1557,7 @@ core/image_preview.py     THE picture reader: OpenImageIO reads an image file
 core/{texture,geo}_library.py   per-kind models: image cache/proxy, geometry handling
 render/thumbs.py          Thumbnail SCENE building (shaderball, flipbook)
 render/husk_job.py        ONE background husk per thumbnail batch:
-                          its command, progress, Cancel, each PNG
+                          its command, progress, stop, each PNG
 prefs/prefs.py            Prefs - what a setting IS (the property pairs)
 prefs/settings_store.py   settings.json on this computer: read, brought
                           to this format, merge, write

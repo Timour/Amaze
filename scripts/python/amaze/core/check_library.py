@@ -713,10 +713,11 @@ def remove_rows(library_dir: str, keys: list, user: str = "", walked=None):
         if not going:
             continue
         reading = _section_reading(held, section)
-        rows = {key: row for key, row in ((reading.document or {}).get("assets") or {}).items()
-                if key not in going}
+        document = reading.document or {}
+        left = {part: {key: one for key, one in (document.get(part) or {}).items() if key not in going}
+                for part in ("assets", guard.NO_USD) if part in document}
         change = held.change(user)
-        change.put(reading.ticket, dict(reading.document or {}, assets=rows))
+        change.put(reading.ticket, dict(document, **left))
         trashed = [folder for asset_id in going
                    for folder in fresh["folders"][section].get(asset_id, ())]
         for relative in trashed:    # every folder of the id, as the survey listed them

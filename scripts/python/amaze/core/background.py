@@ -38,7 +38,11 @@ class Work:
             self.ready.extend([None] * len(self.items))
         self.fraction = 0.0    # of the item `outside` is at
         self.stopped = False
-        self.shown = self.named = -1    # the progress sent last, the item named last
+        self.shown, self.named = 0, -1    # the progress sent last, the item named last
+
+    def progress(self) -> tuple:
+        """(done, total), as `progressed` sends them."""
+        return self.shown, len(self.items) * UNITS
 
 
 class Works(QtCore.QObject):
@@ -59,6 +63,7 @@ class Works(QtCore.QObject):
         self._inside = None    # the work whose `inside` is on the stack
         self._thread = None    # the worker, until it was seen to end: a cancelled one's too
         self._scheduled = False    # a `_step` is on its way
+        self._fetches = False    # a worker was started, so downloads may be this queue's
         self._worker_moved.connect(self._follow)
 
     def busy(self) -> bool:
@@ -66,14 +71,24 @@ class Works(QtCore.QObject):
 
     def items_of(self, owner) -> set:
         """The items of every work of `owner` that runs or waits."""
-        return {item for work in [self._running] + self._waiting
-                if work is not None and work.owner == owner for item in work.items}
+        return {item for work in self._works_of(owner) for item in work.items}
+
+    def work_of(self, owner) -> Work | None:
+        """The work of `owner` that runs, or its first that waits; None for none."""
+        return next(iter(self._works_of(owner)), None)
+
+    def _works_of(self, owner) -> list:
+        """The works that run or wait, in order, all or those of `owner`."""
+        return [work for work in [self._running] + self._waiting
+                if work is not None and owner in (None, work.owner)]
 
     def submit(self, work: Work) -> None:
         """Run `work` after any before it."""
         was_busy = self.busy()
         self._waiting.append(work)
-        if not was_busy:
+        if was_busy:
+            self._tell_progress()    # `work_of` has one more to give
+        else:
             self.activeChanged.emit(True)
         self._next()
 
@@ -87,13 +102,17 @@ class Works(QtCore.QObject):
             self._schedule()
         if going:
             self._next()
-            if not self.busy():
+            if self.busy():
+                self._tell_progress()    # `work_of` has fewer to give
+            else:
                 self.activeChanged.emit(False)
 
     def shutdown(self) -> None:
         """At Houdini's exit: every work stopped and its files removed; nothing more runs in Houdini."""
         self._stop()
         self._cancelled.clear()
+        if not self._fetches:
+            return    # it has no download to wait for: the queue that has waits
         deadline = time.monotonic() + workers.WAIT_MS / 1000.0
         if self._thread is not None:
             self._thread.join(workers.WAIT_MS / 1000.0)
@@ -101,8 +120,7 @@ class Works(QtCore.QObject):
 
     def _stop(self, owner=None) -> list:
         """The works stopped, out of the queue, the files `inside` never took removed."""
-        going = [work for work in [self._running] + self._waiting
-                 if work is not None and owner in (None, work.owner)]
+        going = self._works_of(owner)
         if self._running in going:
             self._running = None
         self._waiting = [work for work in self._waiting if work not in going]
@@ -130,6 +148,7 @@ class Works(QtCore.QObject):
         if work.outside is not None:
             self._thread = threading.Thread(
                 target=self._work, args=(work,), name="amaze background work", daemon=True)
+            self._fetches = True
             workers.start(self._thread)
         self._tell_progress()
         self._schedule()    # names the first item
@@ -213,7 +232,7 @@ class Works(QtCore.QObject):
             done = (work.taken if work.outside is None
                     else min(work.taken + 1, work.fetched + work.fraction))
         work.shown = max(work.shown, int(done * UNITS))
-        self.progressed.emit(work.shown, len(work.items) * UNITS)
+        self.progressed.emit(*work.progress())
 
     def _schedule(self) -> None:
         """One `_step`, from Houdini's own loop with none of Amaze's code below it."""
@@ -231,7 +250,7 @@ class Works(QtCore.QObject):
         self._name_item(work)
         if work.ready:
             self._take(work)
-        if work.stopped:    # by an Esc or a Cancel while its item was taken
+        if work.stopped:    # by an Esc or the stop button while its item was taken
             return
         if work.taken < len(work.items):
             self._name_item(work)
@@ -246,7 +265,7 @@ class Works(QtCore.QObject):
         self._finish(work, False)
 
     def _take(self, work: Work) -> None:
-        """The next outcome through `inside`; an Esc in Houdini meanwhile cancels as Cancel does."""
+        """The next outcome through `inside`; an Esc in Houdini meanwhile stops every work."""
         with self._changed:
             outcome = work.ready.popleft()
         self._inside = work

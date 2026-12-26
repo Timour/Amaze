@@ -163,7 +163,7 @@ class _SceneImport:
         self.fetched.append((record, outcome))
 
     def finished(self, stopped_after) -> None:
-        """Build what was fetched; after a Cancel, or without the network, only remove it."""
+        """Build what was fetched; after the stop button, or without the network, only remove it."""
         built, failures, destination = [], [], nodes.material_destination(self.network)
         if stopped_after is not None:
             stopped_after = 0    # none is built until all are here

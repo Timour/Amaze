@@ -204,7 +204,7 @@ class SavingTest(unittest.TestCase):
             library_db.guard_of(self.prefs).disk = disk
             try:
                 self.save_over()
-            except (faults.Cut, OSError):
+            except (faults.Cut, OSError, material_actions.UpdateRefused):
                 pass
             faults.crash(self.prefs)
             return [now == was for now, was in zip(parts(), old)]
@@ -925,6 +925,30 @@ class SavingTest(unittest.TestCase):
         held = library_db.guard_of(self.prefs).read(MATERIALS).document[usd_files.NO_USD]
         self.assertEqual((None, usd_files.entry("the disk is full", again=True)),
                          (self.usd()[1], {key: held[asset_id][key] for key in ("why", "needs", "again")}))
+
+    def test_sl51_a_save_over_that_fails_leaves_the_material_as_it_was(self):
+        self.add()
+        asset_id, row, files = self.saved()
+        own = os.path.dirname(files["mat"])
+
+        def kept() -> tuple:
+            record = self.model.assets[self.model.find_asset_row_by_id(asset_id)]
+            return ({name: read(os.path.join(own, name)) for name in os.listdir(own)
+                     if os.path.isfile(os.path.join(own, name))}, record.get_as_dict(),
+                    usd_files.listed(self.prefs, MATERIALS, asset_id))
+        before = kept()
+        self.assertIn(asset_id + ".usd", before[0], "premise: it has its USD file")
+        self.change()
+        full = test_support.full_disk_for(os.path.join(self.prefs.dir, MATERIALS))
+        with mock.patch.object(preview, "write_material", side_effect=hou.OperationFailed("no surface")), full, \
+                mock.patch.object(thumbs.ThumbNailRenderer, "render_batch") as rendered, \
+                mock.patch.object(debug, "alert"), self.assertRaises(material_actions.UpdateRefused) as refused:
+            self.save_over()
+        self.assertEqual((before, 0, "the disk is full"), (kept(), rendered.call_count, str(refused.exception)))
+        with mock.patch.object(preview, "write_material", side_effect=hou.OperationFailed("no surface")):
+            self.assertTrue(self.save_over())
+        entry = usd_files.listed(self.prefs, MATERIALS, asset_id)
+        self.assertEqual((False, "no surface"), (os.path.isfile(self.usd()[0]), entry and entry["why"]))
 
     def vase(self):
         """A geo that names the scene material twice; the material reads a COP network inside it."""

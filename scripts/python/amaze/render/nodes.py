@@ -478,12 +478,14 @@ def require_written(scratch: str, what: str, target: str) -> None:
         raise hou.OperationFailed("the %s file was not written (%s)" % (what, target))
 
 
+EMPTY_FILE = "its material file is empty (%s) - the save that produced it did not finish"
+
+
 def empty_file_reason(file_name: str) -> str:
     """"" or why `file_name` cannot be loaded at all: empty, or unreadable. ▸r/node-items"""
     try:
         if os.path.getsize(file_name) == 0:
-            return ("its material file is empty (%s) - the save that "
-                    "produced it did not finish" % file_name)
+            return EMPTY_FILE % file_name
     except OSError as exc:
         return "its material file could not be read (%s)" % exc
     return ""
@@ -834,16 +836,20 @@ class NodeHandler:
             if record_path:    # read-replace-write: the metadata beside it is kept
                 staged.append((asset_record.RECORD, record_path, {asset_record.BUILDER: builder}))
             tmp_mat, handed = "", True    # each staged file is the commit's now, kept or discarded
-            if getattr(self, "staging", None) is not None:
-                self.staging.extend(staged)    # the caller commits them with the row
-            else:
-                asset_record.commit_staged_files(preferences, staged)
+            self.staging.extend(staged)    # the caller commits them with the row
         finally:
             if tmp_mat:
                 hostos.discard_scratch(tmp_mat)
             if not handed:
                 asset_record.discard(list(files))
             self._discard_pending_cop_promote()
+
+    def committed(self) -> bool:
+        """The staged files are in the library: what waited for them runs; whether anything did."""
+        self.staging = None    # anything after this is written on its own
+        for run in self.after_commit:
+            run()
+        return bool(self.after_commit)
 
     def after_save_thumbnail(self, update: bool, label: str, asset_id,
                              node_path: str, render, section=MATERIALS) -> None:
@@ -897,8 +903,8 @@ class NodeHandler:
 
     def __init__(self, preferences: prefs.Prefs) -> None:
         self._preferences = preferences
-        self.staging = None    # a list: an asset's files stay there until the caller commits them with its row
-        self.after_commit = []    # callables that read the staged files, run by the caller after the commit
+        self.staging = None    # a save's list: its files stay there until the caller commits them with the row
+        self.after_commit = []    # callables that need the files in the library, run by `committed`
         self.supplied_thumbnail = ""    # an image an import supplied, saved instead of a render
         self.render_after_save = True    # False: a new save skips its render, a batch follows
         self._builder_node = None
@@ -987,9 +993,9 @@ class NodeHandler:
                         "somewhere outside your library" % mat.name))
 
     def unreadable_payload(self, mat, section=MATERIALS) -> str:
-        """Why an asset's saved network cannot be read now: another format, empty or gone; else ""."""
+        """Why an asset's saved network cannot be read now, no path in it; "", OSError when it is gone."""
         payload, refusal = self._payload_or_refusal(mat, section)
-        return refusal or empty_file_reason(payload)
+        return refusal or ("" if os.path.getsize(payload) else EMPTY_FILE % os.path.basename(payload))
 
     def import_asset_to_scene(
         self,
@@ -1434,7 +1440,7 @@ class NodeHandler:
         """op: parms referencing COPs, as (parm, cop_node, container)."""
         refs = []
         for parm, raw in node_paths.op_path_parms(nodes):
-            for p in re.findall(r"op:(/[\w/\.\-]+)", raw):
+            for p in node_paths.op_paths(raw):
                 target = hou.node(p)
                 if target is None:
                     continue
@@ -1793,10 +1799,7 @@ class NodeHandler:
                 update, "Network", asset_id, node.path(),
                 lambda: thumbs.ThumbNailRenderer(self._preferences).render_network_thumbnail(
                     context, asset_id, thumb_node), NODES)
-        if self.staging is None:
-            render_later()
-        else:
-            self.after_commit.append(render_later)
+        self.after_commit.append(render_later)
 
     def import_cop_asset(
         self,
@@ -2003,7 +2006,14 @@ class NodeHandler:
         finally:
             if not handed:
                 asset_record.discard(staged)
-        self.after_save_thumbnail(
-            update, renderer.key, asset_id, node.path(),
-            lambda: thumbs.ThumbNailRenderer(self._preferences).create_thumb(
-                renderer.key, sources if loose else node, asset_id))
+
+        def picture():
+            with helpers.preserving_selection_and_current(), hou.undos.disabler(), helpers.render_operation():
+                self.after_save_thumbnail(
+                    update, renderer.key, asset_id, node.path(),
+                    lambda: thumbs.ThumbNailRenderer(self._preferences).create_thumb(
+                        renderer.key, sources if loose else node, asset_id))
+        if self.supplied_thumbnail:
+            picture()    # staged with the row
+        else:
+            self.after_commit.append(picture)    # a save that fails renders nothing

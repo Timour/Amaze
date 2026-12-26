@@ -834,6 +834,16 @@ class WhatTheReportSaysTest(_Library):
         self.assertEqual(["Oak Dark__D1", "Oak__D1"], sorted(
             name for name in os.listdir(self.at("materials")) if name.endswith(("__D1", "__A2"))))
 
+    def test_cl49_removing_a_row_removes_its_record_of_a_missing_usd_file(self):
+        document = guard.Guard(self.dir).read(MATERIALS).document
+        self.assertIn("A2", document["assets"], "premise: a row with no files")
+        entry = {"why": "no surface", "needs": "", "again": False}
+        put(self.dir, MATERIALS, dict(document, no_usd={"A2": entry, "A1": entry}))
+        self.fix_all(named=True)
+        after = guard.Guard(self.dir).read(MATERIALS).document
+        self.assertEqual((False, False, True), (
+            "A2" in after["assets"], "A2" in after["no_usd"], "A1" in after["no_usd"]))
+
     def test_cl28_the_audit_tool_lists_what_does_not_belong_by_kind_and_changes_nothing(self):
         def whole():    # scratch files and backups too
             return {path: path.read_bytes() for path in pathlib.Path(self.dir).rglob("*")

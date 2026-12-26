@@ -24,8 +24,8 @@ import hou  # noqa: E402
 
 from amaze import messages  # noqa: E402
 from amaze.conversion.materials import mtlx_to_nodes  # noqa: E402
-from amaze.core import (background, check_library, debug, downloads, material, matx_import,  # noqa: E402
-                        matx_library, matx_sources, notes, packages, workers)
+from amaze.core import (background, check_library, debug, downloads, library_db, material,  # noqa: E402
+                        matx_import, matx_library, matx_sources, notes, packages, workers)
 from amaze.dialogs import check_dialog, prefs_window  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.render import nodes, thumbs  # noqa: E402
@@ -275,6 +275,18 @@ class BackgroundWorkTest(unittest.TestCase):
         self.assertTrue(self.run_until(lambda: {"Amaze: Fetched", "A texture is missing."}
                                        <= {text for text, _thread in self.said}))
         self.assertEqual({threading.main_thread()}, {thread for _text, thread in self.said})
+
+    def test_on65_houdinis_exit_waits_once_for_the_downloads(self):
+        beside = background.Works()    # a queue that fetches nothing, as a library's USD files
+        self.addCleanup(beside.shutdown)
+        self.works.submit(self.work("a"))
+        beside.submit(background.Work("Writing", "b", None, lambda item, outcome: None, lambda stopped: None, parallel=1))
+        self.assertTrue(self.run_until(lambda: not self.works.busy() and not beside.busy()))
+        with mock.patch.object(downloads, "wait_for_transfers") as waited:
+            for works in (self.works, beside):
+                works.shutdown()
+        self.assertEqual(1, waited.call_count)
+        self.assertTrue(0 < waited.call_args[0][0] <= workers.WAIT_MS / 1000.0, waited.call_args)
 
 
 class OnlineSourceTest(unittest.TestCase):
@@ -1380,13 +1392,18 @@ class InThePaneTest(unittest.TestCase):
         pane.work_shown.connect(followed)
         imports, renders, files = background.works, husk_job.jobs, pane.file_files_model
         previews, library = pane.matx_online_model, background.library_works
-        for owner, name, kind in ((imports, "cancel", "import"), (renders, "cancel", "render"),
-                                  (library, "cancel", "library"),
-                                  (files, "cancel_conversions", "file")):
-            patcher = mock.patch.object(owner, name, lambda kind=kind: stopped.append(kind))
+        writing, own = [], library_db.key_of(pane.prefs)    # the USD files being written, of this library
+        self.addCleanup(lambda: [each.activeChanged.emit(False) for each in (renders, imports, library)])
+        for owner, name, instead in (
+                (imports, "cancel", lambda: stopped.append("import")),
+                (renders, "cancel", lambda: stopped.append("render")),
+                (files, "cancel_conversions", lambda: stopped.append("file")),
+                (library, "cancel", lambda *_args, **_how: stopped.append("library")),
+                (library, "work_of", lambda key: writing[0] if writing and key == own else None)):
+            patcher = mock.patch.object(owner, name, instead)
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.addCleanup(lambda: [each.activeChanged.emit(False) for each in (renders, imports, library)])
+        going = types.SimpleNamespace(title=messages.WORK_USD_FILES, progress=lambda: (3, 200))
 
         def bar(*told) -> tuple:
             """What the bar shows after each signal, and what the stop button then stops."""
@@ -1412,7 +1429,9 @@ class InThePaneTest(unittest.TestCase):
         pane.choose_tab("material")
         self.assertEqual((True, (0, 100), ["render"]), bar(), "another section took a render off the bar")
         self.assertEqual((False, None, []), bar((renders.activeChanged, (False,))), "File's work, on Material")
-        self.assertEqual((True, (3, 200), []), bar((library.activeChanged, (True,)), (library.progressed, (3, 200))))
+        self.assertEqual((False, None, []), bar((library.progressed, (1, 9))), "another library's files")
+        writing.append(going)
+        self.assertEqual((True, (3, 200), []), bar((library.activeChanged, (True,))))
         with mock.patch.object(pane, "is_online", lambda: True):
             self.assertEqual((True, (3, 200), []), bar((previews.progress_changed, (1, 9))), "previews over a library")
         self.assertEqual((True, (0, 100), ["render"]), bar((renders.activeChanged, (True,))))
@@ -1420,6 +1439,7 @@ class InThePaneTest(unittest.TestCase):
         pane.choose_tab("file")
         self.assertEqual((True, (1, 4), ["file"]), bar((files.progress_changed, (1, 4))))
         self.assertEqual((True, (3, 200), []), bar((files.progress_changed, (4, 4))))
+        writing.clear()
         self.assertEqual((False, None, []), bar((library.activeChanged, (False,))))
 
     def test_on55_each_import_summary_lists_ten_failures_and_says_how_many_more(self):

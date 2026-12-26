@@ -90,16 +90,16 @@ def function(step: Step):
     return getattr(importlib.import_module("amaze.conversion.stored." + step.module), step.function)
 
 
-def brought(store: str, document, section: str = "", library_dir: str = ""):
-    """A database, with its library's folder, a record or a file, in this Amaze's format."""
+def brought(store: str, document, library_dir, section: str = ""):
+    """A document in this Amaze's format; `library_dir`: its library's, None for a file of a computer."""
     this, was = {**STORES, **FILES}[store], format_of(document)
     if not isinstance(document, dict) or was >= this:
         return document
     steps = [step for step in STEPS if step.store == store and was < step.to]
-    return dict(through(steps, document, section, library_dir), format=this)    # no step: in the form already
+    return dict(through(steps, document, library_dir, section), format=this)    # no step: in the form already
 
 
-def through(steps, document: dict, section: str = "", library_dir: str = "") -> dict:
+def through(steps, document: dict, library_dir, section: str = "") -> dict:
     """A document through those of `steps` that take one of its section."""
     taken = [DOCUMENT] + [ROWS] * (section in library_files.LISTS) + [MASTER] * (section == library_files.MASTER)
     for step in steps:

@@ -115,7 +115,7 @@ def _read_manifest(path: str, fingerprint=None) -> tuple:
     if written > FORMAT:
         return answer._replace(verdict=hostos.PEER_UNREADABLE, document=None,
                                error=messages.SAVED_BY_NEWER), False
-    entries = {key: entry for key, entry in stored.brought(stored.THUMBNAILS, answer.document).items()
+    entries = {key: entry for key, entry in stored.brought(stored.THUMBNAILS, answer.document, None).items()
                if isinstance(entry, dict)}    # not `format`
     return answer._replace(document=entries), written < FORMAT
 

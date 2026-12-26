@@ -9,6 +9,7 @@ import hou
 
 from amaze import messages
 from amaze.core import asset_record, debug, library_files, material, usd_files
+from amaze.render import nodes
 
 
 class NotWritten(Exception):
@@ -16,7 +17,8 @@ class NotWritten(Exception):
 
     def __init__(self, why: str, needs: str = "") -> None:
         super().__init__(why)
-        self.needs = needs
+        self.needs = needs or nodes.lacked_type(why)
+        self.again = not self.needs and bool(nodes.missing_node_type(why))    # a type is lacking, its name unread
 
 
 def usd_path(preferences, asset_id, section: str) -> str:
@@ -68,9 +70,9 @@ def _written(write, folder: str, path: str):
     except hou.OperationInterrupted:    # an Esc is no verdict
         raise
     except NotWritten as exc:
-        return usd_files.entry(str(exc), exc.needs)
+        return usd_files.entry(str(exc), exc.needs, exc.again)
     except hou.Error as exc:    # its nodes give none
         return usd_files.entry(exc.instanceMessage().strip() or str(exc).strip())
     except OSError as exc:    # a full disk, or a file still being synced: another time it may go
-        return usd_files.entry(str(exc), again=True)
+        return usd_files.stopped_by(exc)
     return None if os.path.isfile(path) else usd_files.entry(messages.USD_NO_FILE_MADE)

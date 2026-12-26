@@ -26,11 +26,12 @@ Collision = collections.namedtuple("Collision", "document section key field by t
 class Saved:
     """A save's outcome: whether the file holds the change, and the reason when it does not."""
 
-    __slots__ = ("ok", "reason", "detail", "merged")
+    __slots__ = ("ok", "reason", "detail", "merged", "raised")
 
     def __init__(self, ok: bool, reason: str = SAVED, detail: str = "",
-                 merged: bool = False) -> None:
+                 merged: bool = False, raised=None) -> None:
         self.ok, self.reason, self.detail = ok, reason, detail
+        self.raised = raised    # the disk's OSError: `detail` names its path on this computer
         self.merged = merged    # another session's changes were read into memory on the way
 
     def __bool__(self) -> bool:
@@ -487,7 +488,7 @@ class Document:
         except OSError as exc:    # the sentence the user can act on; the log keeps the raw error
             debug.event("documents", "save failed", file=self.name, error=str(exc))
             told = hostos.why_failed(exc, exc.filename or "")[1] if exc.errno else str(exc)
-            return Saved(False, DENIED, told, merged)
+            return Saved(False, DENIED, told, merged, raised=exc)
         except guard.Newer as exc:    # read-only until the numbers are ours, showing what the file holds
             merged = self.refresh() or merged
             return Saved(False, guard.NEWER, str(exc), merged)

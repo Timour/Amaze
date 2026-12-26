@@ -1,5 +1,6 @@
 """Preferences as Houdini builds its own: a QML window on Houdini's prefs state and its rows."""
 
+import contextlib
 import html
 import os
 
@@ -747,16 +748,17 @@ class AmazePrefsState(mainprefs.PrefsState):
             return
         from amaze.dialogs import check_dialog
         pane = self._pane
-        if pane is not None:
-            pane.library.stop_imports()    # a fix changes the library on disk: an import ends before it
-            check_actions.save_before_check(pane)
-        if self._check_button == check_library.FIX:
-            check_library.fix_light(str(self._prefs.dir), str(self._prefs.library_user or ""))
+        with pane.library.writing_stopped() if pane is not None else contextlib.nullcontext():
             if pane is not None:
-                check_actions.reload_after_check(pane)    # the panel shows the change at once
-        else:
-            check_dialog.show(str(self._prefs.dir), self._prefs, changed=None if pane is None
-                              else lambda: check_actions.reload_after_check(pane))
+                pane.library.stop_imports()    # a fix changes the library on disk: an import ends before it
+                check_actions.save_before_check(pane)
+            if self._check_button == check_library.FIX:
+                check_library.fix_light(str(self._prefs.dir), str(self._prefs.library_user or ""))
+                if pane is not None:
+                    check_actions.reload_after_check(pane)    # the panel shows the change at once
+            else:
+                check_dialog.show(str(self._prefs.dir), self._prefs, changed=None if pane is None
+                                  else lambda: check_actions.reload_after_check(pane))
         self._show_check(self._survey_open_library())
 
     @QtCore.Slot()

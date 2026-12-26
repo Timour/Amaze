@@ -66,7 +66,7 @@ def bring_to_format(preferences, tell=None) -> str:
             count = conversion.convert_one(conversion.LIBRARY, conversion.Item(
                 change, version_label(was), held.dir), stored.CURRENT, {})
             debug.event("library", "files to this format", dir=held.dir, records=count)
-        document = stored.through(steps, reading.document, library_files.MASTER)
+        document = stored.through(steps, reading.document, held.dir, library_files.MASTER)
         change.put(reading.ticket, held.with_formats(document, change.user))
     why = library_db.commit(preferences, fill, "this Amaze's format", tell)
     if why:

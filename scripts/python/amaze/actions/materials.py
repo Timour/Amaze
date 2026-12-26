@@ -7,8 +7,8 @@ import hou
 from PySide6 import QtCore
 
 from amaze import conversion, messages
-from amaze.core import debug, geo_library, guard, library_db, lop_assign, material, renderers, texstore
-from amaze.core import usd_files, versions
+from amaze.core import asset_record, debug, geo_library, library, library_db, lop_assign, material
+from amaze.core import renderers, texstore, usd_files, versions
 from amaze.helpers import helpers
 from amaze.render import asset_usd, husk_job, nodes
 from amaze.conversion.materials import ConversionReport, summary
@@ -64,6 +64,7 @@ def add_asset(model, node: hou.Node, cats: str, tags: str,
                 node=node.path(), node_type=node.type().name(), mat_id=new_mat.mat_id)
     if not saved:
         return Saved()
+    handler.committed()
     nodes.stamp_asset_id(node, new_mat.mat_id)    # a later save can offer Update Existing
     return _saved(renderer, new_mat.name, handler.sequence_paths)
 
@@ -82,6 +83,20 @@ class UpdateRefused(Exception):
 def found_newer(model) -> bool:
     """Whether a write found the library updated by a newer Amaze; the write gate tells the user."""
     return library_db.guard_of(model.preferences).newer and not model.takes_edits()
+
+
+def _saved_over(model, mat, node: hou.Node, handler):
+    """`mat` as the save in `handler` leaves it, a new record; a COP file it needs no more is staged."""
+    new = material.Material.from_dict(mat.get_as_dict())
+    new.cop_net = handler.cop_info
+    keep_textures(new, handler.texture_inventory)    # the new content's references replace the old
+    new.renderer = nodes.renderer_of(node)
+    new.node_color = nodes.custom_node_color(node)
+    new.set_current_date()
+    cop_path = model.asset_files(mat.mat_id).get("cop", "")
+    if not new.cop_net and cop_path and os.path.exists(cop_path):
+        handler.staging.append((asset_record.TRASH, cop_path, None))
+    return new
 
 
 def update_asset_content(model, row: int, node: hou.Node) -> Saved:
@@ -119,37 +134,31 @@ def update_asset_content(model, row: int, node: hou.Node) -> Saved:
             if found_newer(model):
                 return Saved()
             raise UpdateRefused(messages.UPDATE_REFUSED_NOT_KEPT)
+    library_db.flush(model.preferences)    # a rename waiting to be saved moves the material's folder
+    staged = handler.staging = []
     try:
         handler.save_node(node, mat.mat_id, True, mat.name)  # its two checks already ran above
-    except OSError:
-        if found_newer(model):
+        new = _saved_over(model, mat, node, handler)
+    except BaseException as exc:
+        asset_record.discard(staged)
+        if isinstance(exc, OSError) and found_newer(model):
             return Saved()
         raise
+    held, content = library_db.document(model.preferences, nodes.MATERIALS), library.as_stored(new.get_as_dict())
+    done = usd_files.save_asset(
+        model.preferences, nodes.MATERIALS, mat.mat_id, handler.no_usd,
+        lambda change: asset_record.add_staged(change, held.guard, staged,
+                                               library_db.record_sections(held, content)), content)
+    if not done:
+        asset_record.discard(staged)
+        if found_newer(model):
+            return Saved()
+        raise UpdateRefused(library_db.why_not_saved(done, nodes.MATERIALS))
+    mat.__dict__.update(new.__dict__)    # the record every view holds
+    model.apply_refresh()    # and what another session changed, read by the save
     model.rebase_content(mat.mat_id)  # our own write is the new baseline for this id
-    mat.cop_net = handler.cop_info
-    keep_textures(mat, handler.texture_inventory)    # the new content's references replace the old
-    usd_files.note(model.preferences, nodes.MATERIALS, mat.mat_id, handler.no_usd)
-    if renderer:
-        mat.renderer = renderer
-    mat.node_color = nodes.custom_node_color(node)
-    mat.set_current_date()
-    if not mat.cop_net:  # the updated network no longer references a COP net, so the old <id>_cop.mat is stale
-        cop_path = model.asset_files(mat.mat_id).get("cop", "")
-        if cop_path and os.path.exists(cop_path):
-            try:
-                held = library_db.guard_of(model.preferences)
-                change = held.change(library_db.user(model.preferences))
-                change.trash(held.inside(cop_path))
-                change.commit()
-            except (OSError, guard.Refused) as exc:
-                debug.event(
-                    "library",
-                    "stale cop file remove skipped",
-                    file=cop_path,
-                    error=str(exc),
-                )
-    model.content_updated(row)  # its labels are read again, the repaint fetches the new PNG
-    model.save()    # the gate passed above: the row's change waits for the timer with the rest
+    handler.committed()
+    model.content_updated(model.find_asset_row_by_id(mat.mat_id))    # the save may have moved the row
     saved = _saved(renderer, mat.name, handler.sequence_paths)
     if keeps_versions:    # after the row and its companion are settled: the version keeps both
         made = versions.create_version(model.preferences, mat.mat_id)  # the new state, active

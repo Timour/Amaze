@@ -1194,6 +1194,220 @@ class TheUsdFilesTest(unittest.TestCase):
         self.assertEqual((None, set(self.ids) - {"gold"}),
                          (usd_files.listed(self.prefs, MATERIALS, gold), set(self.recorded())))
 
+    def test_ls65_a_usd_file_and_its_entry_change_in_one_save(self):
+        self.open()
+        before = {path: data for path, data in state(self.prefs.dir).items() if path.startswith("materials")}
+        with test_support.full_disk_for(os.path.join(self.prefs.dir, MATERIALS)), \
+                mock.patch.object(library_db.debug, "alert") as told:
+            self.finish()
+        self.assertEqual((before, set(self.ids), True), (
+            {path: data for path, data in state(self.prefs.dir).items() if path.startswith("materials")},
+            set(self.recorded()), told.called), "(the files, the entries on disk, an alert)")
+        self.assertEqual({asset_id: usd_files.entry() for asset_id in self.ids.values()}, {
+            asset_id: {key: usd_files.listed(self.prefs, MATERIALS, asset_id)[key] for key in usd_files.entry()}
+            for asset_id in self.ids.values()}, "the entries held")
+        self.open()
+        self.finish()
+        self.assertEqual((set(self.ids), {}), (self.written(), self.recorded()))
+
+    def builder(self, name: str, texture=None):
+        """A Karma material in /mat, its base colour read from `texture`, a COP or a path."""
+        from amaze.render import nodes
+
+        def produce(builder):
+            surface = builder.createNode("mtlxstandard_surface", "surface")
+            if texture is not None:
+                image = builder.createNode("mtlximage", "image")
+                image.parm("file").set("op:" + texture.path())
+                surface.setNamedInput("base_color", image, 0)
+            return surface
+        with hou.undos.disabler():
+            made = nodes.build_material(hou.node("/mat"), name, nodes.make_karma_builder, produce).builder
+        self.addCleanup(test_support.drop_node, made)
+        return made
+
+    def test_ls66_the_nodes_tell_an_assets_own_failure_from_the_disks(self):
+        import resource
+        import signal
+        from amaze import preview
+        from amaze.render import asset_usd
+        gold, found = self.ids["gold"], {}
+        with hou.undos.disabler():
+            cops, setup = (hou.node("/obj").createNode(kind, "ls66_" + kind) for kind in ("copnet", "lopnet"))
+            for made in (cops, setup):
+                self.addCleanup(test_support.drop_node, made)
+            picture, gone = cops.createNode("fractalnoise"), cops.createNode("file")
+            gone.parm("filename").set("/nowhere/none.exr")
+            broken, bad_lop = self.builder("ls66_broken"), setup.createNode("cube", "bad")
+            broken.node("surface").parm("specular_roughness").setExpression("1/0", hou.exprLanguage.Python)
+            bad_lop.parm("size").setExpression("1/0", hou.exprLanguage.Python)
+
+        def locked(folder):
+            os.chmod(folder, 0o555)
+
+        def full(_folder):
+            kept = signal.signal(signal.SIGXFSZ, signal.SIG_IGN), resource.getrlimit(resource.RLIMIT_FSIZE)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (20000, kept[1][1]))    # the picture is larger
+            return lambda: (resource.setrlimit(resource.RLIMIT_FSIZE, kept[1]),
+                            signal.signal(signal.SIGXFSZ, kept[0]))
+
+        def written(name, source, disk=lambda folder: None) -> None:
+            def write(folder, path):
+                put_back = disk(folder)
+                try:
+                    if source.type().category() == hou.lopNodeTypeCategory():
+                        preview.write_stage(source, path)
+                    else:
+                        preview.write_material(source, path, "ls66", gold, self.prefs)
+                finally:
+                    if put_back:
+                        put_back()
+            staged, entry = asset_usd.staged(self.prefs, gold, MATERIALS, write)
+            asset_record.discard(staged)
+            found[name] = entry and (bool(entry["why"]), entry["again"], self.prefs.dir in entry["why"])
+        written("a sound material", self.builder("ls66_sound", picture))
+        written("a node with an error", broken)
+        written("a COP with no picture", self.builder("ls66_gone", gone))
+        written("a folder that takes no file", self.builder("ls66_locked"), locked)
+        written("a disk full at the picture", self.builder("ls66_full", picture), full)
+        written("a sound setup", setup.createNode("cube", "good"))
+        written("a setup with an error", bad_lop)
+        written("a setup, a folder that takes no file", setup.node("good"), locked)
+        own, disk = (True, False, False), (True, True, False)    # (a reason, tried again, the library's path)
+        self.assertEqual({
+            "a sound material": None, "a node with an error": own, "a COP with no picture": own,
+            "a folder that takes no file": disk, "a disk full at the picture": disk, "a sound setup": None,
+            "a setup with an error": own, "a setup, a folder that takes no file": disk}, found)
+
+    def copied(self) -> str:
+        """A second library as this one is on disk now."""
+        folder = test_support.scratch_dir("amaze_ls67_") + "/library"
+        self.addCleanup(shutil.rmtree, os.path.dirname(folder), True)
+        shutil.copytree(self.prefs.dir, folder)
+        return folder
+
+    def named(self, folder: str) -> None:
+        """settings.json names `folder`, as another pane's Apply leaves it."""
+        settings = json.loads(bytes_at(os.path.join(self.prefs.path, "settings.json")))
+        put(self.prefs.path, "settings.json", json.dumps(dict(settings, directory=folder)))
+
+    def test_ls67_the_writing_goes_on_when_the_library_stays_open_and_in_every_other(self):
+        from amaze.dialogs import check_dialog, prefs_window
+        from amaze.prefs import persistence
+        home, other, third = self.prefs.dir, self.copied(), self.copied()
+        self.open()
+        ours, theirs = (library_db.folder_key(folder) for folder in (home, other))
+        waiting = self.works.items_of(ours)
+        self.assertEqual(len(self.ids), len(waiting), "premise: every file is still to write")
+        shown, during = prefs_window.AmazePrefsState(self.prefs, pane=self.pane), []
+        shown._check_button = check_library.REPAIR
+        with mock.patch.object(check_dialog, "show", lambda *args, **how: during.append(self.works.items_of(ours))):
+            shown.checkOrRepair()    # Cancel: nothing changed, no reload
+        self.assertEqual(([set()], waiting), (during, self.works.items_of(ours)), "Check Library, closed")
+        gone = os.path.dirname(third) + "/gone"
+        os.mkdir(gone)
+        self.prefs.libraries.append(gone)
+        self.named(gone)
+        with mock.patch.object(library_db.debug, "refuse") as refused:
+            self.pane.library.reload()
+        self.assertEqual((1, True, waiting), (
+            refused.call_count, self.pane.library.serves(home), self.works.items_of(ours)), "a reload that fails")
+        self.named(other)
+        beside = test_support.another_pane(self)
+        self.assertEqual((waiting, waiting), (self.works.items_of(ours), self.works.items_of(theirs)))
+        going = self.works.work_of(theirs)
+        with mock.patch.object(type(self.prefs), "save", persistence._Persistence.save):
+            self.assertTrue(self.pane.library.switch_to(third))
+        self.assertEqual((set(), True, True), (self.works.items_of(ours), self.works.work_of(theirs) is going,
+                                               beside.library.serves(other)), "a switch in the other pane")
+        self.finish()
+        self.assertEqual((set(), set(self.ids), set(self.ids)),
+                         tuple(self.written(folder) for folder in (home, other, third)))
+
+    def test_qm43_a_pane_shows_the_writing_of_its_own_library_named_by_what_started_it(self):
+        from amaze.pane import pane as pane_mod
+        home, other = self.prefs.dir, self.copied()
+        self.open()
+        self.finish()
+        self.named(other)
+        beside = test_support.another_pane(self)
+        self.assertEqual((None, pane_mod.LIBRARY_UPDATE), (self.pane._shown_work(), beside._shown_work()))
+        self.finish()
+        self.assertEqual((None, None), (self.pane._shown_work(), beside._shown_work()))
+        library_db.document(self.prefs, MATERIALS)
+        usd_files.note(self.prefs, MATERIALS, self.ids["gold"], usd_files.entry())    # as Import Package leaves it
+        library_db.flush(self.prefs)
+        self.assertTrue(self.pane.library.serves(home))
+        self.named(home)
+        self.open()
+        self.assertEqual((pane_mod.USD_FILES, None), (self.pane._shown_work(), beside._shown_work()))
+        self.finish()
+        self.assertEqual((None, None), (self.pane._shown_work(), beside._shown_work()))
+
+    def test_ls68_a_type_this_computer_lacks_is_read_from_houdinis_own_warning(self):
+        from amaze.render import nodes, setup_usd
+        folder, type_name = test_support.scratch_dir("amaze_ls68_"), "amaze.probe::ls68_lop::2.0"
+        self.addCleanup(shutil.rmtree, folder, True)
+        archive, tool = (os.path.join(folder, name) for name in ("setup.mat", "probe.hda"))
+        with hou.undos.disabler():
+            network = hou.node("/obj").createNode("lopnet", "ls68")
+            self.addCleanup(test_support.drop_node, network)
+            network.createNode("subnet").createDigitalAsset(type_name, tool, "Probe")
+            network.saveItemsToFile(network.allItems(), archive)
+            for child in network.children():
+                child.destroy()
+            hou.hda.uninstallFile(tool)
+            self.assertFalse(nodes.node_type_available(type_name), "premise: the type is not installed")
+            missing = nodes.load_items(network, archive)
+        self.assertEqual(type_name, nodes.lacked_type(missing), missing)
+        asset, found = types.SimpleNamespace(mat_id=self.ids["gold"], cop_net={}), []
+        for line in (missing, "Warning: Bad node type"):    # the second: a wording this Amaze cannot read
+            with mock.patch.object(nodes, "load_items", return_value=line):
+                found.append(setup_usd.staged_from_saved(self.prefs, asset)[1])
+        self.assertEqual([usd_files.entry(missing, type_name), usd_files.entry("Warning: Bad node type", again=True)],
+                         found)
+
+    def test_ls69_no_reason_in_the_library_holds_a_path_of_a_computer(self):
+        from amaze import preview
+        put(os.path.dirname(self.usd(self.ids["Metal"])), self.ids["Metal"] + ".mat", b"")    # still being synced
+        raised = {self.ids["gold"]: PermissionError(errno.EACCES, "Permission denied", self.prefs.dir + "x.usd"),
+                  self.ids["Bricks"]: OSError(errno.EIO, "Input/output error", self.prefs.dir + "x.usd")}
+        real = preview.write_material
+
+        def write(source, path, prim_name, asset_id, preferences):
+            if str(asset_id) in raised:
+                raise raised[str(asset_id)]
+            real(source, path, prim_name, asset_id, preferences)
+        with mock.patch.object(preview, "write_material", write):
+            self.open()
+            self.finish()
+        found = self.recorded()
+        self.assertEqual({"Metal", "gold", "Bricks"}, set(found))
+        for name, held in found.items():
+            with self.subTest(name):
+                self.assertEqual((True, False, False), (
+                    held["again"], self.prefs.dir.strip("/") in held["why"], "\n" in held["why"]), held)
+        self.assertEqual(("its folder is read-only", "the disk reported: Input/output error"),
+                         (found["gold"]["why"], found["Bricks"]["why"]))
+
+    def test_ls70_a_refused_new_asset_leaves_no_entry(self):
+        from amaze.core import material as material_mod
+        self.open()
+        self.finish()
+        model, new = self.pane.material_model, material_mod.Material()
+        new.set_data("Refused", "", "", "Karma")
+
+        def save(_staging, _own):
+            usd_files.note(self.prefs, MATERIALS, new.mat_id, usd_files.entry("no surface"))
+            return True
+        with mock.patch.object(library_db, "takes_change", return_value=False), \
+                mock.patch.object(library_db, "refuse"):
+            self.assertFalse(model.save_new(new, save))
+        self.assertIsNone(usd_files.listed(self.prefs, MATERIALS, new.mat_id))
+        library_db.flush(self.prefs)
+        self.assertNotIn(new.mat_id, json.loads(bytes_at(os.path.join(self.prefs.dir, MATERIALS))).get(
+            usd_files.NO_USD, {}))
+
 
 class _TwoUsers(unittest.TestCase):
     """One library folder opened by two users, each in a session of their own."""

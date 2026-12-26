@@ -638,7 +638,7 @@ class Guard:
         if _before_2_0(name, document):
             raise Refused(messages.LIBRARY_BEFORE_2_0)
         if _is_older(document, name):
-            data = encode(stored.brought(stored.DATABASE, document, name, self.dir))
+            data = encode(stored.brought(stored.DATABASE, document, self.dir, name))
         change = Change(self, user, setup=name == MASTER)    # its users list: needed to pick a user
         change._forced[name] = data
         change.commit()

@@ -28,10 +28,7 @@ def add_asset(model, node: hou.Node, cats: str, tags: str,
         return True
     if not model.save_new(new_mat, save):
         return ""
-    handler.staging = None    # committed: anything after this is written on its own
-    for render in handler.after_commit:
-        render()
-    if handler.after_commit:
+    if handler.committed():
         row = model.find_asset_row_by_id(new_mat.mat_id)
         if row >= 0:
             model.repaint_tile(row)    # the thumbnail was rendered after the tile appeared

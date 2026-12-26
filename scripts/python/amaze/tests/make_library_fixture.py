@@ -120,7 +120,7 @@ def main() -> int:
     change = held.change("")
     change.put(reading.ticket, stored.brought(stored.DATABASE, {    # its names given their ids
         "categories": {name: {"order": order} for order, name in enumerate(CATEGORIES[1:])},
-        "assets": {str(row["id"]): dict(row, id=str(row["id"])) for row in rows}}, library_files.MATERIALS, OUT))
+        "assets": {str(row["id"]): dict(row, id=str(row["id"])) for row in rows}}, OUT, library_files.MATERIALS))
     change.commit()
     written += [os.path.join(OUT, name) for name in (library_files.MATERIALS, library_files.MASTER)]
     shutil.rmtree(guard.SCRATCH_ROOT, ignore_errors=True)

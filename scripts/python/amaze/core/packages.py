@@ -539,7 +539,7 @@ def _staged_builder(model, mat_id, record: bytes) -> list:
         raise PackageError(messages.SAVED_BY_NEWER)
     if document and stored.before_2_0(stored.RECORD, document):    # an empty one has no builder to read
         raise PackageError(messages.LIBRARY_BEFORE_2_0)
-    document = stored.brought(stored.RECORD, document, model.DB_FILENAME)
+    document = stored.brought(stored.RECORD, document, model.preferences.dir, model.DB_FILENAME)
     builder = asset_record.builder_section(document.get(asset_record.BUILDER)) \
         if isinstance(document, dict) else {}
     sections = {asset_record.BUILDER: builder} if builder else {}

@@ -1,20 +1,21 @@
 """The `<id>.usd` of each asset recorded without one, written while the library is open."""
 
 import functools
-import os
 
 import hou
 
 from amaze import conversion, messages
 from amaze.conversion import stored
-from amaze.core import background, library_db, library_files, material, usd_files
+from amaze.core import asset_record, background, library_db, library_files, material, usd_files
+from amaze.core.library import row_of
 from amaze.render import nodes
 
-TITLE = messages.WORK_LIBRARY_USD % stored.CURRENT    # on the pane's bar and in the status line
+UPDATE = messages.WORK_LIBRARY_USD % stored.CURRENT    # the run an update of the library starts
+OTHER = messages.WORK_USD_FILES    # any other run
 
 
-def write_waiting(preferences) -> None:
-    """Write what waits and can be written here, one asset a turn of Houdini's loop."""
+def write_waiting(preferences, updated: bool = False) -> None:
+    """Write what waits and can be written here, an asset a turn; `updated`: an update left it."""
     works, library = background.library_works, library_db.key_of(preferences)
     queued = works.items_of(library)
     items = [(section, asset_id) for section in library_files.ASSET_SECTIONS
@@ -22,14 +23,17 @@ def write_waiting(preferences) -> None:
              if (section, asset_id) not in queued]
     if items:
         works.submit(background.Work(
-            TITLE, items, None, functools.partial(_write, preferences),
-            functools.partial(_save, preferences), parallel=1,
+            UPDATE if updated else OTHER, items, None, functools.partial(_write, preferences),
+            lambda _stopped: None, parallel=1,    # each asset is saved as it is written
             name=functools.partial(_name, preferences), owner=library))
 
 
-def stop() -> None:
-    """Stop the writing, before the library changes; what is left is still recorded."""
-    background.library_works.cancel(now=True)
+def stop(library_dir) -> bool:
+    """End the writing in one library, what is left still recorded; whether an update's run ended."""
+    library = library_db.folder_key(library_dir)
+    going = background.library_works.work_of(library)
+    background.library_works.cancel(library, now=True)
+    return going is not None and going.title == UPDATE
 
 
 def _row(preferences, item) -> dict:
@@ -43,30 +47,31 @@ def _name(preferences, item) -> str:
 
 
 def _write(preferences, item, _outcome) -> None:
-    """One asset's file, and what is recorded of it; it stays recorded as it was after an Esc."""
+    """One asset's file and entry, saved as one change; both stay as they were after an Esc."""
     section, asset_id = item
+    library_db.flush(preferences)    # a rename waiting to be saved moves the asset's folder
     if not library_db.accepts(preferences, section):    # updated by a newer Amaze, or gone away
         background.library_works.cancel(library_db.key_of(preferences))
         return
     row = _row(preferences, item)
     if not row or usd_files.listed(preferences, section, asset_id) is None:
         return    # deleted, or saved with its file, since it was queued
-    lacks = None
-    if not os.path.isfile(material.payload_path(    # there already: Houdini ended before this was saved
-            preferences, asset_id, library_files.USD_SUFFIX, section)):
-        asset = material.Material.from_dict(dict(row, id=asset_id))
-        try:
-            lacks = conversion.convert_one(conversion.ASSET, conversion.Item(
-                (section, asset), conversion.NETWORK, asset.name), conversion.USD, {"preferences": preferences})
-        except hou.OperationInterrupted:
-            return
-        except OSError as exc:    # no verdict on its nodes
-            lacks = usd_files.entry(str(exc), again=True)
-    usd_files.note(preferences, section, asset_id, lacks)
-
-
-def _save(preferences, _stopped) -> None:
-    """The record as the work left it, saved once for all its assets."""
-    for section in library_files.ASSET_SECTIONS:
-        if library_db.document(preferences, section).dirty:
-            library_db.save(preferences, section)
+    asset, staged = material.Material.from_dict(row_of(asset_id, row)), ()
+    try:
+        staged, found = conversion.convert_one(conversion.ASSET, conversion.Item(
+            (section, asset), conversion.NETWORK, asset.name), conversion.USD, {"preferences": preferences})
+    except hou.OperationInterrupted:
+        return
+    except OSError as exc:    # no verdict on its nodes
+        found = usd_files.stopped_by(exc)
+    guard = library_db.guard_of(preferences)
+    saved = usd_files.save_asset(preferences, section, asset_id, found,
+                                 lambda change: asset_record.add_staged(change, guard, staged))
+    if saved:
+        return
+    asset_record.discard(staged)
+    if staged and saved.raised is not None:    # its file did not go: why, for the next open
+        saved = usd_files.save_asset(preferences, section, asset_id, usd_files.stopped_by(saved.raised))
+    if not saved:    # the database takes nothing either, so no other asset's would be saved
+        background.library_works.cancel(library_db.key_of(preferences))
+        library_db.report_save(saved, section)

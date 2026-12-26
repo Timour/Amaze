@@ -5,6 +5,7 @@ import os
 from amaze import messages
 from amaze.core import library_db, library_files, material
 from amaze.core.guard import NO_USD
+from amaze.helpers import hostos
 
 WHY, NEEDS, AGAIN = "why", "needs", "again"    # the reason, the node type it waits for, not a last word
 SETUP_CONTEXT = "Lop"    # the one context whose Node setups are written as USD
@@ -13,6 +14,12 @@ SETUP_CONTEXT = "Lop"    # the one context whose Node setups are written as USD
 def entry(why: str = "", needs: str = "", again: bool = False) -> dict:
     """An asset's entry, all empty for not written yet; tried again unless `why` stands alone."""
     return {WHY: str(why or "").rstrip("."), NEEDS: str(needs or ""), AGAIN: bool(again)}
+
+
+def stopped_by(exc: OSError) -> dict:
+    """The entry of an asset the disk or a file stopped, no path in it: every computer reads it."""
+    why = hostos.why_failed(exc)[1] if exc.errno else str(exc)    # without a number: a sentence of Amaze's own
+    return entry(why.split("\n")[0], again=True)
 
 
 def is_setup(renderer) -> bool:
@@ -27,15 +34,12 @@ def gets_one(section: str, renderer) -> bool:
 
 def marked(document: dict, section: str, library_dir: str, ids=None) -> dict:
     """A database with an entry for each row, or those of `ids`, whose folder holds no `<id>.usd`."""
-    base = material.section_folder(library_dir, section)
-    folders = {library_files.folder_id(name): name
-               for name in (os.listdir(base) if os.path.isdir(base) else ())}
     rows, found = document.get("assets") or {}, dict(document.get(NO_USD) or {})
     for asset_id in rows if ids is None else ids:
         row = rows.get(asset_id)
         if (isinstance(row, dict) and asset_id not in found and library_files.is_safe_id(asset_id)
                 and gets_one(section, row.get("renderer"))
-                and not os.path.isfile(os.path.join(base, folders.get(asset_id, ""),
+                and not os.path.isfile(os.path.join(material.folder_in(library_dir, section, asset_id),
                                                     asset_id + library_files.USD_SUFFIX))):
             found[asset_id] = entry()
     return dict(document, **{NO_USD: found}) if found else document
@@ -49,6 +53,25 @@ def note(preferences, section: str, asset_id, found) -> None:
             held.drop(NO_USD, str(asset_id))
         else:
             held.put(NO_USD, str(asset_id), found)
+
+
+def save_asset(preferences, section: str, asset_id, found, also=None, row=None):
+    """The entry `found`, a new `row` and the files of `also` saved as ONE change, or none of them."""
+    held, key = library_db.document(preferences, section), str(asset_id)
+    was, lacked = held.get("assets", key), listed(preferences, section, key)
+
+    def give(its_row, its_entry) -> None:
+        with library_db.library_for(preferences).holding():    # the save is made here, at once
+            if its_row is not None:
+                held.put("assets", key, its_row)
+            elif row is not None:    # another session deleted it meanwhile
+                held.drop("assets", key)
+            note(preferences, section, key, its_entry)
+    give(row, found)
+    saved = library_db.save(preferences, section, also=also, report=False)    # the caller tells
+    if not saved:
+        give(was, lacked)
+    return saved
 
 
 def listed(preferences, section: str, asset_id):

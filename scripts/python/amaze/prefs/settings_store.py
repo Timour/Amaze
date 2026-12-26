@@ -81,7 +81,7 @@ def _document(raw: bytes) -> dict:
                    if key in loaded and not isinstance(loaded[key], kind))
     if wrong:    # a newer Amaze's layout: a save would replace these keys with defaults
         raise ValueError("settings hold %s of another type" % ", ".join(wrong))
-    return stored.brought(stored.SETTINGS, loaded)
+    return stored.brought(stored.SETTINGS, loaded, None)
 
 
 class _NotRead(OSError):

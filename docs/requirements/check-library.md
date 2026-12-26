@@ -47,3 +47,4 @@ shelf tool show one report with the same fixes. The levels and the rules for tes
 - CL-37 Wrong output: An asset whose id two folders carry has its files when either folder holds its network: its row is not reported as missing files, and removing a row whose files are missing trashes every folder of its id and no other.
 - CL-47 Wrong output: On Linux a File location on a share that `/etc/fstab` or an automounter mounts, at any folder and also behind a symbolic link, is on a drive that is not connected while that mount is down: it is kept, and so are the favorites in it. While the share is mounted, a folder that is not on it is gone.
 - CL-48 Wrong output: A node setup that Recover or a rebuild lists without a record it can read gets the context Cop, so its row is in the form every other row has.
+- CL-49 Wrong output: Removing a row whose files are missing removes, in the same change, the record that the asset has no USD file.

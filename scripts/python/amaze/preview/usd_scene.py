@@ -4,6 +4,7 @@ import os
 import hou
 
 import amaze
+from amaze import messages
 from amaze.conversion.materials import renderer_api
 from amaze.core import debug, renderers, texstore
 from amaze.helpers import helpers
@@ -248,12 +249,42 @@ def _placed(lib, source, asset_id) -> list:
     return list(source(lib)) if callable(source) else _copied_into(lib, source, asset_id)
 
 
-def _render(rop) -> None:
-    """The file of the USD ROP `rop` written; OSError when that fails, its nodes being sound."""
+def _gives_no_picture(cop) -> bool:
+    """Whether the COP a file parameter reads, None once it is gone, gives no picture."""
+    if cop is None:
+        return True
+    try:
+        cop.cook(force=True)    # a failed write leaves its errors on the COP until then
+    except hou.OperationFailed:
+        return True
+    return isinstance(cop, hou.CopNode) and cop.layer() is None    # a missing file cooks without an error
+
+
+def _own_failure(lop, rop) -> list:
+    """Why the nodes at `lop` give no USD file, from the nodes; empty when they are sound."""
+    from pxr import Sdf
+
+    from amaze.render import node_paths    # late, as above
+    if lop.errors() or lop.stage() is None:
+        return list(lop.errors()) or [messages.USD_NO_FILE_MADE]
+    read = {path for prim in lop.stage().TraverseAll() for attr in prim.GetAuthoredAttributes()
+            if attr.GetTypeName() == Sdf.ValueTypeNames.Asset and attr.Get()
+            for path in node_paths.op_paths(attr.Get().path)}
+    if not any(_gives_no_picture(hou.node(path)) for path in read):
+        return []
+    return list(dict.fromkeys(line for line in rop.errors() if node_paths.OP in line))    # which COP
+
+
+def _render(rop, lop) -> None:
+    """The USD ROP `rop` writes what `lop` gives; hou.Error: its nodes give none, OSError: the disk."""
     try:
         rop.render()
-    except hou.OperationFailed as exc:
-        raise OSError(exc.instanceMessage().strip() or str(exc).strip()) from exc
+    except hou.OperationFailed as exc:    # raised for both: the nodes tell them apart
+        why = _own_failure(lop, rop)
+        if why:
+            raise hou.OperationFailed("; ".join(why)) from exc
+        debug.event("save", "usd not written to the disk", errors=list(rop.errors()))
+        raise OSError(messages.USD_NOT_ON_DISK) from exc
 
 
 def write_material(source, path: str, prim_name: str, asset_id, preferences) -> None:
@@ -271,7 +302,7 @@ def write_material(source, path: str, prim_name: str, asset_id, preferences) -> 
         rop.parm("lopoutput").set(path)
         rop.parm("defaultprim").set("/" + prim.strip("/").split("/")[0])    # a reference names no prim
         with debug.timed("save", "write material usd", asset_id=str(asset_id)):
-            _render(rop)
+            _render(rop, lib)
 
 
 def write_stage(node, path: str) -> None:
@@ -292,7 +323,7 @@ def write_stage(node, path: str) -> None:
         if len(roots) == 1:    # a reference then names no prim
             rop.parm("defaultprim").set("/" + roots[0])
         with debug.timed("save", "write setup usd", node=node.path()):
-            _render(rop)
+            _render(rop, node)
 
 
 def write_batch(scaffold, items, out_dir: str) -> dict:

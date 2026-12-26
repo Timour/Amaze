@@ -60,6 +60,6 @@ def staged_from_saved(preferences, asset) -> tuple:
                 nodes.scratch_network("lopnet") as net:
             missing = nodes.load_items(net, archive)
             if missing:
-                raise asset_usd.NotWritten(missing, nodes.lacked_type(missing))
+                raise asset_usd.NotWritten(missing)
             _write((net.node(named) if named else None) or helpers.pick_cop_display_child(net), path)
     return asset_usd.staged(preferences, asset.mat_id, NODES, write)

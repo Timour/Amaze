@@ -63,7 +63,7 @@ def _records(change, folder: Folder, whole: list, rows: dict) -> int:
         paths += [os.path.join(kept, name) for name in sorted(os.listdir(kept))
                   if library_files.version_number(name, owner, (library_files.RECORD_SUFFIX,)) is not None]
     read = {path: asset_record.load(path, older=True) for path in paths if os.path.isfile(path)}
-    documents = {path: None if why else stored.brought(stored.RECORD, found, section)
+    documents = {path: None if why else stored.brought(stored.RECORD, found, change.guard.dir, section)
                  for path, (found, why, _raw) in read.items()}
     for function in whole if kept else ():    # it fills `documents`, and says what changes in the material's row
         fields = function(own, owner, documents, ledger)
@@ -90,4 +90,4 @@ def _database(change, section: str, rows: dict) -> None:
 def database(held, section: str) -> tuple:
     """(ticket, document) of a section's database, converted; Refused unless it reads."""
     reading = library_db.readable(held, section, older=True)
-    return reading.ticket, stored.brought(stored.DATABASE, reading.document, section, held.dir)
+    return reading.ticket, stored.brought(stored.DATABASE, reading.document, held.dir, section)

@@ -326,20 +326,13 @@ def switch_active(preferences, mat_id: str, number: int, base_paths: dict = None
     if not isinstance(was, dict):
         return _not_selected(row)
     kept = archived(preferences, mat_id, number)[1]
-    lacked = usd_files.listed(preferences, library_files.MATERIALS, mat_id)
-    staged, lacks = usd or ((), lacked)
-    with library_db.library_for(preferences).holding():    # saved below with the files, at once
-        edited = held.edit("assets", mat_id, **{
-            field: value for field, value in kept.items()
-            if (was.get(field) or NETWORK_FIELDS[field]()) != value})    # a row leaves an empty one out
-        usd_files.note(preferences, library_files.MATERIALS, mat_id, lacks)
-    saved = library_db.save(preferences, library_files.MATERIALS, also=lambda change: _restore(
-        change, held, preferences, mat_id, int(number), base, staged), report=False)    # told below
+    staged, lacks = usd or ((), usd_files.listed(preferences, library_files.MATERIALS, mat_id))
+    saved = usd_files.save_asset(
+        preferences, library_files.MATERIALS, mat_id, lacks,
+        lambda change: _restore(change, held, preferences, mat_id, int(number), base, staged),
+        dict(was, **{field: value for field, value in kept.items()
+                     if (was.get(field) or NETWORK_FIELDS[field]()) != value}))    # a row leaves an empty one out
     if not saved:
-        usd_files.note(preferences, library_files.MATERIALS, mat_id, lacked)
-        if edited:
-            with library_db.library_for(preferences).holding():
-                held.put("assets", mat_id, was)    # the row as it was, the files not switched
         debug.event("versions", "switch not made - nothing changed", mat_id=mat_id,
                     n=int(number), reason=saved.reason, detail=saved.detail)
         return _not_selected(row, library_db.why_not_saved(saved, library_files.MATERIALS))

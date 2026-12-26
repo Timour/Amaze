@@ -203,6 +203,8 @@ USD_NEEDS_NODE_TYPE = 'it needs the node type %s, and no computer that has it ha
 
 USD_NO_FILE_MADE = 'its nodes gave no USD file'
 
+USD_NOT_ON_DISK = 'the USD file could not be written to the disk'
+
 USD_SETUP_IS_EMPTY = 'the setup holds no node'
 NO_MATERIAL_DESTINATION_NETWORK = "No place to create the material — dive into a Material Library, /mat or a Material Network first."
 
@@ -221,6 +223,8 @@ WORK_RENDERS = 'Rendering thumbnails'
 WORK_FILE_PICTURES = 'Converting pictures'
 
 WORK_LIBRARY_USD = 'Updating library to %s'
+
+WORK_USD_FILES = 'Writing USD files'
 
 WORK_PREVIEWS = 'Loading online previews'
 

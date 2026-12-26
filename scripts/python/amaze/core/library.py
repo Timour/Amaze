@@ -33,6 +33,11 @@ def stored(row: dict) -> dict:
     return {field: value for field, value in row.items() if field not in documents.STAMPS}
 
 
+def row_of(key: str, row: dict) -> dict:
+    """The database row under `key` as `Material.from_dict` takes it: with its id."""
+    return dict(stored(row), id=row.get("id", key))
+
+
 def as_stored(record: dict) -> dict:
     """`record` as it reads back from json, so a comparison with the database is exact."""
     return json.loads(json.dumps(record, sort_keys=True))
@@ -129,7 +134,7 @@ class AssetLibrary(grid_engine.GridEngine,
         if not isinstance(row, dict):
             return None
         try:
-            return self._asset_from_row(dict(stored(row), id=row.get("id", key)))
+            return self._asset_from_row(row_of(key, row))
         except Exception as exc:                        # noqa: BLE001
             debug.event("database", "row not readable", file=self.DB_FILENAME,
                         asset_id=str(key), error=str(exc))
@@ -556,7 +561,7 @@ class AssetLibrary(grid_engine.GridEngine,
                     continue    # the same entry as when the records last matched
                 if key not in have:
                     if key not in self._removed_ids:
-                        added.append(dict(stored(row), id=row.get("id", key)))
+                        added.append(row_of(key, row))
                     continue
                 theirs = self._record_of(key, row)    # read as a record, so `[""]` is no tags
                 if theirs is not None:
@@ -659,6 +664,8 @@ class AssetLibrary(grid_engine.GridEngine,
         """Save new records, with the files the last one staged, as ONE change; False: none was."""
         if not library_db.takes_change(self):
             asset_record.discard(staged)
+            for record in records:    # the save that staged them noted an entry
+                self._remove_unsaved_record(record)
             return False
         self._insert_records(records)
         last = records[-1]

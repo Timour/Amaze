@@ -1,5 +1,6 @@
 """Opening the pane's library: the checks, the models built or switched, and updates."""
 
+import contextlib
 import functools
 import os
 import threading
@@ -66,6 +67,7 @@ class Library(QtCore.QObject):
         self._update_for = ""    # the folder the waiting Update Amaze offer is for
         self._save_timer = None
         self._idle_timers = {}    # {slot name: its zero-interval timer}, by `_when_idle`
+        self._writing = None    # inside `writing_stopped`: `updated`, whether an update's run goes on after it
 
     def start(self) -> bool:
         """The library at the pane's start, its dialogs deferred; False when no settings were read."""
@@ -142,9 +144,22 @@ class Library(QtCore.QObject):
 
     @staticmethod
     def stop_imports() -> None:
-        """Every online import, and a library's USD files, ended in their library before that changes."""
+        """Every online import, ended in its library before that changes."""
         background.works.cancel(now=True)
-        usd_actions.stop()    # the opening that follows writes the rest
+
+    @contextlib.contextmanager
+    def writing_stopped(self):
+        """No USD file of the open library is written in this block; after it, the open one's are."""
+        if self._writing is not None:
+            yield self._writing    # the block around this one starts it again
+            return
+        run = self._writing = types.SimpleNamespace(updated=usd_actions.stop(self.models_dir))
+        try:
+            yield run
+        finally:
+            self._writing = None
+            if self.serves(self.pane.prefs.dir):
+                usd_actions.write_waiting(self.pane.prefs, run.updated)
 
     def reload(self) -> None:
         """Reload Library: save, re-read the settings, then open the library they name."""
@@ -185,8 +200,13 @@ class Library(QtCore.QObject):
         return False
 
     def open_library(self) -> bool:
-        """Every library opening runs these steps in this order; False when it stays closed."""
-        prefs = self.pane.prefs
+        """Open the library `prefs` names, or keep the one that is open; False when it stays closed."""
+        with self.writing_stopped() as run:
+            return self._open(run)
+
+    def _open(self, run) -> bool:
+        """Every library opening runs these steps in this order; `run`: from `writing_stopped`."""
+        prefs, stays = self.pane.prefs, self.serves(self.pane.prefs.dir)
         refused = (library_actions.known_but_gone(prefs, prefs.dir)
                    or library_actions.index_unopenable(prefs.dir))
         if refused:    # first: every later step reads the library's database
@@ -211,6 +231,7 @@ class Library(QtCore.QObject):
         why = self._open_models()    # after the conversion: it reads one form
         if why:
             return self._stay_closed(why)
+        run.updated = bool(older or (stays and run.updated))
         texstore.publish_env(prefs)    # $AMAZELIB is set to the library the models now use
         self._tidy()    # before any tile paints
         if older:
@@ -221,23 +242,19 @@ class Library(QtCore.QObject):
         if hou.isUIAvailable() and prefs.dir not in _FOLDERS_GIVEN_ICONS:    # once a session, off the UI thread
             _FOLDERS_GIVEN_ICONS.add(prefs.dir)
             workers.start(threading.Thread(target=_give_folder_icons, daemon=True, args=(prefs.dir,)))
-        usd_actions.write_waiting(prefs)    # last: it runs once the pane shows the library
         return True
 
     def reread_settings(self) -> bool:
         """Preferences applied: read the settings again, and open the library if it is another."""
         prefs = self.pane.prefs
-        if ((background.works.busy() or background.library_works.busy())
-                and self._settings_name_another()):
+        if background.works.busy() and self._settings_name_another():
             self.stop_imports()
         prefs.load()    # the debug log and the cache folder follow on Apply, where they change
         switched = prefs.dir != self.models_dir
         if switched:    # only a library the models do not hold yet gets a full re-read
             self.open_library()
-            return switched
-        if str(prefs.library_user or "") != self.models_user:    # the same library, another user
+        elif str(prefs.library_user or "") != self.models_user:    # the same library, another user
             self._user_switched()
-        usd_actions.write_waiting(prefs)    # goes on when the change of user stopped it
         return switched
 
     def _settings_name_another(self) -> bool:
