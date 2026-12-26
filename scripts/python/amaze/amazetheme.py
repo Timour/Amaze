@@ -948,7 +948,7 @@ DIALOG_LAYOUT["QML S03"] = {    # the strip while work that can be stopped runs:
     "nodes": DIALOG_LAYOUT["S01"]["nodes"] + (
         ("label ▸ work", 806, 6.5, 0, 15, None),    # right aligned: x is its right edge, whatever its width
         ("button ▸ btn_stop", 814, 3, 24, 24, None),
-        ("icon ▸ btn_stop ▸ icon_stop.svg", 818, 7, 16, 16, None),
+        ("icon ▸ btn_stop ▸ icon_stop.svg", 817, 6, 18, 18, None),
     ),
 }
 DIALOG_LAYOUT["QML S04B"] = {    # S04 while an image is maximized: the image button checked, with its other art
