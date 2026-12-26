@@ -27,9 +27,12 @@ def convert_one(item, stopped, _to, only=None) -> int:
     stores = {step.store for step in steps}
     whole = [stored.function(step) for step in steps if step.takes == stored.MATERIAL]
     listed = any(step.takes == stored.LEDGER for step in steps)
-    for section in library_files.SECTION_FOLDERS:
+    for section in guard.DATABASES:    # every one the library has, those without asset folders too
+        if section == guard.MASTER:
+            continue    # `bring_to_format` puts it, converted, with the new stamp
         rows = {}
-        read = stored.RECORD in stores or listed and section == library_files.MATERIALS
+        read = section in library_files.SECTION_FOLDERS and (
+            stored.RECORD in stores or listed and section == library_files.MATERIALS)
         for folder in _folders(held, section, only) if read else ():
             if stopped():
                 raise Stopped()
@@ -37,7 +40,7 @@ def convert_one(item, stopped, _to, only=None) -> int:
             if stored.RECORD in stores:
                 count += _records(change, folder, ledger, whole, rows)
         asked = stored.DATABASE in stores if only is None else section in only
-        if only is not None and not asked and held.read(section).verdict == guard.CORRUPT:
+        if rows and only is not None and not asked and held.read(section).verdict == guard.CORRUPT:
             continue    # it is made again from the records just converted
         if rows or asked:
             _database(change, section, rows)
@@ -95,10 +98,12 @@ def _database(change, section: str, rows: dict) -> None:
     if change.guard.read(section).verdict in (guard.FRESH, guard.MISSING):
         return    # no file: nothing to convert
     ticket, document = database(change.guard, section)
-    table = dict(document.get("assets") or {})
-    table.update({asset_id: dict(table[asset_id], **fields) for asset_id, fields in rows.items()
-                  if isinstance(table.get(asset_id), dict)})
-    change.put(ticket, dict(document, assets=table) if rows else document)
+    if rows:
+        table = dict(document.get("assets") or {})
+        table.update({asset_id: dict(table[asset_id], **fields) for asset_id, fields in rows.items()
+                      if isinstance(table.get(asset_id), dict)})
+        document = dict(document, assets=table)
+    change.put(ticket, document)
     change.keep_old(section)
 
 

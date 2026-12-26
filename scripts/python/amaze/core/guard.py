@@ -45,12 +45,11 @@ UNCHECKED = object()    # `Change.put_file` without the bytes its content was ma
 
 
 class Kind:
-    """One database a library holds: its sections, the one counted, and whether its form changed."""
+    """One database a library holds: its sections and the one counted."""
 
-    def __init__(self, sections: dict, counted: str = "", converted=False, saves="icons") -> None:
+    def __init__(self, sections: dict, counted: str = "", saves="icons") -> None:
         self.sections = dict(sections)
         self.counted = counted
-        self.converted = converted    # a conversion step takes it: one of an older format is refused
         self.saves = saves    # the shared section holding SAVES: an older Amaze merges it there
 
     def saves_in(self, document: dict) -> dict:
@@ -78,10 +77,10 @@ _ASSETS = {"assets": SHARED, "categories": SHARED, "comments": SHARED, "icons": 
 DATABASES = {
     MASTER: Kind({"policy": SHARED, "settings": SHARED, "users": SHARED, MANIFEST: SHARED,
                   "marks": SHARED}, saves="marks"),
-    "materials.json": Kind(_ASSETS, "assets", converted=True),
-    "nodes.json": Kind(_ASSETS, "assets", converted=True),
-    "code.json": Kind(_ASSETS, "assets", converted=True),
-    "colors.json": Kind(_ASSETS, "assets", converted=True),
+    "materials.json": Kind(_ASSETS, "assets"),
+    "nodes.json": Kind(_ASSETS, "assets"),
+    "code.json": Kind(_ASSETS, "assets"),
+    "colors.json": Kind(_ASSETS, "assets"),
     "files.json": Kind({"locations": PER_USER, "paths": SHARED, "comments": SHARED,
                         "icons": SHARED, "favorites": PER_USER}, "locations"),
 }
@@ -254,9 +253,9 @@ def _parse(raw: bytes, kind: Kind) -> tuple:
     return document, ""
 
 
-def _is_older(document: dict, kind: Kind) -> bool:
-    """Whether a parsed database is in a form this Amaze reads only once it is converted."""
-    return kind.converted and stored.format_of(document) < branding.LIBRARY_FORMAT
+def _is_older(document: dict, name: str) -> bool:
+    """Whether a database is read only once converted; MASTER, which says the versions, always is."""
+    return name != MASTER and stored.format_of(document) < branding.LIBRARY_FORMAT
 
 
 def holds_database(library_dir: str) -> bool:
@@ -430,7 +429,7 @@ class Guard:
             return Reading(name, CORRUPT, why=why)
         if stored.format_of(document) > branding.LIBRARY_FORMAT:
             return Reading(name, NEWER, document, why=messages.SAVED_BY_NEWER)
-        if not older and _is_older(document, kind):
+        if not older and _is_older(document, name):
             return Reading(name, OLDER, why=messages.SAVED_BY_OLDER)
         return Reading(name, FINE, document, Ticket(name, raw),
                        shrunk=self._shrunk(name, kind, document))
@@ -576,7 +575,7 @@ class Guard:
             raise Refused("that backup cannot be read")
         if stored.format_of(document) > branding.LIBRARY_FORMAT:
             raise Refused(messages.SAVED_BY_NEWER)
-        if _is_older(document, kind):
+        if _is_older(document, name):
             data = encode(stored.brought(stored.DATABASE, document, name))
         change = Change(self, user, setup=name == MASTER)    # its users list: needed to pick a user
         change._forced[name] = data

@@ -34,6 +34,7 @@ in `core/material.py`, `core/texstore.py` and the comment pictures in `core/note
 - LS-45 Catastrophe: Bringing a library to this Amaze's format is one change, its new format number included: a full disk, a file in use, a database that cannot be read or a crash at any step leaves every file as it was, or the whole change is finished at the next open.
 - LS-46 Catastrophe: An Amaze of library format 3.7, the one before a version kept its own texture list and a ramp its point count, does not open a library that has them.
 - LS-47 Catastrophe: A `DataBase.json` that Check Library writes new does not say that the library's records are in this Amaze's format, which it has not read: the next open converts them. An older Amaze does not open the library.
+- LS-52 Catastrophe: Updating a library brings every database Amaze knows, `files.json` and any added later included, to the one database format, so an older Amaze that still has the library open writes into none of them. One an older Amaze left, brought back by a sync, is refused until Check Library updates it.
 
 ## Severe
 

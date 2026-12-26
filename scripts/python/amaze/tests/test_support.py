@@ -233,7 +233,7 @@ _PER_PANEL = ("files.json",)    # each panel writes its own locations
 def _keep_seeded(library: str) -> None:
     """The first seeded panel library, minus its Files database: what later panels copy."""
     import json
-    from amaze.core import gradient_library, library_db
+    from amaze.core import gradient_library, guard, library_db
     library_db.flush()
     try:
         with open(os.path.join(library, "DataBase.json"), encoding="utf-8") as handle:
@@ -247,8 +247,8 @@ def _keep_seeded(library: str) -> None:
     shutil.copytree(library, keep)
     for name in _PER_PANEL:    # emptied, not deleted: the manifest lists it, so a missing file reads as lost
         if os.path.exists(os.path.join(keep, name)):
-            with open(os.path.join(keep, name), "w", encoding="utf-8") as handle:
-                handle.write("{}\n")
+            with open(os.path.join(keep, name), "wb") as handle:
+                handle.write(guard.encode({}))
     _SEEDED.append(keep)
 
 

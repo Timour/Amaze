@@ -420,13 +420,15 @@ Brings what a library holds to the format this Amaze writes.
   record. A library that cannot be converted stays closed and says why
   (`messages.LIBRARY_NOT_UPDATED`), so the code that loads knows one form. No shared setting
   is written to an older library before that (`library_settings.takes_writes`).
-- **Reading never converts.** Each section database and record carries its format number. One
+- **Reading never converts.** Each database and record carries its format number. One
   from an older Amaze (a late sync, a copy put back by hand) is refused as read (`guard.OLDER`;
   `asset_record.other_format`), and so is one from a newer Amaze: nothing of it is shown and
   nothing is written over it. A version list says no format, so one without `highest` is the
-  older one, refused the same way (`versions.ledger_read`). `DataBase.json` is converted with
-  the library only (a step that takes `MASTER`, applied where the stamp is put) and `files.json`
-  has no conversion step, so an older number of theirs is read.
+  older one, refused the same way (`versions.ledger_read`). `DataBase.json` alone is read in an
+  older format, as it says the library's version; it is converted where the stamp is put.
+- **The databases converted are the guard's** (`guard.DATABASES`): the walk goes over that list,
+  so one added there is converted with the others. All have the one database format, also one no
+  step takes, because an older Amaze refuses to write a database by that number.
 - **What Amaze brings in is converted first**, through the same steps. `convert_one` takes
   `only`, some databases and asset folders: Check Library converts with it what the check
   showed from an older Amaze (`check_library.convert`), and what a restore, a rebuild, Recover

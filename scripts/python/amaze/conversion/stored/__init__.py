@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 from typing import NamedTuple
 
+from amaze.core import library_files
 from amaze.core import library_policy as policy
 
 VERSION, DATABASE, RECORD = "version", "database", "record"    # the stores, as the policy names them
@@ -24,8 +25,8 @@ FORMS = ("0", "2.0") + tuple(    # what a library is converted from; "0" records
     "3.%d" % step for step in range(sum(STORES.values()) - sum(policy.FORMAT_3_0)))
 
 
-LIBRARY, LEDGER, MATERIAL, DOCUMENT = "library", "ledger", "material", "document"    # what a step is given
-MASTER = "master"    # a step given the library's DataBase.json, which is put with the new stamp
+LIBRARY, LEDGER, MATERIAL = "library", "ledger", "material"    # what a step takes: as the walk calls it
+DOCUMENT, ROWS, MASTER = "document", "rows", "master"    # any file, one of assets' rows, DataBase.json
 
 
 class Step(NamedTuple):
@@ -36,7 +37,7 @@ class Step(NamedTuple):
     to: int
     module: str    # imported on first use: the guard, below these modules, asks for them too
     function: str
-    takes: str = DOCUMENT    # it and its section; LEDGER: a version list; else as the walk calls it
+    takes: str = DOCUMENT    # a file's own document comes with its section
     asked: bool = False    # only once the user said yes
 
 
@@ -44,12 +45,12 @@ STEPS = (    # in the order they run; each store's in the order of its formats
     Step(VERSION, policy.LAYOUT_2_0, 5, "layout", "convert", LIBRARY, asked=True),
     Step(VERSION, policy.LAYOUT_2_0, 12, "version_numbers", "ledger", LEDGER),
     Step(VERSION, 0, 12, "old_settings", "master", MASTER),
-    Step(DATABASE, 0, 6, "category_ids", "database"),
-    Step(DATABASE, 0, 7, "old_rows", "database"),
-    Step(RECORD, 0, 2, "category_ids", "record"),
-    Step(RECORD, 0, 3, "ramp_counts", "record"),
-    Step(RECORD, 0, 4, "expression_keys", "record"),
-    Step(RECORD, 0, 4, "old_rows", "record"),
+    Step(DATABASE, 0, 6, "category_ids", "database", ROWS),
+    Step(DATABASE, 0, 7, "old_rows", "database", ROWS),
+    Step(RECORD, 0, 2, "category_ids", "record", ROWS),
+    Step(RECORD, 0, 3, "ramp_counts", "record", ROWS),
+    Step(RECORD, 0, 4, "expression_keys", "record", ROWS),
+    Step(RECORD, 0, 4, "old_rows", "record", ROWS),
     Step(RECORD, 0, 3, "version_textures", "material", MATERIAL),    # compares builders: after their steps
     Step(SETTINGS, 0, 1, "old_settings", "settings"),
     Step(ADDON, 0, 6, "addon_license", "manifest"),
@@ -70,11 +71,19 @@ def function(step: Step):
 
 def brought(store: str, document, section: str = ""):
     """A `section`'s database or record, or a file, in this Amaze's format; one in it as it is."""
-    if isinstance(document, dict):
-        was = format_of(document)
-        for step in STEPS:
-            if (step.store, step.takes) == (store, DOCUMENT) and was < step.to:
-                document = dict(function(step)(document, section), format=step.to)
+    this, was = {**STORES, **FILES}[store], format_of(document)
+    if not isinstance(document, dict) or was >= this:
+        return document
+    steps = [step for step in STEPS if step.store == store and was < step.to]
+    return dict(through(steps, document, section), format=this)    # a file no step takes is in the form already
+
+
+def through(steps, document: dict, section: str = "") -> dict:
+    """A document through those of `steps` that take one of its section."""
+    taken = [DOCUMENT] + [ROWS] * (section in library_files.LISTS) + [MASTER] * (section == library_files.MASTER)
+    for step in steps:
+        if step.takes in taken:
+            document = function(step)(document, section)
     return document
 
 

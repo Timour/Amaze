@@ -561,6 +561,26 @@ class CategoryIdsTest(unittest.TestCase):
         self.assertEqual({}, json.loads(found["nodes/Empty__N4/N4.json"])["metadata"])
         self.assertEqual({"c1": "Wood"}, json.loads(found["nodes/Two__N5/N5.json"])["category_names"])
 
+    def test_ls52_an_update_brings_every_database_the_guard_knows_to_the_one_format(self):
+        added = {"later.json": guard.Kind({"things": guard.SHARED})}    # a database a later Amaze adds
+        with mock.patch.dict(guard.DATABASES, added):
+            preferences = self.older()
+            folder, others = preferences.dir, [name for name in guard.DATABASES if name != guard.MASTER]
+            for name in others:
+                if not os.path.exists(os.path.join(folder, name)):
+                    put(folder, name, by_name({"format": 6, "things": {"kept": {"name": name}}}))
+            before = state(folder)
+            self.assertEqual([guard.OLDER] * len(others), [guard.Guard(folder).read(name).verdict for name in others])
+            self.assertEqual("", library_settings.bring_to_format(preferences))
+            after = state(folder)
+            self.assertEqual({branding.LIBRARY_FORMAT}, {json.loads(after[name])["format"] for name in guard.DATABASES})
+            for name in (library_files.FILES, "later.json"):
+                self.assertEqual({"kept": {"name": name}}, json.loads(after[name])["things"])
+                put(folder, name, before[name])    # a late sync from an older Amaze
+                self.assertEqual(guard.OLDER, guard.Guard(folder).read(name).verdict)
+            self.fixed(folder)
+            self.assertEqual({name: after[name] for name in others}, {name: state(folder)[name] for name in others})
+
     def test_ls50_an_update_removes_the_shared_settings_nothing_reads_and_keeps_the_others(self):
         kept = {"rendersize": {"value": 512, documents.BY: "u1"}, "later": {"value": "x"}}
         gone = {"extension": {"value": ".mat"}, "img_extension": {"value": ".png"}, "img_dir": {"value": "/img/"}}

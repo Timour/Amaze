@@ -19,7 +19,7 @@ def settings(document: dict, _section: str) -> dict:
     return document
 
 
-def master(document: dict) -> dict:
+def master(document: dict, _section: str) -> dict:
     """A library's DataBase.json without the shared settings nothing reads."""
     shared = document.get("settings")
     return dict(document, settings=_without(shared, _UNREAD_SHARED)) if shared else document
