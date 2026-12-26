@@ -938,7 +938,7 @@ library.
 **Check Database** checks the open library's databases and folders. The
 light beside it shows the result, and its tooltip lists what the check
 found. Before a check, the line beside the button shows the library's
-format: 3.5 for a library this Amaze writes. After a check, it shows the
+format. After a check, it shows the
 first finding, or that there is nothing to repair. The light is green
 when the check found nothing, and yellow when it found something no fix
 covers or could not read part of the library. It is red when the check
@@ -948,9 +948,10 @@ finding is assets with no category, the light is yellow and the button
 is **Fix**, which puts them in Uncategorized.
 
 For a library from an older Amaze, the line at the bottom of the page
-says that applying updates it; Amaze converts it to the current format
-when it opens, after a confirmation. A library from a newer Amaze cannot
-be applied, and the line says to update Amaze.
+says that applying updates it; Amaze updates it to the current format
+when it opens. A library made with an Amaze older than 2.0 is not
+opened. A library from a newer Amaze cannot be applied, and the line
+says to update Amaze.
 
 **Users**
 
