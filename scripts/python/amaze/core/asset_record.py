@@ -35,6 +35,8 @@ def load(path: str, older: bool = False) -> tuple:
     if found.verdict == hostos.PEER_ABSENT:
         return {}, "", None
     written = stored.format_of(found.document)
+    if stored.before_2_0(stored.RECORD, found.document):
+        return {}, messages.LIBRARY_BEFORE_2_0, found.raw
     if written > FORMAT or written < FORMAT and not older:    # only the conversion reads an older one
         return {}, messages.SAVED_BY_NEWER if written > FORMAT else messages.SAVED_BY_OLDER, found.raw
     return found.document, "", found.raw
@@ -43,7 +45,8 @@ def load(path: str, older: bool = False) -> tuple:
 def other_format(path: str) -> str:
     """Why the record at `path` is refused for its format alone; "" for any other record or none."""
     why = unreadable(path)
-    return why if why in (messages.SAVED_BY_NEWER, messages.SAVED_BY_OLDER) else ""
+    return why if why in (messages.SAVED_BY_NEWER, messages.SAVED_BY_OLDER,
+                          messages.LIBRARY_BEFORE_2_0) else ""
 
 
 def checked(path: str) -> dict:

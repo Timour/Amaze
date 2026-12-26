@@ -131,30 +131,6 @@ class SwitchTest(_Pane):
         self.assertTrue(self.apply(folder, "Fern"), "an empty folder was refused")
         self.assertTrue(os.path.isfile(os.path.join(folder, guard.MASTER)))
 
-    def test_sw04_a_conversion_offer_converts_the_library_it_was_made_for(self):
-        old, asked = test_support.old_library(self), []
-        other, _made = self.library("Sage")
-
-        def answer(text, buttons=(), **how):
-            asked.append(text)
-            return 0    # Convert
-
-        with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=answer), create=True):
-            self.assertFalse(self.apply(old, "Anna"), "premise: a 2.0 library opens once converted")
-            self.assertTrue(self.apply(other, "Sage"), "premise: the switch before the offer shows")
-            library_db.flush()
-            before = state(other)
-            with mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save):
-                test_support.pump_until(lambda: asked and self.pane.library.serves(old), 5)
-        after = state(other)
-        self.assertEqual([messages.LIBRARY_NEEDS_CONVERSION], asked)
-        self.assertFalse(library_settings.needs_conversion(old), "the offer's library stayed 2.0")
-        self.assertEqual([], sorted(path for path in set(before) | set(after)
-                                    if before.get(path) != after.get(path)),
-                         "the library switched to meanwhile was written")
-        self.assertTrue(self.pane.library.serves(old), "the converted library was not opened")
-        self.assertEqual("u-anna", self.pane.prefs.library_user)
-
 
 class ShownAfterASwitchTest(_Pane):
     """The Amaze pane on a fixture library, its sidebar a view the user picks rows in."""
@@ -490,21 +466,6 @@ class OpenTest(_Pane):
         self.assertEqual(self.first, self.pane.library.models_dir)
         self.assertEqual(kept, self.switch_settings(), "the settings name the library that failed")
         self.assertEqual(before, state(other), "the library that did not open was written")
-        cancel = types.SimpleNamespace(displayMessage=lambda text, **how: asked.append(text) or 1)
-        for name in ("Anna", "Fern"):    # a 2.0 library: with a user it holds, then a new one
-            old, asked = test_support.old_library(self), []
-            before = state(old)
-            with mock.patch.object(hou, "ui", cancel, create=True), test_support.captured_log():
-                self.assertFalse(self.apply(old, name), "premise: a 2.0 library does not open")
-                with mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save):
-                    test_support.pump_until(lambda: asked, 5)
-                library_db.flush()
-            self.assertEqual([messages.LIBRARY_NEEDS_CONVERSION], asked)
-            self.assertEqual(before, state(old), "Cancel changed the 2.0 library's files: " + name)
-            self.assertTrue(library_settings.needs_conversion(old), "Cancel converted it: " + name)
-            self.assertEqual((self.first, user), (self.pane.prefs.dir, self.pane.prefs.library_user))
-            self.assertEqual(self.first, self.pane.library.models_dir)
-            self.assertEqual(kept, self.switch_settings(), "the settings name the 2.0 library")
 
     def test_sw22_nothing_switches_before_apply_and_apply_switches_both_once(self):
         other, made = self.library("Sage")
@@ -571,37 +532,45 @@ class OpenTest(_Pane):
                               if not test_support.serves(name, other)])
         self.assertIn(messages.DATABASE_CORRUPT_READ_ONLY % "Nodes", log.messages("alert"))
 
-    def test_sw31_a_2_0_library_is_as_it_was_until_convert_is_chosen(self):
-        prefs, asked, answers = self.pane.prefs, [], []
+    def test_sw31_a_library_from_before_2_0_stays_as_it_was_and_the_message_says_why(self):
+        prefs, said = self.pane.prefs, []
+        why, user = messages.LIBRARY_BEFORE_2_0, prefs.library_user
         real_save = mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save)
+        told = mock.patch.object(debug, "refuse", lambda reason, **_data: said.append(str(reason)))
 
-        def answer(text, buttons=(), **how):
-            asked.append(text)
-            return answers.pop(0)
-
-        named, open_user = test_support.old_library(self), prefs.library_user
-        before = state(named)
-        prefs.dir, prefs.library_user = named, "u-anna"    # the settings name it, as after an update
-        with real_save:
+        def names(folder: str) -> None:    # the settings name it, as after an update of Amaze
+            prefs.dir, prefs.library_user = folder, "u-anna"
             prefs.save()
-        self.assertEqual(before, state(named), "a save of the settings wrote into a 2.0 library")
-        prefs.dir, prefs.library_user = self.first, open_user
-        for user in ("Anna", "Fern"):    # one of its users, then one named for it in Preferences
-            old = test_support.old_library(self)
-            before, offers, opened = state(old), len(asked), self.pane.library.models_dir
-            answers[:] = [1, 0]    # Cancel, then Convert
-            with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=answer),
-                                   create=True), real_save:
-                self.assertFalse(self.apply(old, user), "premise: a 2.0 library opens once converted")
-                self.assertTrue(test_support.pump_until(lambda: len(asked) > offers, 5),
-                                "Convert was not offered as %s" % user)
-                self.assertEqual(before, state(old), "written before Convert was chosen, as %s" % user)
-                self.assertEqual(opened, self.pane.library.models_dir)
-                self.assertFalse(self.apply(old, user))
-                self.assertTrue(test_support.pump_until(lambda: self.pane.library.serves(old), 5),
-                                "Convert did not open it as %s" % user)
-            self.assertEqual(user, users.name_for(prefs, prefs.library_user))
-            self.assertEqual({"Anna", user}, set(users.all_users(prefs).values()))
+        with real_save, told, test_support.captured_log():
+            prefs.save()
+            kept = self.switch_settings()
+            for what, name, content in (("as it was left", "", b""), ("no master", guard.MASTER, None),
+                                        ("a damaged database", MATERIALS, b"{ ruined")):
+                old = test_support.old_library(self)
+                if name:
+                    os.remove(os.path.join(old, name))
+                if content:
+                    test_support.put(old, name, content)
+                before, shut = state(old), messages.LIBRARY_NOT_OPENED_SWITCHING % why
+                with self.subTest(what):
+                    for picked in ("Fern",) if name == guard.MASTER else ("Anna", "Fern"):
+                        self.assertFalse(self.apply(old, picked))
+                    names(old)
+                    self.pane.library.reload()
+                    self.assertEqual([shut] * (2 if name == guard.MASTER else 3), said)
+                    self.assertEqual((self.first, user), (self.pane.library.models_dir, prefs.library_user))
+                    self.assertEqual(kept, self.switch_settings(), "the settings name it")
+                    del said[:]
+                    names(old)
+                    beside = test_support.another_pane(self)    # a panel opened on it
+                    self.assertTrue(test_support.pump_until(lambda: said, 5))
+                    self.assertEqual([messages.LIBRARY_NOT_OPENED % why], said)
+                    self.assertIsNone(beside.library.models_dir)
+                    library_db.flush()
+                    self.assertEqual(before, state(old))
+                del said[:]
+                prefs.dir, prefs.library_user = self.first, user
+                prefs.save()
 
     def test_sw32_asset_versions_takes_no_change_while_another_library_is_picked(self):
         other, _made = self.library("Sage")
@@ -624,7 +593,7 @@ class OpenTest(_Pane):
 
         def answer(text, buttons=(), **how):
             asked.append(text)
-            return 0    # Convert
+            return 0
 
         def listed(shown) -> list:
             return [row["text"] for row in shown.userOptions][:-1]    # without the create row
@@ -641,18 +610,6 @@ class OpenTest(_Pane):
                              "(warnings, picks left pending) at the Accept after the user was made")
             self.assertTrue(self.pane.library.serves(other))
             self.assertEqual("Fern", users.name_for(prefs, prefs.library_user))
-            old = test_support.old_library(self)
-            picked = prefs_window.AmazePrefsState(prefs, pane=self.pane)
-            self.assertFalse(self.apply(old, "Fern", state_=picked),
-                             "premise: a 2.0 library opens once converted")
-            self.assertTrue(test_support.pump_until(lambda: self.pane.library.serves(old), 5),
-                            "premise: Convert opens it as the user named")
-            self.assertEqual(["Anna", "Fern"], listed(picked), "the user Convert made is listed twice")
-            picked.accept()
-        self.assertEqual(([messages.LIBRARY_NEEDS_CONVERSION], 0), (asked, picked.changeCount),
-                         "(dialogs, picks left pending) at the Accept after Convert opened it")
-        self.assertEqual(["Anna", "Fern"], sorted(users.all_users(prefs).values()))
-        self.assertEqual("Fern", users.name_for(prefs, prefs.library_user))
 
 
 if __name__ == "__main__":

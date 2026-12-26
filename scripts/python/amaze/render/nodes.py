@@ -429,8 +429,6 @@ def _restore_value(parm, spec) -> None:
             parm.revertToDefaults()
         elif "keys" in spec:
             _restore_keys(parm, spec["keys"])
-        elif "expr" in spec:    # saved before its language was: only Houdini knows it
-            parm.setExpression(spec["expr"])
         elif "str" in spec:
             parm.set(spec["str"])
         else:

@@ -385,8 +385,9 @@ class PackageTest(_Library):
             return entry, dict(members, **{arc: json.dumps({"format": form, "builder": {
                 "type": "subnet", "interface": 'parm {\n name "fade"\n type ramp_flt\n}\n',
                 "values": {"fade3pos": {"val": 1.0}}}}).encode()})
-        summary = self.bring(self.package(built(1, 2), built(2, asset_record.FORMAT + 1)))
-        self.assertEqual((1, 1, ["Brick 2: " + messages.SAVED_BY_NEWER]), (
+        summary = self.bring(self.package(built(1, 2), built(2, asset_record.FORMAT + 1), built(3, 1)))
+        self.assertEqual((1, 2, ["Brick 2: " + messages.SAVED_BY_NEWER,
+                                 "Brick 3: " + messages.LIBRARY_BEFORE_2_0]), (
             summary["imported"], summary["refused"], summary["problems"]))
         kept, = [name for name in self.folders("Brick 1") if name.endswith(".json")]
         found = json.loads(read(os.path.join(self.lib, "materials", kept)))
@@ -395,14 +396,12 @@ class PackageTest(_Library):
         self.assertEqual([], self.folders("Brick 2", files=False))
 
     def test_pk36_a_row_an_earlier_amaze_wrote_is_imported_in_this_amazes_form(self):
-        old = brick(1, renderer="MtlX", uid="1", mat_id="1", builder="subnet", categories=["Walls", "Floors"])
-        self.assertEqual(2, self.bring(self.package(old, palette(2)))["imported"])
+        self.assertEqual(2, self.bring(self.package(brick(1, renderer="MtlX"), palette(2)))["imported"])
         document = guard.Guard(self.lib).read("materials.json").document
         row = document["assets"][self.rows("Brick 1")[0]]
-        self.assertEqual(("Karma", ["Walls"], "kept", set()), (
+        self.assertEqual(("Karma", ["Walls"], "kept"), (
             row["renderer"], [document["categories"][key]["name"] for key in row["categories"]],
-            row["made_by_a_newer_amaze"], {"uid", "mat_id", "builder"} & set(row)))
-        self.assertNotIn("Floors", [entry["name"] for entry in document["categories"].values()])
+            row["made_by_a_newer_amaze"]))
         made, = [one for one in guard.Guard(self.lib).read("colors.json").document["assets"].values()
                  if one["name"] == "Palette 2"]
         self.assertEqual({"keys": [0.0], "values": [[16 / 255.0] * 3], "bases": ["Constant"]}, made.get("ramp"))

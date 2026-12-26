@@ -13,12 +13,13 @@ from amaze.helpers import hostos, wording
 SCRATCH_MIN_AGE = 60 * 60    # a younger scratch may be another session's live write
 UNCATEGORIZED, RECOVERED = "Uncategorized", "Recovered"
 LISTS, ASSET_SECTIONS = library_files.LISTS, library_files.ASSET_SECTIONS
-TROUBLE = ("unreadable", "missing", "newer", "older", "held")
+TROUBLE = ("unreadable", "missing", "newer", "older", "before 2.0", "held")
 MENDS = ("unreadable", "missing")    # the database states Fix All mends; a newer or held one waits
 FOUND, UNCHECKED, CLEAN = "found", "unchecked", "clean"    # the light: red, yellow, green
 REPAIR, FIX, CHECK = "repair", "fix", "check"    # the button: Fix All, the light fixes, a check
 _STATES = {guard.FINE: "ok", guard.FRESH: "absent", guard.CORRUPT: "unreadable",
-           guard.MISSING: "missing", guard.NEWER: "newer", guard.OLDER: "older", guard.HELD: "held"}
+           guard.MISSING: "missing", guard.NEWER: "newer", guard.OLDER: "older",
+           guard.BEFORE_2_0: "before 2.0", guard.HELD: "held"}
 
 
 class Refused(guard.Refused):
@@ -35,14 +36,18 @@ def survey(library_dir: str, preferences=None, walked=None) -> dict:
     """What the library holds and what is wrong with it; reading it changes nothing."""
     library_dir = str(library_dir)
     held = guard.Guard(library_dir)
-    databases = _databases(held)
+    before_2_0 = held.before_2_0()
+    if before_2_0:    # nothing in it is looked at
+        preferences, walked = None, ({}, [], [], set())
+    databases = [] if before_2_0 else _databases(held)
     rows = {entry["name"]: entry["rows"] for entry in databases if entry["name"] in LISTS}
     listed = {entry["name"]: entry["listed"] for entry in databases if entry["name"] in LISTS}
     ids = set().union(*(set(found) for found in rows.values()))
     listing, out_of_place, unreadable, older = walked or _walk(library_dir)    # or a fix's own walk
     spent = _spent_folders(library_dir, listing, ids)
     orphans, unlisted_versions = _versions_unlisted(library_dir, listing)
-    findings = {"directory": library_dir, "databases": databases, "unreadable_folders": unreadable,
+    findings = {"directory": library_dir, "before_2_0": before_2_0,
+                "databases": databases, "unreadable_folders": unreadable,
                 "missing_files": {}, "no_network": set(), "no_record": {}, "no_category": {},
                 "folders": {}, "unlisted": [], "orphans": orphans,
                 "unlisted_versions": unlisted_versions, "older": sorted(older)}
@@ -102,8 +107,7 @@ def _walk(library_dir: str) -> tuple:
 
 
 def _older(library_dir: str, listing: dict) -> set:
-    """Each asset folder with a record, a version or a version list that an older Amaze wrote."""
-    from amaze.core import versions
+    """Each asset folder with a record or a version that an older Amaze wrote."""
     found, network = set(), library_files.NETWORK_SUFFIX
     sections = [library_files.SECTION_FOLDERS[section] for section in ASSET_SECTIONS]
     for folder, names in listing.items():
@@ -115,9 +119,6 @@ def _older(library_dir: str, listing: dict) -> set:
                 or kind in (library_files.RECORD, library_files.VERSION)
                 and name.endswith(library_files.RECORD_SUFFIX)
                 and asset_record.other_format(os.path.join(library_dir, *parts, name))
-                == messages.SAVED_BY_OLDER
-                or kind == library_files.VERSION_LEDGER and versions.ledger_in(
-                    os.path.join(library_dir, *parts, name)).get("unreadable")
                 == messages.SAVED_BY_OLDER for name, (kind, _detail) in names.items()):
             found.add(own)
     return found
@@ -279,12 +280,12 @@ def _readable_version(folder: str, network: str) -> bool:
 
 
 def _ledger_numbers(folder: str):
-    """The version numbers a ledger lists, an older one too; empty without one, None when unread."""
+    """The version numbers a ledger lists; empty without one, None when unread."""
     from amaze.core import versions
+    ledger = versions.ledger_in(os.path.join(folder, library_files.LEDGER))
     try:
-        ledger, _raw = versions.ledger_read(os.path.join(folder, library_files.LEDGER), older=True)
         return None if ledger.get("unreadable") else {int(row.get("n", 0)) for row in ledger["versions"]}
-    except (OSError, TypeError, ValueError, AttributeError):    # held, or a row that is no table
+    except (TypeError, ValueError, AttributeError):    # a row that is no table
         return None
 
 
@@ -351,8 +352,8 @@ def _files_section(preferences) -> dict:
 
 def _holding_back(findings: dict) -> str:
     """Why nothing may be trashed: a folder or a database could not be read, or holds nothing."""
-    if library_settings.needs_conversion(findings["directory"]):
-        return messages.CHECK_NEEDS_CONVERSION
+    if findings["before_2_0"]:
+        return messages.LIBRARY_BEFORE_2_0
     if findings["unreadable_folders"]:
         return messages.CHECK_FOLDER_UNREAD % findings["unreadable_folders"][0]
     for entry in findings["databases"]:
@@ -370,6 +371,8 @@ def _state_line(state: str, label: str) -> str:
     """The sentence for a database that cannot be used, by its state, one of TROUBLE."""
     if state == "older":
         return messages.CHECK_DATABASE_OLDER % label
+    if state == "before 2.0":
+        return messages.DATABASE_REFUSED % (label, messages.LIBRARY_BEFORE_2_0)
     if state == "missing":
         return messages.CHECK_DATABASE_MISSING % label
     if state == "newer":
@@ -381,6 +384,8 @@ def _state_line(state: str, label: str) -> str:
 
 def report_lines(findings: dict) -> list:
     """What the check found, one sentence each, the weightiest first; [] when nothing."""
+    if findings["before_2_0"]:
+        return [messages.NOTHING_CHANGED_REASON % messages.LIBRARY_BEFORE_2_0]
     lines = []
     for entry in findings["databases"]:
         label = library_files.section_label(entry["name"])
@@ -520,10 +525,11 @@ def recoverable(findings: dict) -> list:
 
 
 def _guard(library_dir: str):
-    """The guard a fix writes through; refused on a 2.0 library, which is converted first."""
-    if library_settings.needs_conversion(library_dir):
-        raise Refused(messages.CHECK_NEEDS_CONVERSION)
-    return guard.Guard(library_dir)
+    """The guard a fix writes through; refused on a library from before 2.0."""
+    held = guard.Guard(library_dir)
+    if held.before_2_0():
+        raise Refused(messages.LIBRARY_BEFORE_2_0)
+    return held
 
 
 def _section_reading(held, section: str):
@@ -686,8 +692,7 @@ def start_empty(library_dir: str, name: str, user: str = "") -> None:
         raise Refused(messages.CHECK_REBUILD_REFUSED % library_files.section_label(name))
     document = {}
     if name == library_files.MASTER:    # the guard names its databases
-        document = {library_settings.POLICY: {library_settings.VERSION_ENTRY: library_settings.stamp(
-            held, user, library_settings.FILES_NOT_READ)}}
+        document = held.with_formats({}, user, library_settings.FILES_NOT_READ)
     change = held.change(user)
     change.replace(name, document)
     change.commit()
@@ -948,7 +953,9 @@ def _reads(held, name: str, backup: str) -> bool:
                                 guard.DATABASES[name])[0]
     except OSError:
         return False
-    return document is not None and stored.format_of(document) <= branding.LIBRARY_FORMAT
+    store = stored.VERSION if name == library_files.MASTER else stored.DATABASE
+    return (document is not None and not stored.before_2_0(store, document)
+            and stored.format_of(document) <= branding.LIBRARY_FORMAT)
 
 
 def fix_all(library_dir: str, preferences, shown: dict, keys: list, user: str = "",

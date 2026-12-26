@@ -11,8 +11,7 @@ import uuid
 from amaze.core import debug, guard
 from amaze.helpers import hostos
 
-BY, AT = "_by", "_at"    # on every shared entry: who changed it last, and when
-STAMPS = (BY, AT)
+STAMPS = BY, AT = guard.BY, guard.AT    # on every shared entry
 SAVE_DELAY_MS = 300    # how long a caller's timer waits after the last change before it saves
 
 SAVED, UNCHANGED, NO_USER, MOVED, DENIED = "", "unchanged", "no-user", "moved", "denied"

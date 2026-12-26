@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import types
 
-from amaze import conversion
+from amaze import conversion, messages
 from amaze.conversion import stored
-from amaze.core import debug, documents, guard, library_db, library_files, library_policy
+from amaze.core import debug, guard, library_db, library_files, library_policy
 
-POLICY, VERSION_ENTRY = stored.POLICY, stored.VERSION_ENTRY    # where a library's three numbers are
+POLICY = stored.POLICY
 SETTINGS, MARKS = "settings", "marks"
 OVERWRITE_ENTRY = "allow_overwrite"    # in `policy`: {"value": bool}; Preferences > Versions, on or off
 DEFAULTS = {OVERWRITE_ENTRY: True}
@@ -26,7 +26,7 @@ def _folder(library_dir: str):
 
 THIS_AMAZE = tuple(stored.STORES.values())    # the three numbers this Amaze writes
 STAMPED = tuple(stored.STORES)    # their fields in the policy's `library` entry
-FILES_NOT_READ = THIS_AMAZE[:1] + library_policy.FORMAT_3_0[1:]    # what they hold is not known: the next open converts
+FILES_NOT_READ = THIS_AMAZE[:1] + library_policy.FORMAT_2_0_0[1:]    # what they hold is not known: the next open converts
 
 
 def version_label(version, database: int = 0, record: int = 0) -> str:
@@ -44,24 +44,9 @@ def library_formats(library_dir: str) -> tuple:
     return stored.stamped(reading.document)
 
 
-def opened_as_is(found) -> bool:
-    """Whether this Amaze opens a library of these formats as it is: 3.0 or later, none above its own."""
-    return not 0 < found[0] < library_policy.FORMAT_3_0[0] and not stored.written_by_newer(found)
-
-
-def needs_conversion(library_dir: str) -> bool:
-    """Whether a step the library needs waits for the user's yes: a 2.0 one, not opened until then."""
-    return any(step.asked for step in stored.standing(library_formats(library_dir)))
-
-
 def library_version(library_dir: str) -> int:
     """The version in the policy of the library in `library_dir`; 0 for a folder that holds none."""
     return library_formats(library_dir)[0]
-
-
-def stamp(held, user: str = "", formats=THIS_AMAZE) -> dict:
-    """The policy's `library` entry that says a library has these three numbers."""
-    return dict(zip(STAMPED, formats), **{documents.BY: user, documents.AT: held.stamp()})
 
 
 def older_than_this_amaze(library_dir: str) -> bool:
@@ -69,23 +54,20 @@ def older_than_this_amaze(library_dir: str) -> bool:
     return any(one < ours for one, ours in zip(library_formats(library_dir), THIS_AMAZE))
 
 
-def bring_to_format(preferences, agreed: bool = False, tell=None) -> str:
+def bring_to_format(preferences, tell=None) -> str:
     """The library in this Amaze's format in one change, its write told; "", or why it is not yet."""
-    found = library_formats(preferences.dir)
-    if not opened_as_is(found) and not (agreed and found[0] == library_policy.LAYOUT_2_0):
-        raise guard.Refused("a library of format %s is not converted unasked" % version_label(found))
-
     def fill(change, held) -> None:
-        was = library_formats(held.dir)
+        if held.before_2_0():    # by its other databases too, when DataBase.json is gone or damaged
+            raise guard.Refused(messages.LIBRARY_BEFORE_2_0)
+        reading = library_db.readable(held, library_files.MASTER)    # it refuses a newer Amaze's library
+        was = stored.stamped(reading.document)
         steps = stored.standing(was)
         if steps:
             count = conversion.convert_one(conversion.LIBRARY, conversion.Item(
                 change, version_label(was), held.dir), stored.CURRENT, {})
             debug.event("library", "files to this format", dir=held.dir, records=count)
-        reading = library_db.readable(held, library_files.MASTER)
         document = stored.through(steps, reading.document, library_files.MASTER)
-        policy = dict(document.get(POLICY) or {}, **{VERSION_ENTRY: stamp(held, change.user)})
-        change.put(reading.ticket, dict(document, **{POLICY: policy}))
+        change.put(reading.ticket, held.with_formats(document, change.user))
     why = library_db.commit(preferences, fill, "this Amaze's format", tell)
     if why:
         return why

@@ -265,13 +265,16 @@ def empty_folder(testcase) -> str:
 
 
 def old_library(testcase) -> str:
-    """A 2.0 library holding one flat material and the user Anna."""
-    from amaze.core import guard, library_files, library_policy
+    """A library as Amaze 1.48.3 left it: one material in its folder, and the user Anna."""
+    from amaze.core import guard, library_files
     folder = empty_folder(testcase)
-    put(folder, guard.MASTER, {"policy": {"library": {"version": library_policy.LAYOUT_2_0}},
-                               "users": {"u-anna": {"name": "Anna"}}})
-    put(folder, library_files.MATERIALS, {"assets": {"A1": {"name": "Brick"}}})
-    put(folder, "materials/A1.mat", b"nodes of A1")
+    put(folder, guard.MASTER, json.dumps({"format": 5, "policy": {"library": {
+        "version": 5, "database": 5, "record": 1}}, "users": {"u-anna": {"name": "Anna"}}}))
+    put(folder, library_files.MATERIALS, json.dumps({"format": 5, "categories": {"Walls": {
+        "order": 0}}, "assets": {"A1": {"name": "Brick", "categories": ["Walls"]}}}))
+    put(folder, "materials/Brick__A1/A1.mat", b"nodes of A1")
+    put(folder, "materials/Brick__A1/A1.json", json.dumps({"format": 1, "metadata": {
+        "name": "Brick", "categories": ["Walls"]}}))
     return folder
 
 

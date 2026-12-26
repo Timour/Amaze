@@ -1328,20 +1328,6 @@ class InThePaneTest(unittest.TestCase):
                                  "%s: (an import went on at the change on disk, one goes on after it)" % button)
                 test_support.finish_imports()
                 del going[:]
-        with self.subTest("a 2.0 library converted"), real_save, mock.patch.object(
-                self.pane.assets, "render_new_thumbnails",
-                lambda saved: ended.append((prefs.dir, str(prefs.library_user)))), \
-                mock.patch.object(hou.ui, "displayMessage", lambda text, **how: 0):    # 0: Convert
-            held, old, opened = threading.Event(), test_support.old_library(self), (prefs.dir, str(prefs.library_user))
-            self.addCleanup(held.set)
-            self.transfers(lambda url, on_bytes: held.wait(30))    # no file arrives: no material is taken
-            del ended[:]
-            self.pane.online_import.import_records(self.havens("ash"))
-            test_support.apply_library(self, holder, old, "Anna")
-            self.assertTrue(test_support.pump_until(lambda: library.serves(old), 5), "premise: Convert opens it")
-            self.assertEqual((False, [opened]), (background.works.busy(), ended))
-            held.set()
-            test_support.finish_imports()
 
     def test_on61_import_to_scene_builds_where_it_was_asked_or_builds_nothing_and_says_so(self):
         hip = test_support.hip_in_scratch(self)

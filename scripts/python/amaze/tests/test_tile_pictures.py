@@ -28,7 +28,7 @@ import amaze  # noqa: E402
 from amaze import messages  # noqa: E402
 from amaze.conversion.pictures import file_to_tile, render_to_tile  # noqa: E402
 from amaze.core import guard, library_files, scene_captures, thumbnails, tile_icons  # noqa: E402
-from amaze.core import texture_library, workers  # noqa: E402
+from amaze.core import library_policy, texture_library, workers  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.render import husk_job  # noqa: E402
 from amaze.tests import faults, test_support  # noqa: E402
@@ -121,7 +121,8 @@ class _Library(unittest.TestCase):
     def setUp(self):
         self.dir = test_support.scratch_dir("amaze_pictures_")
         self.addCleanup(shutil.rmtree, self.dir, True)
-        test_support.put(self.dir, guard.MASTER, {"users": {ANNA: {"name": "Anna"}}})
+        test_support.put(self.dir, guard.MASTER, {"users": {ANNA: {"name": "Anna"}}, "policy": {
+            "library": {"version": library_policy.LIBRARY_VERSION}}})
         test_support.put(self.dir, "materials/Brick__A1/A1.mat", b"nodes of A1")
         self.picture = test_support.put(self.dir, "materials/Brick__A1/A1.png", OLD)
         self.prefs = types.SimpleNamespace(dir=self.dir, library_user=ANNA)

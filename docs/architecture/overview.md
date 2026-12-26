@@ -375,7 +375,7 @@ what only one kind does.
 | material | each renderer | each other renderer | `materials/engine.py` | Convert to on tiles and on nodes, an online import |
 | material file | `.usda` | `.mtlx` | `materials/usd_to_mtlx.py` | the SimReady download |
 | material file | `.mtlx` | MaterialX nodes | `materials/mtlx_to_nodes.py` | an online import |
-| library | each older format | this Amaze's format | `stored/library.py` | `library_settings.bring_to_format`, at open or on the user's Convert |
+| library | each older format | this Amaze's format | `stored/library.py` | `library_settings.bring_to_format`, at open |
 
 - **One loop**: an item is refused with its reason before any work on it, made, or failed;
   a failure never stops the others. An outcome with `unfinished` set broke, and is no
@@ -408,11 +408,16 @@ Brings what a library holds to the format this Amaze writes.
   A thumbnail list from a newer Amaze is not written over. A `settings.json` from a newer
   Amaze is read and saved, and keeps its number and the keys this Amaze does not know.
 - **`standing(formats)`** gives the steps a library still needs, from its three stamped
-  numbers alone. A step marked `asked` waits for the user's yes
-  (`library_settings.needs_conversion`).
-- **`stored/library.py`** is the one walk: a step that moves files runs first, as changes of
-  its own; then each version list, record (a version's too) and database is read once, brought
-  through every step it needs, and written only when its bytes change. It fills one change, which
+  numbers alone.
+- **A library from before 2.0 is refused.** The steps start at `FORMAT_2_0_0`, the three numbers
+  Amaze 2.0.0 wrote. `stored.before_2_0` compares a document with them: `DataBase.json` by its
+  library version, a database or a record by its own format. `Guard.before_2_0` asks it for the
+  library: of `DataBase.json`, or of the other databases when that one is missing or damaged. The
+  open, a switch, Check Library, `bring_to_format` and every commit go by that answer, show
+  `messages.LIBRARY_BEFORE_2_0` and write nothing, a change left half applied included.
+- **`stored/library.py`** is the one walk: each record (a version's too) and database is read
+  once, brought through every step it needs, and written only when its bytes change. It fills one
+  change, which
   `library_settings.bring_to_format` commits with the stamp in it, so files and stamp are
   all old or all new. A library with no step standing only gets its new stamp. A `tell` given
   to `bring_to_format` reaches that commit (see the guard): `pane/library.py` gives it the
@@ -424,9 +429,8 @@ Brings what a library holds to the format this Amaze writes.
 - **Reading never converts.** Each database and record carries its format number. One
   from an older Amaze (a late sync, a copy put back by hand) is refused as read (`guard.OLDER`;
   `asset_record.other_format`), and so is one from a newer Amaze: nothing of it is shown and
-  nothing is written over it. A version list says no format, so one without `highest` is the
-  older one, refused the same way (`versions.ledger_read`). `DataBase.json` alone is read in an
-  older format, as it says the library's version; it is converted where the stamp is put.
+  nothing is written over it. `DataBase.json` alone is read in an older format, as it says the
+  library's version; it is converted where the stamp is put.
 - **The databases converted are the guard's** (`guard.DATABASES`): the walk goes over that list,
   so one added there is converted with the others. All have the one database format, also one no
   step takes, because an older Amaze refuses to write a database by that number.
@@ -437,13 +441,10 @@ Brings what a library holds to the format this Amaze writes.
   need one document alone; the walk, `Guard.restore` and Package Import call it. A package's
   row says no format, so `brought_row` rewrites it each time. An older `DataBase.json` restored
   makes the next open convert the library.
-- **One module per older form**, and no other code knows it: **`stored/layout.py`** the 2.0
-  layout, **`stored/category_ids.py`** categories by name, **`stored/ramp_counts.py`** a builder
+- **One module per older form**, and no other code knows it: **`stored/ramp_counts.py`** a builder
   whose ramps have no point count, **`stored/expression_keys.py`** an expression with its language
   beside it, **`stored/old_rows.py`** what earlier Amazes left in an asset's row (MaterialX and
-  MtlX, a node without a context, a second category, a palette without a ramp, fields nothing
-  reads), **`stored/version_numbers.py`** a version list without its highest number,
-  **`stored/version_textures.py`** a version without a texture list,
+  MtlX, a node without a context, a palette without a ramp), **`stored/version_textures.py`** a version without a texture list,
   **`stored/old_settings.py`** a `settings.json` without a number and the shared settings
   nothing reads in a library's `DataBase.json`, **`stored/saves_record.py`** the record of
   saves among a database's icons or marks, **`stored/failure_tags.py`** a failed picture marked with
@@ -562,12 +563,6 @@ change of several files is being applied.
   id → `{name, order, color}`, and each row's `categories` lists ids, so a
   rename writes one name. An asset's `<id>.json` keeps its categories' names
   beside the ids (`category_names`), for a rebuild from records.
-  **`conversion/stored/category_ids.py`** is the only code that knows categories
-  by name: it gives a database and an `<id>.json` by name their ids when they are
-  converted, and the ids come from the name
-  (uuid5), so every computer, an old backup and a late sync agree. The
-  open (`library_settings.bring_to_format`) writes the converted files and the
-  new stamp as one change, with the old lists in `backup/`.
   **`core/category_list.py`** holds the name rules every writer shares: one
   category per name in a section, capitals aside, found or added by name. The
   sidebar's list (`Categories.check_add_category`) is the one way the panel adds
@@ -917,12 +912,10 @@ one, and no text is left to Qt's default font.
 
 `DataBase.json` ▸ `policy` ▸ `library` ▸ `version` (`library_policy`)
 decides what this build may do: a library with a newer version is not opened,
-and the update is offered; one updated while open here takes no more changes (§4c). A 2.0 library (version 4) is converted to 3.0 once,
-on the user's yes, before this Amaze opens it (`conversion/stored/layout.py`).
-A 3.x library with categories by name is given ids at open, with no question,
-by the same step that records this Amaze's format (`conversion/stored/category_ids.py`).
-A library from before 2.0 has no `DataBase.json` and is not opened, and
-`prefs.create_library` writes the current version into a new library.
+and the update is offered; one updated while open here takes no more changes (§4c). A library made with an Amaze older than 2.0,
+its version below 6, is not opened (the saved-data part, above). The guard puts the current
+numbers into every new `DataBase.json` with its first write
+(`Guard.with_formats`), whether `prefs.create_library` or a new user made it.
 
 ---
 
@@ -1127,13 +1120,12 @@ companion and both fields on the material, row and files in one save; a version
 without a companion moves the material's own to the trash. A version
 saved before versions kept `textures` gets it from the conversion to format 3.9:
 every file in the material's folder that is not one of Amaze's own
-(`library_files.came_with_asset`), so also those a 2.0 package left outside
+(`library_files.came_with_asset`), so also a downloaded source outside
 `textures/`. Check Library reads every asset folder, `versions/` included: a version its `versions.json` does not
 list (from another computer, its list replaced by a sync) is put back in the
 list by Fix Safe and Fix All, with its number and its file's date and no name;
 a version file that cannot be one (no network, or a record that does not
-read) is reported as an orphan. Snippets and node setups keep no versions; the
-3.0 conversion moves their old version stores to the trash.
+read) is reported as an orphan. Snippets and node setups keep no versions.
 
 A version's `author` in `versions.json` is the name of the artist's
 **Library User** (the `library_user` preference) when it was written,
@@ -1178,7 +1170,8 @@ contracts other code and the docs rely on:
   The report offers Fix All, Fix Safe or Cancel, and Fix All first names
   what it will move to the trash. A fix acts only on what the check showed,
   and nothing is trashed while a part could not be checked
-  (`holding_back`). A 2.0 library is not checked until it is converted.
+  (`holding_back`). Of a library from before 2.0
+  the report says only why it is not opened, and every fix refuses it.
 - **Fix Safe loses nothing and trashes nothing**: it recovers unlisted asset
   folders from their own records, puts versions their list does not name back
   in it (`check_library.relist`), puts rows with no category in
@@ -1226,7 +1219,7 @@ so a script can fail on it).
 | `materials.json` `nodes.json` `code.json` `colors.json` | each section's database: `assets` {id: row}, `categories` {name: {order, color}}, `comments` {id: {items}}, every item with its `id` and `author`, `icons` {id: face}, `favorites` {user: {id: true or a favourite icon's name}}. Named once in `library_files` (`LISTS`, `LABELS`, `NOUNS`) and declared in `guard.DATABASES` |
 | `files.json` | the Files section: `locations` {user: {`loc:<id>`: record}}, `paths` {id: {path}}, the one place a location's path is stored, and `comments`, `icons`, `favorites` keyed `loc:<id>/<relative>` |
 | `backup/` | every backup: `<database>.<date>_<time>.bak`, the newest 3 and one a day for 30 days; `.before-restore.bak`, the undo copy a restore keeps; `.unreadable-<hash>`, one copy of a database that could not be read |
-| `trash/<date>/…` | what a delete (an asset's whole folder), Check Library or the 3.0 conversion moved, under its library path, removed after 30 days |
+| `trash/<date>/…` | what a delete (an asset's whole folder) or Check Library moved, under its library path, removed after 30 days |
 | `.amaze-journal` | there only while a change of several files is applied; finished at the next open |
 | `materials/` `nodes/` `code/` `colors/` | **each section's own folder**, named once in `library_files.SECTION_FOLDERS` beside the section's database. It holds asset folders only; a loose file in it is unknown |
 | `<section>/<name>__<id>/` | **the asset's own folder**, holding every file it owns. `<name>` is its name made safe and cut to 40 characters (`material.folder_name`); the folder is found by the id after the last `__` (`library_files.folder_id`). Renaming the asset renames the folder in the same save (`library_db._records`), and deleting it moves the folder to the trash. A material and a node setup have one from their first save; a snippet and a color only once their first file arrives, a captured picture or a comment picture. Every path into it is built from (section database, id) by `material.payload_path` |
@@ -1238,11 +1231,10 @@ so a script can fail on it).
 | `…/textures/` | a material's own copy of every file its network references, written in its `.mat` as `$AMAZEASSET/textures/<file>`; a different file of a taken name is numbered (`texstore.copy_into_library`, at save). At load each `$AMAZEASSET/` path is written into the scene once, in the Write Paths As style (`texstore.resolve_parms`). Check Library does not enter it |
 | `…/versions/` | a material's version store (*Where version files live*): each version's `.mat`, its `.json` holding the builder, the `cop_net` and the texture list ALONE (so a metadata edit never makes two versions differ), its `.png`, its `_cop.mat` when it has a companion, and the version list `versions.json`. The BASE files are always the active version's - losing this folder loses the history, never the material |
 | `…/comments/` | the pictures pasted into the asset's comments, `<32 hex>.<ext>`, each named in its item's `src` as `$AMAZEASSET/comments/<file>` (`notes.copy_image_into_library`). The comment text stays in the section's database |
-| any other file in it | the asset's own, of any name: a downloaded source. An online import downloads into a temporary folder; the save copies each file the network reads into `textures/` and every other file, such as the `.mtlx` or the USD, here at the top, in the same change as the row (`add_asset`'s `sources`). A 2.0 `matX/` package the conversion moved into the first material using it, and copied into the others, keeps its own folders here |
+| any other file in it | the asset's own, of any name: a downloaded source. An online import downloads into a temporary folder; the save copies each file the network reads into `textures/` and every other file, such as the `.mtlx` or the USD, here at the top, in the same change as the row (`add_asset`'s `sources`). An Import to Scene keeps its download in `$HIP/tex` instead (`matx_import.SceneFolder`), since the scene reads it there |
 | `files/<40 hex>.png` | a File row's scene capture, by the SHA-1 of its key |
 | `files/comments/<32 hex>.<ext>` | the pictures pasted into the Files section's comments |
 | `import/…` | the plain files Package Import writes, added as a File location; their names are the user's, and neither Check Library nor the audit tool reports them |
-| `matX/<package>/…` | only in a 2.0 library: its online downloads. The 3.0 conversion moves its packages into the materials using them and trashes the folder, and nothing writes it again; a saved `$AMAZELIB/matX/…` path is read in the material's own folder (`texstore.old_store_parts`). An Import to Scene keeps its download in `$HIP/tex` instead (`matx_import.SceneFolder`), since the scene reads it there |
 
 **`backup/` is not clutter.** It is how a damaged database is restored;
 a cleanup that removes it removes the recovery.
@@ -1391,11 +1383,8 @@ conversion/pictures/render_to_tile.py   a render's EXR -> the tile's PNG, throug
 conversion/pictures/picture_format.py   Convert Image: a picture file in another format, by hoiiotool
 conversion/stored/__init__.py           saved data: the stores, their formats, the steps between them
 conversion/stored/library.py            a whole library to this format: one walk over its files
-conversion/stored/layout.py             the only code that knows the 2.0 layout: converts it to 3.0
-conversion/stored/category_ids.py       the only code that knows categories by name: gives them ids
 conversion/stored/old_rows.py           what earlier Amazes left in an asset's row: rewrites the row
 conversion/stored/expression_keys.py    an expression with its language beside it: makes it a key
-conversion/stored/version_numbers.py    a version list without its highest number: gives it one
 conversion/stored/old_settings.py       a settings.json without a number: drops what nothing reads
 conversion/stored/saves_record.py       the record of saves among icons or marks: its own section
 conversion/stored/failure_tags.py       failed pictures marked with their converter: unmarks them

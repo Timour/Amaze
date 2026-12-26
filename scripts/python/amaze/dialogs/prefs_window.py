@@ -474,12 +474,12 @@ class AmazePrefsState(mainprefs.PrefsState):
             return "", "", False
         if not os.path.isdir(folder) or library_actions.known_but_gone(self._prefs, folder):
             return "", amazetheme.LABEL_LIBRARY_UNREACHABLE, False
+        if library_actions.index_unopenable(folder):
+            return "", "", True    # Apply does nothing to it: the open says why
         if not library_actions.index_present(folder):
             return amazetheme.LABEL_LIBRARY_FORMAT % label(known), "", True    # set up on Apply
         found = library_settings.library_formats(folder)
         shown = amazetheme.LABEL_LIBRARY_FORMAT % label(found)
-        if library_actions.index_unopenable(folder):
-            return shown, "", True    # Apply does nothing to it: the open says why
         if stored.written_by_newer(found):
             return shown, amazetheme.LABEL_LIBRARY_TOO_NEW, False
         if any(one < ours for one, ours in zip(found, known)):
@@ -514,7 +514,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         if not switching and uid == self._prefs.library_user:
             return {}
         self._prefs.save()    # before the switch: unsaved edits belong to the library they were made in
-        closed = switching and library_actions.stays_closed(folder)    # the open says why, or offers
+        closed = switching and library_actions.stays_closed(folder)    # the open says why
 
         def user() -> str:
             """The picked user's id, a new one made at the first call; "" for one that is not made."""
@@ -531,12 +531,10 @@ class AmazePrefsState(mainprefs.PrefsState):
 
         if switching and self._pane is not None and not self._pane.library.takes_library(folder, user):
             return refused    # checked before anything but a repair the user chose is written to it
-        new_name = uid[len(NEW_USER):] if uid.startswith(NEW_USER) else ""
         uid = user()    # made first: no library opens without its user
         if not uid and not closed:
             return refused
-        if switching and (self._pane is None or not self._pane.library.switch_to(
-                folder, uid, "" if uid else new_name)):
+        if switching and (self._pane is None or not self._pane.library.switch_to(folder, uid)):
             return refused
         if self._pane is not None:
             self._pane.library.stop_imports()
@@ -547,7 +545,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         return {}
 
     def _follow_opened_library(self) -> None:
-        """The pane opened a library: a pending pick of it and its user is done, as after Convert."""
+        """The pane opened a library: a pending pick of it and its user is done."""
         opened_as = str(self._prefs.library_user or "")
         if (_same_folder(self.getPref(LIBRARY), self._prefs.dir) and self.getPref(USER) in (
                 opened_as, NEW_USER + users.name_for(self._prefs, opened_as))):

@@ -1249,10 +1249,9 @@ class SavingTest(unittest.TestCase):
         for name, (expression, spoken) in written.items():
             setup.parm(name).setExpression(expression, spoken)
         older = {name: {"expr": expression, "lang": spoken.name()} for name, (expression, spoken) in written.items()}
-        loaded = self.loaded_again(self.with_ramps(), dict(older, tz={"expr": "$F + 3"}))
+        loaded = self.loaded_again(self.with_ramps(), older)
         values = asset_record.load(cop_library.CopLibrary(preferences=self.prefs).asset_files(
             loaded.userData("assetlib_id"))["json"])[0]["builder"]["values"]
-        self.assertEqual({"expr": "$F + 3"}, values["tz"], "its language was made up")
         for name, (expression, spoken) in written.items():
             with self.subTest(name):
                 saved, again = setup.parm(name), loaded.parm(name)
@@ -1261,7 +1260,6 @@ class SavingTest(unittest.TestCase):
                 self.assertEqual([each.asJSON() for each in saved.keyframes()],
                                  [each.asJSON() for each in again.keyframes()])
                 self.assertEqual((expression, spoken), (again.expression(), again.expressionLanguage()))
-        self.assertEqual("$F + 3", loaded.parm("tz").expression())
 
     def test_sl48_a_list_of_rows_loads_back_with_every_value_of_every_row(self):
         def listed(name: str, *held, count=0):

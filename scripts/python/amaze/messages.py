@@ -43,6 +43,7 @@ PICTURE_NOT_COPIED_TO_LIBRARY = "That picture could not be copied into the libra
 PICTURE_COPIED_BUT_UNREADABLE = "That file was copied but couldn't be read as a picture, so it was not added."
 DATABASE_NOT_READ = "The %s database in this library cannot be read"    # as a reason; the next one is the same said alone
 LIBRARY_INDEX_UNREADABLE = DATABASE_NOT_READ + "."
+DATABASE_REFUSED = "%s: %s."    # a database and the reason it is refused
 DATABASE_STILL_UNREADABLE = "The %s database cannot be read. Check Library on the Amaze shelf can restore a backup or rebuild it."
 DATABASE_STILL_UNREADABLE_SWITCHING = "The %s database cannot be read."
 LIBRARY_INDEX_READ_NOT_PERMITTED = 'this account is not allowed to read it:\n%s\n\nThe permissions on the file, or on a folder above it, have to let this account read it'
@@ -250,11 +251,7 @@ UPDATE_OFFER = "%s\n\nRestart Houdini after installing."
 UPDATE_LIBRARY_AVAILABLE = "Amaze v%s is available. The library will be updated to v%s."
 LIBRARY_UPDATE_WARNING = "The library will be updated and won't work with Amaze versions older than %s."
 LIBRARY_NEEDS_NEWER_AMAZE = "This library is version %s and needs a newer Amaze. Update Amaze to open it."
-LIBRARY_OLDER_THAN_2_0 = "it is older than version 2.0, which this Amaze cannot convert. Open it once in Amaze 1.48, which updates it to 2.0, then open it here"
-LIBRARY_NEEDS_CONVERSION = ("This library is version 2.0. To open it, Amaze converts it to version 3.0: "
-                            "each material and node gets its own folder with all its files, and the "
-                            "matX folder goes to the library's trash. An older Amaze can't open it after that.")
-LIBRARY_CONVERSION_FAILED = "The library couldn't be converted (%s). Amaze tries again the next time it opens."
+LIBRARY_BEFORE_2_0 = "it was made with an Amaze older than 2.0, which this Amaze does not open"
 UPDATE_INSTALLED = "Amaze %s installed. Restart Houdini to use it."
 UPDATE_FAILED_UNEXPECTED = "The update couldn't be installed (%s)."
 DOWNLOADING_UPDATE = 'Downloading the Amaze update'
@@ -445,7 +442,6 @@ CHECK_TRASH_EMPTY = "The library's trash is empty."
 CHECK_TRASH_HOLDS = "The library's trash holds %s (%s); its oldest day is deleted on %s."
 CHECK_REBUILD_REFUSED = 'The %s database reads, so it was left as it is.'
 CHECK_FAVORITES_NOT_SAVED = 'The favorites could not be saved.'
-CHECK_NEEDS_CONVERSION = 'This library is version 2.0: open it in Amaze and convert it to 3.0 first.'
 CHECK_PICK_REPAIR = ("The %s database cannot be read. Restore its newest backup, from %s, or rebuild it "
                      "from the record in each asset's folder?")
 CHECK_PICK_REBUILD = ("The %s database cannot be read and has no backup that reads. Rebuild it from the "
@@ -507,7 +503,6 @@ BUTTONS_INSTALL_UPDATE = ('Install Update', 'Later')
 BUTTONS_CONTINUE = ('Continue', 'Cancel')
 
 BUTTONS_UPDATE_AMAZE = ('Update Amaze', 'Cancel')
-BUTTONS_CONVERT_LIBRARY = ('Convert', 'Cancel')
 
 BUTTONS_SAVE_VERSION_OR_NEW = ('Save Version', 'Save New', 'Cancel')
 

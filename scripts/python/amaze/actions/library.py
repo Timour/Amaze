@@ -4,7 +4,7 @@ import os
 
 from amaze import messages
 from amaze.conversion import stored
-from amaze.core import debug, guard, library_files, library_policy
+from amaze.core import debug, guard, library_files
 from amaze.core import library_settings, material
 from amaze.helpers import hostos
 from amaze.prefs import prefs as prefs_mod
@@ -26,25 +26,19 @@ def index_unopenable(lib_dir: str) -> str:
         with open(path, "rb"):
             pass
     except (FileNotFoundError, NotADirectoryError):
-        return ""    # absent: `index_present` checks that
+        pass    # absent: `index_present` checks that, the other databases say who made it
     except OSError as exc:
         cause, why = hostos.why_failed(exc, path)
         if cause == hostos.FAILED_READ_ONLY:    # its message is for a WRITE; a denied read is a permissions problem
             return messages.LIBRARY_INDEX_READ_NOT_PERMITTED % path
         return why
-    return messages.LIBRARY_OLDER_THAN_2_0 if older_than_2_0(lib_dir) else ""
+    return messages.LIBRARY_BEFORE_2_0 if guard.Guard(lib_dir).before_2_0() else ""
 
 
 def stays_closed(lib_dir: str) -> bool:
     """Whether the open leaves this library closed as it is, so nothing is written to it before."""
-    return bool(index_unopenable(lib_dir)) or not library_settings.opened_as_is(
+    return bool(index_unopenable(lib_dir)) or stored.written_by_newer(
         library_settings.library_formats(lib_dir))
-
-
-def older_than_2_0(lib_dir: str) -> int:
-    """The version of a library older than format 2.0, which this Amaze neither opens nor marks."""
-    found = library_settings.library_version(lib_dir) if lib_dir else 0
-    return found if 0 < found < library_policy.LAYOUT_2_0 else 0
 
 
 def index_present(lib_dir: str) -> bool:
@@ -65,7 +59,7 @@ def known_but_gone(preferences, lib_dir: str) -> str:
 def folder_not_empty_without_library(lib_dir: str) -> bool:
     """Whether the folder holds no library and is not empty: a new library needs an empty folder."""
     return (prefs_mod.can_hold_a_library(lib_dir) and not index_present(lib_dir)
-            and bool(starter_would_overwrite(lib_dir)))
+            and bool(starter_would_overwrite(lib_dir)) and not index_unopenable(lib_dir))
 
 
 def newer_version(preferences) -> int:

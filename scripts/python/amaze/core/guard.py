@@ -19,8 +19,10 @@ from amaze.helpers import hostos
 
 FINE, FRESH, CORRUPT, MISSING = "fine", "fresh", "corrupt", "missing"
 NEWER, OLDER = "newer", "older"    # in the format of another Amaze: refused, an older one until converted
+BEFORE_2_0 = "before 2.0"    # from an Amaze older than 2.0: refused for good
 HELD = "held"    # there, but it cannot be opened now: another program has it, or no permission
 SHARED, PER_USER = "shared", "per-user"
+BY, AT = "_by", "_at"    # on every shared entry: who changed it last, and when
 
 MASTER = "DataBase.json"
 MANIFEST = "manifest"    # in MASTER: the databases this library has, so a missing one is detected
@@ -253,6 +255,11 @@ def _parse(raw: bytes, kind: Kind) -> tuple:
     return document, ""
 
 
+def _before_2_0(name: str, document: dict) -> bool:
+    """Whether an Amaze older than 2.0 wrote it: MASTER by its stamp, any other by its format."""
+    return stored.before_2_0(stored.VERSION if name == MASTER else stored.DATABASE, document)
+
+
 def saves_in(document: dict) -> dict:
     """{computer: {"at", "saves": [id]}}: the last saves of each computer a database contains."""
     found = document.get(SAVES)
@@ -285,6 +292,12 @@ class Guard:
     def stamp(self) -> str:
         """Now, in the text format of every date that Guard and documents.py write."""
         return self._now().strftime(STAMP)
+
+    def with_formats(self, master: dict, user: str = "", formats=tuple(stored.STORES.values())) -> dict:
+        """MASTER's document, its policy saying the library has these three numbers."""
+        entry = dict(zip(stored.STORES, formats), **{BY: user, AT: self.stamp()})
+        return dict(master, **{stored.POLICY: dict(master.get(stored.POLICY) or {}, **{
+            stored.VERSION_ENTRY: entry})})
 
     def path(self, *parts: str) -> str:
         """A path inside the library; `hostos.PathOutsideBase` for one outside it."""
@@ -338,7 +351,7 @@ class Guard:
     def _finish_journal(self) -> bool:
         """`recover`'s work, for a caller that already holds the machine lock."""
         journal = self.path(JOURNAL)
-        if not self.disk.exists(journal):
+        if not self.disk.exists(journal) or self.before_2_0():
             return False
         try:
             steps = json.loads(self.disk.read(journal).decode("utf-8"))["steps"]
@@ -421,9 +434,24 @@ class Guard:
         """Whether a newer Amaze updated the library, as its numbers were last read here."""
         return bool(_newer) and hostos.canonical_path_key(self.dir) in _newer
 
-    def stamped_newer(self, raw) -> bool:
-        """`newer` from MASTER's bytes, kept for every Guard on the folder; unreadable ones say no."""
-        found = stored.written_by_newer(stored.stamped(_parse(raw, DATABASES[MASTER])[0] if raw else None))
+    def _document(self, name: str):
+        """A database as it is on disk, whatever its format; None when it is gone, damaged or in use."""
+        try:
+            return _parse(self.disk.read(self.path(name)), DATABASES[name])[0]
+        except OSError:
+            return None
+
+    def before_2_0(self, master=UNCHECKED) -> bool:
+        """Whether an Amaze older than 2.0 made the library, by MASTER, else by any other database."""
+        master = self._document(MASTER) if master is UNCHECKED else master
+        if master is not None:
+            return _before_2_0(MASTER, master)
+        others = {name: self._document(name) for name in DATABASES if name != MASTER}
+        return any(one is not None and _before_2_0(name, one) for name, one in others.items())
+
+    def stamped_newer(self, master) -> bool:
+        """`newer` from MASTER's document, kept for every Guard on the folder; None says no."""
+        found = stored.written_by_newer(stored.stamped(master))
         if found:
             _newer.add(hostos.canonical_path_key(self.dir))
         elif self.newer:
@@ -433,7 +461,8 @@ class Guard:
     def _still_newer(self) -> bool:
         """`newer`, its numbers read again when it says so; as it was while MASTER is in use."""
         try:
-            return self.newer and self.stamped_newer(self.bytes_of(MASTER))
+            return self.newer and self.stamped_newer(
+                _parse(self.bytes_of(MASTER) or b"", DATABASES[MASTER])[0])
         except OSError:
             return True
 
@@ -465,6 +494,9 @@ class Guard:
             return Reading(name, NEWER, document, why=messages.LIBRARY_SAVED_BY_NEWER)
         if stored.format_of(document) > branding.LIBRARY_FORMAT:
             return Reading(name, NEWER, document, why=messages.SAVED_BY_NEWER)
+        if _before_2_0(name, document):
+            return Reading(name, BEFORE_2_0, document if name == MASTER else None,    # it names the version, the users
+                           why=messages.LIBRARY_BEFORE_2_0)
         if not older and _is_older(document, name):
             return Reading(name, OLDER, why=messages.SAVED_BY_OLDER)
         return Reading(name, FINE, document, Ticket(name, raw),
@@ -478,24 +510,15 @@ class Guard:
         """A `Reading` for every database a library can hold, in the order they are declared."""
         return [self.read(name) for name in DATABASES]
 
-    def _reads(self, name: str) -> bool:
-        try:
-            return _parse(self.disk.read(self.path(name)), DATABASES[name])[0] is not None
-        except OSError:
-            return False
-
     def known(self, name: str) -> bool:
         """Whether this library has or had a database: the one place that decides an absent one existed."""
         if self.disk.exists(self.path(name)):
             return True
         if name == MASTER:    # another database reads; a same-named older file alone does not count
-            if any(self._reads(other) for other in DATABASES if other != MASTER):
+            if any(self._document(other) is not None for other in DATABASES if other != MASTER):
                 return True
         else:
-            try:
-                master, _why = _parse(self.disk.read(self.path(MASTER)), DATABASES[MASTER])
-            except OSError:
-                master = None
+            master = self._document(MASTER)
             if master is not None:    # its manifest names every database made
                 return name in (master.get(MANIFEST) or {})
         return bool(self.backups(name)) or (    # no manifest to ask: what the database left
@@ -504,7 +527,7 @@ class Guard:
 
     def _keep_unreadable(self, name: str, raw: bytes) -> None:
         """One copy of an unreadable database in `backup/`, once per content; never of an empty one."""
-        if not raw:
+        if not raw or self.before_2_0():    # nothing is written into a library from before 2.0
             return
         target = self.path(BACKUP_DIR, name + UNREADABLE_MARK + hashlib.sha256(raw).hexdigest()[:8])
         if self.disk.exists(target):
@@ -611,6 +634,8 @@ class Guard:
             raise Refused("that backup cannot be read")
         if stored.format_of(document) > branding.LIBRARY_FORMAT:
             raise Refused(messages.SAVED_BY_NEWER)
+        if _before_2_0(name, document):
+            raise Refused(messages.LIBRARY_BEFORE_2_0)
         if _is_older(document, name):
             data = encode(stored.brought(stored.DATABASE, document, name))
         change = Change(self, user, setup=name == MASTER)    # its users list: needed to pick a user
@@ -750,7 +775,7 @@ class Change:
             guard._finish_journal()
             if disk.exists(guard.path(JOURNAL)):
                 raise OSError("a change recorded in the library is still waiting to be applied")
-            master = self._unless_newer()
+            master = self._unless_refused()
             steps, tickets, written = [], {}, []
             try:
                 self._files_as_read()
@@ -813,15 +838,18 @@ class Change:
                 guard._prune_backups(name)
             return tickets
 
-    def _unless_newer(self) -> dict:
-        """{MASTER: its bytes now}, none while in use; `Newer` when a newer Amaze updated the library."""
+    def _unless_refused(self) -> dict:
+        """{MASTER: its bytes now}, none while in use; Refused in a library this Amaze does not write."""
         guard = self.guard
         try:
             read = {MASTER: guard.bytes_of(MASTER)}
-            newer = guard.stamped_newer(read[MASTER])
+            master = _parse(read[MASTER] or b"", DATABASES[MASTER])[0]
+            newer = guard.stamped_newer(master)
         except OSError:    # in use: a change of MASTER itself fails on it below
-            read, newer = {}, guard.newer
+            read, master, newer = {}, None, guard.newer
         if not newer:
+            if guard.before_2_0(master):
+                raise Refused(messages.LIBRARY_BEFORE_2_0)
             return read
         debug.event("guard", "change refused - a newer Amaze updated the library", dir=guard.dir)
         for listener in list(_when_newer):
@@ -863,6 +891,9 @@ class Change:
                 other for other in DATABASES if other != MASTER and guard.known(other)]
         if listed:
             self._list_in_manifest(listed, writes)
+        if MASTER in writes and writes[MASTER][0] is None and MASTER not in self._forced:    # a new library
+            document = json.loads(writes[MASTER][1].decode("utf-8"))
+            writes[MASTER] = (None, encode(guard.with_formats(document, self.user)))
         return writes
 
     def _list_in_manifest(self, listed: list, writes: dict) -> None:

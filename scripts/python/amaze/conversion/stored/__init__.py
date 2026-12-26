@@ -21,11 +21,11 @@ FILES = {    # file outside a library, on one computer: the format this Amaze wr
 }
 POLICY, VERSION_ENTRY = "policy", "library"    # DataBase.json's section and its entry of a library's numbers
 CURRENT = policy.format_label(*STORES.values())
-FORMS = ("0", "2.0") + tuple(    # what a library is converted from; "0" records no format
-    "3.%d" % step for step in range(sum(STORES.values()) - sum(policy.FORMAT_3_0)))
+FORMS = tuple("3.%d" % step for step in range(    # what a library is converted from, Amaze 2.0.0's first
+    sum(policy.FORMAT_2_0_0) - sum(policy.FORMAT_3_0), sum(STORES.values()) - sum(policy.FORMAT_3_0)))
 
 
-LIBRARY, LEDGER, MATERIAL = "library", "ledger", "material"    # what a step takes: as the walk calls it
+MATERIAL = "material"    # what a step takes: a material's records and version list, as the walk has them
 DOCUMENT, ROWS, MASTER = "document", "rows", "master"    # any file, one of assets' rows, DataBase.json
 
 
@@ -38,21 +38,16 @@ class Step(NamedTuple):
     module: str    # imported on first use: the guard, below these modules, asks for them too
     function: str
     takes: str = DOCUMENT    # a file's own document comes with its section
-    asked: bool = False    # only once the user said yes
 
 
-STEPS = (    # in the order they run; each store's in the order of its formats
-    Step(VERSION, policy.LAYOUT_2_0, 5, "layout", "convert", LIBRARY, asked=True),
-    Step(VERSION, policy.LAYOUT_2_0, 12, "version_numbers", "ledger", LEDGER),
-    Step(VERSION, 0, 12, "old_settings", "master", MASTER),
-    Step(DATABASE, 0, 6, "category_ids", "database", ROWS),
-    Step(DATABASE, 0, 7, "old_rows", "database", ROWS),
-    Step(DATABASE, 0, 7, "saves_record", "database"),
-    Step(RECORD, 0, 2, "category_ids", "record", ROWS),
-    Step(RECORD, 0, 3, "ramp_counts", "record", ROWS),
-    Step(RECORD, 0, 4, "expression_keys", "record", ROWS),
-    Step(RECORD, 0, 4, "old_rows", "record", ROWS),
-    Step(RECORD, 0, 3, "version_textures", "material", MATERIAL),    # compares builders: after their steps
+STEPS = (    # in the order they run; a library's start at what Amaze 2.0.0 wrote
+    Step(VERSION, 6, 12, "old_settings", "master", MASTER),
+    Step(DATABASE, 6, 7, "old_rows", "database", ROWS),
+    Step(DATABASE, 6, 7, "saves_record", "database"),
+    Step(RECORD, 2, 3, "ramp_counts", "record", ROWS),
+    Step(RECORD, 2, 4, "expression_keys", "record", ROWS),
+    Step(RECORD, 2, 4, "old_rows", "record", ROWS),
+    Step(RECORD, 2, 3, "version_textures", "material", MATERIAL),    # compares builders: after their steps
     Step(SETTINGS, 0, 1, "old_settings", "settings"),
     Step(THUMBNAILS, 0, 1, "failure_tags", "entries"),
 )
@@ -66,7 +61,15 @@ def stamped(master) -> tuple:
              for one in found]
     if not found[0]:
         return 0, 0, 0
-    return tuple(one or base for one, base in zip(found, policy.FORMAT_3_0))
+    if found[0] < policy.FORMAT_2_0_0[0]:
+        return tuple(found)
+    return tuple(max(pair) for pair in zip(found, policy.FORMAT_2_0_0))    # a repaired one says its version alone
+
+
+def before_2_0(store: str, document) -> bool:
+    """Whether an Amaze older than 2.0 wrote it: DataBase.json for VERSION, a database or a record."""
+    number = stamped(document)[0] if store == VERSION else format_of(document)
+    return number < dict(zip(STORES, policy.FORMAT_2_0_0))[store]
 
 
 def written_by_newer(found) -> bool:

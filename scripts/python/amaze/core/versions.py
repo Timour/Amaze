@@ -50,17 +50,16 @@ def ledger_in(path: str, mat_id: str = "") -> dict:
     return ledger_read(path, mat_id)[0]
 
 
-def ledger_read(path: str, mat_id: str = "", older: bool = False) -> tuple:
-    """(`ledger_in`, the bytes it was read from or None); `older`: read too, OSError when held."""
+def ledger_read(path: str, mat_id: str = "", in_use_raises: bool = False) -> tuple:
+    """(`ledger_in`, the bytes it was read from or None); `in_use_raises`: OSError for one in use."""
     found, why = hostos.peer_read(path), "the version list does not read"
     if found.verdict == hostos.PEER_ABSENT:
         return {"active": 0, "highest": 0, "versions": []}, None
-    if older and found.verdict == hostos.PEER_IN_USE:
+    if in_use_raises and found.verdict == hostos.PEER_IN_USE:
         raise found.exc    # an update waits for it, as for a record
-    if found.verdict == hostos.PEER_CHANGED and isinstance(found.document.get("versions"), list):
-        if older or isinstance(found.document.get("highest"), int):
-            return found.document, found.raw
-        why = messages.SAVED_BY_OLDER    # only the conversion reads it
+    if (found.verdict == hostos.PEER_CHANGED and isinstance(found.document.get("versions"), list)
+            and isinstance(found.document.get("highest"), int)):
+        return found.document, found.raw
     debug.event("versions", "ledger not read - its versions are hidden until it reads",
                 mat_id=str(mat_id), verdict=found.verdict, error=found.error or why)
     return {"active": 0, "highest": 0, "versions": [], "unreadable": why}, found.raw

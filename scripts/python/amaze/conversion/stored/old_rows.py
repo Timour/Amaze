@@ -2,10 +2,9 @@
 
 import re
 
-from amaze.core import asset_record, library_files, material, renderers
+from amaze.core import library_files, material, renderers
 
 _KARMA = ("MaterialX", "MtlX")    # names a material's renderer had before Karma
-_RETIRED = frozenset({"favorite", "icon", "builder", "uid", "mat_id"})    # fields nothing reads
 _HEX = re.compile(r"#?[0-9a-fA-F]{6}")
 
 
@@ -21,20 +20,14 @@ def record(document: dict, section: str) -> dict:
     """An `<id>.json` with its copy of the row rewritten."""
     if not document.get("metadata"):
         return document    # no row in it: a version's, or one saved without
-    found = dict(document, metadata=rewritten(document["metadata"], section))
-    names, row = document.get(asset_record.NAMES), found["metadata"]
-    if isinstance(names, dict) and isinstance(row, dict):    # a name is kept only for a category of the row
-        found[asset_record.NAMES] = {key: name for key, name in names.items() if key in row.get("categories", ())}
-    return found
+    return dict(document, metadata=rewritten(document["metadata"], section))
 
 
 def rewritten(row, section: str):
     """One asset's row of `section` as this Amaze writes it; every field not named here is kept."""
     if not isinstance(row, dict):
         return row
-    row = {key: value for key, value in row.items() if key not in _RETIRED}
-    if "categories" in row:
-        row["categories"] = material.category_names(row["categories"])[:1]
+    row = dict(row)
     if section == library_files.MATERIALS and row.get("renderer") in _KARMA:
         row["renderer"] = renderers.KARMA.key
     if section == library_files.NODES and not str(row.get("renderer") or "").strip():

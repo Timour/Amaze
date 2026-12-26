@@ -62,7 +62,6 @@ class Library(QtCore.QObject):
         self.shared = None    # the set of source models this pane shows, from `model_registry`
         self.models_dir = None    # the library the models use, for closing Preferences and for a Cancel
         self.models_user = ""    # the user they show the stars and locations of
-        self._conversion_for = ("", "", "")    # the waiting conversion offer's folder, user, new user's name
         self._update_for = ""    # the folder the waiting Update Amaze offer is for
         self._save_timer = None
         self._idle_timers = {}    # {slot name: its zero-interval timer}, by `_when_idle`
@@ -159,17 +158,17 @@ class Library(QtCore.QObject):
 
     def takes_library(self, folder: str, user) -> bool:
         """Accept a picked folder only once its index reads: Repair first, written as `user()`."""
+        if library_actions.index_unopenable(folder):
+            return True    # nothing to repair: the open says why
         if library_actions.folder_not_empty_without_library(folder):
             debug.event("session", "library not opened - the folder is not empty and holds no library", dir=folder)
             rc_calls.warn(messages.LIBRARY_FOLDER_NOT_EMPTY)
             return False
         return not library_actions.index_unreadable(folder) or self._repaired(folder, user)
 
-    def switch_to(self, folder: str, user: str = "", new_user: str = "") -> bool:
+    def switch_to(self, folder: str, user: str = "") -> bool:
         """Open `folder` as `user`, "" for this computer's; both are put back when it does not open."""
         prefs = self.pane.prefs
-        if (user or new_user) and self._library_to_convert(folder, user, new_user):
-            return False    # asked before anything is written; Convert makes the user `new_user` names
         before = (prefs.dir, str(prefs.library_user or ""))
         self.stop_imports()
         library_db.flush()    # the open library's pending changes, saved as the user who made them
@@ -195,8 +194,6 @@ class Library(QtCore.QObject):
         if users.current(prefs) is None:    # no library opens, converts or is set up without one
             debug.event("session", "library not opened - no user picked", dir=prefs.dir)
             return self._stay_closed()    # it is opened from Preferences, where its user is picked
-        if self._library_to_convert(str(prefs.dir or ""), str(prefs.library_user or "")):
-            return self._stay_closed()    # the conversion is offered once Qt is idle
         if (library_actions.index_unreadable(prefs.dir)
                 and not self._repaired(prefs.dir, lambda: prefs.library_user)):
             return self._stay_closed()
@@ -369,11 +366,11 @@ class Library(QtCore.QObject):
         shared.scene_changed.connect(self.pane.scene_changed)
 
     @staticmethod
-    def _bring_to_format(preferences, agreed: bool = False) -> str:
+    def _bring_to_format(preferences) -> str:
         """An older library's files in this Amaze's format, counted in the pop-up: "", or why not."""
         try:
             with helpers.batch_operation(messages.UPDATING_LIBRARY) as step:    # its Esc stops nothing here
-                return library_settings.bring_to_format(preferences, agreed, step)
+                return library_settings.bring_to_format(preferences, step)
         except Exception as exc:                          # noqa: BLE001 - any failure: it stays closed
             debug.exception("library update", exc)
             return str(exc) or type(exc).__name__
@@ -401,42 +398,6 @@ class Library(QtCore.QObject):
         self._update_for = str(self.pane.prefs.dir)    # `_stay_closed` resets prefs
         self._when_idle(self._offer_amaze_update)
         return True
-
-    def _library_to_convert(self, folder: str, user: str, new_user: str = "") -> bool:
-        """A 2.0 library is not opened; converting it to 3.0 is offered once Qt is idle."""
-        if not library_settings.needs_conversion(folder):
-            return False
-        debug.event("session", "library is 2.0 - not opened until converted", dir=folder)
-        self._conversion_for = (folder, user, new_user)    # `_stay_closed` resets prefs
-        self._when_idle(self._offer_conversion)
-        return True
-
-    def _offer_conversion(self) -> None:
-        """Convert or Cancel, for the 2.0 library left closed: that one converted and opened."""
-        folder, user, new_user = self._conversion_for
-        ui = getattr(hou, "ui", None)
-        if ui is None or ui.displayMessage(
-                messages.LIBRARY_NEEDS_CONVERSION, buttons=messages.BUTTONS_CONVERT_LIBRARY,
-                default_choice=1, close_choice=1, severity=hou.severityType.Warning,
-                title=messages.TITLE_AMAZE) != 0:
-            return
-        offered = types.SimpleNamespace(dir=folder, library_user=user)
-        if new_user:    # made only now: Convert is the first thing that writes to a 2.0 library
-            user = offered.library_user = users.create(offered, new_user, library=folder)
-            if not user:
-                debug.event("library", "not converted - its new user was not made", dir=folder)
-                return
-        why = self._bring_to_format(offered, agreed=True)
-        if why:
-            ui.displayMessage(messages.LIBRARY_CONVERSION_FAILED % why, title=messages.TITLE_AMAZE,
-                              severity=hou.severityType.Error)
-            return
-        prefs = self.pane.prefs
-        self.stop_imports()
-        prefs.dir, prefs.library_user = folder, user
-        prefs.save()    # the open re-reads the settings
-        self.open_library()
-        self.pane.library_updated.emit()    # stamped here, so the open's own update finds no change
 
     def _offer_amaze_update(self) -> None:
         """Update Amaze or Cancel, for the library left closed or now read-only; headless, no dialog."""

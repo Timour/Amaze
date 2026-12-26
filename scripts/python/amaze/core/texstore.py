@@ -13,7 +13,6 @@ from amaze.helpers import hostos
 TOKEN_VAR = "AMAZELIB"
 TOKEN_PREFIX = "$" + TOKEN_VAR + "/"    # a path anywhere in the library
 OWN_PREFIX = "$AMAZEASSET/"    # a path in the material's own folder, written out when it loads
-OLD_STORE = "matX"    # the 2.0 texture store: a path into it is read in the material's own folder
 _UDIM, _UVTILE = r"[0-9]{4}", r"u[1-9][0-9]*_v[1-9][0-9]*"    # `1001`, `u1_v1`
 TILES = {"<UDIM>": _UDIM, "%(UDIM)d": _UDIM,    # each spelling Houdini expands ▸r/udim-tiles
          "<UVTILE>": _UVTILE, "%(UVTILE)d": _UVTILE}
@@ -50,43 +49,13 @@ def tokenize(path: str, prefs, own_dir: str = "") -> str:
 
 
 def resolve(path: str, prefs, own_dir: str = "") -> str:
-    """The absolute path of an own, an old store or a library path; any other is unchanged."""
+    """The absolute path of an own or a library path; any other is unchanged."""
     path = str(path or "")
     if path.startswith(OWN_PREFIX) and own_dir:
         return os.path.join(own_dir, *path[len(OWN_PREFIX):].split("/"))
     if not path.startswith(TOKEN_PREFIX):
         return path
-    old = old_store_parts(path)
-    if own_dir and old:
-        return old_store_place(own_dir, old[0], old[1:])
     return os.path.join(os.path.normpath(str(prefs.dir)), *path[len(TOKEN_PREFIX):].split("/"))
-
-
-def old_store_target(own_dir: str, folder: str, rest: list, first: bool) -> str:
-    """Where a file of the 2.0 store's `folder` goes in a material: in place for its first, else apart."""
-    if first:
-        return os.path.join(own_dir, *rest)
-    return os.path.join(own_dir, library_files.TEXTURES, folder, *rest)    # two folders, one name
-
-
-def old_store_place(own_dir: str, folder: str, rest: list) -> str:
-    """Where a file of the old store's `folder` is in a converted material: apart, or in place."""
-    apart = old_store_target(own_dir, folder, rest, False)
-    return apart if os.path.exists(apart) else old_store_target(own_dir, folder, rest, True)
-
-
-def old_store_parts(token: str) -> list:
-    """[folder, *rest] of a `$AMAZELIB/matX/<folder>/<rest>` path; [] for any other."""
-    parts = str(token)[len(TOKEN_PREFIX):].split("/") if str(token).startswith(TOKEN_PREFIX) else []
-    return parts[1:] if len(parts) > 2 and parts[0] == OLD_STORE else []
-
-
-def _read_in_own_folder(path: str, prefs, own_dir: str) -> str:
-    """A full path into the 2.0 store, as a 2.0 load wrote it, read the way `resolve` reads one."""
-    rest = _inside(path, getattr(prefs, "dir", "")).split("/")
-    if own_dir and len(rest) > 2 and rest[0] == OLD_STORE and not os.path.exists(path):
-        return old_store_place(own_dir, rest[1], rest[2:])
-    return path
 
 
 def file_parms(node) -> list:
@@ -212,7 +181,7 @@ def copy_into_library(node, prefs, own_dir: str, staged=None, sequences=None) ->
                 _remember(inventory, kept)
             continue
         source = (resolve(raw, prefs, own_dir) if raw.startswith(TOKEN_PREFIX)
-                  else _read_in_own_folder(hou.text.expandString(raw), prefs, own_dir))
+                  else hou.text.expandString(raw))
         found = files_of(source)
         token = _copied(found, source, prefs, own_dir, staged, library_files.TEXTURES)
         if not token:

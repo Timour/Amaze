@@ -396,19 +396,21 @@ class NothingIsLostTest(_Library):
 
     def in_an_older_form(self) -> None:
         """Files an older Amaze wrote: every asset's record, a backup, a version its list lacks."""
-        for section, folder, name, named in ((MATERIALS, "Brick__A1", "Brick", "Walls"),
-                                             (MATERIALS, "Found__U1", "Found", "Wood, Oak"),
-                                             (NODES, "Rig__N1", "Rig", "Rigs")):
+        for section, folder, name, (key, named) in ((MATERIALS, "Brick__A1", "Brick", WALLS),
+                                                    (MATERIALS, "Found__U1", "Found", WOOD),
+                                                    (NODES, "Rig__N1", "Rig", RIGS)):
             put(self.dir, "%s/%s/%s.json" % (library_files.SECTION_FOLDERS[section], folder,
                                              folder.split("__")[1]), older({
-                "format": 1, "builder": RAMPED, "metadata": {"name": name, "categories": [named]}}))
+                "format": 2, "builder": RAMPED, "metadata": {"name": name, "categories": [key]},
+                "category_names": {key: named}}))
         put(self.dir, "materials/Brick__A1/versions/A1_9.json", older({"format": 2, "builder": RAMPED}))
-        put(self.dir, BACKUP, older({"format": 5, "categories": {"Walls": {"order": 0}}, "assets": {
-            "A1": {"name": "Brick", "categories": ["Walls"]}}}))
+        put(self.dir, BACKUP, older({"format": 6, "categories": listed(WALLS), "assets": {
+            "A1": {"name": "Brick", "categories": [WALLS[0]]}}}))
 
     def test_cl38_what_a_fix_brings_in_from_an_older_amaze_is_in_this_format_first(self):
         put(self.dir, BACKUP.replace("2026-11-01", "2026-11-02"), older({
             "format": guard.branding.LIBRARY_FORMAT + 1, "assets": {}}))    # a newer Amaze's: passed over
+        put(self.dir, BACKUP.replace("2026-11-01", "2026-11-03"), older({"format": 5, "assets": {}}))    # before 2.0
         self.in_an_older_form()
 
         def whole(folder: str) -> bool:
@@ -436,9 +438,11 @@ class NothingIsLostTest(_Library):
         check_library.restore(self.dir, MATERIALS, os.path.basename(BACKUP), USER)
         self.assertEqual(["Wood, Oak"], self.named()["U1"], "its records were not read")
         before = state(self.dir)
-        with self.assertRaises(check_library.Refused):
-            check_library.restore(self.dir, MATERIALS, os.path.basename(BACKUP).replace("-01_", "-02_"), USER)
-        self.assertEqual(before, state(self.dir), "a newer Amaze's backup was put in place")
+        for day, why in (("-02_", messages.SAVED_BY_NEWER), ("-03_", messages.LIBRARY_BEFORE_2_0)):
+            with self.assertRaises(check_library.Refused) as refused:
+                check_library.restore(self.dir, MATERIALS, os.path.basename(BACKUP).replace("-01_", day), USER)
+            self.assertEqual(why, str(refused.exception))
+        self.assertEqual(before, state(self.dir), "a backup this Amaze does not take was put in place")
         self.dir = kept
         os.remove(self.at(*BACKUP.split("/")))
         put(self.dir, MATERIALS, b"{ ruined")    # no backup reads: it is made from the records
@@ -448,8 +452,8 @@ class NothingIsLostTest(_Library):
 
     def test_cl39_the_report_names_what_an_older_amaze_wrote_and_fix_safe_updates_it(self):
         self.in_an_older_form()
-        put(self.dir, CODE, older({"format": 5, "categories": {"Examples": {"order": 0}}, "assets": {
-            "C1": {"name": "Snippet", "categories": ["Examples"]}}}))
+        put(self.dir, CODE, older({"format": 6, "categories": listed(EXAMPLES), "assets": {
+            "C1": {"name": "Snippet", "categories": [EXAMPLES[0]]}}}))
         shown = check_library.survey(self.dir)
         lines = check_library.report_lines(shown)
         self.assertIn("%s %s" % (messages.CHECK_DATABASE_OLDER % "Code", messages.CHECK_NO_BACKUP), lines)
@@ -466,6 +470,40 @@ class NothingIsLostTest(_Library):
         self.assertIn(messages.FIXED_CONVERTED % "4 assets", houdini.asked[1][0])
         self.assertEqual(["Examples"], self.named(CODE)["C1"])
         self.assertEqual([], check_library.survey(self.dir)["older"])
+
+    def test_cl40_a_library_from_before_2_0_shows_only_why_and_every_fix_refuses_it(self):
+        why, line = messages.LIBRARY_BEFORE_2_0, messages.NOTHING_CHANGED_REASON % messages.LIBRARY_BEFORE_2_0
+        for master in (guard.MASTER, None):    # as it was left, and with its DataBase.json gone
+            old = test_support.old_library(self)
+            put(old, "materials/Brick__A1/A1.mat.x1" + guard.SCRATCH, b"half")
+            put(old, BACKUP, older({"format": 5, "assets": {}}))
+            if not master:
+                os.remove(os.path.join(old, guard.MASTER))
+            before, prefs = state(old), Prefs(dir=old, library_user="u-anna")
+            shown = check_library.survey(old, prefs)
+            found = check_library.summary(shown)
+            self.assertEqual(([line], [], [], check_library.UNCHECKED, check_library.CHECK), (
+                check_library.report_lines(shown), check_library.confirmable(shown), shown["databases"],
+                found["state"], found["button"]))
+            for fix in (lambda: check_library.restore(old, MATERIALS, os.path.basename(BACKUP), "u-anna"),
+                        lambda: check_library.rebuild(old, MATERIALS, "u-anna"),
+                        lambda: check_library.start_empty(old, guard.MASTER, "u-anna"),
+                        lambda: check_library.convert(old, shown, "u-anna"),
+                        lambda: check_library.fix_light(old, "u-anna"),
+                        lambda: check_library.trash(old, shown, [], "u-anna")):
+                with self.assertRaises(check_library.Refused) as refused:
+                    fix()
+                self.assertEqual(why, str(refused.exception))
+            for done in (check_library.fix_safe(old, prefs, shown, "u-anna"),
+                         check_library.fix_all(old, prefs, shown, [], "u-anna", write_missing=True)):
+                self.assertEqual(why, done["refused"])
+            houdini = Houdini(0)    # Fix All, were it offered
+            with mock.patch.object(check_dialog, "hou", houdini):
+                self.assertFalse(check_dialog.show(old, prefs))
+            (said, buttons), = houdini.asked
+            self.assertIn(line, said)
+            self.assertEqual(("OK",), buttons)
+            self.assertEqual(before, state(old))
 
     def test_cl12_repairing_another_library_never_writes_the_open_one(self):
         other = tempfile.mkdtemp(prefix="amaze_check_open_")

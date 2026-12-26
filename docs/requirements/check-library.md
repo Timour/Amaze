@@ -1,8 +1,7 @@
 # Check Library: requirements
 
 What checking and repairing a library must do. Preferences ▸ Library ▸ Check and the Check Library
-shelf tool show one report with the same fixes. The library is 3.0: each material and node in its
-own folder. The levels and the rules for tests are in the [README](README.md).
+shelf tool show one report with the same fixes. The levels and the rules for tests are in the [README](README.md).
 
 ## Catastrophe
 
@@ -22,7 +21,8 @@ own folder. The levels and the rules for tests are in the [README](README.md).
 - CL-14 Catastrophe: A File location whose folder is not on this computer is set aside, keeping its id, comments, tile pictures and favorites, which come back with the folder; a location on a drive that is not connected is left as it is.
 - CL-15 Catastrophe: The user's files in `import/`, comment pictures, wherever in the library the comment names them, version stores, a material's `<id>.usd` and the pictures baked beside it, and the system's folder-icon files are never leftovers or unknown.
 - CL-16 Catastrophe: Code and Colors rows are never checked for files, and never changed.
-- CL-38 Catastrophe: What Check Library brings in from an older Amaze's files is in this Amaze's format before it counts: a restored backup, the records a rebuild reads, a folder that Recover lists and a version put back in its list keep their names, categories and builder. A fix stopped at any moment is finished when it runs again. A backup that a newer Amaze wrote is never restored.
+- CL-38 Catastrophe: What Check Library brings in from an older Amaze's files is in this Amaze's format before it counts: a restored backup, the records a rebuild reads, a folder that Recover lists and a version put back in its list keep their names, categories and builder. A fix stopped at any moment is finished when it runs again. A backup that a newer Amaze wrote, or one older than 2.0, is never restored.
+- CL-40 Catastrophe: Check Library changes nothing in a library made with an Amaze older than 2.0: the report holds one line, why it does not open, no fix is offered, and each one refuses it.
 
 ## Wrong output
 

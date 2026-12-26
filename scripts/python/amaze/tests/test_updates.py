@@ -21,7 +21,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtWidgets  # noqa: E402
 
 from amaze import amazetheme, messages  # noqa: E402
-from amaze.actions import library as library_actions  # noqa: E402
 from amaze.core import (debug, guard, library_db, library_policy, library_settings,  # noqa: E402
                         matx_sources, updater, users)
 from amaze.helpers import helpers, hostos  # noqa: E402
@@ -328,22 +327,6 @@ class UpdateTest(_Install):
                           str(library_policy.DATABASE_FORMAT), str(library_policy.RECORD_FORMAT)],
                          [found.group(1) if found else None for found in read])
 
-    def test_up08_a_library_older_than_2_0_is_never_marked_3_0(self):
-        old = os.path.join(self.dir, "old")
-        test_support.put(old, guard.MASTER, {library_settings.POLICY: {
-            library_settings.VERSION_ENTRY: {"version": 3}}})
-        self.assertEqual(messages.LIBRARY_OLDER_THAN_2_0, library_actions.index_unopenable(old))
-        with self.assertRaises(guard.Refused):
-            library_settings.bring_to_format(types.SimpleNamespace(dir=old, library_user=""), agreed=True)
-        self.assertEqual(3, library_settings.library_version(old))
-        before_versions = os.path.join(self.dir, "before_versions")    # as Amaze 1.33 left one
-        test_support.put(before_versions, "policy.json", '{"library_version": 2}')
-        test_support.put(before_versions, "materials.json", "{}")
-        state = test_support.library_state(before_versions)
-        self.assertTrue(library_actions.folder_not_empty_without_library(before_versions))
-        library_actions.prepare(types.SimpleNamespace(dir=before_versions))
-        self.assertEqual(state, test_support.library_state(before_versions))
-
     def test_up10_after_an_install_houdini_keeps_working_and_is_told_to_restart(self):
         import hou
         from amaze.dialogs import update_dialog
@@ -436,7 +419,7 @@ class OpeningTest(unittest.TestCase):
                                  create=True)
 
     def test_up23_a_library_an_older_amaze_wrote_takes_this_format_at_once_unasked(self):
-        older, _sage = self.library(library_policy.FORMAT_3_0[0])
+        older, _sage = self.library(library_policy.FORMAT_2_0_0[0])
         self.assertLess(library_settings.library_formats(older), library_settings.THIS_AMAZE)
         with self.answering():
             self.assertTrue(test_support.apply_library(self, types.SimpleNamespace(
@@ -467,7 +450,7 @@ class OpeningTest(unittest.TestCase):
                     raise hou.OperationInterrupted()
         updated, opening = [], self.pane.library
         for esc[0] in (False, True):
-            older, sage = self.library(library_policy.FORMAT_3_0[0])
+            older, sage = self.library(library_policy.FORMAT_2_0_0[0])
             shown.clear()
             titles.clear()
             with self.subTest(esc=esc[0]), mock.patch.object(hou, "InterruptableOperation", PopUp):
@@ -482,7 +465,7 @@ class OpeningTest(unittest.TestCase):
                 self.assertEqual(1, len(titles), "a library in this format showed the pop-up")
             updated.append(len(shown))
         self.assertEqual(updated[0], updated[1], "Esc stopped the update")
-        older, sage = self.library(library_policy.FORMAT_3_0[0])
+        older, sage = self.library(library_policy.FORMAT_2_0_0[0])
         self.assertTrue(opening.switch_to(older, sage), "it fails without a window")
 
     def test_up24_a_library_a_newer_amaze_wrote_stays_closed_and_update_is_offered_once_idle(self):
@@ -532,12 +515,14 @@ class OpeningTest(unittest.TestCase):
     def test_up25_preferences_says_what_apply_will_do_and_shows_the_format_after_it(self):
         from amaze.dialogs import prefs_window
         label, this = library_settings.version_label, library_settings.THIS_AMAZE
-        older, _sage = self.library(library_policy.FORMAT_3_0[0])
+        older, _sage = self.library(library_policy.FORMAT_2_0_0[0])
         newer, _sage = self.library(library_policy.LIBRARY_VERSION + 1)
-        before_2_0, _sage = self.library(library_policy.LAYOUT_2_0 - 1)    # the open refuses it
+        before_2_0, _sage = self.library(library_policy.FORMAT_2_0_0[0] - 1)    # the open refuses it
+        unmarked = test_support.old_library(self)
+        os.remove(os.path.join(unmarked, guard.MASTER))
         shown = prefs_window.AmazePrefsState(self.pane.prefs, pane=self.pane)
         lines, told = {}, []
-        for folder in (self.first, older, newer, before_2_0):
+        for folder in (self.first, older, newer, before_2_0, unmarked):
             shown.pick_library(folder)
             lines[folder] = (shown.libraryFormat, shown.applyLine)
         formats = amazetheme.LABEL_LIBRARY_FORMAT
@@ -546,8 +531,7 @@ class OpeningTest(unittest.TestCase):
                                   amazetheme.LABEL_UPGRADES_LIBRARY % label(this)),
                           newer: (formats % label(library_settings.library_formats(newer)),
                                   amazetheme.LABEL_LIBRARY_TOO_NEW),
-                          before_2_0: (formats % label(library_settings.library_formats(before_2_0)),
-                                       "")}, lines)
+                          before_2_0: ("", ""), unmarked: ("", "")}, lines)
         with self.answering():
             self.assertFalse(test_support.apply_library(self, types.SimpleNamespace(
                 pane=self.pane), newer, user="Sage", state=shown))
@@ -558,29 +542,12 @@ class OpeningTest(unittest.TestCase):
                 self.assertFalse(test_support.apply_library(self, types.SimpleNamespace(
                     pane=self.pane), before_2_0, user="Sage", state=shown))
             self.assertEqual((self.first, [messages.LIBRARY_NOT_OPENED_SWITCHING
-                                           % messages.LIBRARY_OLDER_THAN_2_0]),
+                                           % messages.LIBRARY_BEFORE_2_0]),
                              (self.pane.library.models_dir, told), "the open did not say why")
             self.assertTrue(test_support.apply_library(self, types.SimpleNamespace(
                 pane=self.pane), older, user="Sage", state=shown))
-        self.assertEqual((formats % label(this), ""), (shown.libraryFormat, shown.applyLine))
-        import hou
-        old = test_support.posix_path(test_support.scratch_dir("amaze_old_library_")) + "/"
-        self.addCleanup(shutil.rmtree, old, True)
-        test_support.put(old, guard.MASTER, {
-            "policy": {"library": {"version": library_policy.LAYOUT_2_0}},
-            "users": {"u-anna": {"name": "Anna"}}})
-        test_support.put(old, "materials.json", {"assets": {}})
-        convert = types.SimpleNamespace(displayMessage=lambda *_text, **_how: 0)    # Convert
-        with mock.patch.object(hou, "ui", convert, create=True), \
-                mock.patch.object(prefs_mod.Prefs, "save", persistence._Persistence.save):
-            self.assertFalse(test_support.apply_library(self, types.SimpleNamespace(
-                pane=self.pane), old, user="Anna", state=shown), "premise: 2.0 opens once converted")
-            self.assertEqual(amazetheme.LABEL_UPGRADES_LIBRARY % label(this), shown.applyLine)
-            self.pane.library_updated.connect(shown.refresh_library_version)    # as the panel does
-            self.assertTrue(test_support.pump_until(lambda: self.pane.library.serves(old), 5))
         self.assertEqual((formats % label(this), "", True),
-                         (shown.libraryFormat, shown.applyLine, shown.libraryOpen),
-                         "Preferences still shows the library as before its conversion")
+                         (shown.libraryFormat, shown.applyLine, shown.libraryOpen))
 
 if __name__ == "__main__":
     unittest.main()

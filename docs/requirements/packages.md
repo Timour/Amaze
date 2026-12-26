@@ -36,7 +36,7 @@ the [README](README.md).
 - PK-30 Wrong output: Amaze's own packages carry only assets with their `curated` mark: a build names every asset without one and writes no package.
 - PK-31 Wrong output: An export names each asset's category. An import puts the asset in the category of that name, and makes the category only when the section has none.
 - PK-32 Wrong output: Cancel during a batch of store tiles stops before the next tile is written: the stopped message and the Restore summary count every tile that was saved.
-- PK-34 Wrong output: An asset in a package that an older Amaze wrote gets its builder in this Amaze's format as it is imported. One whose builder a newer Amaze wrote is refused alone, with the reason.
+- PK-34 Wrong output: An asset in a package that an older Amaze wrote gets its builder in this Amaze's format as it is imported. One whose builder a newer Amaze wrote, or one older than 2.0, is refused alone, with the reason.
 - PK-35 Wrong output: An export of an asset whose record is refused, one from an older or a newer Amaze, writes no package and names the asset and the reason.
-- PK-36 Wrong output: An asset in a package whose row an earlier Amaze wrote gets its row in this Amaze's form as it is imported, as LS-49 has it for a library, and keeps the name of its first category.
+- PK-36 Wrong output: An asset in a package whose row an earlier Amaze wrote gets its row in this Amaze's form as it is imported, as LS-49 has it for a library.
 - PK-33 Wrong output: An import into a section whose database takes no change writes nothing there, and the user is told for each of its assets why: no user is picked, the database is read-only, or the save failed.

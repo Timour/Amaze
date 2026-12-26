@@ -28,7 +28,7 @@ def show(library_dir: str, preferences=None, changed=None, report_only: bool = F
     findings = check_library.survey(library_dir, preferences)
     lines = check_library.report_lines(findings)
     trash = check_library.trash_line(library_dir)
-    if not lines or report_only:
+    if not lines or report_only or findings["before_2_0"]:    # no fix is offered
         _say("\n".join([messages.CHECK_FOUND_HEAD, ""] + (lines or [messages.CHECK_NOTHING_TO_REPAIR])
                        + ([messages.CHECK_LIBRARY_ONLY_A_REPORT] if report_only and lines else [])),
              details=trash)

@@ -1,6 +1,5 @@
 """Versions: one test per requirement in docs/requirements/versions.md."""
 
-import json
 import os
 import shutil
 import types
@@ -14,7 +13,7 @@ import hou  # noqa: E402
 from amaze import messages
 from amaze.actions import materials as material_actions
 from amaze.conversion.pictures import render_to_tile
-from amaze.core import asset_files, asset_record, captures, check_library, documents, guard, library, library_db
+from amaze.core import asset_files, asset_record, captures, documents, guard, library, library_db
 from amaze.core import library_files, library_settings, notes, packages, texstore, versions
 from amaze.dialogs import versions_window
 from amaze.pane import assets, saving
@@ -484,28 +483,6 @@ class StoreTest(unittest.TestCase):
         self.assertEqual((0, messages.SAVED_BY_OLDER), (int(made), made.why))
         self.assertEqual(before, test_support.library_state(self.prefs.dir))
 
-    def test_vs40_a_list_without_its_highest_number_is_refused_until_it_is_updated(self):
-        whole = json.loads(read(self.ledger()))
-        without = json.dumps({key: held for key, held in whole.items() if key != "highest"}).encode()
-        test_support.put(*os.path.split(self.ledger()), without)    # as Amaze 2.0.0 left it
-        test_support.updated(self, self.prefs)
-        self.assertEqual((whole, 2), (json.loads(read(self.ledger())), whole["highest"]))
-        test_support.put(*os.path.split(self.ledger()), without)    # brought back by a sync
-        self.network(b"edited", "edited")
-        before = test_support.library_state(self.prefs.dir)
-        made = versions.create_version(self.prefs, GOLD)
-        self.assertEqual((0, messages.SAVED_BY_OLDER, []), (
-            int(made), made.why, versions.list_versions(self.prefs, GOLD)))
-        self.assertFalse(versions.switch_active(self.prefs, GOLD, 1))
-        self.assertEqual(before, test_support.library_state(self.prefs.dir))
-        shown = check_library.survey(self.prefs.dir)
-        self.assertEqual(["materials/gold__" + GOLD], shown["older"])
-        done = check_library.fix_safe(self.prefs.dir, None, shown, test_support.FIXTURE_USER)
-        self.assertNotIn("refused", done)
-        self.assertEqual(whole, json.loads(read(self.ledger())))
-        self.assertEqual([], check_library.survey(self.prefs.dir)["older"])
-        self.assertEqual(3, versions.create_version(self.prefs, GOLD))
-
     def test_vs32_a_delete_that_could_not_be_done_says_so_and_lists_the_versions_as_they_are(self):
         shown = []
         said = self.said_on_a_full_disk(
@@ -595,9 +572,9 @@ class StoreTest(unittest.TestCase):
 
     def test_vs37_an_update_lists_every_file_not_amazes_own_for_a_version_without_a_list(self):
         own = os.path.dirname(self.files["mat"])
-        test_support.put(own, "4K/wood.png", b"in place")    # as a 2.0 library's conversion left it
+        test_support.put(own, "4K/wood.png", b"in place")    # outside `textures`
         library_db.document(self.prefs, MATERIALS).edit("assets", GOLD, textures=[
-            texstore.TOKEN_PREFIX + "matX/Pack__a1/4K/wood.png"])
+            texstore.OWN_PREFIX + "4K/wood.png"])
         self.assertTrue(library_db.save(self.prefs, MATERIALS))
         self.with_textures(3, "brick.png", "pack/oak.png")    # saved over: the row lists it no more
         self.with_textures(4)

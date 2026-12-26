@@ -6,11 +6,8 @@ _ALL = "All"    # the File sidebar's first row until 2.0.30
 
 
 def settings(document: dict, _section: str) -> dict:
-    """The settings without what nothing reads, the library folder with its last slash."""
+    """The settings without what nothing reads."""
     document = dict(document)
-    folder = document.get("directory")
-    if folder and not folder.endswith("/"):
-        document["directory"] = folder.replace("\\", "/").rstrip("/") + "/"
     if "shared_settings" in document:
         document["shared_settings"] = _without(document["shared_settings"], _UNREAD_SHARED)
     if "users" in document:

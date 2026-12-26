@@ -193,7 +193,7 @@ class SettingsFileTest(_Settings):
 
     def test_pr49_an_older_settings_file_is_brought_to_this_form_as_it_is_read(self):
         view = {"view_mode": "list", "thumbsize": 200, "library": "/libs/one"}
-        old = {"directory": "/libs/one", "libraries": ["/libs/one/"], "library_user": ANNA, "later": 1,
+        old = {"directory": "/libs/one/", "libraries": ["/libs/one/"], "library_user": ANNA, "later": 1,
                "shared_settings": {"extension": ".mat", "img_extension": ".png", "img_dir": "img/", "rendersize": 512},
                "users": {ANNA: dict(view, thumbsize_list=96, last_file_folder="All"),
                          ERIK: dict(view, thumbsize_list=64, last_file_folder="/pictures")}}

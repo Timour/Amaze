@@ -19,7 +19,7 @@ _listeners: dict = globals().get("_listeners", {})    # called after each save: 
 _in_use: set = globals().get("_in_use", set())    # library keys in use by a panel's models
 _users: dict = globals().get("_users", {})    # library key -> the user last making changes there
 
-TROUBLE = (guard.CORRUPT, guard.MISSING, guard.NEWER, guard.OLDER)
+TROUBLE = (guard.CORRUPT, guard.MISSING, guard.NEWER, guard.OLDER, guard.BEFORE_2_0)
 
 
 def key_of(preferences) -> str:
@@ -410,6 +410,9 @@ def alert_database_problem(key: str, held: documents.Document) -> None:
         text = ""
         if verdict == guard.NEWER:
             alert_newer(key)    # of the library, not of each database
+        elif verdict == guard.BEFORE_2_0:
+            if held.name != library_files.MASTER:    # MASTER's is the library's own: the open says it
+                text = messages.DATABASE_REFUSED % (label, held.why)
         elif verdict == guard.OLDER:
             text = messages.DATABASE_OLDER_READ_ONLY % label
         elif verdict == guard.MISSING:
