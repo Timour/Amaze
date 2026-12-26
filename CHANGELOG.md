@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.25.0
+
+- A library made with an Amaze older than 2.0 is no longer opened or converted. Amaze says so when such a library is chosen, and writes nothing into it.
+- A library update no longer asks before it starts.
+- A new library gets its format numbers when it is created.
+
 ## 2.24.0
 
 - A library update now also brings older entries to today's form: renderer names, assets with several categories, palettes without a ramp and fields no longer used. The library format is now 3.12, and an Amaze older than 2.24.0 does not open an updated library.
