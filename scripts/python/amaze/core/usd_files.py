@@ -16,6 +16,14 @@ def entry(why: str = "", needs: str = "", again: bool = False) -> dict:
     return {WHY: str(why or "").rstrip("."), NEEDS: str(needs or ""), AGAIN: bool(again)}
 
 
+class NotWritten(Exception):
+    """An asset gets no `<id>.usd`: its `entry`, in Amaze's words, and `error`, Houdini's for the log."""
+
+    def __init__(self, why: str, needs: str = "", again: bool = False, error: str = "") -> None:
+        super().__init__(why)
+        self.entry, self.error = entry(why, needs, again), error
+
+
 def stopped_by(exc: OSError) -> dict:
     """The entry of an asset the disk or a file stopped, no path in it: every computer reads it."""
     why = hostos.why_failed(exc)[1] if exc.errno else str(exc)    # without a number: a sentence of Amaze's own

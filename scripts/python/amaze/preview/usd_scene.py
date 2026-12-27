@@ -6,7 +6,7 @@ import hou
 import amaze
 from amaze import messages
 from amaze.conversion.materials import renderer_api
-from amaze.core import debug, renderers, texstore
+from amaze.core import debug, renderers, texstore, usd_files
 from amaze.helpers import helpers
 from amaze.preview import thumbnail_scene
 
@@ -260,61 +260,102 @@ def _gives_no_picture(cop) -> bool:
     return isinstance(cop, hou.CopNode) and cop.layer() is None    # a missing file cooks without an error
 
 
-def _own_failure(lop, rop) -> list:
-    """Why the nodes at `lop` give no USD file, from the nodes; empty when they are sound."""
+def _own_expression(parm) -> bool:
+    """Whether `parm` has an expression, one in backticks too, and does not only name another parm."""
+    text = isinstance(parm.parmTemplate(), hou.StringParmTemplate)
+    return (bool(parm.keyframes()) or (text and "`" in parm.unexpandedString())) and parm.getReferencedParm() == parm
+
+
+def _has_error(node) -> bool:
+    """Whether `node` has an error; a VOP's own cook evaluates no expression, so each is evaluated."""
+    if node.errors() or not isinstance(node, hou.VopNode):    # this cooks it: a cook after `eval` clears
+        return bool(node.errors())
+    for parm in node.parms():
+        if _own_expression(parm):
+            parm.eval()    # raises nothing: the error stays on the node
+    return bool(node.errors())
+
+
+def _broken(held):
+    """The first node with an error of `held` and all inside them, none it reads or holds having one."""
+    failed = [node for top in held for node in (top, *top.allSubChildren())
+              if not node.isInsideLockedHDA() and _has_error(node)]
+    return next((node for node in failed if not any(
+        other in failed for other in (*node.inputAncestors(), *node.allSubChildren()))), None)
+
+
+def _own_failure(lop, held, root: str) -> str:
+    """Which of the nodes `held` stops `lop`, named below the path `root`; "" when they are sound."""
     from pxr import Sdf
 
     from amaze.render import node_paths    # late, as above
     if lop.errors() or lop.stage() is None:
-        return list(lop.errors()) or [messages.USD_NO_FILE_MADE]
-    read = {path for prim in lop.stage().TraverseAll() for attr in prim.GetAuthoredAttributes()
-            if attr.GetTypeName() == Sdf.ValueTypeNames.Asset and attr.Get()
-            for path in node_paths.op_paths(attr.Get().path)}
-    if not any(_gives_no_picture(hou.node(path)) for path in read):
-        return []
-    return list(dict.fromkeys(line for line in rop.errors() if node_paths.OP in line))    # which COP
+        node = _broken(held)
+        return messages.USD_NODE_HAS_ERROR % _named(node, root) if node else messages.USD_NO_FILE_MADE
+    read = dict.fromkeys(path for prim in lop.stage().TraverseAll() for attr in prim.GetAuthoredAttributes()
+                         if attr.GetTypeName() == Sdf.ValueTypeNames.Asset and attr.Get()
+                         for path in node_paths.op_paths(attr.Get().path))
+    for path in read:
+        cop = hou.node(path)
+        if _gives_no_picture(cop):
+            return messages.USD_COP_NO_PICTURE % (_named(cop, root) if cop else path.rsplit("/", 1)[-1])
+    return ""
 
 
-def _render(rop, lop) -> None:
-    """The USD ROP `rop` writes what `lop` gives; hou.Error: its nodes give none, OSError: the disk."""
+def _named(node, root: str) -> str:
+    """`node` as its asset shows it: its path below `root`, a COP's in its COP network, or its name."""
+    from amaze.render import cop_nodes    # late, as above
+    if node.path().startswith(root + "/"):
+        return node.path()[len(root) + 1:]
+    top = node
+    while cop_nodes.context_of(top.parent()) in cop_nodes.COP_CATEGORIES:
+        top = top.parent()
+    return node.name() if top == node else top.relativePathTo(node)
+
+
+def _render(rop, lop, held, root: str) -> None:
+    """The USD ROP `rop` writes what `lop` gives; NotWritten: `held` give none, OSError: the disk."""
     try:
         rop.render()
     except hou.OperationFailed as exc:    # raised for both: the nodes tell them apart
-        why = _own_failure(lop, rop)
+        errors = "\n".join(lop.errors() or rop.errors())    # read first: the asking changes them
+        why = _own_failure(lop, held, root)
         if why:
-            raise hou.OperationFailed("; ".join(why)) from exc
-        debug.event("save", "usd not written to the disk", errors=list(rop.errors()))
+            raise usd_files.NotWritten(why, error=errors) from exc
+        debug.event("save", "usd not written to the disk", errors=errors)
         raise OSError(messages.USD_NOT_ON_DISK) from exc
 
 
 def write_material(source, path: str, prim_name: str, asset_id, preferences) -> None:
-    """What `source` places as the USD file `path`, the material its default prim; hou.Error, OSError."""
+    """What `source` places as the USD file `path`, the material its default prim; NotWritten, OSError."""
     from amaze.render import nodes    # late, as above
     with helpers.preserving_selection_and_current(), hou.undos.disabler(), \
             nodes.scratch_network("lopnet") as net:    # copyNodesTo clears the selection ▸r/node-graph
         lib = net.createNode("materiallibrary")
-        prim = _stage_material(lib, _placed(lib, source, asset_id), asset_id, "/" + prim_name)
+        placed = _placed(lib, source, asset_id)
+        prim = _stage_material(lib, placed, asset_id, "/" + prim_name)
         if not prim:
-            raise hou.OperationFailed("no material node to write")
+            raise usd_files.NotWritten(messages.USD_NO_MATERIAL_NODE)
         texstore.resolve_parms(lib, preferences, None, os.path.dirname(path))    # `$AMAZEASSET/` beside it
         rop = net.createNode("usd_rop")
         rop.setFirstInput(lib)
         rop.parm("lopoutput").set(path)
         rop.parm("defaultprim").set("/" + prim.strip("/").split("/")[0])    # a reference names no prim
         with debug.timed("save", "write material usd", asset_id=str(asset_id)):
-            _render(rop, lib)
+            _render(rop, lib, placed, (placed[0] if len(placed) == 1 else lib).path())
 
 
 def write_stage(node, path: str) -> None:
-    """The LOP `node`'s stage as the one USD file `path`; hou.Error for no stage or prim, OSError."""
+    """The LOP `node`'s stage as the one USD file `path`; NotWritten for no stage or prim, OSError."""
     from amaze.render import nodes    # late, as above
-    stage = node.stage()
+    stage, held, root = node.stage(), (node, *node.inputAncestors()), node.parent().path()
     if stage is None:    # a LOP with an error has no stage
-        raise hou.OperationFailed("; ".join(node.errors()) or "the node has no stage")
+        errors = "\n".join(node.errors())    # read first, as above
+        raise usd_files.NotWritten(_own_failure(node, held, root), error=errors)
     roots = [prim.GetName() for prim in stage.GetPseudoRoot().GetChildren()
              if prim.GetTypeName() != "HoudiniLayerInfo"]
     if not roots:
-        raise hou.OperationFailed("the nodes produce no prim")
+        raise usd_files.NotWritten(messages.USD_NO_PRIM)
     with hou.undos.disabler(), nodes.scratch_network("ropnet") as net:
         rop = net.createNode("usd")
         rop.parm("loppath").set(node.path())
@@ -323,7 +364,7 @@ def write_stage(node, path: str) -> None:
         if len(roots) == 1:    # a reference then names no prim
             rop.parm("defaultprim").set("/" + roots[0])
         with debug.timed("save", "write setup usd", node=node.path()):
-            _render(rop, node)
+            _render(rop, node, held, root)
 
 
 def write_batch(scaffold, items, out_dir: str) -> dict:

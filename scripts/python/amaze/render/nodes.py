@@ -493,8 +493,7 @@ def empty_file_reason(file_name: str) -> str:
 
 def nothing_loaded(name: str, file_name: str) -> str:
     """The error text for a load that raised nothing and added no node. ▸r/node-items"""
-    return ('nothing could be loaded for "%s" - its .mat file looks '
-            "corrupt or empty (%s)" % (name, file_name))
+    return 'nothing could be loaded for "%s" - %s (%s)' % (name, messages.USD_MAT_DAMAGED, file_name)
 
 
 def missing_node_type(warning) -> str:
@@ -915,6 +914,7 @@ class NodeHandler:
         self.files = {}    # {suffix: path} a load reads instead of the asset's own, such as a version's
         self.own_dir = ""    # where a load reads `$AMAZEASSET/` paths; "" for the asset's own folder
         self.lacks = ""    # the node type this session lacks, when the last import was refused for it
+        self.damaged = False    # whether the last import was refused because its `.mat` gave no nodes
         self.no_usd = None    # the `usd_files` entry of the last save, None when it wrote the file
         # Promoted with the .mat/.json unit ▸p/asset-write-unit
         self._pending_cop_promote = None
@@ -1010,7 +1010,7 @@ class NodeHandler:
         self._context_override = context_node    # the network the target is read from, this import only
         self._replacing = replacing    # built in its network, then at its name and position in its place
         self._builder_cache = {}    # the builder is read once for this import, and only for it
-        self.lacks = ""
+        self.lacks, self.damaged = "", False
         try:
             ok, reason = self._import_asset_to_scene_inner(mat, target)
             if not ok:
@@ -1033,6 +1033,7 @@ class NodeHandler:
             return (False, refusal)
         problem = empty_file_reason(payload)
         if problem:
+            self.damaged = True
             return (False, debug.Damage('"%s" cannot be imported: %s' % (mat.name, problem)))
 
         saved_type = self._saved_builder(mat).get("type", "")
@@ -1299,6 +1300,11 @@ class NodeHandler:
 
         self._builder_node = builder
 
+    def _not_loaded(self, problem: str) -> hou.OperationFailed:
+        """The error of a `.mat` whose nodes did not load; `damaged`, unless a node type is lacking here."""
+        self.damaged = not missing_node_type(problem)
+        return hou.OperationFailed(problem)
+
     def load_items_file(self, mat: material.Material) -> None:
         """Load the .mat into the builder and move the builder, never its children, into place."""
         file_name = self._saved_path(mat, library_files.NETWORK_SUFFIX)
@@ -1306,7 +1312,7 @@ class NodeHandler:
         problem = load_items_strict(self._builder_node, file_name)  # names an unreadable file; it raises no OSError
         from amaze.helpers import helpers
         if problem:
-            raise hou.OperationFailed(problem)
+            raise self._not_loaded(problem)
 
         texstore.resolve_parms(    # the whole container, before it moves
             self._builder_node, self._preferences, helpers.houdini_path, self._textures_in(mat))
@@ -1326,12 +1332,12 @@ class NodeHandler:
         pre_existing = set(self._builder_node.children())
         problem = load_items_strict(self._builder_node, file_name)
         if problem:
-            raise hou.OperationFailed(problem)
+            raise self._not_loaded(problem)
         loaded = [
             c for c in self._builder_node.children() if c not in pre_existing
         ]
         if not loaded:
-            raise hou.OperationFailed(nothing_loaded(mat.name, file_name))
+            raise self._not_loaded(nothing_loaded(mat.name, file_name))
         from amaze.helpers import helpers
         texstore.resolve_parms(    # before any move, spelled as Write Paths As says
             self._builder_node, self._preferences, helpers.houdini_path, self._textures_in(mat))

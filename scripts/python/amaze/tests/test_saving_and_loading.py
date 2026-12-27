@@ -904,7 +904,7 @@ class SavingTest(unittest.TestCase):
         with hou.undos.disabler():
             stage = hou.node("/stage").createNode("lopnet", "sl30_into")
         self.addCleanup(test_support.drop_node, stage)
-        with mock.patch.object(preview, "write_material", side_effect=hou.OperationFailed("no surface")):
+        with mock.patch.object(preview, "write_material", side_effect=usd_files.NotWritten("no surface")):
             self.add()
         asset_id, row, _files = self.saved()
         self.model.assets[row].import_as = material.REFERENCE
@@ -940,12 +940,12 @@ class SavingTest(unittest.TestCase):
         self.assertIn(asset_id + ".usd", before[0], "premise: it has its USD file")
         self.change()
         full = test_support.full_disk_for(os.path.join(self.prefs.dir, MATERIALS))
-        with mock.patch.object(preview, "write_material", side_effect=hou.OperationFailed("no surface")), full, \
+        with mock.patch.object(preview, "write_material", side_effect=usd_files.NotWritten("no surface")), full, \
                 mock.patch.object(thumbs.ThumbNailRenderer, "render_batch") as rendered, \
                 mock.patch.object(debug, "alert"), self.assertRaises(material_actions.UpdateRefused) as refused:
             self.save_over()
         self.assertEqual((before, 0, "the disk is full"), (kept(), rendered.call_count, str(refused.exception)))
-        with mock.patch.object(preview, "write_material", side_effect=hou.OperationFailed("no surface")):
+        with mock.patch.object(preview, "write_material", side_effect=usd_files.NotWritten("no surface")):
             self.assertTrue(self.save_over())
         entry = usd_files.listed(self.prefs, MATERIALS, asset_id)
         self.assertEqual((False, "no surface"), (os.path.isfile(self.usd()[0]), entry and entry["why"]))

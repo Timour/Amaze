@@ -91,6 +91,7 @@ GALLERY_NOT_PUT_BACK = "Amaze read the gallery %s, but could not put it back in 
 
 NO_LIBRARY_OPEN = "Open a library first."
 AMAZE_COULD_NOT = "%d of %d items could not be imported."
+USD_FILES_NOT_WRITTEN = "%d of %d USD files could not be written."    # ▸ the end of their writing, a draft
 MORE_LINES = "... and %d more."
 SCENE_BUILD_PARTIAL_FAILURE = "%d of %d could not be built."
 TILE_ICON_SAVE_FAILED = "%s could not be saved - check that the library folder is writable."
@@ -206,6 +207,19 @@ USD_NO_FILE_MADE = 'its nodes gave no USD file'
 USD_NOT_ON_DISK = 'the USD file could not be written to the disk'
 
 USD_SETUP_IS_EMPTY = 'the setup holds no node'
+
+USD_NODE_HAS_ERROR = 'the node %s has an error'
+
+USD_COP_NO_PICTURE = 'the COP node %s gives no picture'
+
+USD_MAT_DAMAGED = 'its .mat file looks corrupt or empty'
+
+USD_NO_MATERIAL_NODE = 'no material node to write'
+
+USD_NO_PRIM = 'the nodes produce no prim'
+
+USD_LACKS_NODE_TYPE = 'a node type in it is not available on the computer that tried to write the file'
+
 NO_MATERIAL_DESTINATION_NETWORK = "No place to create the material — dive into a Material Library, /mat or a Material Network first."
 
 IMPORTING_ONLINE_MATERIALS = 'Importing online materials'

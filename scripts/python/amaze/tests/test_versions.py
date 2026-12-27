@@ -760,12 +760,12 @@ class SavedOverTest(unittest.TestCase):
 
         def recorded():
             return library_db.guard_of(self.prefs).read(MATERIALS).document.get("no_usd", {}).get(GOLD, {}).get("why")
-        with mock.patch.object(preview, "write_material", side_effect=hou.OperationFailed("no surface")):
+        with mock.patch.object(preview, "write_material", side_effect=usd_files.NotWritten("no surface")):
             assets.Assets(None).select_version(self.model, GOLD, 2)
         self.assertEqual((None, "no surface"), (self.roughness(), recorded()))
         assets.Assets(None).select_version(self.model, GOLD, 1)
         self.assertEqual((round(first, 4), None), (self.roughness(), recorded()))
-        with mock.patch.object(preview, "write_material", side_effect=hou.OperationFailed("no surface")), \
+        with mock.patch.object(preview, "write_material", side_effect=usd_files.NotWritten("no surface")), \
                 test_support.full_disk_for(os.path.join(self.prefs.dir, MATERIALS)):
             self.model.switch_version(GOLD, 2, USD)
         self.assertEqual((round(first, 4), None, None), (

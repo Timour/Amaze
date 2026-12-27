@@ -38,7 +38,7 @@ def _alone(items, shown):
 
 def _write(shown, path: str) -> None:
     if shown is None:
-        raise asset_usd.NotWritten(messages.USD_SETUP_IS_EMPTY)
+        raise usd_files.NotWritten(messages.USD_SETUP_IS_EMPTY)
     preview.write_stage(shown, path)
 
 
@@ -58,8 +58,15 @@ def staged_from_saved(preferences, asset) -> tuple:
     def write(_folder, path):
         with helpers.preserving_selection_and_current(), hou.undos.disabler(), \
                 nodes.scratch_network("lopnet") as net:
-            missing = nodes.load_items(net, archive)
+            try:
+                missing = nodes.load_items(net, archive)
+            except hou.OperationInterrupted:    # an Esc is no verdict
+                raise
+            except hou.Error as exc:
+                raise usd_files.NotWritten(messages.USD_MAT_DAMAGED, error=str(exc)) from exc
             if missing:
-                raise asset_usd.NotWritten(missing)
+                raise asset_usd.lacks_type(missing)
+            if not net.children():    # a setup is saved with a node in it ▸r/node-items
+                raise usd_files.NotWritten(messages.USD_MAT_DAMAGED)
             _write((net.node(named) if named else None) or helpers.pick_cop_display_child(net), path)
     return asset_usd.staged(preferences, asset.mat_id, NODES, write)

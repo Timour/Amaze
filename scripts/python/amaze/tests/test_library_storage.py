@@ -1210,8 +1210,8 @@ class TheUsdFilesTest(unittest.TestCase):
             self.finish()
             found = self.recorded()
             self.assertEqual({"Metal", "Bricks", "gold"}, set(found))
-            self.assertEqual((usd_files.entry("no surface"), usd_files.entry("the disk is full", again=True),
-                              "a_renderers_own_builder"),
+            self.assertEqual((usd_files.entry(messages.USD_NO_FILE_MADE),
+                              usd_files.entry("the disk is full", again=True), "a_renderers_own_builder"),
                              (found["Bricks"], found["gold"], found["Metal"]["needs"]), found["Metal"])
             self.assertIn("a_renderers_own_builder", found["Metal"]["why"])
             self.assertEqual(messages.USD_NEEDS_NODE_TYPE % "a_renderers_own_builder", usd_files.why_none(
@@ -1226,7 +1226,7 @@ class TheUsdFilesTest(unittest.TestCase):
             with mock.patch.object(nodes, "node_type_available", return_value=True):    # it is installed here
                 self.open()
                 self.finish()
-        self.assertEqual((["Metal", "gold"], {"Bricks": usd_files.entry("no surface")}),
+        self.assertEqual((["Metal", "gold"], {"Bricks": usd_files.entry(messages.USD_NO_FILE_MADE)}),
                          (sorted(asked), self.recorded()))
 
     def test_ls64_the_record_goes_with_its_asset_and_is_back_when_the_delete_fails(self):
@@ -1412,7 +1412,8 @@ class TheUsdFilesTest(unittest.TestCase):
         for line in (missing, "Warning: Bad node type"):    # the second: a wording this Amaze cannot read
             with mock.patch.object(nodes, "load_items", return_value=line):
                 found.append(setup_usd.staged_from_saved(self.prefs, asset)[1])
-        self.assertEqual([usd_files.entry(missing, type_name), usd_files.entry("Warning: Bad node type", again=True)],
+        self.assertEqual([usd_files.entry(messages.USD_NEEDS_NODE_TYPE % type_name, type_name),
+                          usd_files.entry(messages.USD_LACKS_NODE_TYPE, again=True)],
                          found)
 
     def test_ls69_no_reason_in_the_library_holds_a_path_of_a_computer(self):
@@ -1437,6 +1438,126 @@ class TheUsdFilesTest(unittest.TestCase):
                     held["again"], self.prefs.dir.strip("/") in held["why"], "\n" in held["why"]), held)
         self.assertEqual(("its folder is read-only", "the disk reported: Input/output error"),
                          (found["gold"]["why"], found["Bricks"]["why"]))
+        self.the_nodes_reasons()
+        self.a_damaged_networks_reasons()
+
+    def reason(self, source) -> tuple:
+        """(the reason kept for a scene node, or for what `source(lib)` places, the log's words for it)."""
+        from amaze import preview
+        from amaze.core import debug
+        from amaze.render import asset_usd
+
+        def write(_folder, path):
+            if not callable(source) and source.type().category() == hou.lopNodeTypeCategory():
+                preview.write_stage(source, path)
+            else:
+                preview.write_material(source, path, "probe", self.ids["gold"], self.prefs)
+        with mock.patch.object(debug, "ledger") as logged:
+            staged, entry = asset_usd.staged(self.prefs, self.ids["gold"], MATERIALS, write)
+        asset_record.discard(staged)
+        return (entry or {}).get("why"), self.in_the_log(logged)
+
+    def in_the_log(self, logged) -> str:
+        """Houdini's words in the one event of an asset not written, which names the asset."""
+        told = [call.kwargs for call in logged.call_args_list if call.args[1] == "usd not written"]
+        self.assertEqual([self.ids["gold"]], [data["asset_id"] for data in told])
+        return told[0].get("error", "")
+
+    def the_nodes_reasons(self) -> None:
+        """Nodes whose error text holds a path: the reason has none, the log has the text."""
+        python, home = hou.exprLanguage.Python, "/home/someone/pictures"
+        with hou.undos.disabler():
+            setup = hou.node("/obj").createNode("lopnet", "ls69")
+            self.addCleanup(test_support.drop_node, setup)
+            layer, code, sop = (setup.createNode(kind) for kind in ("reference", "pythonscript", "sopcreate"))
+            layer.parm("filepath1").set(home + "/none.usd")
+            code.parm("python").set("open('%s/v.txt')" % home)
+            read = sop.node("sopnet/create").createNode("file")
+            read.parm("file").set(home + "/none.bgeo.sc")
+            read.setDisplayFlag(True)
+            opens, module = self.builder("ls69_opens"), self.builder("ls69_module")
+            for made, expression in ((opens, "float(open('%s/v.txt').read())"),
+                                     (module, "__import__('hou').readBinaryFile('%s/v.txt')")):
+                made.node("surface").parm("specular_roughness").setExpression(expression % home, python)
+        for name, source, path in (
+                ("a missing layer file", layer, home), ("a File SOP", sop, home), ("a Python LOP", code, home),
+                ("an expression that opens a file", opens, home), ("a traceback in a module", module, "hou.py")):
+            with self.subTest(name):
+                why, logged = self.reason(source)
+                self.assertFalse([word for word in (home, "hou.py", "/obj") if word in why], why)
+                self.assertRegex(why, "^" + messages.USD_NODE_HAS_ERROR % r"[\w/]+" + "$")
+                self.assertIn(path, logged, "Houdini's text is not in the log")
+
+    def a_damaged_networks_reasons(self) -> None:
+        """A `.mat` that is no network: a material's and a setup's reason, and the import's sentence."""
+        from amaze.core import debug
+        from amaze.render import material_usd, nodes, setup_usd
+        gold = self.pane.material_model.assets[self.pane.material_model.find_asset_row_by_id(self.ids["gold"])]
+        for module, section in ((material_usd, MATERIALS), (setup_usd, NODES)):
+            path = material.payload_path(self.prefs, gold.mat_id, library_files.NETWORK_SUFFIX, section)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with self.subTest(section):
+                put(os.path.dirname(path), os.path.basename(path), b"garbage" * 50)
+                with mock.patch.object(debug, "ledger") as logged:
+                    staged, entry = module.staged_from_saved(self.prefs, gold)
+                asset_record.discard(staged)
+                self.assertEqual(usd_files.entry(messages.USD_MAT_DAMAGED), entry)
+                self.in_the_log(logged)
+        ok, told, _made = nodes.NodeHandler(self.prefs).import_asset_to_scene(gold, target="mat")
+        self.assertEqual((False, True, True), (ok, messages.USD_MAT_DAMAGED in told, self.prefs.dir in told), told)
+
+    def test_ls73_the_reason_names_the_node_as_the_asset_holds_it(self):
+        python = hou.exprLanguage.Python
+
+        def spoilt(node, parm="specular_roughness"):
+            node.parm(parm).setExpression("1/0", python)
+            return node
+        with hou.undos.disabler():
+            cops, setup = (hou.node("/obj").createNode(kind, "ls73_" + kind) for kind in ("copnet", "lopnet"))
+            for made in (cops, setup):
+                self.addCleanup(test_support.drop_node, made)
+            gone, inner_cop = cops.createNode("file", "gone"), cops.createNode("subnet", "inner")
+            within = inner_cop.createNode("file", "within")
+            for each in (gone, within):
+                each.parm("filename").set("/nowhere/none.exr")
+            surface, nested, pair = (self.builder("ls73_" + name) for name in ("surface", "nested", "pair"))
+            spoilt(surface.node("surface"))
+            subnet = nested.collapseIntoSubnet((nested.node("surface"),), "inner")
+            spoilt(subnet.node("surface"))
+            first = spoilt(pair.createNode("mtlxconstant", "first"), "value")
+            pair.node("surface").setNamedInput("specular_roughness", first, 0)
+            spoilt(pair.node("surface"), "metalness")
+            nowhere, ticks = (self.builder("ls73_" + name, gone) for name in ("nowhere", "ticks"))
+            nowhere.node("image").parm("file").set("op:/obj/nowhere/lost")
+            ticks.node("image").parm("file").set("`nosuchfunc(`")
+            loose = [self.builder("ls73_loose").createNode(kind, kind) for kind in (
+                "mtlxstandard_surface", "mtlxdisplacement")]
+            spoilt(loose[1], "scale")
+            bad = spoilt(setup.createNode("cube", "bad"), "size")
+            below = bad.createOutputNode("xform", "below")
+            box = setup.createNode("subnet", "box")
+            inside = box.createNode("reference", "inside")
+            inside.parm("filepath1").set("/nowhere/none.usd")
+            box.node("output0").setInput(0, inside)
+            sop = setup.createNode("sopcreate", "sop")
+            read = sop.node("sopnet/create").createNode("file", "read")
+            read.parm("file").set("/nowhere/none.bgeo.sc")
+            read.setDisplayFlag(True)
+        node, cop = messages.USD_NODE_HAS_ERROR, messages.USD_COP_NO_PICTURE
+        for name, source, expected in (
+                ("in the material", surface, node % "surface"),
+                ("in a subnet of it", nested, node % "inner/surface"),
+                ("two, one reads the other", pair, node % "first"),
+                ("an expression in backticks", ticks, node % "image"),
+                ("nodes saved loose", lambda lib: hou.copyNodesTo(loose, lib), node % "mtlxdisplacement"),
+                ("a COP", self.builder("ls73_gone", gone), cop % "gone"),
+                ("a COP in a subnet", self.builder("ls73_within", within), cop % "inner/within"),
+                ("a COP that is not there", nowhere, cop % "lost"),
+                ("the node shown", bad, node % "bad"), ("above the node shown", below, node % "bad"),
+                ("in a LOP subnet", box, node % "box/inside"),
+                ("in a SOP Create", sop, node % "sop/sopnet/create/read")):
+            with self.subTest(name):
+                self.assertEqual(expected, self.reason(source)[0])
 
     def test_ls70_a_refused_new_asset_leaves_no_entry(self):
         from amaze.core import material as material_mod
@@ -1455,6 +1576,57 @@ class TheUsdFilesTest(unittest.TestCase):
         library_db.flush(self.prefs)
         self.assertNotIn(new.mat_id, json.loads(bytes_at(os.path.join(self.prefs.dir, MATERIALS))).get(
             usd_files.NO_USD, {}))
+
+    def test_ls72_a_run_says_at_its_end_how_many_files_it_could_not_write(self):
+        from amaze import preview
+        from amaze.actions import usd_files as usd_actions
+        from amaze.core import debug
+        real, asked, told, at = preview.write_material, [], [], {}
+        bricks, gold, metal = (self.ids[name] for name in ("Bricks", "gold", "Metal"))
+        failing = {bricks: hou.OperationFailed("no surface"), gold: OSError("the disk is full")}
+
+        def write(source, path, prim_name, asset_id, preferences):
+            asked.append(str(asset_id))
+            at.get(len(asked), lambda: None)()
+            if str(asset_id) in failing:
+                raise failing[str(asset_id)]
+            real(source, path, prim_name, asset_id, preferences)
+
+        def run() -> str:
+            """What the status line shows once the writing an open starts has ended."""
+            del asked[:]
+            self.open()
+            self.finish()
+            return told[-1]
+
+        def all_to_write_again() -> None:
+            for asset_id in self.ids.values():
+                usd_files.note(self.prefs, MATERIALS, asset_id, usd_files.entry())
+            library_db.flush(self.prefs)
+        with mock.patch.object(preview, "write_material", write), \
+                mock.patch.object(debug, "status", side_effect=told.append):
+            self.assertEqual(messages.USD_FILES_NOT_WRITTEN % (2, len(self.ids)), run())
+            usd_files.note(self.prefs, MATERIALS, metal, usd_files.entry("a type", "a_type_no_houdini_has"))
+            library_db.flush(self.prefs)
+            self.assertEqual((messages.USD_FILES_NOT_WRITTEN % (1, 1), [gold]), (run(), asked))
+            failing.clear()
+            self.assertEqual(("", [gold]), (run(), asked), "a run that wrote its files said something")
+
+            all_to_write_again()
+            failing.update(dict.fromkeys(self.ids.values(), hou.OperationFailed("no surface")))
+            at[2] = self.works.cancel    # the stop button, in the second asset's turn
+            self.assertEqual((messages.USD_FILES_NOT_WRITTEN % (2, 2), 2), (run(), len(asked)))
+            at.clear()
+            all_to_write_again()
+            del asked[:]
+            self.open()
+            self.assertTrue(test_support.pump_until(lambda: asked))
+            home, self.prefs.dir = self.prefs.dir, self.copied()    # a switch: the settings name the next one
+            try:
+                usd_actions.stop(home)
+                self.assertEqual(messages.USD_FILES_NOT_WRITTEN % (len(asked), len(asked)), told[-1])
+            finally:
+                self.prefs.dir = home
 
 
 class _TwoUsers(unittest.TestCase):

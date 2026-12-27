@@ -12,13 +12,12 @@ from amaze.core import asset_record, debug, library_files, material, usd_files
 from amaze.render import nodes
 
 
-class NotWritten(Exception):
-    """Why an asset gets no `<id>.usd`; `needs`: the node type this session lacks, when that is why."""
-
-    def __init__(self, why: str, needs: str = "") -> None:
-        super().__init__(why)
-        self.needs = needs or nodes.lacked_type(why)
-        self.again = not self.needs and bool(nodes.missing_node_type(why))    # a type is lacking, its name unread
+def lacks_type(warning: str, needs: str = "") -> usd_files.NotWritten:
+    """NotWritten for a type this session lacks: `needs`, or the one Houdini's `warning` names."""
+    needs = needs or nodes.lacked_type(warning)
+    if needs:
+        return usd_files.NotWritten(messages.USD_NEEDS_NODE_TYPE % needs, needs, error=warning)
+    return usd_files.NotWritten(messages.USD_LACKS_NODE_TYPE, again=True, error=warning)    # its name unread
 
 
 def usd_path(preferences, asset_id, section: str) -> str:
@@ -46,9 +45,9 @@ def staged(preferences, asset_id, section: str, write) -> tuple:
     try:
         out = os.path.join(scratch, os.path.basename(own))    # the asset folder's depth: paths out agree
         os.mkdir(out)
-        lacks = _written(write, out, os.path.join(out, usd_name))
-        if lacks is not None:    # the asset is saved without the file
-            debug.event("save", "usd not written", asset_id=str(asset_id), **lacks)
+        lacks, error = _written(write, out, os.path.join(out, usd_name))
+        if lacks is not None:    # the asset is saved without the file; only this log has the whole error
+            debug.ledger("save", "usd not written", asset_id=str(asset_id), error=error, **lacks)
         written = files_under(out, usd_name) if lacks is None else []
         for relative in written:
             entries.append(asset_record.staged_write(os.path.join(own, *relative.split("/")),
@@ -63,16 +62,16 @@ def staged(preferences, asset_id, section: str, write) -> tuple:
                       for relative in older if relative not in written], lacks
 
 
-def _written(write, folder: str, path: str):
-    """None once `write(folder, path)` made the file, else the asset's `usd_files` entry."""
+def _written(write, folder: str, path: str) -> tuple:
+    """(None, "") once `write(folder, path)` made the file, else (its `usd_files` entry, the error)."""
     try:
         write(folder, path)
     except hou.OperationInterrupted:    # an Esc is no verdict
         raise
-    except NotWritten as exc:
-        return usd_files.entry(str(exc), exc.needs, exc.again)
-    except hou.Error as exc:    # its nodes give none
-        return usd_files.entry(exc.instanceMessage().strip() or str(exc).strip())
+    except usd_files.NotWritten as exc:
+        return exc.entry, exc.error
+    except hou.Error as exc:    # Houdini's words, with this computer's paths: for the log only
+        return usd_files.entry(messages.USD_NO_FILE_MADE), exc.instanceMessage().strip() or str(exc).strip()
     except OSError as exc:    # a full disk, or a file still being synced: another time it may go
-        return usd_files.stopped_by(exc)
-    return None if os.path.isfile(path) else usd_files.entry(messages.USD_NO_FILE_MADE)
+        return usd_files.stopped_by(exc), str(exc)
+    return (None, "") if os.path.isfile(path) else (usd_files.entry(messages.USD_NO_FILE_MADE), "")

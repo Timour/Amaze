@@ -5,7 +5,7 @@ import copy
 import hou
 
 from amaze import messages, preview
-from amaze.core import library_files, versions
+from amaze.core import library_files, usd_files, versions
 from amaze.helpers import helpers
 from amaze.render import asset_usd, nodes, thumbs
 
@@ -29,9 +29,13 @@ def staged_from_saved(preferences, mat, files=None) -> tuple:
     handler.files = dict(files or {})
 
     def loaded(made):
-        """What the load made; NotWritten with the cause when it was refused."""
+        """What the load made; NotWritten when it was refused, the import's own sentence for the log."""
         if refused or made is None:
-            raise asset_usd.NotWritten("; ".join(refused) or messages.USD_NO_FILE_MADE, handler.lacks)
+            told = "; ".join(refused)
+            if handler.lacks or nodes.missing_node_type(told):
+                raise asset_usd.lacks_type(told, handler.lacks)
+            raise usd_files.NotWritten(
+                messages.USD_MAT_DAMAGED if handler.damaged else messages.USD_NO_FILE_MADE, error=told)
         return made
 
     def source_of(folder):

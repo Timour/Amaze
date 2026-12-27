@@ -1075,8 +1075,14 @@ Every material and LOP setup has its file, or an entry in the `no_usd` section o
   (`usd_scene._own_failure`): the LOP's own errors, and each COP the stage reads, cooked again.
   They fail: `why` alone. They are sound: the disk, `again`. A missing node type whose name
   cannot be read from Houdini's warning is `again` too.
-- **No path in a reason**: every computer reads it. An `OSError` becomes a reason only in
-  `usd_files.stopped_by`, through `hostos.why_failed`.
+- **A reason is a sentence of `messages.py`**: every computer reads it, so it holds no text of
+  Houdini's and no path. Code that knows the cause raises `usd_files.NotWritten`; any other
+  `hou.Error` is kept as `USD_NO_FILE_MADE`. An `OSError` becomes a reason only in
+  `usd_files.stopped_by`, through `hostos.why_failed`. Houdini's own text goes to the debug log
+  with the asset's id (`usd not written`), in Debug Mode as every record there.
+- **Which node**: `usd_scene._broken` asks each node for its errors and takes the first one that
+  neither reads nor holds another with an error. A VOP's cook evaluates no expression, so each
+  expression of a VOP is evaluated first, which leaves its error on the node.
 - **What writes the files**: `actions/usd_files.write_waiting`, called when a library has
   opened and after Import Package. It is one `Work` of `background.library_works`, owned by the
   library, without a thread: each asset is converted by the Conversion Engine in its own turn of
