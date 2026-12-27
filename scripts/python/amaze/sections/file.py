@@ -837,13 +837,6 @@ class FileSection(FolderSection):
         if path:
             self._name_location(path, "")
 
-    def _repaint_location(self, path: str) -> None:
-        folders = self._p(self.sidebar_attr)
-        row = folders.row_of(path) if folders is not None else None
-        if row is not None:
-            index = folders.index(row, 0)
-            folders.dataChanged.emit(index, index)
-
     def menu_rename_location(self, indexes, current, payload=None) -> None:
         path = self.location_key(current)
         if not path:
@@ -857,7 +850,7 @@ class FileSection(FolderSection):
     def _name_location(self, path: str, name: str) -> None:
         """Show the location at `path` as `name`; "" goes back to its folder's own name."""
         self.pane.prefs.set_file_folder_name(path, name)
-        self._repaint_location(path)
+        self._p(self.sidebar_attr).apply_refresh()
 
     def menu_add_location(self, indexes, current, payload=None) -> None:
         self.pane.files.add_location()

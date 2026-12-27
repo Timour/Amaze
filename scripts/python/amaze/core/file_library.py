@@ -150,6 +150,7 @@ file_moves.move_hooks["thumbnails"] = move_thumbnails    # a file move also move
 class FileFolders(folders.FolderTreeModel):
     """The File section's sidebar: each location and subfolder counts every file in its own folder."""
 
+    DB_FILENAME = locations.FILES    # its locations: `apply_refresh` runs after another session's save
     folders_attr = "file_folders"
     favorites_attr = "file_favorites"
     last_folder_attr = "last_file_folder"

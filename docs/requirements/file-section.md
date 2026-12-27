@@ -21,6 +21,7 @@ are in the [README](README.md).
 
 - FI-34 Severe: Amaze starts no thumbnail render for a `.bgeo.sc`, `.bgeo.gz` or `.vdb` file, since a folder can hold thousands of them.
 - FI-36 Severe: Reading an image file's picture never holds up or crashes Houdini: off the UI thread, reading only the smallest MIP level as wide as asked and only colour and alpha, and stopped when another picture is asked for or Houdini quits.
+- FI-65 Severe: Remove Location and Locate act on the locations the user picked, also when another session's changes to the locations are read in while the question or the folder picker is open.
 
 ## Wrong output
 
@@ -29,6 +30,7 @@ are in the [README](README.md).
 - FI-22 Wrong output: Locate points a location at another folder, keeping its id, name and its files' data. A folder that is already a location, of this user or of any other, is refused and nothing moves; so is one that would bring a location inside it onto another location. The refusal says the folder is already added when this user has it, and otherwise that another user has it.
 - FI-60 Wrong output: With several sidebar rows selected, Locate points the location that was right-clicked at the new folder and leaves the other selected locations as they were.
 - FI-63 Wrong output: When a location is the same folder as `$HIP`, the row picked, the location's or `$HIP`'s, stays the one selected when the rows are read again or sorted and when File is opened again. Whatever asks for that folder by its path, a drag, Locate and a colour included, gets the location.
+- FI-64 Wrong output: A location that another session of the same user added, renamed, coloured, located or removed shows so in the sidebar of an open pane once this session reads the library or saves to it. The row selected stays selected, and no other row is drawn again.
 - FI-23 Wrong output: Removing a location asks first, saying whether its files' comments, icons and favorites go or, as another user has it too (CM-26), stay; then it unregisters the location for this user and sweeps its cached tile pictures; captures stay.
 - FI-24 Wrong output: Double-click and Import on a geometry file, a USD file in Solaris excepted (FI-29), do exactly what Houdini's File ▸ Import ▸ Geometry does: it follows the scene viewer's Create at Object Level or Create in Context, and a selected node's file is not changed. With no scene viewer it goes into the network shown, as DD-23. One undo step per command. An image goes to the one selected node that has a parameter reading images, else a new image node; a scene opens; any other file copies its path.
 - FI-48 Wrong output: Render Image on a USD file starts a render of it through husk. The file keeps the picture it has until the new one is in. With no Scene Viewer open, Render Image starts nothing and says that one is needed. Other geometry files keep the viewport render.

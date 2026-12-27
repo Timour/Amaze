@@ -658,6 +658,96 @@ class LocationsTest(_Folders):
                           messages.REMOVE_SHARED_LOCATION_CONFIRM % '"a" and "b"',
                           messages.REMOVE_SOME_SHARED_CONFIRM % ('"a", "b" and "c"', '"a" and "b"')], said)
 
+    def in_another_session(self, prefs, path: str, record, at: str = "") -> None:
+        """The same user elsewhere saves `record` for the location at `path`, or puts it `at`."""
+        held = documents.Library(prefs.dir, prefs.library_user).document(locations.FILES)
+        stored_path = hostos.storage_path_key(path)
+        lid = next((lid for lid, row in held.table(locations.PATHS).items()
+                    if locations.path_identity(row["path"]) == locations.path_identity(stored_path)),
+                   uuid.uuid4().hex)
+        held.put(locations.PATHS, lid, {"path": hostos.storage_path_key(at) if at else stored_path})
+        held.put_mine(locations.LOCATIONS, locations.LOC_PREFIX + lid, record)
+        self.assertTrue(held.save())
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi64_what_another_session_did_to_a_location_shows_in_an_open_sidebar(self):
+        from amaze.core import library_db, model_registry
+        pane = test_support.fixture_qml_pane(self).pane
+        prefs, rows, told = pane.prefs, pane.file_folders_model, []
+        a, b, c = (self.key(path) for path in (self.a, self.b, self.c))
+        self.assertTrue(rows.add_folder(a))
+        pane.choose_tab("file")
+        pane.sections["file"].select_sidebar_key(a)
+        rows.rowsInserted.connect(lambda _up, first, last: told.append(("added", first, last)))
+        rows.rowsRemoved.connect(lambda _up, first, last: told.append(("removed", first, last)))
+        rows.modelReset.connect(lambda: told.append(("reset",)))
+        rows.dataChanged.connect(lambda first, last, roles=(): told.append(
+            ("changed", first.row(), last.row())) if rows.COUNT_ROLE not in roles else None)
+        turn = iter(range(100))
+
+        def merged() -> None:
+            library_db.document(prefs, locations.FILES).put_mine(
+                locations.FAVORITES, "elsewhere%d" % next(turn), True)
+            library_db.save(prefs, locations.FILES)
+        plain = {"registered": True}
+        at = rows.rowCount()    # the row a location added elsewhere gets: after those of this computer
+        for how, read in (("read again", lambda: model_registry.refresh_all(prefs)), ("a save here", merged),
+                          ("asked who has it", lambda: locations.held_by_another(prefs, a))):
+            for what, change, signal, shown in (
+                    ("added", (b, plain), ("added", at, at), ("b", "")),
+                    ("renamed", (b, dict(plain, name="Plates")), ("changed", at, at), ("Plates", "")),
+                    ("coloured", (b, dict(plain, name="Plates", color="#123456")), ("changed", at, at),
+                     ("Plates", "#123456")),
+                    ("located", (b, dict(plain, color="#123456"), c), ("changed", at, at), ("c", "#123456")),
+                    ("removed", (c, None), ("removed", at, at), None),
+                    ("back at its first folder", (c, None, b), None, None)):
+                with self.subTest(what, how=how):
+                    self.in_another_session(prefs, *change)
+                    told.clear()
+                    read()
+                    row = rows.index(at, 0)
+                    self.assertEqual(
+                        ([signal] if signal else [], shown, ["a"]),
+                        (told, (row.data(), row.data(category.SIDEBAR_COLOR_ROLE)) if rows.rowCount() > at
+                         else None, [index.data() for index in pane.sidebar.rows()]),
+                        "(the signals, the row's name and colour, the selected row)")
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi65_remove_and_locate_act_on_the_location_picked_whatever_is_read_in_meanwhile(self):
+        sidebar = file_library.FileFolders(self.prefs)
+        a, b, c = (self.key(path) for path in (self.a, self.b, self.c))
+        elsewhere = self.key(test_support.scratch_dir("amaze_fi_elsewhere_"))
+        self.addCleanup(shutil.rmtree, elsewhere, True)
+        pane = types.SimpleNamespace(file_folders_model=sidebar)
+
+        def picked() -> int:
+            """`a`, `b` and `c` are the rows, `b` is picked; then another session removes `a`."""
+            for path in sidebar.top_keys():
+                sidebar.remove_folder(sidebar.row_of(path))
+            for path in (a, b, c):
+                sidebar.add_folder(path)
+            row = sidebar.row_of(b)
+            pane.sidebar = types.SimpleNamespace(rows=lambda: [sidebar.index(row, 0)],
+                                                 show_row=lambda index: None)
+            return row
+
+        def answer(result):
+            """The dialog's answer, given once this session has read the other one's removal."""
+            def shown(*_args, **_how):
+                self.in_another_session(self.prefs, a, None)
+                locations.held_by_another(self.prefs, a)
+                return result
+            return shown
+        picked()
+        with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=answer(0)), create=True):
+            removed = pane_files.Files(pane).remove_locations()
+        self.assertEqual(([b], [c]), (removed, self.prefs.file_folders))
+        row = picked()
+        with mock.patch.object(hou, "ui", types.SimpleNamespace(
+                selectFile=answer(elsewhere), displayMessage=mock.Mock()), create=True):
+            pane_files.Files(pane).locate_folder(sidebar, row)
+        self.assertEqual({c, elsewhere}, set(self.prefs.file_folders))
+
 
 @unittest.skipUnless(hou, "Houdini is not loaded")
 class IntoTheSceneTest(_Folders):

@@ -7,7 +7,7 @@ import hou
 
 from amaze import messages
 from amaze.core import debug, folders, locations
-from amaze.helpers import wording
+from amaze.helpers import hostos, wording
 from amaze.utils import rc_calls
 
 
@@ -92,20 +92,18 @@ class Files:
         """Unregister the selected location(s) once the user says Remove; the removed paths."""
         folders_model = self.pane.file_folders_model
         rows = sorted(    # top rows only: a subfolder's row number is not a location's
-            (i.row() for i in self.pane.sidebar.rows() if not i.parent().isValid()),
-            reverse=True
-        )
-        paths = {row: folders_model.registered_at(row) for row in rows}
-        rows = [row for row in rows if paths[row]]    # the scene row is not a location
-        if not rows:
+            i.row() for i in self.pane.sidebar.rows() if not i.parent().isValid())
+        paths = [path for path in map(folders_model.registered_at, rows) if path]    # the scene row is none
+        if not paths:
             return []
         ui = getattr(hou, "ui", None)
         if ui is None or ui.displayMessage(
-                self._removal_question([paths[row] for row in reversed(rows)]),
+                self._removal_question(paths),
                 buttons=messages.BUTTONS_REMOVE, default_choice=1, close_choice=1,
                 title=messages.TITLE_AMAZE, severity=hou.severityType.Warning) != 0:
             return []
-        return [paths[row] for row in rows if folders_model.remove_folder(row)]
+        return [path for path in reversed(paths)    # each by its row now: the rows may differ since the question
+                if folders_model.remove_folder(folders_model.row_of(path))]
 
     def _removal_question(self, paths) -> str:
         """Remove these locations? With what becomes of the comments, icons and favorites under them."""
@@ -121,10 +119,12 @@ class Files:
     def locate_folder(self, folders_model, row: int) -> None:
         """Sidebar "Locate Folder...": re-point the location at top row `row` at a new folder."""
         ui = getattr(hou, "ui", None)
-        if not folders_model.registered_at(row):    # the scene row or no row: no location
+        location = folders_model.registered_at(row)
+        path = ui.selectFile(file_type=hou.fileType.Directory) if ui and location else ""
+        row = folders_model.row_of(location)    # its row now: the rows may differ since the picker opened
+        if not folders_model.registered_at(row):    # the scene row, no row, or removed meanwhile
             rc_calls.warn(messages.NO_FOLDER_SELECTED_TO_RELOCATE)
             return
-        path = ui.selectFile(file_type=hou.fileType.Directory) if ui else ""
         if not path:
             return
         picked = hou.text.expandString(path)
@@ -137,7 +137,9 @@ class Files:
             return
         if rewritten:
             debug.event("folders", "relocated", favorites=rewritten)
-        self.pane.sidebar.show_row(folders_model.index(row, 0))    # rescan under the new path
+        row = folders_model.row_of(hostos.canonical_path_key(picked))
+        if row is not None:    # None: the library refused the change
+            self.pane.sidebar.show_row(folders_model.index(row, 0))    # rescan under the new path
 
     def locate_unreadable(self, path: str) -> None:
         """Locate in the unreachable-folder empty state: select the named folder, re-point it."""

@@ -104,7 +104,7 @@ def _id_table(preferences) -> dict:
 def _read_latest(preferences) -> None:
     """Read in what other sessions saved to the shared table since it was last read."""
     global _generation
-    if _files(preferences).refresh():
+    if library_db.read_latest(preferences, FILES):
         _generation += 1
 
 

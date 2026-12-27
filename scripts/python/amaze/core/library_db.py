@@ -125,6 +125,14 @@ def _read_again(key: str, held: documents.Document) -> None:
         _call_listeners(key, held.name)
 
 
+def read_latest(preferences, name: str) -> bool:
+    """Read in what other sessions saved to database `name`, the models told; whether it changed."""
+    moved = document(preferences, name).refresh()
+    if moved:
+        _call_listeners(key_of(preferences), name)
+    return moved
+
+
 def _call_listeners(key: str, name: str) -> None:
     """Call each `on_saved` listener: the models load what a save or a read merged in."""
     for listener in list(_listeners.values()):

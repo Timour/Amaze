@@ -142,11 +142,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         self._count_scheduled = False
         self._counts_not_signalled: set = set()    # counted, the views not notified yet
         self._signal_counts_pending = False
-        self._rows: list = []
-        self._rows_key = None    # the token `_rows` was read with; None forces a reread
-        self._held = None    # the rows the views know, while a write runs; SET here ▸r/qobject-missing-attribute
-        self._records: dict = {}    # path -> its location record, read against `_records_key`
-        self._records_key = None
+        self._shown = None    # {location: its record} in row order, as the views know them; None: not read yet
         self._listed: dict = {}    # folder path -> the subfolder names its last read found
         self._unreachable: set = set()    # the folders whose last read could not open them
         self._scene = ""    # the open scene's folder the fixed row shows; "" shows no such row
@@ -157,14 +153,19 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         raise NotImplementedError
 
 
+    def _locations(self) -> dict:
+        """{location: its record} as the views know them; `apply_refresh` alone takes in a change."""
+        if self._shown is None:
+            self._shown = self._stored_locations()
+        return self._shown
+
+    def _stored_locations(self) -> dict:
+        """{location: its record} in row order, as the preferences and the library hold them now."""
+        return {path: locations.record(self.preferences, path)
+                for path in getattr(self.preferences, self.folders_attr)}
+
     def _folders(self) -> list:
-        if self._held is not None:
-            return self._held
-        key = self._rows_token()
-        if key != self._rows_key:
-            self._rows = list(getattr(self.preferences, self.folders_attr))
-            self._rows_key = key
-        return self._rows
+        return list(self._locations())
 
     def scene_folder(self) -> str:
         """The folder the fixed scene row shows, "" while there is none."""
@@ -208,7 +209,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
     def registered_at(self, row) -> str:
         """The registered location at a top view row; "" for the scene row or no row."""
         folders = self._folders()
-        at = row - self._offset()
+        at = -1 if row is None else row - self._offset()
         return folders[at] if 0 <= at < len(folders) else ""
 
     def set_scene_folder(self, path: str) -> bool:
@@ -237,50 +238,41 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         self.scene_folder_changed.emit(old, path)
         return True
 
-    def _rows_token(self) -> tuple:
-        """The inputs of the registered list: a location write, the local order, library, user."""
-        preferences = self.preferences
-        return (locations.generation(),
-                tuple(getattr(preferences, "last_known_folders", ()) or ()),
-                str(getattr(preferences, "dir", "")),
-                str(getattr(preferences, "library_user", "")))
-
-    def _write_and_signal(self, write) -> tuple:
-        """Run one prefs write while views still get the old rows, then signal what it changed."""
-        before = list(self._folders())
-        self._held = before
-        try:
-            write()
-            after = list(getattr(self.preferences, self.folders_attr))
-            self._signal_row_changes(before, after)
-        finally:
-            self._held = None
-        for path in set(before) - set(after):
+    def apply_refresh(self) -> bool:
+        """Show the locations as they are stored now, each difference signalled; whether any was."""
+        before, now = self._locations(), self._stored_locations()
+        self._signal_row_changes(list(before), list(now), now)
+        for path in set(before) - set(now):
             self._forget_row(self._node_ids.get((None, path)))    # its rows were removed with it
-        self._out_of_date(set(before).symmetric_difference(after),    # the others' counts are still valid
+        self._out_of_date(set(before).symmetric_difference(now),    # the others' counts are still valid
                           keep=False)
-        return before, after
+        changed = [path for path in now if path in before and before[path] != now[path]]
+        for index in (self.index(self.row_of(path), 0) for path in changed):    # another name or colour
+            self.dataChanged.emit(index, index)
+        return bool(changed) or list(before) != list(now)
 
-    def _signal_row_changes(self, before: list, after: list) -> None:
-        """One row added or removed as row signals, anything else as a reset, a refused write as none."""
-        if after == before:
-            return
+    def _signal_row_changes(self, before: list, after: list, now: dict) -> None:
+        """`now` shown: a row added, removed or at another folder as itself, any other order as a reset."""
+        def show():
+            self._shown = now
         at = next((i for i, (old, new) in enumerate(zip(before, after))
                    if old != new), min(len(before), len(after)))
         row = at + self._offset()    # the scene row sits above the locations
-        if len(after) == len(before) + 1 \
-                and after[:at] + after[at + 1:] == before:
+        if after == before:
+            show()
+        elif after[:at] + after[at + 1:] == before:
             self.beginInsertRows(_ROOT, row, row)
-            self._held = None
+            show()
             self.endInsertRows()
-        elif len(after) == len(before) - 1 \
-                and before[:at] + before[at + 1:] == after:
+        elif before[:at] + before[at + 1:] == after:
             self.beginRemoveRows(_ROOT, row, row)
-            self._held = None
+            show()
             self.endRemoveRows()
+        elif before[:at] + before[at + 1:] == after[:at] + after[at + 1:]:
+            self._replace_top_row_folder(row, None, before[at], after[at], show)
         else:
             self.beginResetModel()
-            self._held = None
+            show()
             self._forget_rows()
             self.endResetModel()
 
@@ -293,8 +285,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         self.beginResetModel()
         try:
             self._out_of_date(self._known(), keep=False)    # another library's rules: no count is kept
-            self._rows_key = None
-            self._records_key = None
+            self._shown = None
             self._forget_rows()
             self._listed = {}
             self._unreachable = set()
@@ -308,8 +299,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
     def refresh_counts(self) -> None:
         """Mark every count stale, each shown until a new one arrives; the rows are read again."""
         self._out_of_date(self._known())
-        self._rows_key = None
-        self._records_key = None
+        self.apply_refresh()
         self._ask_counts_again()
 
     def _ask_counts_again(self) -> None:
@@ -333,15 +323,8 @@ class FolderTreeModel(sidebar_model.SidebarModel):
                 self._counted.pop(path, None)
 
     def _record(self, path: str) -> dict:
-        """One location's record, kept until a location write or a read of another session's save."""
-        key = self._rows_token()
-        if key != self._records_key:
-            self._records = {}
-            self._records_key = key
-        found = self._records.get(path)
-        if found is None:
-            found = self._records[path] = locations.record(self.preferences, path)
-        return found
+        """The record the row of the location at `path` shows; empty for a folder that is no location."""
+        return self._locations().get(path) or {}
 
     def top_of(self, path: str) -> str:
         """The innermost top row's folder a folder is in, the scene's included, else the key itself."""
@@ -520,11 +503,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         if not self.color_folder_method:
             return
         getattr(self.preferences, self.color_folder_method)(path, color)
-        row = self.row_of(path)
-        if row is not None:
-            index = self.index(row, 0)
-            self.dataChanged.emit(index, index)
-
+        self.apply_refresh()
 
     def is_location(self, path: str) -> bool:
         """Is this folder a registered location already, however it is spelled?"""
@@ -534,18 +513,19 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         """Register a folder; True when its row was added, False if already registered."""
         if not path or path in self._folders():
             return False
-        before, after = self._write_and_signal(
-            lambda: getattr(self.preferences, self.add_folder_method)(path))
-        return len(after) > len(before)
+        before = set(self._folders())
+        getattr(self.preferences, self.add_folder_method)(path)
+        self.apply_refresh()
+        return bool(set(self._folders()) - before)
 
     def remove_folder(self, row: int) -> bool:
         """Unregister the location at ROW; True when it was. A subclass drops its files' data."""
         path = self.registered_at(row)
         if not path:
             return False
-        _before, after = self._write_and_signal(
-            lambda: getattr(self.preferences, self.remove_folder_method)(path))
-        return path not in after
+        getattr(self.preferences, self.remove_folder_method)(path)
+        self.apply_refresh()
+        return path not in self._folders()
 
     def movable(self, index) -> bool:
         """Whether a row may be dragged: a registered location, never the scene row or a subfolder."""
@@ -583,6 +563,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
             moved = bool(getattr(self.preferences,
                                  self.move_folder_method)(path,
                                                           to_row - first))
+            self._shown = self._stored_locations()
         finally:
             self.endMoveRows()
         if not moved:
@@ -612,6 +593,7 @@ class FolderTreeModel(sidebar_model.SidebarModel):
             mover = getattr(self.preferences, self.move_folder_method)
             for row, path in enumerate(paths):
                 mover(path, row)
+            self._shown = None
             self._forget_rows()
         finally:
             self.endResetModel()
@@ -631,10 +613,6 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         old_prefix = old_path if old_path.endswith("/") else old_path + "/"    # COUNTED here ▸p/folder-sidebar
         rewritten = sum(1 for fav in self._favorites()
                         if fav.startswith(old_prefix))
-
-        def show_new():
-            self._held = self._rows_key = self._records_key = None
-        self._held = list(self._folders())    # the views keep the old rows while the change is written
         try:
             getattr(self.preferences, self.relocate_folder_method)(    # a NAMED call ▸p/folder-sidebar
                 old_path, new_path)
@@ -642,11 +620,9 @@ class FolderTreeModel(sidebar_model.SidebarModel):
                 setattr(self.preferences, self.last_folder_attr, new_path)
             self._on_folder_relocated(old_path, new_path)    # everything else keyed on the old path is updated too
             self.preferences.save()
-            self._replace_top_row_folder(row, None, old_path, new_path, show_new)
         except locations.AlreadyALocation:    # the shared table's answer: nothing was changed
             return ALREADY_A_LOCATION
-        finally:
-            self._held = None
+        self.apply_refresh()
         return rewritten
 
     def _replace_top_row_folder(self, row: int, parent_id, old_path: str, new_path: str, show_new) -> None:
