@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+
 from PySide6 import QtCore
 
 from amaze.core import (captures, category, code_library, cop_library, debug, file_library,
@@ -38,6 +40,24 @@ class SharedModels(QtCore.QObject):
                     and model.DB_FILENAME == categories.DB_FILENAME))
         self.scene_watch = None    # the one Houdini scene callback of this set, from its first pane
         self._unwatch = None
+        self._panes = set()    # the id of each pane that shows this set
+
+    def shown_by(self, pane) -> None:
+        """`pane` shows this set from now on, until it is destroyed or shows another set."""
+        if id(pane) not in self._panes:
+            self._panes.add(id(pane))
+            pane.destroyed.connect(functools.partial(self._left, id(pane)))
+
+    def left_by(self, pane) -> None:
+        """`pane` shows another set now."""
+        self._left(id(pane))
+
+    def _left(self, pane_id: int, *_destroyed) -> None:
+        self._panes.discard(pane_id)
+
+    def panes(self) -> int:
+        """How many panes show this set."""
+        return len(self._panes)
 
     def watch_scene(self, callback, remove) -> None:
         """Keep `callback`, the set's scene callback; `remove(callback)` runs when the set is released."""

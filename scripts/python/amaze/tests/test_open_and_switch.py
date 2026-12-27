@@ -131,6 +131,19 @@ class SwitchTest(_Pane):
         self.assertTrue(self.apply(folder, "Fern"), "an empty folder was refused")
         self.assertTrue(os.path.isfile(os.path.join(folder, guard.MASTER)))
 
+    def test_sw46_no_user_switch_while_a_second_panel_shows_the_library(self):
+        self.assertTrue(users.create(self.pane.prefs, "Fern"))
+        beside = test_support.another_pane(self)
+        picked = prefs_window.AmazePrefsState(self.pane.prefs, pane=self.pane)
+        before = self.switch_settings()[:2]    # the library and the user they name
+        self.assertFalse(self.apply(self.first, "Fern", state_=picked), "the user was switched")
+        self.assertEqual(amazetheme.LABEL_USER_LOCKED, picked.applyLine)
+        self.assertEqual(before, self.switch_settings()[:2])
+        beside.deleteLater()    # the second panel is closed
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        self.assertTrue(self.apply(self.first, "Fern", state_=picked), "one panel, and still refused")
+        self.assertEqual("", picked.applyLine)
+
 
 class ShownAfterASwitchTest(_Pane):
     """The Amaze pane on a fixture library, its sidebar a view the user picks rows in."""

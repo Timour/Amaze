@@ -285,7 +285,9 @@ once the pane has drawn, `ensure_library_user` asks to open Preferences
 when the library has no user picked on this computer. While another
 Houdini on this computer has Amaze open (`updater.open_elsewhere`), Apply
 switches to no other library or user and the line under the rows says why
-(SW-45).
+(SW-45). Every pane follows a library switch and none a user's, so Apply
+switches to no other user of the open library while a second pane shows it
+(`SharedModels.panes`, SW-46).
 
 **The Sidebar Menu** is the same table, same builder:
 `Section.SIDEBAR_MENU`, turned into rows by the same `Menu` that

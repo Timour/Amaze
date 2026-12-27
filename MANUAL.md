@@ -955,7 +955,8 @@ when it opens. A library made with an Amaze older than 2.0 is not
 opened. A library from a newer Amaze cannot be applied, and the line
 says to update Amaze. The library and the user cannot be changed while a
 second Houdini on this computer has Amaze open, and the line says to
-quit that Houdini.
+quit that Houdini. The user cannot be switched while a second Amaze
+panel is open, and the line says to close one.
 
 **Users**
 

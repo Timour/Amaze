@@ -470,15 +470,22 @@ class AmazePrefsState(mainprefs.PrefsState):
     def _library_note(self, folder: str, uid: str) -> tuple:
         """(Format line, line under the rows, whether Apply may open it) for `folder` as user `uid`."""
         shown, line, opens = self._format_note(folder)
-        if opens and self._switch_locked(folder, uid):
-            return shown, amazetheme.LABEL_SWITCH_LOCKED, False
-        return shown, line, opens
+        locked = self._switch_lock(folder, uid) if opens else ""
+        return (shown, locked, False) if locked else (shown, line, opens)
 
-    def _switch_locked(self, folder: str, uid: str) -> bool:
-        """Whether `folder` as `uid` is a switch while another Houdini on this computer has Amaze open."""
-        open_here = self._pane is not None and self._pane.library.models_dir
-        same = self._is_open(folder) and uid in ("", str(self._prefs.library_user or ""))
-        return bool(open_here) and not same and updater.open_elsewhere()
+    def _switch_lock(self, folder: str, uid: str) -> str:
+        """The line that says why `folder` as `uid` cannot be switched to now; "" when it can."""
+        library = self._pane.library if self._pane is not None else None
+        if library is None or not library.models_dir:
+            return ""    # no library is open here, so this is no switch
+        same_library = self._is_open(folder)
+        if same_library and uid in ("", str(self._prefs.library_user or "")):
+            return ""
+        if updater.open_elsewhere():
+            return amazetheme.LABEL_SWITCH_LOCKED
+        if same_library and library.shared is not None and library.shared.panes() > 1:
+            return amazetheme.LABEL_USER_LOCKED    # every pane follows a library switch, none a user's
+        return ""
 
     def _format_note(self, folder: str) -> tuple:
         """The same three for `folder` by its own state: reachable, and its format against this Amaze's."""

@@ -383,7 +383,10 @@ class Library(QtCore.QObject):
 
     def _follow(self, shared) -> None:
         """Show and follow `shared`: a switch made in another pane, and Houdini's scene events."""
+        if self.shared is not None and self.shared is not shared:
+            self.shared.left_by(self.pane)
         self.shared = shared
+        shared.shown_by(self.pane)
         shared.moved.connect(self._follow_switch)
         shared.scene_changed.connect(self.pane.file_files_model.open_scene_changed)
         shared.scene_changed.connect(self.pane.scene_changed)

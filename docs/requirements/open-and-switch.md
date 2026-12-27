@@ -32,3 +32,4 @@ LS-30, Repair CL-26. The levels and the rules for tests are in the [README](READ
 - SW-43 Wrong output: A library this computer has opened before, whose folder is there without any of its databases, as a drive that is not mounted leaves it, is said not to be reachable: it is not opened, no new library is started in the folder, and nothing is written to it.
 - SW-44 Wrong output: A library from an earlier Amaze is brought to this Amaze's format before any of it is shown. When that fails, on a file in use, a folder without write access or a database that cannot be read, the library stays closed and the message says why.
 - SW-45 Wrong output: Preferences switches to no other library or user while another Houdini on this computer has Amaze open, and the line under the pick says why.
+- SW-46 Wrong output: Preferences switches to no other user of the open library while a second Amaze panel shows it, and the line under the pick says to close one panel.
