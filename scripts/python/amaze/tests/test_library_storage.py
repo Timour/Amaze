@@ -1179,7 +1179,8 @@ class TheUsdFilesTest(unittest.TestCase):
         put(self.prefs.path, "settings.json", json.dumps(dict(settings, directory=killed)))
         with mock.patch.object(preview, "write_material", side_effect=preview.write_material) as writing:
             self.open()
-            self.assertEqual(killed, self.prefs.dir.rstrip("/"))
+            self.assertEqual(hostos.comparable_path(killed), hostos.comparable_path(self.prefs.dir),
+                             "the open took another library")    # the settings list `/` on Windows too
             self.finish()
             self.assertEqual((set(self.ids), {}), (self.written(killed), self.recorded(killed)))
             self.assertEqual({self.ids[name] for name in left},
@@ -1275,8 +1276,8 @@ class TheUsdFilesTest(unittest.TestCase):
         return made
 
     def test_ls66_the_nodes_tell_an_assets_own_failure_from_the_disks(self):
-        import resource
         import signal
+        import subprocess
         from amaze import preview
         from amaze.render import asset_usd
         gold, found = self.ids["gold"], {}
@@ -1291,9 +1292,13 @@ class TheUsdFilesTest(unittest.TestCase):
             bad_lop.parm("size").setExpression("1/0", hou.exprLanguage.Python)
 
         def locked(folder):
-            os.chmod(folder, 0o555)
+            if hostos.is_windows():    # a mode bit closes no folder there: its list of rights does, for everyone
+                subprocess.run(["icacls", folder, "/deny", "*S-1-1-0:(WD,AD)"], check=True, capture_output=True)
+            else:
+                os.chmod(folder, 0o555)
 
         def full(_folder):
+            import resource    # not on Windows, which has no file size limit for one process
             kept = signal.signal(signal.SIGXFSZ, signal.SIG_IGN), resource.getrlimit(resource.RLIMIT_FSIZE)
             resource.setrlimit(resource.RLIMIT_FSIZE, (20000, kept[1][1]))    # the picture is larger
             return lambda: (resource.setrlimit(resource.RLIMIT_FSIZE, kept[1]),
@@ -1317,15 +1322,17 @@ class TheUsdFilesTest(unittest.TestCase):
         written("a node with an error", broken)
         written("a COP with no picture", self.builder("ls66_gone", gone))
         written("a folder that takes no file", self.builder("ls66_locked"), locked)
-        written("a disk full at the picture", self.builder("ls66_full", picture), full)
+        if not hostos.is_windows():
+            written("a disk full at the picture", self.builder("ls66_full", picture), full)
         written("a sound setup", setup.createNode("cube", "good"))
         written("a setup with an error", bad_lop)
         written("a setup, a folder that takes no file", setup.node("good"), locked)
         own, disk = (True, False, False), (True, True, False)    # (a reason, tried again, the library's path)
+        full_disk = {} if hostos.is_windows() else {"a disk full at the picture": disk}
         self.assertEqual({
             "a sound material": None, "a node with an error": own, "a COP with no picture": own,
-            "a folder that takes no file": disk, "a disk full at the picture": disk, "a sound setup": None,
-            "a setup with an error": own, "a setup, a folder that takes no file": disk}, found)
+            "a folder that takes no file": disk, "a sound setup": None,
+            "a setup with an error": own, "a setup, a folder that takes no file": disk, **full_disk}, found)
 
     def copied(self) -> str:
         """A second library as this one is on disk now."""
