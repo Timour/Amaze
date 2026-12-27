@@ -699,6 +699,8 @@ and show the nodes as incomplete until they are switched on again.
 **Check for Updates** lists new add-ons and newer versions from the store
 in the line under it, and turns into **Update**, which installs them.
 They load at the next start of Houdini. Rows that are off stay off.
+**Update** installs nothing while a second Houdini on this computer has
+Amaze open, and the line says to quit that Houdini.
 
 **Preferences ▸ Add-On ▸ Add-On beta versions** sets which version Check
 for Updates installs: the newest beta of each add-on when on, the newest

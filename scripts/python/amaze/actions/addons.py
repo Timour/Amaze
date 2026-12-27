@@ -24,6 +24,8 @@ def install(found, root: str) -> str:
     import functools
     import hou
     from amaze.helpers import helpers
+    if updater.open_elsewhere(root):    # that Houdini may have the add-on's files loaded
+        return messages.ADDONS_AMAZE_OPEN_ELSEWHERE
     done = []
     running = hostver.houdini_version()
     temp_dir = hou.getenv("HOUDINI_TEMP_DIR")    # Houdini's temp folder, which the thumbnail jobs also use

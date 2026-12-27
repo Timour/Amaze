@@ -1521,7 +1521,8 @@ core/addons.py            add-on packages (format 6, a Houdini package;
 actions/addons.py         the add-on check and install the Add-On tab
                           runs: which store versions are newer, then
                           fetching and installing them, each result
-                          shown in one sentence
+                          shown in one sentence; nothing is fetched while
+                          another Houdini has Amaze open (AO-25)
 actions/check.py          Check Library in the panel: `save_before_check`
                           saves every model and the settings before the
                           check acts, `reload_after_check` re-reads the
@@ -1600,9 +1601,10 @@ core/updater.py           is a newer Amaze released, and can this one
                           `tests/` out, and `.gitattributes` keeps it out of
                           the release archive. Each Houdini locks a name of
                           its own in the settings folder's `locks` when it
-                          loads Amaze (`hold_session_lock`); an update and a
-                          switch to another library are refused while
-                          another Houdini holds one (`open_elsewhere`)
+                          loads Amaze (`hold_session_lock`); an update, an
+                          add-on install and a switch to another library or
+                          user are refused while another Houdini holds one
+                          (`open_elsewhere`)
 core/asset_files.py       the files one asset owns, by kind - the one
                           module that names them, used by both the library
                           model and the version store

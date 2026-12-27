@@ -23,3 +23,4 @@ in the [README](README.md).
 - AO-22 Wrong output: Turning a row off moves all its node files where Houdini does not load them, and on moves them all back; an update keeps an off row off; both apply at Houdini's next start, which the page says.
 - AO-23 Wrong output: Houdini loads each installed add-on once, through its package file in `addons/`.
 - AO-24 Wrong output: The page lists one row per group, or per node in no group; an add-on whose manifest does not read is not listed.
+- AO-25 Wrong output: An install or update is refused, with nothing changed, while another Houdini on this computer has Amaze open.

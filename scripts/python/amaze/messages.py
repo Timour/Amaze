@@ -304,6 +304,7 @@ ADDONS_REST_STOPPED = "The download of the rest was stopped."
 ADDONS_TURNED = "Restart Houdini to turn %s %s."
 ADDONS_STORE_UNREACHABLE = "The Amaze store couldn't be reached (%s)."
 ADDONS_LOCATION_UNKNOWN = "Amaze can't tell where it's installed, so it can't install add-ons. Check that $AMAZE points at the install."
+ADDONS_AMAZE_OPEN_ELSEWHERE = "Another Houdini on this computer has Amaze open. Quit that Houdini, then install the add-ons."
 ADDON_VERSION = 'version %s'
 ADDON_FIELD_NOT_TEXT = '%s is not text'
 ADDON_NODE_FIELD_NOT_TEXT = '%s: %s is not text'

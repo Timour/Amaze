@@ -169,6 +169,19 @@ class AddOnTest(_AddOns):
                          str(caught.exception))
         self.assertEqual(before, self.state())
 
+    def test_ao25_no_install_or_update_while_another_houdini_has_amaze_open(self):
+        self.install(self.package())
+        with open(self.package("2.0.0"), "rb") as handle:
+            store = {"store/Example.amazepkg": handle.read()}
+        test_support.serve(self, lambda url, headers: store[url])
+        found, before, asked = [("Example", "2.0.0", "store/Example.amazepkg")], self.state(), []
+        with mock.patch.object(updater, "open_elsewhere", lambda root: asked.append(root) or True):
+            self.assertEqual(messages.ADDONS_AMAZE_OPEN_ELSEWHERE,
+                             addon_actions.install(found, self.amaze))
+        self.assertEqual(([self.amaze], before), (asked, self.state()))
+        self.assertEqual(messages.ADDONS_INSTALLED % "Example 2.0.0",
+                         addon_actions.install(found, self.amaze), "that Houdini has quit")
+
     def test_ao20_check_offers_the_newer_ones_of_one_kind(self):
         index = {"files": [{"path": "%s/Example-%s.amazepkg" % (folder, version), "size": 1}
                            for folder, version in (("addons", "1.2.4"), ("addons", "1.10.0"),
