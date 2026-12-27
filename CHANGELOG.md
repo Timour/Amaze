@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.26.1
+
+- A folder added to the File section in another Houdini, or on another computer, shows in the sidebar of a panel that is already open.
+- Remove and Locate in the File section act on the folder that was chosen, also when another Houdini changed the list meanwhile.
+- A Package Import that is refused no longer leaves an empty `import` folder in the library.
+- A save writes each file to the disk once. Before, some were written out twice.
+
 ## 2.26.0
 
 - A library update writes the USD file of every material and LOP setup. It runs after the library opens, and the panel can be used meanwhile. An asset that needs a renderer this computer lacks is written by a computer that has it.
