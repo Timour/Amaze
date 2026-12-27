@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.27.0
+
+- While another Houdini on the same computer has Amaze open, Preferences does not switch the library or the user. A line on the Library page says to quit that Houdini.
+- While another Houdini on the same computer has Amaze open, Update on the Add-On page installs nothing and says so.
+
 ## 2.26.2
 
 - When a material or LOP setup has no USD file, the reason names the node that has an error. Before, it was Houdini's error text, which could hold folder paths of the computer that tried.
