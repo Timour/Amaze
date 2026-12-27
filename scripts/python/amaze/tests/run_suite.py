@@ -52,12 +52,36 @@ def close_qt_windows() -> None:
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
+def add_houdini_fonts() -> None:
+    """Add Houdini's font files to Qt where it lacks them: hython on the Mac. ▸r/qml-default-family"""
+    try:
+        import hou
+        from PySide6 import QtGui, QtWidgets
+        from amaze.helpers import fonts
+    except ImportError:
+        return    # a run without Houdini or without Qt
+    if QtWidgets.QApplication.instance() is None or fonts.INTERFACE_FAMILY in QtGui.QFontDatabase.families():
+        return
+    folder = os.path.join(hou.getenv("HFS"), "houdini", "fonts")
+    for name in sorted(os.listdir(folder)):
+        if name.endswith((".ttf", ".otf")):
+            QtGui.QFontDatabase.addApplicationFont(os.path.join(folder, name))
+
+
+class _Runner(unittest.TextTestRunner):
+    """The text runner; it adds Houdini's fonts once the test modules have made Qt's application."""
+
+    def run(self, test):
+        add_houdini_fonts()
+        return super().run(test)
+
+
 def main(argv) -> None:
     print(host_line(), flush=True)
     map_path = os.environ.get(impact_map.MAP_VAR)
     recorder = impact_map.recorder(map_path)
     program = unittest.main(module=None, argv=["unittest"] + list(argv),
-                            exit=False)
+                            exit=False, testRunner=_Runner)
     ok = program.result.wasSuccessful()
     if recorder is not None and ok:    # a failing run may have stopped before code a passing run reaches
         try:
