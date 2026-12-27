@@ -625,6 +625,54 @@ class UpdateTest(unittest.TestCase):
             pass
         return said, preferences
 
+    def test_ls71_a_change_flushes_each_file_it_writes_once_before_the_first_is_put_in_place(self):
+        self.maxDiff = None
+        flushed, placed, late = [], {}, []    # each file by its number on the disk, which a rename keeps
+        fsync, replace = os.fsync, os.replace
+
+        def flush(handle) -> None:
+            number = os.fstat(handle).st_ino
+            flushed.append(number)
+            late.extend([number] if placed else [])
+            fsync(handle)
+
+        def put_in_place(source, target) -> None:
+            if os.path.isfile(source) and guard.TRASH_DIR not in target \
+                    and not target.endswith(guard.SCRATCH):    # USD fills the scratch by a rename of its own
+                placed[os.stat(source).st_ino] = os.path.basename(target)
+            replace(source, target)
+
+        def an_asset_save() -> None:
+            from amaze.actions import materials as material_actions
+            from amaze.core import library
+            test_support.pin_env(self, "OCIO", "/dev/null")    # a save checks it
+            prefs = test_support.fixture_prefs(self)
+            self.addCleanup(library_db.release, prefs)
+            model = library.MaterialLibrary(prefs)
+            _ok, _why, made = material_actions.import_asset_to_scene(
+                model, model.index(model.find_asset_row_by_id("139888336889814930"), 0), target="mat")
+            for node in made:
+                self.addCleanup(test_support.drop_node, node)
+            for name in ("Saved first", "Saved again"):    # the first save also sets the library up
+                flushed.clear(), placed.clear(), late.clear()
+                self.assertEqual("Karma", material_actions.add_asset(
+                    model, made[0], "", "", name=name, render=False))
+        cut_off = CutOffTest()
+        self.addCleanup(cut_off.doCleanups)
+        steps = {"the update": lambda: self.brought(guard.Disk()), **{
+            name: lambda name=name: cut_off.run_one(name, guard.Disk()) for name in CutOffTest.OPERATIONS}}
+        if hou is not None:
+            steps["an asset save"] = an_asset_save
+        for name, step in steps.items():
+            flushed.clear(), placed.clear(), late.clear()
+            with self.subTest(name), mock.patch("os.fsync", flush), mock.patch("os.replace", put_in_place):
+                step()
+                counted = sorted((placed[number], flushed.count(number)) for number in placed)
+                self.assertTrue(counted, "nothing was written")
+                self.assertEqual(([(file, 1) for file, _times in counted], []), (
+                    counted, [placed.get(number, "") for number in late]),
+                    "(each file and its flushes, the files flushed after one was put in place)")
+
     def test_ls45_an_update_that_fails_or_is_cut_off_leaves_every_file_old_or_every_file_new(self):
         old, counting = state(self.older().dir), faults.FaultDisk()
         said, preferences = self.brought(counting)

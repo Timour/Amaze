@@ -80,3 +80,4 @@ in `core/material.py`, `core/texstore.py` and the comment pictures in `core/note
 - LS-68 Wrong output: An asset whose saved nodes hold a type this computer lacks is recorded with the name of that type, read from the warning Houdini gives when it loads them. A warning whose type cannot be read is no last word: the asset is tried again at the next open.
 - LS-69 Wrong output: No reason kept in the library for an asset without a USD file holds a path of a computer.
 - LS-70 Wrong output: A new asset that the library refuses leaves no record of a missing USD file.
+- LS-71 Wrong output: A change flushes each file it writes to the disk once, a file Houdini wrote included, and all of them before the first is put in place, so a change that a power cut leaves half done is finished with whole files.

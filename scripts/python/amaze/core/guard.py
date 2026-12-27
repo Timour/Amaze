@@ -156,11 +156,15 @@ class Disk:
             handle.flush()
             os.fsync(handle.fileno())
 
+    def flush(self, path: str) -> None:
+        """A file written by another program, flushed as `write` flushes its own."""
+        hostos.flush_file(path)
+
     def swap(self, scratch: str, target: str) -> None:
-        """`scratch` becomes `target` in one rename, keeping the replaced file's mode."""
+        """`scratch`, flushed already, becomes `target` in one rename, keeping that file's mode."""
         hostos.check_sandbox(target)
         os.makedirs(os.path.dirname(target), exist_ok=True)    # a file added by `take` may go into a new folder
-        hostos.replace_with_scratch(scratch, target)
+        hostos.rename_over(scratch, target)
 
     def move(self, source: str, target: str) -> None:
         hostos.check_sandbox(target)
@@ -809,6 +813,8 @@ class Change:
                         inside = "%s.%s%s" % (relative, uuid.uuid4().hex[:8], SCRATCH)
                         written.append(inside)
                         disk.write(guard._relative(inside), disk.read(source))
+                    else:
+                        disk.flush(guard._relative(inside))    # before the journal, which counts on it whole
                     steps.append({"op": "swap", "from": inside, "to": relative})
                 steps += [{"op": "remove", "to": relative} for relative in self._removals]
                 steps += [{"op": "move", "from": relative, "to": to} for relative, to in self._moved]

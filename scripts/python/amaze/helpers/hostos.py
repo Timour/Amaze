@@ -676,11 +676,22 @@ def render_scratch(path: str, tag: str = "rendering") -> str:
 def replace_with_scratch(scratch: str, path: str) -> None:
     """fsync `scratch`, then rename it over `path` with its mode; may raise. ▸r/atomic-writes"""
     check_sandbox(path)
-    handle = os.open(scratch, os.O_RDWR)  # on Windows `os.fsync` needs a writable handle
+    flush_file(scratch)  # before the rename, so `path` never names a partial file
+    rename_over(scratch, path)
+
+
+def flush_file(path: str) -> None:
+    """Write what the system still holds of file `path` to the disk; may raise."""
+    handle = os.open(path, os.O_RDWR)  # on Windows `os.fsync` needs a writable handle
     try:
-        os.fsync(handle)  # before the rename, so `path` never names a partial file
+        os.fsync(handle)
     finally:
         os.close(handle)
+
+
+def rename_over(scratch: str, path: str) -> None:
+    """Rename `scratch`, a file already flushed, over `path`, keeping that file's mode; may raise."""
+    check_sandbox(path)
     mode = _DEFAULT_FILE_MODE
     try:
         existing = os.stat(path).st_mode & 0o7777
