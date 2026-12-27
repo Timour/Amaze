@@ -91,7 +91,7 @@ GALLERY_NOT_PUT_BACK = "Amaze read the gallery %s, but could not put it back in 
 
 NO_LIBRARY_OPEN = "Open a library first."
 AMAZE_COULD_NOT = "%d of %d items could not be imported."
-USD_FILES_NOT_WRITTEN = "%d of %d USD files could not be written."    # ▸ the end of their writing, a draft
+USD_FILES_NOT_WRITTEN = "%d of %d USD files could not be written."    # ▸ the end of their writing
 MORE_LINES = "... and %d more."
 SCENE_BUILD_PARTIAL_FAILURE = "%d of %d could not be built."
 TILE_ICON_SAVE_FAILED = "%s could not be saved - check that the library folder is writable."

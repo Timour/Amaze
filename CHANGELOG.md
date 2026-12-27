@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.26.2
+
+- When a material or LOP setup has no USD file, the reason names the node that has an error. Before, it was Houdini's error text, which could hold folder paths of the computer that tried.
+- When the writing of USD files ends, the status line says how many could not be written.
+
 ## 2.26.1
 
 - A folder added to the File section in another Houdini, or on another computer, shows in the sidebar of a panel that is already open.
