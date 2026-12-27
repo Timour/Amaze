@@ -179,6 +179,14 @@ def release_asset_dir(preferences, section: str, asset_id) -> None:
         return
 
 
+def first_missing(folder: str) -> str:
+    """The topmost folder on the way to `folder` that is not there yet; "" when `folder` is."""
+    missing = ""
+    while folder != missing and not os.path.isdir(folder):    # a drive that is away is its own parent
+        missing, folder = folder, os.path.dirname(folder)
+    return missing
+
+
 def release_folders(folder: str) -> None:
     """Remove asset folder `folder` and the folders in it that are empty; one with a file stays."""
     for here, _folders, _files in os.walk(folder, topdown=False):    # the deepest first

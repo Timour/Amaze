@@ -548,10 +548,16 @@ def _staged_builder(model, mat_id, record: bytes) -> list:
 
 
 def _import_file(prefs, bundle, entry, summary) -> None:
-    """One plain-file entry into `<library>/import/`, a numbered suffix avoiding an existing name."""
-    target = hostos.free_name(os.path.join(prefs.dir, "import"),
-                              os.path.basename(str(entry.get("name") or "package_file")))
-    asset_record.commit_staged_files(prefs, [_staged_member(bundle, entry["arc"], target)])
+    """One plain-file entry into `<library>/import/` at a free name; refused, no folder it made stays."""
+    folder = os.path.join(prefs.dir, "import")
+    made = material.first_missing(folder)
+    target = hostos.free_name(folder, os.path.basename(str(entry.get("name") or "package_file")))
+    try:
+        asset_record.commit_staged_files(prefs, [_staged_member(bundle, entry["arc"], target)])
+    except BaseException:
+        if made:
+            material.release_folders(made)
+        raise
     summary["files"] += 1
 
 

@@ -448,6 +448,30 @@ class PackageTest(_Library):
         self.assertEqual((1, ["Brick 1: " + messages.CHANGE_REFUSED_READ_ONLY % "Materials"]),
                          (summary["refused"], summary["problems"]))
 
+    def test_pk38_a_plain_file_refused_leaves_no_import_folder_it_made(self):
+        def plain(name: str) -> tuple:
+            return ({"type": "file", "kind": "text", "name": name, "arc": "files/" + name},
+                    {"files/" + name: b"from the package"})
+        whole = self.package(plain("a.txt"), plain("b.txt"), name="whole.amazepkg")
+        damaged = test_support.put(self.out, "damaged.amazepkg", read(whole).replace(
+            b"from the package", b"from the PACKAGE"))    # its checksums no longer match
+        for what, path, user, disk in (
+                ("a member does not read back", damaged, test_support.FIXTURE_USER, guard.Disk()),
+                ("no user is picked", whole, "", guard.Disk()),
+                ("a file is in use", whole, test_support.FIXTURE_USER, faults.FaultDisk(busy=".txt"))):
+            for there in (False, True):
+                with self.subTest(what, import_folder_there=there):
+                    self.fresh()
+                    folder = os.path.join(self.lib, "import")
+                    if there:
+                        os.makedirs(folder)
+                    self.prefs.library_user = user
+                    with mock.patch.object(library_db.guard_of(self.prefs), "disk", disk):
+                        summary = self.bring(path)
+                    self.assertEqual((0, 2, there, []), (
+                        summary["files"], summary["refused"], os.path.isdir(folder),
+                        os.listdir(folder) if os.path.isdir(folder) else []))
+
     def test_pk28_an_amaze_that_cannot_read_a_packages_textures_refuses_it_as_too_new(self):
         self.exported()
         before = self.state()
