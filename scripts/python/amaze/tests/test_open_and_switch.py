@@ -19,7 +19,7 @@ import hou  # noqa: E402 - the pane engine is Houdini's: hython runs this module
 from amaze import amazetheme, messages  # noqa: E402
 from amaze.actions import library as library_actions  # noqa: E402
 from amaze.core import (debug, documents, guard, library_db,  # noqa: E402
-                        library_files, library_settings, model_registry, notes, users)
+                        library_files, library_settings, model_registry, notes, updater, users)
 from amaze.dialogs import prefs_window  # noqa: E402
 from amaze.prefs import persistence  # noqa: E402
 from amaze.prefs import prefs as prefs_mod  # noqa: E402
@@ -402,6 +402,22 @@ class OpenTest(_Pane):
         self.assertTrue(self.pane.material_model.set_tile_name(1, "renamed with the drive back"))
         library_db.flush()
         self.assertIn("renamed with the drive back", [row.get("name") for row in self.rows(other).values()])
+
+    def test_sw45_no_other_library_or_user_while_another_houdini_has_amaze_open(self):
+        other, _made = self.library("Sage")
+        self.assertTrue(users.create(self.pane.prefs, "Fern"))    # a second user of the open library
+        picked = prefs_window.AmazePrefsState(self.pane.prefs, pane=self.pane)
+        before = (state(other), self.switch_settings()[:2])    # the library and the user they name
+        with mock.patch.object(updater, "open_elsewhere", lambda: True):
+            for folder, user in ((other, "Sage"), (self.first, "Fern")):
+                self.assertFalse(self.apply(folder, user, state_=picked), "switched to %s" % user)
+                self.assertEqual(amazetheme.LABEL_SWITCH_LOCKED, picked.applyLine)
+            test_support.pick_user(picked, test_support.FIXTURE_USER_NAME)
+            self.assertEqual("", picked.applyLine, "the open library and its user were called locked")
+        self.assertEqual((self.first, before), (
+            self.pane.library.models_dir, (state(other), self.switch_settings()[:2])))
+        for folder, user in ((self.first, "Fern"), (other, "Sage")):    # that Houdini has quit
+            self.assertTrue(self.apply(folder, user, state_=picked), "not switched to %s" % user)
 
     def test_sw44_an_older_library_is_converted_before_it_is_read_or_stays_closed_and_says_why(self):
         other, _made = self.library("Sage")

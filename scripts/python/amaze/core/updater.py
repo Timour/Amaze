@@ -340,16 +340,24 @@ def hold_session_lock() -> None:
             return
 
 
-def _refuse_while_open_elsewhere(install: str) -> None:
-    """OSError when another Houdini on this computer has the Amaze at `install` open."""
-    from amaze import messages
+def open_elsewhere(install: str = "") -> bool:
+    """Whether another Houdini on this computer has the Amaze at `install` open; "": this Amaze."""
     from amaze.helpers import hostos
-    for name in _session_names(install):
+    install = install or install_root()
+    for name in _session_names(install) if install else ():
         if (_session and name == _session[0]) or not os.path.isfile(hostos.lock_path(name)):
             continue
         with hostos.file_lock(name, wait=False) as free:    # a file whose Houdini ended is free
             if not free:
-                raise OSError(messages.UPDATE_AMAZE_OPEN_ELSEWHERE)
+                return True
+    return False
+
+
+def _refuse_while_open_elsewhere(install: str) -> None:
+    """OSError when another Houdini on this computer has the Amaze at `install` open."""
+    from amaze import messages
+    if open_elsewhere(install):
+        raise OSError(messages.UPDATE_AMAZE_OPEN_ELSEWHERE)
 
 
 WORKSPACE = ".update."    # between an install's name and a random one: the folder one update works in

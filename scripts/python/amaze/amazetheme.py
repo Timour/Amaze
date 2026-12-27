@@ -91,6 +91,7 @@ LABEL_LIBRARY_FORMAT = "Current Library Format: %s"    # ▸ P01, beside Check
 LABEL_UPGRADES_LIBRARY ="Apply/Accept will upgrade your library to v%s"   # beside Apply
 LABEL_LIBRARY_TOO_NEW = "You need to update Amaze to use this library"
 LABEL_LIBRARY_UNREACHABLE = "Amaze cannot reach this library"
+LABEL_SWITCH_LOCKED = "Another Houdini on this computer has Amaze open. Quit that Houdini, then switch the library or the user."
 BTN_CHECK = "Check"                 # the row's button, until a check finds what can be fixed
 BTN_REPAIR = "Repair"
 BTN_FIX = "Fix"                     # when the light fixes alone put right what the check found

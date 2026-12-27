@@ -467,8 +467,21 @@ class AmazePrefsState(mainprefs.PrefsState):
             rows.insert(len(rows) - 1, {"text": uid[len(NEW_USER):], "value": uid})
         return rows
 
-    def _library_note(self, folder: str) -> tuple:
-        """(Format line, line under the rows, whether Apply may open it) for `folder`."""
+    def _library_note(self, folder: str, uid: str) -> tuple:
+        """(Format line, line under the rows, whether Apply may open it) for `folder` as user `uid`."""
+        shown, line, opens = self._format_note(folder)
+        if opens and self._switch_locked(folder, uid):
+            return shown, amazetheme.LABEL_SWITCH_LOCKED, False
+        return shown, line, opens
+
+    def _switch_locked(self, folder: str, uid: str) -> bool:
+        """Whether `folder` as `uid` is a switch while another Houdini on this computer has Amaze open."""
+        open_here = self._pane is not None and self._pane.library.models_dir
+        same = self._is_open(folder) and uid in ("", str(self._prefs.library_user or ""))
+        return bool(open_here) and not same and updater.open_elsewhere()
+
+    def _format_note(self, folder: str) -> tuple:
+        """The same three for `folder` by its own state: reachable, and its format against this Amaze's."""
         known = library_settings.THIS_AMAZE    # the three format numbers, shown as one `3.x`
         label = library_settings.version_label
         if not folder:
@@ -499,7 +512,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         self.userPicked = bool(uid) and uid != CREATE
         self.libraryOpen = self._is_open(folder)
         self.userEditable = uid.startswith(NEW_USER) or (self.libraryOpen and self.userPicked)
-        self.libraryFormat, self.applyLine, _may_apply = self._library_note(folder)
+        self.libraryFormat, self.applyLine, _may_apply = self._library_note(folder, uid)
         self.cachePath = hostos.cache_root_for(self.getPref(CACHE))    # where Apply will put it
 
     def refresh_library_version(self) -> None:
@@ -509,7 +522,7 @@ class AmazePrefsState(mainprefs.PrefsState):
     def _apply_library(self, folder: str, uid: str) -> dict:
         """Open the library and the user picked; the pick left pending when that could not be done."""
         refused = {(LIBRARY, ""): folder, (USER, ""): uid}
-        if not uid or uid == CREATE or not self._library_note(folder)[2]:
+        if not uid or uid == CREATE or not self._library_note(folder, uid)[2]:
             return refused
         switching = not self._is_open(folder)
         if not switching and uid == self._prefs.library_user:

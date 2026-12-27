@@ -951,7 +951,9 @@ For a library from an older Amaze, the line at the bottom of the page
 says that applying updates it; Amaze updates it to the current format
 when it opens. A library made with an Amaze older than 2.0 is not
 opened. A library from a newer Amaze cannot be applied, and the line
-says to update Amaze.
+says to update Amaze. The library and the user cannot be changed while a
+second Houdini on this computer has Amaze open, and the line says to
+quit that Houdini.
 
 **Users**
 

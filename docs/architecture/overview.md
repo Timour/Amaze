@@ -282,7 +282,10 @@ only user. Nothing switches until Apply, which opens the library with
 the picked user and restores both when it fails to open. A user named
 for a library not yet made is created after the library opens. At start,
 once the pane has drawn, `ensure_library_user` asks to open Preferences
-when the library has no user picked on this computer.
+when the library has no user picked on this computer. While another
+Houdini on this computer has Amaze open (`updater.open_elsewhere`), Apply
+switches to no other library or user and the line under the rows says why
+(SW-45).
 
 **The Sidebar Menu** is the same table, same builder:
 `Section.SIDEBAR_MENU`, turned into rows by the same `Menu` that
@@ -1597,8 +1600,9 @@ core/updater.py           is a newer Amaze released, and can this one
                           `tests/` out, and `.gitattributes` keeps it out of
                           the release archive. Each Houdini locks a name of
                           its own in the settings folder's `locks` when it
-                          loads Amaze (`hold_session_lock`); an update is
-                          refused while another Houdini holds one
+                          loads Amaze (`hold_session_lock`); an update and a
+                          switch to another library are refused while
+                          another Houdini holds one (`open_elsewhere`)
 core/asset_files.py       the files one asset owns, by kind - the one
                           module that names them, used by both the library
                           model and the version store
