@@ -82,6 +82,11 @@ class DragMarks:
     def tag_picture(name: str) -> QtGui.QPixmap:
         return name_tag_pixmap(name)
 
+    @staticmethod
+    def arrow_picture() -> QtGui.QPixmap:
+        """Houdini's default arrow, for a drag Qt runs: Qt shows its own pointer otherwise."""
+        return houdini_pointer("iris")    # Houdini's name for it
+
     def hide_tag(self) -> None:
         tag, self._tag = self._tag, None
         if tag is not None:
@@ -161,6 +166,32 @@ def paint_svg(device, svg) -> bool:
     finally:
         painter.end()
     return True
+
+
+def houdini_pointer(name: str) -> QtGui.QPixmap:
+    """Houdini's own pointer `name`, its tip at the picture's centre; null when Houdini has none."""
+    import hou
+    picture = QtGui.QPixmap()
+    try:
+        with open(hou.findFile("config/Cursors/CursorMapping"), encoding="utf-8") as table:
+            entry = dict(re.findall(r"^%s\.(file|x|y)\s*:=\s*([^;\s]+)" % re.escape(name), table.read(), re.M))
+        renderer = QtSvg.QSvgRenderer(hou.findFile("config/Cursors/" + entry["file"]))
+        size, tip = renderer.defaultSize(), QtCore.QPoint(int(entry["x"]), int(entry["y"]))
+    except (hou.OperationFailed, OSError, KeyError, ValueError) as exc:
+        debug.event("ui", "houdini pointer not read", name=name, error=str(exc))
+        return picture
+    if not renderer.isValid():
+        debug.event("ui", "houdini pointer not rendered", name=name)
+        return picture
+    centre = QtCore.QPoint(max(tip.x(), size.width() - tip.x()), max(tip.y(), size.height() - tip.y()))
+    picture = QtGui.QPixmap(2 * centre.x(), 2 * centre.y())    # Qt takes a drag pointer's centre as its tip
+    picture.fill(QtCore.Qt.GlobalColor.transparent)
+    painter = QtGui.QPainter(picture)
+    try:
+        renderer.render(painter, QtCore.QRectF(QtCore.QPointF(centre - tip), QtCore.QSizeF(size)))
+    finally:
+        painter.end()
+    return picture
 
 
 def os_file_icon(path: str, side: int) -> QtGui.QImage:

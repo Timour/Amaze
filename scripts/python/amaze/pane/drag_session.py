@@ -187,6 +187,7 @@ class DragSession:
         drag = QtGui.QDrag(self.source)
         drag.setMimeData(mime_data)
         drag.setPixmap(self.marks.tag_picture(row.data(QtCore.Qt.ItemDataRole.DisplayRole) or ""))
+        self._keep_houdini_arrow(drag)
         takes_drop = _NetworkDrop(mime_data, lambda pane_tab: self._drop_from_qt(row, pane_tab))
         moves = _QtDragMoves(self._outline_under_qt_drag)
         app = QtGui.QGuiApplication.instance()
@@ -201,6 +202,13 @@ class DragSession:
             dragengine.end()    # the outline drawn under Qt's drag
         debug.event("interact", "qt drag ended", action=str(done), moves=moves.count,
                     panes=moves.panes, asked=takes_drop.asked, dropped=takes_drop.dropped)
+
+    def _keep_houdini_arrow(self, drag) -> None:
+        """Where `drag` can drop, the pointer stays Houdini's arrow, as in Amaze's own drag."""
+        arrow = self.marks.arrow_picture()
+        takes = QtCore.Qt.DropAction
+        for action in (takes.CopyAction, takes.MoveAction, takes.LinkAction):
+            drag.setDragCursor(arrow, action)    # a null picture leaves Qt's own pointer
 
     @debug.guarded("DragSession._outline_under_qt_drag")
     def _outline_under_qt_drag(self):

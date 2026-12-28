@@ -170,6 +170,11 @@ class _Marks:
     def tag_picture(name):
         return QtGui.QPixmap()
 
+    @staticmethod
+    def arrow_picture():
+        from amaze.helpers import ui_helpers
+        return ui_helpers.DragMarks.arrow_picture()    # the real one: Houdini's own file, read
+
 
 class _Editor:
     """A network editor whose drop radius holds `found()`: (item, connector name, index) each."""
@@ -733,6 +738,12 @@ class WhereADropGoesTest(_Drops):
             def setPixmap(self, picture):
                 pass
 
+            def setDragCursor(self, picture, action):
+                """Qt puts the pointer's active point at the picture's centre: the arrow's tip is there."""
+                image, tip = picture.toImage(), QtCore.QPoint(picture.width() // 2, picture.height() // 2)
+                seen.setdefault("pointer", {})[action.name] = (
+                    image.pixelColor(tip).alpha() > 128, image.pixelColor(tip - QtCore.QPoint(2, 0)).alpha())
+
             def exec(self, action):
                 source = types.SimpleNamespace(hasData=self.data.hasFormat)
                 seen["text"], seen["formats"] = self.data.text(), list(self.data.formats())
@@ -779,7 +790,8 @@ class WhereADropGoesTest(_Drops):
     def test_dd36_a_file_dragged_over_a_parameters_pane_and_on_is_dropped_in_the_network_editor(self):
         field = {"text": self.placement.scene_path(CUBE), "formats": ["text/plain"], "asked": True,
                  "released": [], "misses": 0, "on": False, "left": 0, "later": False,
-                 "outline": [False], "listens": False, "cleared": 2}    # at the hand-over and after Qt's drag
+                 "outline": [False], "listens": False, "cleared": 2,    # at the hand-over and after Qt's drag
+                 "pointer": dict.fromkeys(("CopyAction", "MoveAction", "LinkAction"), (True, 0))}
         dropped = dict(field, choices=1, handled=True, released=[("file", CUBE)], outline=[True, False, True])
         for name, want, seen in (
                 ("on a field", field, self.across_parameters(over_network=False)),
