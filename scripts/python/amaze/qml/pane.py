@@ -180,6 +180,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     progressDone: int = 0
     progressTotal: int = 0
     progressBar: dict = amazetheme.drawn_progress()    # frame QML S03b's figures
+    empty: dict = {}    # `amazetheme.drawn_empty_state`: QML E06's block, gap and side margin
     emptyHeadline: str = ""
     emptySentence: str = ""
     emptyButton: str = ""
@@ -293,6 +294,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
                           "QML S04B")["btn_image_view"]["art"]),    # S04B's art while an image is maximized
                       "stop": drawn_strip_buttons("QML S03")["btn_stop"],
                       "work": amazetheme.drawn_work_label()}
+        self.empty = amazetheme.drawn_empty_state()
         self.histogram = dict(amazetheme.drawn_histogram(), open=drawn_strip_buttons("QML V01")["btn_histogram"],
                               close=drawn_strip_buttons("QML V01B")["btn_histogram_close"],
                               zoom=amazetheme.drawn_zoom_chip())

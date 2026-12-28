@@ -47,6 +47,7 @@ ABOUT_REPO = {"row": 55, "mark": {"x": 6, "y": 15, "w": 26, "h": 25}, "gap": 10,
 TOOLBAR_SEARCH_END_GAP = 6    # the least space between the Search box and the right-end buttons, narrow
 STRIP_TAB_GAP = 8    # ▸ S01: the least space after the last tab before a button or the work text
 STRIP_LINE_WEIGHT = 1    # px: the stroke of S01's bottom line, which its node box omits
+EMPTY_SIDE_MARGIN = 24    # the empty state's least space to each side of the grid, in a narrow pane
 INFO_ICON_COLOR = "#b69c51"      # ▸ the info pane (N02): its header icon, and its toolbar button while open
 INFO_DIVIDER_WEIGHT = 2             # px: the stroke of N02J's divider line, which its node box omits
 SIDE_PANE_ART_TURN = 180    # ▸ B01: the right pane's button draws the sidebar's art turned round
@@ -798,19 +799,19 @@ DIALOG_LAYOUT = {    # ▸ every drawn figure: (kind, x, y, w, h, text) per node
     "S01": {   # the section tab strip - its height and tab icons are read
         "frame": (840, 29),
         "nodes": (
-            ("tray", 3, 5, 305, 23, None),
+            ("tray", 3, 5, 304, 23, None),
             ("chip ▸ material", 6, 8, 72, 17, None),
             ("chip ▸ gradient", 78, 8, 61, 17, None),
             ("chip ▸ cop", 139, 8, 60, 17, None),
             ("chip ▸ code", 199, 8, 59, 17, None),
-            ("chip ▸ file", 258, 8, 47, 17, None),
+            ("chip ▸ file", 258, 8, 46, 17, None),
             ("text box ▸ material", 29, 9, 41, 15, None),
             ("text box ▸ gradient", 103, 9, 28, 15, None),
             ("text box ▸ cop", 164, 9, 27, 15, None),
             ("text box ▸ code", 224, 9, 26, 15, None),
-            ("text box ▸ file", 279, 9, 18, 15, None),
+            ("text box ▸ file", 278, 9, 18, 15, None),
             ("Line 3", 0, 28.5, 840, 0, None),
-            ("label ▸ file", 279, 9, 18, 15, "File"),
+            ("label ▸ file", 278, 9, 18, 15, "File"),
             ("icon ▸ file ▸ tab_file.svg", 266, 10, 10, 12, None),
             ("label ▸ material", 29, 9, 41, 15, "Material"),
             ("icon ▸ material ▸ tab_material.svg", 14, 10, 13, 13, None),
@@ -1047,6 +1048,16 @@ DIALOG_LAYOUT["QML V01B"] = {    # the histogram in the picture's place: four ba
               ("trace ▸ red", 32, 258, 550, 100, None), ("trace ▸ brightness", 32, 381, 550, 100, None),
               ("marker ▸ blue", 32, 62, 550, 0, None), ("marker ▸ green", 32, 185, 550, 0, None),
               ("marker ▸ red", 32, 308, 550, 0, None), ("marker ▸ brightness", 32, 431, 550, 0, None)),
+}
+DIALOG_LAYOUT["QML E06"] = {    # the grid's empty state: a headline, a sentence and a button in a block
+    "frame": (847, 244),
+    "nodes": (("empty state", 214, 71, 420, 84, None),
+              ('Nothing matches "brick"', 214, 71, 420, 19, 'Nothing matches "brick"'),
+              ("No saved material has that in its name, tags or category.", 214, 100, 420, 18,
+               "No saved material has that in its name, tags or category."),
+              ("button", 378.5, 128, 91, 27, None),
+              ("Clear Search", 392.5, 134, 63, 15, "Clear Search"),
+              ("E06 SHARED · nothing matches", 12, 10, 129, 13, "E06 SHARED · nothing matches")),
 }
 DIALOG_LAYOUT["QML S03b"] = {    # the progress bar over the top of the grid, drawn 40% done
     "frame": (1000, 6),
@@ -1379,6 +1390,14 @@ def drawn_histogram() -> dict:
             "markerColour": HISTOGRAM_MARKER, "lineWidth": HISTOGRAM_LINE_WIDTH, "hoverBorder": HISTOGRAM_HOVER_BORDER}
 
 
+def drawn_empty_state(frame_key: str = "QML E06") -> dict:
+    """The grid's empty state: its block's width, the gap between its lines, its least side margin."""
+    block = drawn_node(frame_key, "empty state")
+    headline, sentence = sorted((n for n in DIALOG_LAYOUT[frame_key]["nodes"]    # the two texts as wide as the block
+                                 if n[5] is not None and n[1] == block[1] and n[3] == block[3]), key=lambda n: n[2])
+    return {"width": block[3], "gap": sentence[2] - (headline[2] + headline[4]), "side": EMPTY_SIDE_MARGIN}
+
+
 def drawn_zoom_chip(frame_key: str = "QML V01") -> dict:
     """The image view's zoom chip: its space to the right and bottom edges, and its padding."""
     (width, height), chip = DIALOG_LAYOUT[frame_key]["frame"], drawn_node(frame_key, "chip", "zoom")
@@ -1432,9 +1451,10 @@ def drawn_toolbar(frame_key: str = "B01") -> dict:
 
 
 def drawn_tabs(frame_key: str = "S01") -> dict:
-    """The section strip's height, left edge and tab icons' art and size, off S01. ▸r/tabs-from-frame"""
-    icons = {key: (drawn_name(icon)[2], icon[3], icon[4])    # {section key: (art file, width, height)}
-             for key, icon in drawn_by_owner(frame_key, "icon").items()}
+    """The strip's height and left edge, each tab icon's art, size and gap. ▸r/tabs-from-frame"""
+    names = drawn_by_owner(frame_key, "label")
+    icons = {key: (drawn_name(icon)[2], icon[3], icon[4], names[key][1] - (icon[1] + icon[3]))
+             for key, icon in drawn_by_owner(frame_key, "icon").items()}    # {key: (art, width, height, gap)}
     return {"height": DIALOG_LAYOUT[frame_key]["frame"][1], "left": drawn_node(frame_key, "tray")[1],
             "icons": icons}
 

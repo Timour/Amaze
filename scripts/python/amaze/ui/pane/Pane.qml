@@ -304,7 +304,7 @@ PaneRoot {
                 }
                 EmptyState {
                     anchors.centerIn: parent
-                    width: parent.width - 48    // the empty page keeps 24 px each side
+                    width: Math.min(drawn.width, parent.width - 2 * drawn.side)    // E06's block, less in a narrow pane
                 }
                 Loader {    // made only while an image is maximized, so a closed view holds no picture
                     id: image

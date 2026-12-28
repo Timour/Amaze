@@ -280,15 +280,15 @@ def art_box(art: str) -> QtCore.QRectF:
 
 
 def section_tab_rows(segments) -> list:
-    """The tab strip's rows: each name, its art's file, the drawn box and the file's own box."""
+    """The tab strip's rows: each name, its art, drawn box, gap to the name and the file's box."""
     rows = []
     for key, label in segments:
-        row = {"label": label, "icon": "", "width": 0, "height": 0,
+        row = {"label": label, "icon": "", "width": 0, "height": 0, "gap": 0,
                "artX": 0, "artY": 0, "artWidth": 0, "artHeight": 0}
         if key in TAB_ART:
-            art, width, height = TAB_ART[key]
+            art, width, height, gap = TAB_ART[key]
             box = art_box(art)
-            row.update(icon=art, width=width, height=height, artX=box.x(), artY=box.y(),
+            row.update(icon=art, width=width, height=height, gap=gap, artX=box.x(), artY=box.y(),
                        artWidth=box.width(), artHeight=box.height())
         rows.append(row)
     return rows

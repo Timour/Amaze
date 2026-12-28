@@ -7,8 +7,8 @@ import "../shared"
 Item {
     id: root
 
-    // [{label, icon, width, height, artX, artY, artWidth, artHeight}] from `section_tab_rows`: the
-    // art's drawn box, 2 px from the name, and its file's own box, which reaches past it by its outline
+    // [{label, icon, width, height, gap, artX, artY, artWidth, artHeight}] from `section_tab_rows`: the
+    // art's drawn box, its gap to the name, and its file's own box, which reaches past it by its outline
     property var tabs: []
     property int currentIndex: 0    // the tab shown checked, also when the tabs are made again
     signal tabChosen(int index)
@@ -42,10 +42,10 @@ Item {
                     visible: tab.enabled && tab.hovered && !tab.checked
                 }
                 // Houdini's tab, with its own chip, padding and text colours; the art is drawn as
-                // drawn (Houdini's icon renderer makes square, re-tinted icons), 2 px from the name
+                // drawn (Houdini's icon renderer makes square, re-tinted icons), S01's gap from the name
                 contentItem: Item {
                     readonly property var row: tab.modelData
-                    implicitWidth: (row.icon ? row.width + 2 : 0) + label.implicitWidth
+                    implicitWidth: row.width + row.gap + label.implicitWidth
                     implicitHeight: label.implicitHeight    // the outline's room adds no height
                     AmazeIcon {
                         visible: parent.row.icon !== ""
@@ -57,7 +57,7 @@ Item {
                     }
                     AmazeText {
                         id: label
-                        x: parent.row.icon ? parent.row.width + 2 : 0
+                        x: parent.row.width + parent.row.gap
                         anchors.verticalCenter: parent.verticalCenter
                         text: tab.text
                         font: tab.font

@@ -6,8 +6,10 @@ import "../shared"
 Column {
     id: root
 
+    readonly property var drawn: SharedState.empty    // `amazetheme.drawn_empty_state`, off QML E06
+
     visible: SharedState.emptyHeadline !== ""
-    spacing: 8
+    spacing: drawn.gap
 
     AmazeText {
         width: root.width
@@ -22,6 +24,7 @@ Column {
         visible: text !== ""
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
+        color: Theme.secondarySurfaceFg    // E06's grey, by Houdini's own role
         text: SharedState.emptySentence
     }
     AmazeButton {
