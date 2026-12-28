@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import itertools
 import os
 import re
 import tempfile
@@ -31,6 +32,7 @@ class Request:
 
     kind: str
     paths: tuple
+    folders: tuple = ()    # each read whole by the worker: the size of every file in them is added up
 
 
 @dataclasses.dataclass(frozen=True)
@@ -40,9 +42,17 @@ class Subject:
     key: str    # identifies the selection; an answer that arrives for another key is dropped
     name: str
     type: str
-    before: tuple = ()    # (label, value) rows shown at once, above the rows the read adds
+    before: tuple = ()    # (label, value) rows above the read's; a value None is the read's to give
     after: tuple = ()    # rows shown at once, below them
     request: Request | None = None
+
+    def rows(self, read=()) -> tuple:
+        """The rows shown with the `read` rows known so far; a row without a value is left out."""
+        waiting = {label for label, value in self.before if value is None}
+        given = {label: value for label, value in read if label in waiting}
+        above = ((label, given.get(label) if value is None else value) for label, value in self.before)
+        return (tuple(row for row in above if row[1] is not None)
+                + tuple(row for row in read if row[0] not in waiting) + tuple(self.after))
 
 
 def date_text(timestamp: float) -> str:
@@ -90,16 +100,16 @@ def request_for_file(path: str) -> Request | None:
     return None
 
 
-def request_for_textures(paths) -> Request | None:
-    """The read that finds the largest of a material's texture files, or None for no files."""
+def request_for_textures(paths, folders=()) -> Request | None:
+    """The read of a material's texture files and of its folder's size, or None for no texture."""
     found = tuple(path for path in paths if path)
-    return Request(KIND_TEXTURES, found) if found else None
+    return Request(KIND_TEXTURES, found, tuple(folders)) if found else None
 
 
-def request_for_sizes(paths) -> Request | None:
-    """The read that adds up the sizes of several items' files, or None for no files."""
-    found = tuple(path for path in paths if path)
-    return Request(KIND_SIZES, found) if found else None
+def request_for_sizes(paths, folders=()) -> Request | None:
+    """The read that adds up the sizes of files and of whole folders, or None for neither."""
+    found, whole = tuple(path for path in paths if path), tuple(folders)
+    return Request(KIND_SIZES, found, whole) if found or whole else None
 
 
 TOOL_TIMEOUT_MS = 10000    # how long one call of a Houdini tool may run before it is killed
@@ -363,13 +373,14 @@ def _read_image(path: str, hfs: str, cancelled) -> list:
         source.close()
 
 
-def _read_largest(paths, hfs: str, cancelled) -> list:
-    """The `Largest Texture` row over every existing file: headers first, the rest by `iinfo`."""
-    sizes, rest = [], []
+def _read_textures(paths, hfs: str, cancelled) -> list:
+    """`Textures`, how many files exist, and `Largest Texture`: headers first, the rest by `iinfo`."""
+    sizes, rest, there = [], [], 0
     for path in paths:
         if cancelled():
             return []
         if os.path.isfile(path):
+            there += 1
             size = header_size(path)
             if size:
                 sizes.append(size)
@@ -382,14 +393,24 @@ def _read_largest(paths, hfs: str, cancelled) -> list:
             if cancelled():
                 return []
             sizes.extend(parse_sizes(text or ""))
-    return largest_row(sizes)
+    return ([("Textures", wording.count(there, "file"))] if there else []) + largest_row(sizes)
 
 
-def size_rows(paths, cancelled=None) -> list:
-    """The `Size` row: the bytes of every existing file in `paths` added up; [] for none."""
+def _files_in(folders, cancelled):
+    """Every file in each folder and its subfolders; a cancel ends it before the next folder."""
+    for folder in folders:
+        for here, _folders, names in os.walk(folder):
+            if cancelled():
+                return
+            for name in names:
+                yield os.path.join(here, name)
+
+
+def size_rows(paths, folders, cancelled) -> list:
+    """The `Size` row: every existing file in `paths` and in `folders` added up; [] for none."""
     total, seen = 0, False
-    for number, path in enumerate(paths):
-        if cancelled is not None and number % SIZE_CHECK_EVERY == 0 and cancelled():
+    for number, path in enumerate(itertools.chain(paths, _files_in(folders, cancelled))):
+        if number % SIZE_CHECK_EVERY == 0 and cancelled():
             return []
         try:
             total += os.path.getsize(path)
@@ -421,9 +442,9 @@ def read(request: Request, hfs: str = "", cancelled=None) -> list:
         elif request.kind == KIND_USD and paths:
             rows = _read_usd(paths[0], cancelled)
         elif request.kind == KIND_TEXTURES:
-            rows = _read_largest(paths, hfs, cancelled)
+            rows = size_rows((), request.folders, cancelled) + _read_textures(paths, hfs, cancelled)
         elif request.kind == KIND_SIZES:
-            rows = size_rows(paths, cancelled)
+            rows = size_rows(paths, request.folders, cancelled)
         else:
             rows = []
     except Exception as exc:                                  # noqa: BLE001 - the pane shows no rows

@@ -1,5 +1,6 @@
 """Info pane: one test per requirement in docs/requirements/info-pane.md."""
 
+import contextlib
 import datetime
 import json
 import os
@@ -166,7 +167,52 @@ class FactsTest(_Info):
         file_info.read(materials.info_subject_for(rows).request)
         self.assertEqual(before, (every_file(self.dir), every_file(self.prefs.dir)))
 
+    @contextlib.contextmanager
+    def disk_touches(self, folders):
+        """(call, path, thread) of every folder read or stat inside `folders` while the block runs."""
+        seen, real = [], {name: getattr(os, name) for name in ("scandir", "listdir", "stat")}
+
+        def recorded(name):
+            def call(path=".", *args, **named):
+                if isinstance(path, (str, os.PathLike)) and os.fspath(path).startswith(tuple(folders)):
+                    seen.append((name, os.fspath(path), threading.current_thread()))
+                return real[name](path, *args, **named)
+            return call
+        with contextlib.ExitStack() as patches:
+            for name in real:
+                patches.enter_context(mock.patch.object(os, name, recorded(name)))
+            yield seen
+
+    def folders_are_read_on_the_worker_only(self):
+        """One material, one node and several materials: no folder read while the request is made."""
+        model, materials = self.materials()
+        cops = cop_library.CopLibrary(self.prefs)
+        nodes = section(node_section.CopSection, cops)
+        node = cops._append_record(cops._asset_from_row({"id": "node01", "name": "Rig"}))
+        metal, bricks = (model.find_asset_row_by_id(mat_id) for mat_id in (METAL, BRICKS))
+        os.makedirs(os.path.join(self.folder_of(model, METAL), "textures"))
+        picture(os.path.join(self.folder_of(model, METAL), "textures", "t.png"), 8, 8)
+        model._assets[metal]._extra["textures"] = [texstore.OWN_PREFIX + "textures/t.png"]
+        put(self.folder_of(cops, "node01"), "node01.mat", b"n")
+        folders = [self.folder_of(model, METAL), self.folder_of(model, BRICKS), self.folder_of(cops, "node01")]
+        for what, make in (
+                ("one material", lambda: materials.info_subject(materials.index(metal))),
+                ("one node", lambda: nodes.info_subject(nodes.index(node))),
+                ("two materials", lambda: materials.info_subject_for(
+                    [materials.index(metal), materials.index(bricks)]))):
+            with self.subTest(selected=what), self.disk_touches(folders) as seen:
+                subject = make()
+                self.assertEqual([], [touch[:2] for touch in seen], "the disk was read to make the request")
+                got, reader = [], file_info.Reader()
+                reader.ready.connect(lambda key, rows, got=got: got.append(dict(rows)))
+                reader.ask(subject.key, subject.request)
+                self.assertTrue(test_support.pump_until(lambda: got, 3.0))
+                self.assertIn("Size", got[0])
+                self.assertTrue([touch for touch in seen if touch[0] == "scandir"], "premise: no folder read")
+                self.assertNotIn(threading.main_thread(), [touch[2] for touch in seen])
+
     def test_in10_reading_facts_never_holds_up_houdini(self):
+        self.folders_are_read_on_the_worker_only()
         self.assertEqual(10000, file_info.TOOL_TIMEOUT_MS)
         hung = [test_support.plain_python(), "-c", "import time; time.sleep(30)"]
         with mock.patch.object(file_info, "TOOL_TIMEOUT_MS", 300):
@@ -272,8 +318,22 @@ class FactsTest(_Info):
             row = model_of.find_asset_row_by_id(mat_id) if model_of is model else node_row
             with self.subTest(section=model_of.DB_FILENAME):
                 self.assertEqual(949, whole, "a file of the folder is not counted above")
-                self.assertIn(("Size", wording.byte_size(whole)),
-                              chosen.info_subject(chosen.index(row)).before)
+                subject = chosen.info_subject(chosen.index(row))
+                shown = subject.rows(file_info.read(subject.request))
+                self.assertEqual(("Size", wording.byte_size(whole)), shown[2 if "Date" in dict(shown) else 1],
+                                 "Size is not below the name and the date")
+                self.assertNotIn("Size", dict(subject.rows()), "Size has a row before it is known")
+                info = test_support.fixture_pane(self).info
+                info.set_open(True)
+                info.set_subject(subject)
+                self.assertTrue(test_support.pump_until(lambda: info.rows() == shown, 3.0))
+                put(folder, "versions/late.mat", b"x" * 20)
+                info.set_subject(chosen.info_subject(chosen.index(row)))    # what a Refresh runs
+                self.assertEqual(shown, info.rows(), "the rows went away while the folder is read again")
+                self.assertTrue(test_support.pump_until(
+                    lambda: dict(info.rows()).get("Size") == wording.byte_size(whole + 20), 3.0),
+                    "a Refresh kept the old Size")
+                info.set_open(False)
 
     def test_in22_a_material_shows_its_textures_and_the_largest(self):
         model, materials = self.materials()
@@ -285,8 +345,8 @@ class FactsTest(_Info):
         model._assets[row]._extra["textures"] = [
             texstore.OWN_PREFIX + "textures/" + name for name in ("a.png", "b.exr", "gone.png")]
         subject = materials.info_subject(materials.index(row))
-        self.assertIn(("Textures", "2 files"), subject.before)
-        self.assertEqual([("Largest Texture", "64 x 32")], file_info.read(subject.request))
+        self.assertEqual([("Textures", "2 files"), ("Largest Texture", "64 x 32")],
+                         file_info.read(subject.request)[1:])    # below Size
 
     def test_in23_an_asset_shows_its_name_date_licence_version_and_id(self):
         model, materials = self.materials()

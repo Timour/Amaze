@@ -43,26 +43,28 @@ class Info(side_pane.SidePane):
         if not self._open:
             return
         current = self._subject
-        if (current is not None and current.key == subject.key
-                and current.before == subject.before and current.after == subject.after):
+        same = (current is not None and current.key == subject.key
+                and current.before == subject.before and current.after == subject.after)
+        if same and not (subject.request is not None and subject.request.folders):
             return
         if current is None or current.key != subject.key:
             self.another.emit()
         self._subject = subject
-        self._header = (subject.name, subject.type, False)
-        self._rows = tuple(subject.before) + tuple(subject.after)
-        self.changed.emit()
+        if not same:    # else the rows stay while folders, whose files may have changed, are read again
+            self._header = (subject.name, subject.type, False)
+            self._rows = subject.rows()
+            self.changed.emit()
         if subject.request is not None:
             self._reader.ask(subject.key, subject.request)
         elif current is not None:
             self._reader.stop()    # the previous subject's read is no longer wanted
 
     def _on_ready(self, key: str, rows: list) -> None:
-        """A read's rows go between the before and after rows; another key's are dropped."""
+        """The subject's rows with a read's in their places; another key's are dropped."""
         subject = self._subject
         if subject is None or key != subject.key:
             return
-        self._rows = tuple(subject.before) + tuple(rows) + tuple(subject.after)
+        self._rows = subject.rows(rows)
         self.changed.emit()
 
     def clear(self) -> None:

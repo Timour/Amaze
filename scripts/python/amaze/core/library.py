@@ -48,11 +48,6 @@ def filled(rows) -> tuple:
     return tuple((label, value) for label, value in rows if value)
 
 
-def file_count(count: int) -> str:
-    """`1 file` or `5 files`."""
-    return "1 file" if count == 1 else "%d files" % count
-
-
 class AssetLibrary(grid_engine.GridEngine,
                    QtCore.QAbstractTableModel):
     """The base asset model of every library section; no renderer-specific code is here."""
@@ -761,17 +756,18 @@ class AssetLibrary(grid_engine.GridEngine,
         """(before, after, request) the info pane shows for one row; a row with no value is left out."""
         asset = self._assets[row]
         facts, request = self._info_facts(row, asset)
-        size = (file_info.size_rows(self.folder_files(asset))    # a material's or node's whole folder
-                if self.DB_FILENAME in library_files.ASSET_SECTIONS else [])
-        before = [("Name", str(self.row_data(row, QtCore.Qt.ItemDataRole.DisplayRole) or "")),
-                  ("Date", str(asset.date or "").split(" ")[0])] + size + facts    # stored with its time
+        before = filled((("Name", str(self.row_data(row, QtCore.Qt.ItemDataRole.DisplayRole) or "")),
+                         ("Date", str(asset.date or "").split(" ")[0])))    # stored with its time
+        if self.DB_FILENAME in library_files.ASSET_SECTIONS:    # the worker adds up the whole folder
+            before += (("Size", None),)
+            request = request or file_info.request_for_sizes((), self.info_folders(row))
         after = (("Version", self._info_version(row)),
                  ("License", str(asset.license or "").strip()),
                  ("ID", str(asset.mat_id)))
-        return filled(before), filled(after), request
+        return before + filled(facts), filled(after), request
 
     def _info_facts(self, row: int, asset) -> tuple:
-        """([rows after Date and Size], the read that adds rows or None); each section its own."""
+        """([rows after Date and Size], the read of more than the Size or None); each section its own."""
         return [], None
 
     def _info_version(self, row: int) -> str:
@@ -786,19 +782,24 @@ class AssetLibrary(grid_engine.GridEngine,
     def texture_paths(self, asset) -> list:
         """The texture files the record lists, as absolute paths; nothing is opened."""
         tokens = asset._extra.get("textures")
-        own = self.asset_directories(asset.mat_id).get("folder", "")
+        own = self._listed_folder(asset)
         return [texstore.resolve(str(token), self.preferences, own)
                 for token in (tokens if isinstance(tokens, list) else ()) if token]
 
-    def folder_files(self, asset) -> list:
-        """Every file in the asset's folder: versions, textures and comment pictures included."""
-        folder = self.asset_directories(asset.mat_id).get("folder", "")
-        return [os.path.join(here, name)
-                for here, _folders, names in os.walk(folder) for name in names] if folder else []
+    def _listed_folder(self, asset) -> str:
+        """The asset's folder as already listed, the disk not touched; "" for an unsafe id."""
+        if not material.is_safe_asset_id(asset.mat_id):
+            return ""
+        return material.listed_dir(self.preferences.dir, self.DB_FILENAME, asset.mat_id)
 
     def info_paths(self, row: int) -> list:
-        """Every file one row owns, for the read that adds up their sizes."""
-        return self.folder_files(self._assets[row])
+        """The single files one row adds to a selection's size: none, its folder is read whole."""
+        return []
+
+    def info_folders(self, row: int) -> list:
+        """The folder one row owns, for the read that adds up its files; nothing is opened here."""
+        folder = self._listed_folder(self._assets[row])
+        return [folder] if folder else []
 
     def asset_directories(self, mat_id: str) -> dict:
         """{kind: absolute path} of every directory of asset `mat_id`: its own folder."""
@@ -1095,11 +1096,9 @@ class MaterialLibrary(AssetLibrary):
         return ",".join(part for part in (icon, super().tile_marks(row)) if part)
 
     def _info_facts(self, row: int, asset) -> tuple:
-        """Renderer and Textures, and the read that finds the largest texture."""
-        textures = [path for path in self.texture_paths(asset) if os.path.isfile(path)]
-        facts = [("Renderer", self.tile_subtitle(asset)),
-                 ("Textures", file_count(len(textures)) if textures else "")]
-        return facts, file_info.request_for_textures(textures)
+        """Renderer, and the read that counts the textures and finds the largest."""
+        return ([("Renderer", self.tile_subtitle(asset))],
+                file_info.request_for_textures(self.texture_paths(asset), self.info_folders(row)))
 
     def renderer_label(self, asset) -> str:
         """'USD ' for a USD-builder type, ':<shader>' where a table names it: `USD Redshift:PBR`."""

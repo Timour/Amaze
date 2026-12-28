@@ -657,6 +657,10 @@ class FileFiles(grid_engine.GridEngine,
         path = self._full_path(row)
         return [path] if path and not self._is_folder(row) else []
 
+    def info_folders(self, row: int) -> list:
+        """The folders whose files a selection's size counts: none, a folder on disk has no Size."""
+        return []
+
     def _is_folder(self, row: int) -> bool:
         return self._kind(row) == locations.KIND_FOLDER
 

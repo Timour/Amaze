@@ -474,11 +474,12 @@ class Section:
         if not rows:
             return None
         keys = "\n".join(sorted(model.tile_key(row) for row in rows))
-        paths = dict.fromkeys(path for row in rows for path in model.info_paths(row))    # a shared texture once
+        paths = dict.fromkeys(path for row in rows for path in model.info_paths(row))    # a file twice: once
+        folders = dict.fromkeys(folder for row in rows for folder in model.info_folders(row))
         return file_info.Subject(
             key="%s:%d:%s" % (self.key, len(rows), hashlib.sha1(keys.encode("utf-8")).hexdigest()),
             name="%d items selected" % len(rows), type="", before=(("Items", str(len(rows))),),
-            request=file_info.request_for_sizes(paths))
+            request=file_info.request_for_sizes(paths, folders))
 
     def _p(self, attr):
         return getattr(self.pane, attr, None) if attr else None
