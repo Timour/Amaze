@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.29.1
+
+- **Stop** in the tab row has a new icon.
+- While **Stop** shows, the image button is hidden, as **Refresh** is. **G** maximizes the selected image while the button is hidden.
+- The text in the tab row ends closer to **Stop**. With no button in the row, it sits at the row's right end.
+
 ## 2.29.0
 
 - While a thumbnail renders, its tile shows a turning ring in place of the picture. A tile that waits for its render shows the ring standing still and pulsing.
