@@ -1,7 +1,7 @@
 # Online sources: requirements
 
 What importing from the online sources must do: the catalogues, a download saved into the library,
-and a build in the scene. The engine is `core/matx_sources.py`, `core/background.py`, `core/downloads.py`,
+and a build in the scene. The engine is `core/matx_sources.py`, `core/stoppable.py`, `core/background.py`, `core/downloads.py`,
 `core/matx_import.py`, `conversion/materials/mtlx_to_nodes.py`,
 `conversion/materials/usd_to_mtlx.py`, `core/matx_library.py`,
 `render/generator.py` and `pane/online_import.py`; the bar is in `pane/pane.py`. A store `.amazepkg` is in [packages](packages.md); the save is SL; the
@@ -21,6 +21,10 @@ import's report is MC-26. The levels and the rules for tests are in the [README]
 - ON-56 Severe: An online import looks up and downloads away from Houdini's main thread; Houdini takes one material in each turn of its own event loop, never from a Qt event, which can run inside a cook, and never while Amaze is at work. The bar shows the import's share, which never goes back, and the status line names the material in work.
 - ON-57 Severe: After the stop button, or an Esc while a material is saved, no further material is taken, the import running and those waiting end once each, and every download not taken is removed. The next import then runs as if none was stopped.
 - ON-13 Severe: The stop button is read before each material's resolution lookup, and a source that does not answer is asked once for a material, not once for each of its packages.
+- ON-14 Severe: Closing a pane while Online lists its sources or loads their pictures returns at once: it waits for no request and ends no thread by force. The requests that pane made end, and nothing they bring is shown or told.
+- ON-15 Severe: The bar shows the loading of the Online section as work the stop button stops, a request that hangs included. The list shown and the saved catalogue stay as they were, no source is named as not reached, and Refresh, or the next opening, loads again.
+- ON-16 Severe: Esc with the pane in focus does what the stop button does, while that button shows. A running drag, open favourite icons, a menu and a filled text field take their Esc first; with nothing to stop, Esc stays Houdini's.
+- ON-17 Severe: A request that is stopped ends at once, whether it waits for the name lookup, the connection, the answer or the rest of it, and leaves no file; Houdini's exit waits for none. One that nobody stops ends at its own time limit.
 
 ## Wrong output
 
@@ -49,6 +53,6 @@ import's report is MC-26. The levels and the rules for tests are in the [README]
 - ON-58 Wrong output: A second import waits until the first has ended, and an import looks up and downloads no more materials ahead of the one being saved than the Parallel Downloads setting.
 - ON-60 Wrong output: An online import stops before a library is opened, be it another one, another user's or the same one at Reload Library, and before Check Library fixes or repairs the open one; a check alone leaves it running. What it saved stays in the library and user it was started in. Closing a pane stops that pane's imports and no other's.
 - ON-61 Wrong output: Import to Scene builds in the material network shown when it was asked for, once every download is here; when that network is gone, or after the stop button, it builds nothing, says so and removes the downloads it made.
-- ON-62 Wrong output: The bar shows one kind of work at a time: an online import before thumbnail renders, those before the File section's pictures, those before a library's USD files, and those before online previews. The stop button stops the kind shown and no other, a library's USD files and online previews not at all, and the bar then shows the next one still going on.
+- ON-62 Wrong output: The bar shows one kind of work at a time: an online import before thumbnail renders, those before the File section's pictures, those before the loading of the Online section, that before a library's USD files, and those before online previews. The stop button stops the kind shown and no other, a library's USD files and online previews not at all, and the bar then shows the next one still going on.
 - ON-59 Wrong output: A message or status text that comes while an import works in the background is shown by Houdini on its main thread, as every other message.
 - ON-66 Severe: Houdini's exit waits once for downloads still running, 3 seconds at most: a queue of background work that fetched nothing does not wait for them.

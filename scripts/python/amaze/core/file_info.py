@@ -480,15 +480,16 @@ class _ReadWorker(QtCore.QThread):
             self.answered.emit(self.token, self.key, answer)
 
 
-class _ReadEngine(QtCore.QObject):
+class ReadEngine(QtCore.QObject):
     """Keeps every running read's thread until it ends; stops them on quit. ▸r/model-contracts"""
 
-    def __init__(self) -> None:
+    def __init__(self, label: str) -> None:
         super().__init__()
+        self.label = label    # what the log calls its threads
         self._threads = []    # a running QThread must keep a reference until it ends ▸r/model-contracts
         self.stops = 0    # how often shutdown stopped every read: a Reader starts no ask kept before it
 
-    def start(self, worker: _ReadWorker) -> None:
+    def start(self, worker: QtCore.QThread) -> None:
         """Start `worker` and keep it until its `finished` arrives on this thread."""
         worker.finished.connect(    # bound here, never sender(): ordering is per sender ▸r/model-contracts
             functools.partial(self._finished, worker))
@@ -500,12 +501,12 @@ class _ReadEngine(QtCore.QObject):
 
     def shutdown(self) -> None:
         """Stop every read, THEN wait for each; safe twice and with nothing running."""
-        workers.stop(self._threads, "info")
+        workers.stop(self._threads, self.label)
         self._threads = []
         self.stops += 1
 
 
-engine = workers.install(__name__, _ReadEngine, QtCore.QCoreApplication.instance())
+engine = workers.install(__name__, functools.partial(ReadEngine, "info"), QtCore.QCoreApplication.instance())
 
 
 class Reader(QtCore.QObject):

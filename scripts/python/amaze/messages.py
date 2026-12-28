@@ -241,6 +241,8 @@ WORK_LIBRARY_USD = 'Updating library to %s'
 
 WORK_USD_FILES = 'Writing USD files'
 
+WORK_LISTING = 'Loading online materials'
+
 WORK_PREVIEWS = 'Loading online previews'
 
 ONLINE_IMPORT_STOPPED = 'Import stopped after %d of %d.'

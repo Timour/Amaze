@@ -33,7 +33,7 @@ MODULE_LAYER = {    # one row per module in core/, helpers/, conversion/ and the
     "amaze": "base", "branding": "base", "messages": "base", "tooltips": "base",
     "amazetheme": "base", "core": "base", "helpers": "base", "core.debug": "base",
     "helpers.hostos": "base", "core.renderers": "base", "core.library_files": "base",
-    "core.section_list": "base", "helpers.wording": "base", "core.workers": "base",
+    "core.section_list": "base", "helpers.wording": "base", "core.workers": "base", "core.stoppable": "base",
     "core.guard": "library", "core.documents": "library", "core.library_db": "library",
     "core.library_settings": "library", "core.material": "library", "core.locations": "library",
     "core.notes": "library", "core.users": "library", "core.versions": "library",

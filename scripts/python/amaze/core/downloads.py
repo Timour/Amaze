@@ -14,6 +14,7 @@ import threading
 import time
 
 from amaze.core import debug, matx_sources, workers
+from amaze.core.stoppable import Stop
 from amaze.helpers import hostos
 from amaze.prefs.prefs import DOWNLOADS_RANGE
 
@@ -33,6 +34,7 @@ class _File:
         self.read = self.total = 0
         self.done = self.dropped = False
         self.error = None
+        self.request = Stop()    # ends its transfer, also one that hangs
 
     def fraction(self) -> float:
         if self.done:
@@ -96,6 +98,8 @@ class _Pool:
         with self.changed:
             self.closed = True
             self.queue.clear()
+            for file in self.files.values():
+                file.request.now()
             idle = not self.workers    # else the last worker removes the folder
             facts = {"files": self.fetched, "bytes": self.bytes, "parallel": self.parallel,
                      "seconds": round(time.monotonic() - self.opened, 2),
@@ -132,6 +136,7 @@ class _Pool:
         with self.changed:
             for file in files:
                 file.dropped = True
+                file.request.now()
                 self.files.pop(file.url, None)
                 if file in self.queue:
                     self.queue.remove(file)
@@ -150,8 +155,9 @@ class _Pool:
                 file = self.queue.popleft()
             read, error = 0, None
             try:
-                read = matx_sources.stream_into(
-                    file.url, file.held, functools.partial(self._received, file), self.ceiling)
+                with file.request:
+                    read = matx_sources.stream_into(
+                        file.url, file.held, functools.partial(self._received, file), self.ceiling)
             except BaseException as exc:    # noqa: BLE001 - raised by the fetch that wants the file
                 error = exc
             with self.changed:

@@ -13,8 +13,9 @@ import hashlib
 
 from PySide6 import QtCore, QtGui
 
-from amaze.core import category, debug, matx_sources, renderers, sidebar_model, workers
+from amaze.core import category, debug, file_info, matx_sources, renderers, sidebar_model, workers
 from amaze.core import grid_engine, library, section_list
+from amaze.core.stoppable import Stop, Stopped
 
 ONLINE_FACE = library.MaterialLibrary.TILE_FACE    # T12: no picture shows the material's icon
 PREVIEW_DIR_NAME = "matx_previews"    # a NAME only - its folder is resolved per call in preview_cache(), like CATALOGUE_NAME below
@@ -45,7 +46,29 @@ def catalogue_cache() -> str:
 CATALOGUE_CAP = 4000    # records requested from each source; none has more today ▸r/matx-source-quirks
 
 
-class _CatalogueWorker(QtCore.QThread):
+class _Worker(QtCore.QThread):
+    """A thread of `engine` whose requests end at once when it is cancelled; `work` is its job."""
+
+    ended = QtCore.Signal(object)    # (itself), as its last act, however it ended
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.requests = Stop()
+
+    def cancel(self) -> None:
+        self.requests.now()
+
+    def run(self) -> None:
+        try:
+            with self.requests:
+                self.work()
+        except Stopped:
+            pass
+        finally:
+            self.ended.emit(self)
+
+
+class _CatalogueWorker(_Worker):
     """Every source's whole catalogue off the UI thread, ~3600 records (SimReady 1705), no paging."""
 
     done = QtCore.Signal(object, object, int)   # (records, [(source, why)], generation)
@@ -58,12 +81,10 @@ class _CatalogueWorker(QtCore.QThread):
         self._previous = list(previous)    # the last full listing, which a source may reuse
         self._fresh = fresh    # Refresh: each source drops its caches here, off the UI thread
 
-    def run(self):
+    def work(self):
         records, errors = [], []
-        self.progressed.emit(0, len(self._sources), self.generation)
         for listed, src in enumerate(self._sources, 1):
-            if self.isInterruptionRequested():
-                return    # on quit: no `done`, or a partial listing is cached as complete
+            self.requests.check()    # stopped: no `done`, or a partial listing is cached as complete
             try:
                 if self._fresh:
                     src.refresh()    # drops its caches, never fetches
@@ -90,10 +111,10 @@ class _CatalogueWorker(QtCore.QThread):
         try:
             self.done.emit(records, errors, self.generation)
         except Exception:                               # noqa: BLE001
-            pass    # nothing to report to (the model may be gone); `finished` still clears the loading flag
+            pass    # nothing to report to (the model may be gone); `ended` still clears the loading flag
 
 
-class _PreviewWorker(QtCore.QThread):
+class _PreviewWorker(_Worker):
     """Writes each preview's file by URL or callable reader, checks it reads, and reports its key."""
 
     ready = QtCore.Signal(object)           # (key): its file is written and reads
@@ -104,10 +125,9 @@ class _PreviewWorker(QtCore.QThread):
         super().__init__()
         self._jobs = list(jobs)             # [(key, url_or_reader, cache_path)]
 
-    def run(self):
+    def work(self):
         for key, fetch, path in self._jobs:
-            if self.isInterruptionRequested():
-                return    # on quit: the remaining pictures are not fetched
+            self.requests.check()    # stopped: the remaining pictures are not fetched
             try:
                 if not os.path.exists(path):
                     if callable(fetch):    # an Amaze tile's thumbnail is one ranged read of a package member, not a URL
@@ -135,6 +155,10 @@ class _PreviewWorker(QtCore.QThread):
                 self.attempted.emit()    # updates the progress bar - emitted even on failure, or a timed-out preview stops it below 100%
 
 
+engine = workers.install(    # every Online thread in the process: it outlives the pane that asked
+    __name__, functools.partial(file_info.ReadEngine, "online"), QtCore.QCoreApplication.instance())
+
+
 class MatxOnlineLibrary(grid_engine.GridEngine,
                        QtCore.QAbstractTableModel):
     """Rows = materials available online, from one source at a time."""
@@ -155,6 +179,7 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
 
     sources_changed = QtCore.Signal()    # other sources get a tab: `shown_sources()`
     progress_changed = QtCore.Signal(int, int)    # (done, total) preview downloads for the thin bar - previews load as tiles scroll into view
+    listing_changed = QtCore.Signal(int, int)    # (sources listed, sources); (0, 0) once no listing runs
 
     def __init__(self, parent=None, preferences=None):
         super().__init__(parent)
@@ -170,12 +195,9 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         self._generation = 0
         self._loaded = False    # a listing has come in this session; the saved one is none
         self._loading = False
+        self._listed = (0, 0)    # (sources listed, sources) of the listing that runs
         self._waiting = None    # a listing waiting for the one it stopped to end: whether it is fresh
-        self._workers = []
-        # a QThread destroyed while running crashes Houdini; shutdown() runs at aboutToQuit
-        app = QtCore.QCoreApplication.instance()
-        if app is not None:
-            app.aboutToQuit.connect(self.shutdown)
+        self._workers = []    # those of `engine` that work for this model
         self._error = ""
         self._requested = set()      # keys already requested
         self._failed = set()         # keys whose picture did not come: their face shows until a reload
@@ -270,16 +292,33 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
             self._restore()
             self._apply_filter()    # what is held, for the tab shown; the listing below replaces it
             if self._loaded or self._loading:
+                self._tell_listing()    # the pane's bar shows this context's work anew
                 return    # listed in this session, or the listing running now serves this call
-        self._loading = True
-        listing = [worker for worker in self._workers if isinstance(worker, _CatalogueWorker)]
-        if listing:    # it stops before its next source, then this one starts: one thread per source
+        self._loading, self._listed = True, (0, len(self._sources))
+        self._tell_listing()
+        if self._drop_listing():    # this one starts once it has ended: one thread per source
             self._waiting = bool(force)
-            self._generation += 1    # what it lists is dropped
-            for worker in listing:
-                worker.requestInterruption()
             return
         self._list(force)
+
+    def _drop_listing(self) -> bool:
+        """Stop the listing that runs and drop what it brings; whether a worker still has to end."""
+        self._waiting = None
+        self._generation += 1
+        listing = [worker for worker in self._workers if isinstance(worker, _CatalogueWorker)]
+        for worker in listing:
+            worker.cancel()
+        return bool(listing)
+
+    def stop_listing(self) -> None:
+        """The stop button: the rows shown stay, and the next `reload` lists every source again."""
+        debug.event("online", "loading stopped", listed=self._listed[0], sources=self._listed[1])
+        self._drop_listing()
+        self._loading = False
+        self._tell_listing()
+
+    def _tell_listing(self) -> None:
+        self.listing_changed.emit(*(self._listed if self._loading else (0, 0)))
 
     def _list(self, fresh) -> None:
         """A listing of every source on a worker; `fresh` is a Refresh, which reuses nothing."""
@@ -288,9 +327,12 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
             self._sources, self._generation, () if fresh else self._all, fresh=fresh)
         worker.done.connect(self._on_catalogue)
         worker.progressed.connect(self._on_catalogue_progress)
-        worker.finished.connect(lambda w=worker: self._retire(w))
+        self._start(worker)
+
+    def _start(self, worker) -> None:
+        worker.ended.connect(self._retire)    # a method of a QObject: Qt disconnects it with the model
         self._workers.append(worker)
-        workers.start(worker)
+        engine.start(worker)
 
     def shown_sources(self) -> list:
         """The sources that get a tab: each with materials in the list held, or all while it is empty."""
@@ -324,9 +366,10 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
                         error=str(exc))
 
     def _on_catalogue_progress(self, listed, sources, generation):
-        """The listing's steps on the thin bar, one per source, unless preview downloads are using it."""
-        if generation == self._generation and not self._preview_total:
-            self.progress_changed.emit(listed, sources)
+        """The listing's steps on the thin bar, one per source."""
+        if generation == self._generation:
+            self._listed = (listed, sources)
+            self._tell_listing()
 
     def _on_catalogue(self, records, errors, generation):
         if generation != self._generation:
@@ -363,24 +406,28 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         if tabs != self.shown_sources():
             self.sources_changed.emit()
 
-    def shutdown(self) -> None:
-        """Stop every worker and wait for it; safe to call twice or when nothing runs."""
-        self._waiting = None    # first: a stopped listing starts no new one
-        self._pending = []    # and no waiting picture starts a download
-        workers.stop(self._workers, "online", cancel=False)    # its workers check only isInterruptionRequested
-        self._workers = []
-        self._loading = False
+    def withdraw(self) -> None:
+        """The pane closes: its requests end and nothing new starts; `engine` keeps the threads."""
+        self._waiting = None
+        self._pending = []
+        for worker in self._workers:
+            worker.cancel()
 
     def _retire(self, worker):
+        """A worker of this model has ended: the listing or the pictures waiting for it start."""
         if worker in self._workers:
             self._workers.remove(worker)
-        if not isinstance(worker, _CatalogueWorker):
-            return
-        if self._waiting is not None:    # the listing it stopped has ended
+        if worker in self._preview_workers:
+            self._preview_workers.remove(worker)
+            if self._pending and not self._pending_scheduled:
+                self._pending_scheduled = True
+                QtCore.QTimer.singleShot(0, self._flush_pending)
+        elif self._waiting is not None:    # the listing it stopped has ended
             fresh, self._waiting = self._waiting, None
             self._list(fresh)
-        elif worker.generation == self._generation:    # `finished` comes even when run() raises
+        elif worker.generation == self._generation:    # `ended` comes even when the listing raises
             self._loading = False
+            self._tell_listing()
 
     @staticmethod
     def _preview_key(record):
@@ -447,15 +494,6 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
             self._pending = self._pending[size:]
             self._start_fetches(chunk)
 
-    def _preview_batch_done(self, worker):
-        if worker in self._preview_workers:
-            self._preview_workers.remove(worker)
-        self._retire(worker)
-        # A finished worker frees a slot - dispatch more pending requests.
-        if self._pending and not self._pending_scheduled:
-            self._pending_scheduled = True
-            QtCore.QTimer.singleShot(0, self._flush_pending)
-
     def _start_fetches(self, jobs) -> None:
         """One worker for these (key, fetch, path) jobs: each writes its picture file."""
         self._preview_total += len(jobs)
@@ -464,10 +502,8 @@ class MatxOnlineLibrary(grid_engine.GridEngine,
         worker.ready.connect(self._on_fetched)
         worker.failed.connect(self._on_preview_failed)
         worker.attempted.connect(self._on_preview_attempted)
-        worker.finished.connect(lambda w=worker: self._preview_batch_done(w))
-        self._workers.append(worker)
         self._preview_workers.append(worker)
-        workers.start(worker)
+        self._start(worker)
 
     def _fetched(self, key, fetch, path: str, hosted: bool = False,
                  face: str = ONLINE_FACE) -> grid_engine.Picture:

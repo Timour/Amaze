@@ -20,7 +20,7 @@ import zipfile
 import zlib
 
 import amaze
-from amaze.core import debug
+from amaze.core import debug, stoppable
 from amaze.helpers import hostos, wording
 from amaze import conversion, messages
 
@@ -116,7 +116,7 @@ def _request(url: str, headers=None):
         url, headers=dict({"User-Agent": USER_AGENT}, **(headers or {})))
     try:
         opener = urllib.request.build_opener(    # https only, redirects too ▸r/matx-network-hardening
-            urllib.request.HTTPSHandler(context=_ssl_context()),
+            stoppable.HTTPSHandler(_ssl_context()),
             _HttpsOnlyRedirects())
         return opener.open(req, timeout=TIMEOUT)
     except urllib.error.URLError as exc:

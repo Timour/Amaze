@@ -1,14 +1,17 @@
 """Online sources: one test per requirement in docs/requirements/online-sources.md."""
 
 import collections
+import contextlib
 import io
 import json
 import os
 import re
 import shutil
+import socket
 import ssl
 import tempfile
 import threading
+import time
 import types
 import unittest
 import urllib.error
@@ -16,7 +19,7 @@ import zipfile
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtQuick, QtWidgets  # noqa: E402
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
@@ -28,12 +31,14 @@ from amaze.core import (background, check_library, debug, downloads, library_db,
                         matx_import, matx_library, matx_sources, notes, packages, workers)
 from amaze.dialogs import check_dialog, prefs_window  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
+from amaze.pane import pane as pane_mod  # noqa: E402
 from amaze.render import nodes, thumbs  # noqa: E402
 from amaze.sections import online  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
 from amaze.utils import rc_calls  # noqa: E402
 
 SIMREADY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "simready")
+REQUEST = matx_sources._request    # the real one: a fixture pane's tests block it
 URL = "https://example.invalid/v9/Stone.zip"
 HAVEN = "https://example.invalid/%s/%s"    # a PolyHaven file, by its material's uid and its name
 BIG = 300 * 1024    # a texture over several blocks, so its download reports progress
@@ -124,6 +129,26 @@ class _Listing(matx_sources.MatxSource):
         if not self.reached:
             raise urllib.error.URLError("no route to host")
         return [matx_sources.MatxRecord(source=self.name, uid="m", title="From " + self.name)]
+
+
+class _Asking(_Listing):
+    """A source whose listing is one request to `url`, None once its site answers again."""
+
+    def __init__(self, name: str, url: str) -> None:
+        super().__init__(name)
+        self.url = url
+
+    def list_materials(self, search="", offset=0, limit=60):
+        if self.url:
+            matx_sources.get_text(self.url)
+        return super().list_materials(search, offset, limit)
+
+
+def took(call) -> float:
+    """The seconds `call()` took."""
+    began = time.monotonic()
+    call()
+    return time.monotonic() - began
 
 
 class BackgroundWorkTest(unittest.TestCase):
@@ -287,6 +312,63 @@ class BackgroundWorkTest(unittest.TestCase):
                 works.shutdown()
         self.assertEqual(1, waited.call_count)
         self.assertTrue(0 < waited.call_args[0][0] <= workers.WAIT_MS / 1000.0, waited.call_args)
+
+    def test_on17_a_request_that_hangs_ends_at_a_stop_and_houdinis_exit_waits_for_none(self):
+        head = b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n"
+        held, looked_up = threading.Event(), []
+        self.addCleanup(held.set)
+
+        def lookup(*_args, **_how):    # a name server that does not answer
+            looked_up.append(1)
+            held.wait(30)
+            raise OSError("no such host")
+        folder = tempfile.mkdtemp(prefix="amaze_online_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        asks = {"a request": lambda url, progress: matx_sources.get_text(url),
+                "a download": lambda url, progress: downloads.fetch(
+                    [(url, os.path.join(folder, "a.png"))], progress)}
+        for waits_for, sends in (("the name lookup", None), ("the certificate check", None),
+                                 ("the answer", b""), ("the rest of the answer", head + b"half")):
+            for what, ask in asks.items():
+                with self.subTest(waits_for=waits_for, what=what):
+                    host, works = test_support.HangingHost(self, REQUEST, sends), background.Works()
+                    self.addCleanup(works.shutdown)
+                    del looked_up[:]
+                    with mock.patch.object(socket, "create_connection", lookup) \
+                            if waits_for == "the name lookup" else contextlib.nullcontext():
+                        works.submit(self.work("a", lambda item, progress, ask=ask, url=host.url: ask(
+                            url, progress)))
+                        self.assertTrue(test_support.pump_until(lambda: host.reached or looked_up))
+                        time.sleep(0.1)    # the request is at its wait
+                        thread = works._thread
+                        self.assertLess(took(works.shutdown), 1.0, "Houdini's exit waited for the request")
+                    self.assertFalse(thread.is_alive() or [
+                        each for each in threading.enumerate() if each.name == downloads.WORKER_NAME])
+                    self.assertEqual([], os.listdir(folder))
+        with self.subTest("the Online section still loads at the exit"):
+            host = test_support.HangingHost(self, REQUEST)
+            with mock.patch.object(matx_sources, "all_sources", lambda: [_Asking("Brick Works", host.url)]):
+                model = matx_library.MatxOnlineLibrary()
+            model.reload(force=True)
+            listing = model._workers[0]
+            self.assertTrue(test_support.pump_until(lambda: host.reached))
+            self.assertLess(took(matx_library.engine.shutdown), 1.0)
+            self.assertTrue(listing.isFinished())
+        with self.subTest("a site that answers"):
+            host = test_support.HangingHost(self, REQUEST, head + b"materials")
+            answers = [matx_sources.get_text(host.url)]    # made inside no Stop, as the updater's
+            self.works.submit(self.work("a", lambda item, progress: answers.append(
+                matx_sources.get_text(host.url))))
+            self.assertTrue(self.run_until(lambda: not self.works.busy()))
+            self.assertEqual(["materials"] * 2, answers)
+        with self.subTest("the time limit of a request nobody stops"), \
+                mock.patch.object(matx_sources, "TIMEOUT", 0.3):
+            host, failed = test_support.HangingHost(self, REQUEST, b""), []
+            work = self.work("a", lambda item, progress: matx_sources.get_text(host.url))
+            work.inside = lambda item, outcome: failed.append(outcome)
+            self.works.submit(work)
+            self.assertTrue(self.run_until(lambda: not self.works.busy()))
+            self.assertIsInstance(failed[0], matx_sources.NO_ANSWER)
 
 
 class OnlineSourceTest(unittest.TestCase):
@@ -532,7 +614,7 @@ class OnlineSourceTest(unittest.TestCase):
         with mock.patch.object(matx_sources, "all_sources", lambda: sources), \
                 test_support.captured_log() as log:
             model = matx_library.MatxOnlineLibrary()
-            self.addCleanup(model.shutdown)
+            self.addCleanup(matx_library.engine.shutdown)
             model.reload(force=True)
             test_support.pump_until(lambda: not model._loading)
         self.assertEqual(["From Brick Works", "From Stone Yard"], sorted(
@@ -557,12 +639,12 @@ class OnlineSourceTest(unittest.TestCase):
                 return [matx_sources.MatxRecord(source=self.name, uid="m", title="Listing %d" % number)]
         with mock.patch.object(matx_sources, "all_sources", lambda: [Held("Held")]):
             model = matx_library.MatxOnlineLibrary()
-            self.addCleanup(model.shutdown)
+            self.addCleanup(matx_library.engine.shutdown)
             model.reload(force=True)
             test_support.pump_until(lambda: listed)
             online.OnlineContext(types.SimpleNamespace(matx_online_model=model)).menu_refresh([], None)
             test_support.pump_until(lambda: len(listed) == 2 or any(
-                worker.isInterruptionRequested() for worker in model._workers))
+                worker.requests.asked for worker in model._workers))
             release.set()
             test_support.pump_until(lambda: len(listed) == 2 and not model._workers)
         self.assertEqual((["Listing 2"], {True}, [False]), ([model.index(row, 0).data() for row in range(
@@ -572,7 +654,7 @@ class OnlineSourceTest(unittest.TestCase):
         lost = matx_sources.MatxRecord("Gone Site", "a", "A", preview_url="https://gone.example/a.png")
         with mock.patch.object(matx_sources, "all_sources", lambda: [_Listing("Gone Site")]):
             model = matx_library.MatxOnlineLibrary()    # a source not reached gives no tile picture
-        self.addCleanup(model.shutdown)
+        self.addCleanup(matx_library.engine.shutdown)
         fetched = []
         self.enterContext(mock.patch.object(model, "_start_fetches", fetched.extend))
         model._all, model._loaded = [lost], True
@@ -600,7 +682,7 @@ class OnlineSourceTest(unittest.TestCase):
         hosted = matx_sources.MatxRecord("Store", "h", "H", payload={"preview": {"crc": 7}})
         with mock.patch.object(matx_sources, "all_sources", lambda: [Hosting("Store")]):
             model = matx_library.MatxOnlineLibrary()
-        self.addCleanup(model.shutdown)
+        self.addCleanup(matx_library.engine.shutdown)
         fetched = []
         self.enterContext(mock.patch.object(model, "_start_fetches", fetched.extend))
         model._all, model._loaded = [hosted], True
@@ -770,7 +852,7 @@ class OnlineSourceTest(unittest.TestCase):
                 matx_library, name, lambda name=name: os.path.join(self.dir, name)))
         self.enterContext(mock.patch.object(matx_sources, "all_sources", lambda: sources))
         model = matx_library.MatxOnlineLibrary()
-        self.addCleanup(model.shutdown)
+        self.addCleanup(matx_library.engine.shutdown)
         return model
 
     def listed(self, model) -> list:
@@ -879,6 +961,62 @@ class OnlineSourceTest(unittest.TestCase):
             asked = test_support.serve(self, lambda url, headers: urllib.error.URLError("timed out"))
             self.listed(model)
             self.assertEqual((True, []), (bool(asked), [url for url in asked if "gpuopen" in url]))
+
+
+class InTheShownPaneTest(unittest.TestCase):
+    """The Amaze pane as Houdini shows it, over a fixture library."""
+
+    def test_on16_esc_in_the_pane_stops_the_work_shown_unless_something_open_takes_it(self):
+        panel = test_support.fixture_qml_pane(self)
+        view, pane, stopped = panel.view, panel.pane, []
+        self.enterContext(mock.patch.object(pane, "cancel_work", lambda: stopped.append(1)))
+        drawn = panel.view.rootObject().findChildren(QtQuick.QQuickItem)
+
+        def focus(kind: str):
+            """Give the keyboard to the pane's item of this QML type, and return it."""
+            item = next(each for each in drawn if each.metaObject().className().startswith(kind))
+            item.forceActiveFocus()
+            return item
+
+        def esc() -> tuple:
+            """(claimed from Houdini's hotkeys, taken at the press, stops) of one Esc in the pane."""
+            del stopped[:]
+            events = [QtGui.QKeyEvent(kind, QtCore.Qt.Key.Key_Escape, QtCore.Qt.KeyboardModifier.NoModifier)
+                      for kind in (QtCore.QEvent.Type.ShortcutOverride, QtCore.QEvent.Type.KeyPress)]
+            for event in events:
+                event.ignore()
+                QtWidgets.QApplication.sendEvent(view, event)
+            return events[0].isAccepted(), events[1].isAccepted(), len(stopped)
+        focus("TileGrid")
+        self.assertEqual((False, False, 0), esc(), "with no work Esc is Houdini's")
+        pane._work_going(pane_mod.PREVIEWS, 1, 4)
+        self.assertEqual((False, False, 0), esc(), "work that cannot be stopped")
+        pane._work_going(pane_mod.RENDERS, 1, 4)
+        self.assertEqual((True, True, 1), esc(), "the grid has the keyboard")
+        focus("SidebarTree")
+        self.assertEqual((True, True, 1), esc(), "the sidebar has the keyboard")
+        with self.subTest("a drag"), mock.patch.object(view.drag, "running", True, create=True), \
+                mock.patch.object(view.drag, "cancel") as ended:
+            self.assertEqual((True, 0, 1), (esc()[1], len(stopped), ended.call_count))
+        with self.subTest("open favourite icons"):
+            grid = focus("TileGrid")
+            grid.setProperty("iconsTile", grid)    # any item: the key asks only whether the icons are open
+            self.assertEqual((0, None, 1), (esc()[2], grid.property("iconsTile"), esc()[2]))
+        with self.subTest("a button's open menu"):
+            button = next(each for each in drawn if each.property("opens") == "view")
+            QtCore.QMetaObject.invokeMethod(button, "menuAsked", QtCore.Q_ARG(str, "view"))    # its press
+            self.assertTrue(test_support.pump_until(lambda: button.property("on"), 2.0), "premise: it opened")
+            first = esc()[2]
+            self.assertTrue(test_support.pump_until(lambda: not button.property("on"), 2.0), "it stayed open")
+            self.assertEqual((0, 1), (first, esc()[2]))
+        with self.subTest("text in the search field"):
+            field = next(each for each in drawn if each.metaObject().className().startswith("QQuickTextInput")
+                         or each.inherits("QQuickTextInput"))
+            field.forceActiveFocus()
+            field.setProperty("text", "oak")
+            self.assertEqual((0, "", 1), (esc()[2], field.property("text"), esc()[2]))
+        for kind in (pane_mod.PREVIEWS, pane_mod.RENDERS):
+            pane._work_ended(kind)
 
 
 class _Measured(matx_sources.MatxSource):
@@ -1398,6 +1536,7 @@ class InThePaneTest(unittest.TestCase):
                 (imports, "cancel", lambda: stopped.append("import")),
                 (renders, "cancel", lambda: stopped.append("render")),
                 (files, "cancel_conversions", lambda: stopped.append("file")),
+                (previews, "stop_listing", lambda: stopped.append("listing")),
                 (library, "cancel", lambda *_args, **_how: stopped.append("library")),
                 (library, "work_of", lambda key: writing[0] if writing and key == own else None)):
             patcher = mock.patch.object(owner, name, instead)
@@ -1434,6 +1573,8 @@ class InThePaneTest(unittest.TestCase):
         self.assertEqual((True, (3, 200), []), bar((library.activeChanged, (True,))))
         with mock.patch.object(pane, "is_online", lambda: True):
             self.assertEqual((True, (3, 200), []), bar((previews.progress_changed, (1, 9))), "previews over a library")
+            self.assertEqual((True, (2, 5), ["listing"]), bar((previews.listing_changed, (2, 5))))
+            self.assertEqual((True, (3, 200), []), bar((previews.listing_changed, (0, 0))))
         self.assertEqual((True, (0, 100), ["render"]), bar((renders.activeChanged, (True,))))
         bar((renders.activeChanged, (False,)))
         pane.choose_tab("file")
@@ -1462,6 +1603,59 @@ class InThePaneTest(unittest.TestCase):
                     self.assertEqual(["stone %d" % number for number in range(10)],
                                      [line.split(":")[0] for line in lines[:10]])
                     self.assertEqual((min(count, 11), last), (len(lines), lines[-1][:len(last)]))
+
+    def hanging(self, pane) -> tuple:
+        """(the one source of `pane`'s Online, its host): the site takes a request and says nothing."""
+        host = test_support.HangingHost(self, REQUEST)
+        source = _Asking("Brick Works", host.url)
+        pane.matx_online_model._sources = [source]
+        return source, host
+
+    def test_on14_closing_a_pane_while_online_loads_waits_for_nothing_and_ends_no_thread_by_force(self):
+        closing, forced = test_support.another_pane(self), []
+        _source, host = self.hanging(closing)
+        online_model = closing.matx_online_model
+        for kind in (matx_library._CatalogueWorker, matx_library._PreviewWorker):
+            self.enterContext(mock.patch.object(kind, "terminate", lambda _worker: forced.append(1), create=True))
+        with test_support.captured_log() as log:
+            closing.enter_online()
+            online_model._start_fetches([("a", host.url, os.path.join(self.pane.prefs.path, "a.png"))])
+            self.assertTrue(test_support.pump_until(lambda: host.reached == 2), "premise: both requests wait")
+            going = list(online_model._workers)
+
+            def close() -> None:
+                closing.deleteLater()
+                QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+            self.assertLess(took(close), 1.0, "Houdini stood still while the pane closed")
+            self.assertTrue(test_support.pump_until(lambda: all(each.isFinished() for each in going), 2.0),
+                            "a request of the closed pane went on")
+            test_support.pump_until(lambda: False, 0.05)    # what they still send
+        self.assertEqual(([], []), (forced, log.messages("refuse")))
+
+    def test_on15_the_stop_button_stops_the_loading_of_online_and_refresh_loads_it_again(self):
+        pane, bar = self.pane, []
+        source, host = self.hanging(pane)
+        model = pane.matx_online_model
+        model._save_cache([matx_sources.MatxRecord(source=source.name, uid="m", title="Saved")])
+        pane.work_shown.connect(lambda kind, _done, _total: bar.append(kind))
+        titles = lambda: [model.index(row, 0).data() for row in range(model.rowCount())]    # noqa: E731
+        with test_support.captured_log() as log:
+            for load in (pane.enter_online, lambda: pane.online_context.menu_refresh([], None)):
+                reached = host.reached
+                load()
+                self.assertTrue(test_support.pump_until(lambda: host.reached > reached), "premise: it asks")
+                self.assertTrue(bar[-1] is not None and bar[-1].stop is not None, "no stop button: %s" % (bar[-1:],))
+                pane.show_context(pane.online_context)    # its tab clicked again: the bar stays
+                self.assertTrue(bar[-1] is not None and bar[-1].stop is not None, "the stop button went")
+                pane.cancel_work()
+                self.assertIsNone(bar[-1], "the bar shows a load that was stopped")
+                self.assertTrue(test_support.pump_until(lambda: not model._workers, 2.0), "the request went on")
+                self.assertEqual((["Saved"], ["Saved"], []), (
+                    titles(), [record.title for record in model._load_cache()], log.messages("refuse")))
+            source.url = None    # the site answers again
+            pane.online_context.menu_refresh([], None)
+            test_support.pump_until(lambda: titles() == ["From Brick Works"])
+            self.assertEqual((["From Brick Works"], None), (titles(), bar[-1]))
 
     def test_on27_generate_builds_one_material_in_one_undo_step_and_adds_nothing(self):
         library = test_support.library_state(self.pane.prefs.dir)

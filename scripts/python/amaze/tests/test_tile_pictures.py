@@ -1261,7 +1261,7 @@ class PicturesTest(_Library):
             self.assertEqual(code_library.paint_code_preview(code[name]), asked,
                              "%s's tile does not show its own code after %s was deleted" % (name, above))
         online = matx_library.MatxOnlineLibrary()    # two sources that list a material under one id
-        self.addCleanup(online.shutdown)
+        self.addCleanup(matx_library.engine.shutdown)
         online._all = [matx_sources.MatxRecord(source=source, uid="Gold", title="Gold", kind="values")
                        for source in ("One", "Two")]
         online._apply_filter()

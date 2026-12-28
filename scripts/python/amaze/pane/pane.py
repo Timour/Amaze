@@ -27,10 +27,12 @@ class WorkKind(typing.NamedTuple):
 IMPORTS = WorkKind(messages.WORK_IMPORTS, lambda pane: background.works.cancel())
 RENDERS = WorkKind(messages.WORK_RENDERS, lambda pane: husk_job.jobs.cancel())
 FILE_PICTURES = WorkKind(messages.WORK_FILE_PICTURES, lambda pane: pane.file_files_model.cancel_conversions())
+LISTING = WorkKind(messages.WORK_LISTING, lambda pane: pane.matx_online_model.stop_listing())
 LIBRARY_UPDATE = WorkKind(usd_files.UPDATE)    # what is left when Houdini closes is written at the next open
 USD_FILES = WorkKind(usd_files.OTHER)
 PREVIEWS = WorkKind(messages.WORK_PREVIEWS)
-WORK_KINDS = (IMPORTS, RENDERS, FILE_PICTURES, LIBRARY_UPDATE, USD_FILES, PREVIEWS)    # the first one going on is shown
+WORK_KINDS = (    # the first one going on is shown
+    IMPORTS, RENDERS, FILE_PICTURES, LISTING, LIBRARY_UPDATE, USD_FILES, PREVIEWS)
 
 
 class _QueueShown(QtCore.QObject):
@@ -211,7 +213,7 @@ class Pane(QtCore.QObject):
         if listed is not None:
             self.sidebar.show_model(listed)
         self.context_bound.emit(section)
-        self._work_ended(FILE_PICTURES, PREVIEWS)    # until this section's own grid reports
+        self._work_ended(FILE_PICTURES, LISTING, PREVIEWS)    # until this section's own grid reports
 
     def _leave_context(self) -> None:
         """Remember the shown section's sidebar row by its key, for `_restore_sidebar_choice`."""
@@ -457,7 +459,7 @@ class Pane(QtCore.QObject):
                              *work.progress())
 
     def _on_pictures_progress(self, kind: str, done: int, total: int) -> None:
-        """Pictures for a grid's tiles, `kind`: they use the bar until none is left to make."""
+        """The shown context's own work, `kind`: it uses the bar until none of `total` is left."""
         if total <= 0 or done >= total:
             self._work_ended(kind)
         else:
@@ -467,6 +469,11 @@ class Pane(QtCore.QObject):
         """The online preview pool's progress, only while the online browser shows."""
         if self.is_online():
             self._on_pictures_progress(PREVIEWS, done, total)
+
+    def _on_online_listing_progress(self, listed: int, sources: int) -> None:
+        """The loading of the Online section, only while it is shown."""
+        if self.is_online():
+            self._on_pictures_progress(LISTING, listed, sources)
 
     def _on_file_folder_progress(self, done: int, total: int) -> None:
         """The File model's progress, only while File is shown, not online."""

@@ -1163,6 +1163,11 @@ class PaneView(qmlviews.BaseQmlWidget):
                 return True
         if not first and self._amaze_key(event, act):
             return True
+        if event.key() == QtCore.Qt.Key.Key_Escape and self.sharedState().workStops:    # as the stop button
+            if act:
+                self.sharedState().cancelWork()
+            event.accept()
+            return True
         event.ignore()
         return False
 

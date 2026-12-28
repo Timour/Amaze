@@ -11,13 +11,10 @@ import hou
 from PySide6 import QtCore
 
 from amaze.core import debug, downloads, workers
+from amaze.core.stoppable import Stop, Stopped
 from amaze.helpers import helpers
 
 UNITS = 100    # what one item counts for in `progressed`, so the bar moves within an item
-
-
-class Stopped(BaseException):
-    """Raised by `progress` in a cancelled work; an `except Exception` lets it through."""
 
 
 class Work:
@@ -38,6 +35,7 @@ class Work:
             self.ready.extend([None] * len(self.items))
         self.fraction = 0.0    # of the item `outside` is at
         self.stopped = False
+        self.requests = Stop()    # ends the request `outside` waits for
         self.shown, self.named = 0, -1    # the progress sent last, the item named last
 
     def progress(self) -> tuple:
@@ -131,6 +129,8 @@ class Works(QtCore.QObject):
                 left.append(list(work.ready))
                 work.ready.clear()
             self._changed.notify_all()
+        for work in going:
+            work.requests.now()
         if going:
             downloads.wake()    # the worker may be waiting for a transfer
         for work, outcomes in zip(going, left):
@@ -156,7 +156,7 @@ class Works(QtCore.QObject):
     def _work(self, work: Work) -> None:
         """The worker thread, no hou and no Qt but the signal: each item through `outside`, one pool."""
         try:
-            with downloads.pool(work.parallel):
+            with work.requests, downloads.pool(work.parallel):
                 for number, item in enumerate(work.items):
                     if not self._may_fetch(work, number):
                         break

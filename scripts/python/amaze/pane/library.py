@@ -50,9 +50,9 @@ def _stop_imports_on_close(owner, *_destroyed) -> None:
     background.works.cancel(owner)
 
 
-def _stop_online_on_close(online, *_destroyed) -> None:
-    """On pane close: stop its Online model's workers and wait, before Qt deletes the model with it."""
-    online.shutdown()    # a QThread freed while it runs aborts Houdini ▸r/model-contracts
+def _withdraw_online_on_close(online, *_destroyed) -> None:
+    """On pane close: its Online requests end; the engine keeps their threads, so nothing waits."""
+    online.withdraw()
 
 
 class Library(QtCore.QObject):
@@ -539,13 +539,14 @@ class Library(QtCore.QObject):
 
         pane.matx_online_model = matx_library.MatxOnlineLibrary(    # the online MaterialX browser, with MaterialLibrary's role numbers
             pane, preferences=pane.prefs)    # this pane's own, so Qt deletes it with the pane
-        pane.destroyed.connect(functools.partial(_stop_online_on_close, pane.matx_online_model))
+        pane.destroyed.connect(functools.partial(_withdraw_online_on_close, pane.matx_online_model))
         pane.matx_sorted_model, pane.matx_selection_model = self._grid_proxy(
             multifilterproxy_model.MultiFilterProxyModel(pane), pane.matx_online_model)
         pane.matx_source_model = matx_library.MatxSidebarModel(pane.matx_online_model, pane)
         pane.matx_online_model.progress_changed.connect(    # preview downloads update the same bar as texture/geo thumbs
             pane._on_online_preview_progress
         )
+        pane.matx_online_model.listing_changed.connect(pane._on_online_listing_progress)
         pane.matx_online_model.sources_changed.connect(pane.online_sources_changed)
         pane.online_mode = False
         pane.online_source = None

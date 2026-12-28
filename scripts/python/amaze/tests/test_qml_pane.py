@@ -18,16 +18,18 @@ from amaze.pane import pane as pane_mod  # noqa: E402
 from amaze.qml import pane as qml_pane  # noqa: E402
 from amaze.tests import test_support  # noqa: E402
 
+REQUEST = matx_sources._request    # the real one: a fixture pane's tests block it
 
 class _Listing(matx_sources.MatxSource):
-    """An online source whose listing runs until its thread is asked to stop."""
+    """An online source whose listing is one request to `url`."""
 
     name = "Listing"
 
+    def __init__(self, url: str) -> None:
+        self.url = url
+
     def list_materials(self, search="", offset=0, limit=60):
-        deadline = time.monotonic() + 10.0
-        while not QtCore.QThread.currentThread().isInterruptionRequested() and time.monotonic() < deadline:
-            time.sleep(0.01)
+        matx_sources.get_text(self.url)
         return []
 
 
@@ -81,16 +83,19 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertIsNotNone(panel.view.rootObject(), "the pane's QML did not load")
 
         online = panel.pane.matx_online_model
-        online._sources = [_Listing()]
+        host = test_support.HangingHost(self, REQUEST)
+        online._sources = [_Listing(host.url)]
         online.reload(force=True)    # the pane is closed during this listing
         listing = online._workers[-1]
+        self.assertTrue(test_support.pump_until(lambda: host.reached))
         parts = (panel, panel.view, panel.state, panel.pane, online, panel.pane.matx_source_model)
         main = QtWidgets.QApplication.instance().thread()
         self.assertTrue(all(part.thread() == main for part in parts), "a part lives off the main thread")
         panel.close()
         panel.deleteLater()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)    # Qt's own loop, no collector
-        self.assertFalse(listing.isRunning(), "the online listing ran on after its pane closed")
+        self.assertTrue(test_support.pump_until(listing.isFinished, 2.0),
+                        "the online listing ran on after its pane closed")
         self.assertEqual([False] * len(parts), [shiboken6.isValid(part) for part in parts],
                          "the pane, its QML view, its state, its engine or its online models outlived the close")
 
@@ -134,7 +139,7 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                 stops[kind] = shown()[2]
                 self.assertEqual((True, not stops[kind], stops[kind], kind.text), shown())
                 pane._work_ended(kind)
-        self.assertEqual([pane_mod.IMPORTS, pane_mod.RENDERS, pane_mod.FILE_PICTURES],
+        self.assertEqual([pane_mod.IMPORTS, pane_mod.RENDERS, pane_mod.FILE_PICTURES, pane_mod.LISTING],
                          [kind for kind, offered in stops.items() if offered])
         self.assertEqual(len(pane_mod.WORK_KINDS), len({kind.text for kind in pane_mod.WORK_KINDS}))
         pane.choose_tab("material")    # no image button: the label ends where S03 draws it

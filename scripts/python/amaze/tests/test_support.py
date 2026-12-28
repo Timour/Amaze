@@ -6,8 +6,11 @@ import io
 import json
 import os
 import shutil
+import socket
+import ssl
 import sys
 import tempfile
+import threading
 import time
 import types
 
@@ -407,6 +410,59 @@ def serve(testcase, answer) -> list:
     patcher.start()
     testcase.addCleanup(patcher.stop)
     return asked
+
+
+class HangingHost:
+    """A local https host that sends `sends` to each request, then nothing; None: no greeting even."""
+
+    CIPHER = "AECDH-AES256-SHA:@SECLEVEL=0"    # needs no certificate
+
+    def __init__(self, testcase, request, sends=None) -> None:
+        """`request`: the real `matx_sources._request`, which this test's requests go through."""
+        from unittest import mock
+        from amaze.core import matx_sources
+        self.sends, self.reached, self._held = sends, 0, []
+        self._listener = socket.create_server(("127.0.0.1", 0))
+        self.url = "https://127.0.0.1:%d/" % self._listener.getsockname()[1]
+        testcase.addCleanup(self.close)
+        for name, value in (("_request", request),
+                            ("_ssl_context", lambda: self._context(ssl.PROTOCOL_TLS_CLIENT))):
+            patcher = mock.patch.object(matx_sources, name, value)
+            patcher.start()
+            testcase.addCleanup(patcher.stop)
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _context(self, protocol):
+        context = ssl.SSLContext(protocol)
+        if protocol == ssl.PROTOCOL_TLS_CLIENT:
+            context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+        context.maximum_version = ssl.TLSVersion.TLSv1_2
+        context.set_ciphers(self.CIPHER)
+        return context
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                sock = self._listener.accept()[0]
+            except OSError:
+                return    # closed
+            self._held.append(sock)
+            try:
+                if self.sends is not None:
+                    sock = self._context(ssl.PROTOCOL_TLS_SERVER).wrap_socket(sock, server_side=True)
+                    self._held.append(sock)
+                    sock.recv(4096)
+                    sock.sendall(self.sends)
+            except OSError:
+                continue    # its client went away
+            self.reached += 1
+
+    def close(self) -> None:
+        """Every connection ends, so a request still waiting ends too."""
+        for sock in [self._listener] + self._held:
+            with contextlib.suppress(OSError):
+                socket.socket.shutdown(sock, socket.SHUT_RDWR)
+            sock.close()
 
 
 def ranges_of(blob: bytes):
@@ -922,7 +978,7 @@ def import_into_library(record, source, resolution, model, preferences, renderer
 
 def stop_panel_workers(panel) -> None:
     """Every thread a panel may have started, stopped as quitting would. ▸p/harness-isolation"""
-    from amaze.core import background, thumbnails
+    from amaze.core import background, matx_library, thumbnails
 
     for works in (background.works, background.library_works):
         works.cancel(now=True)
@@ -933,9 +989,10 @@ def stop_panel_workers(panel) -> None:
         model = None             # the panel is already deleted
     if model is not None:
         try:
-            model.shutdown()
+            model.withdraw()
         except Exception:                                # noqa: BLE001
             pass
+    matx_library.engine.shutdown()
     try:
         thumbnails.engine.shutdown()
     except Exception:                                    # noqa: BLE001

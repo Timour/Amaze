@@ -74,8 +74,9 @@ section keeps its own category, view mode and scroll position. Preferences ▸ G
 shown.
 
 At the right end of the tab row, a short text names the work while its
-progress bar shows. The **Stop** button beside it stops an online import, a
-thumbnail render or a conversion of pictures. The File section adds two
+progress bar shows. The **Stop** button beside it, or Esc in the panel,
+stops an online import, a thumbnail render, a conversion of pictures or
+the loading of the online materials. The File section adds two
 buttons there: one shows the selected image across the grid area and
 the grid again, as **G** does (see [Image view](#image-view)), and
 **Refresh** lists the folder again.
