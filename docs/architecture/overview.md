@@ -551,7 +551,11 @@ change of several files is being applied.
   keys: `GridEngine.stored_reread`, and the captures relay for the panes' File grids.
   Its requirements and their tests: `docs/requirements/library-storage.md`.
 - **`core/documents.py`** holds each database as keyed sections and
-  merges two users' changes per entry and per field. Each save also writes
+  merges two users' changes per entry and per field. An asset one session deleted and
+  another edited is kept, whichever saved first, with its comments, icon and favorites
+  (`_keep_whole`). Where the delete was saved first, `Document.kept` names the asset, and the
+  save that writes its row moves its folder back out of the trash in the same change
+  (`library_db._records`, `Change.bring_back`) and tells the user. Each save also writes
   its id into the database's record of saves, its section `saves` (`guard.saves_in`
   reads it): computer (`hostos.computer_id`, a random id) → `{at, saves}`, the ids of its
   last 10 saves, for at most 50 computers. Two computers that save in the same moment

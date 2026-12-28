@@ -64,6 +64,7 @@ class Kind:
 NO_USD = "no_usd"    # why a material or a LOP setup has no `<id>.usd`, `core/usd_files`; no entry: it has one
 _ASSETS = {"assets": SHARED, "categories": SHARED, "comments": SHARED, "icons": SHARED,
            "favorites": PER_USER, NO_USD: SHARED}
+BELONGING = ("comments", "icons", NO_USD)    # the shared entries under an asset's id beside its row
 
 DATABASES = {
     MASTER: Kind({"policy": SHARED, "settings": SHARED, "users": SHARED, MANIFEST: SHARED,
@@ -693,6 +694,20 @@ class Guard:
                 return found
         return ""
 
+    def asset_in_trash(self, section_folder: str, owner: str) -> str:
+        """The newest trashed folder of asset `owner`, inside the library; "" for none."""
+        found = []
+        for day in self.disk.names(self.path(TRASH_DIR)):
+            base = "%s/%s/%s" % (TRASH_DIR, day, section_folder)
+            for name in self.disk.names(self._relative(base)):
+                folder = self._relative("%s/%s" % (base, name))
+                if library_files.trashed_id(name) == owner and os.path.isdir(folder):
+                    found.append((library_files.holds_asset(folder, owner), day, len(name), name))
+        if not found:
+            return ""
+        _whole, day, _length, name = max(found)    # the longest name has the highest number added
+        return "%s/%s/%s/%s" % (TRASH_DIR, day, section_folder, name)
+
     def expire_trash(self) -> int:
         """Remove the trash's day folders older than TRASH_DAYS; how many were removed."""
         cutoff = (self._now() - datetime.timedelta(days=TRASH_DAYS)).strftime("%Y-%m-%d")
@@ -765,6 +780,13 @@ class Change:
     def move(self, relative: str, to: str) -> None:
         """Rename a file or a folder inside the library, after every write of this change."""
         self._moved.append((str(relative), str(to)))
+
+    def bring_back(self, trashed: str, to: str) -> None:
+        """Move every file of a trashed folder into folder `to`; one already there is kept."""
+        for here, _folders, names in os.walk(self.guard._relative(trashed)):
+            for name in names:
+                relative = self.guard.relative(os.path.join(here, name))
+                self.move(relative, to + relative[len(trashed):])
 
     def commit(self, tell=None) -> dict:
         """Apply it, `tell` told as it goes; {name: Ticket} per database. `Moved`: read and redo."""

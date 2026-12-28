@@ -12,6 +12,7 @@ from amaze.core import debug
 from amaze.core import documents
 from amaze.core import file_info
 from amaze.core import grid_engine
+from amaze.core.guard import BELONGING
 from amaze.core import library_db
 from amaze.core import library_files
 from amaze.core import locations
@@ -25,7 +26,6 @@ from amaze import messages
 from amaze.prefs import prefs
 
 ROWS, CATEGORIES = "assets", "categories"    # a section database's rows, and its categories
-BELONGING = ("comments", "icons", usd_files.NO_USD)    # the shared entries under an asset's id beside its row
 
 
 def stored(row: dict) -> dict:
@@ -827,7 +827,8 @@ class AssetLibrary(grid_engine.GridEngine,
             self._restore_unsaved_removals(going, taken)    # nothing on disk changed: the change is all or nothing
             self._report_refused_delete(going[-1][1])
             return 0
-        return len(going) - self.relist_kept(taken)
+        listed = self._doc().table(ROWS)    # an asset another session edited since is kept, not deleted
+        return sum(str(asset.mat_id) not in listed for _row, asset in going)
 
     def _unlist_for_delete(self, going) -> tuple:
         """Take `(row, record)` pairs out and stage their delete, unsaved: (the save's `also`, taken)."""
@@ -883,15 +884,6 @@ class AssetLibrary(grid_engine.GridEngine,
                     if entry is not None:
                         held.put(section, key, entry)
                 held.put_everyones("favorites", key, stars)
-
-    def relist_kept(self, taken) -> int:
-        """After a saved delete: what belongs to each asset the merge kept listed goes back; how many."""
-        listed = self._doc().table(ROWS)    # another session edited it since, and an edit is kept
-        kept = {key: was for key, was in taken.items() if key in listed}
-        if kept:
-            self._relist_what_belongs(kept)
-            library_db.changed(self.preferences, self.DB_FILENAME)
-        return len(kept)
 
     def _restore_unsaved_removals(self, going, taken=None) -> None:
         """Put back `(row, record)` pairs whose delete failed to save, in the model and the database."""

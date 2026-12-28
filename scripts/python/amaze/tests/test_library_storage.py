@@ -1748,10 +1748,69 @@ class TwoSessionsTest(_TwoUsers):
                          "an asset another session edited since was counted as deleted")
         self.assertTrue(os.path.isfile(os.path.join(own, "A1.json")),
                         "the asset's row was kept by the merge and its folder went to the trash")
-        library_db.flush(prefs)
         kept = self.on_disk()
         self.assertEqual(("Arnold", "keep"),
                          (kept[ASSETS]["A1"]["renderer"], kept["comments"]["A1"]["text"]))
+
+    def test_ls74_an_edit_of_an_asset_another_session_deleted_brings_it_back_whole(self):
+        prefs = types.SimpleNamespace(dir=test_support.with_fixture_user(self.dir),
+                                      library_user=test_support.FIXTURE_USER)
+        self.addCleanup(library_db.release, prefs)
+        held = library_db.document(prefs, MATERIALS)
+        builder = {"format": asset_record.FORMAT, asset_record.BUILDER: {"type": "karma"}}
+        commits, real = [], guard.Change.commit
+
+        def counted(change):
+            commits.append(change)
+            return real(change)
+
+        def another_session_deletes(asset_id: str, folder: str) -> None:
+            other = self.open(ERIK).document(MATERIALS)
+            for section in (ASSETS, "comments"):
+                self.assertTrue(other.drop(section, asset_id))
+            self.assertTrue(other.take_everyones(STARS, asset_id))
+            self.assertTrue(other.save(also=lambda change: change.trash("materials/" + folder)))
+            self.assertFalse(os.path.exists(os.path.join(self.dir, "materials", folder)))
+        for asset_id, name, reread in (("A1", "Brick", False), ("A2", "Oak", True)):
+            own = material.claim_asset_dir(prefs, MATERIALS, asset_id, name)
+            folder = os.path.basename(own)
+            for relative, data in ((".json", asset_record.encode(builder)), (".mat", b"nodes")):
+                put(own, asset_id + relative, data)
+            put(own, "textures/wall.png", b"texture")
+            put(own, "versions/old.mat", b"a version deleted earlier that day")
+            with library_db.library_for(prefs).holding():
+                held.put("comments", asset_id, {"text": "keep"})
+                held.put_mine(STARS, asset_id, True)
+            self.assertTrue(library_db.save(prefs, MATERIALS))
+            earlier = self.open(ERIK).guard.change(ERIK)
+            earlier.trash("materials/%s/versions/old.mat" % folder)
+            earlier.commit()
+            with library_db.library_for(prefs).holding():
+                held.edit(ASSETS, asset_id, name="New " + name)
+            another_session_deletes(asset_id, folder)
+            if reread:    # the delete is read before the save, and a picture is pasted into a comment
+                held.refresh()
+                put(material.claim_asset_dir(prefs, MATERIALS, asset_id, name), "comments/new.png", b"new")
+            commits.clear()
+            with mock.patch.object(library_db.debug, "alert") as alert, \
+                    mock.patch.object(guard.Change, "commit", counted):
+                self.assertTrue(library_db.save(prefs, MATERIALS))
+            self.assertEqual(1 if reread else 2, len(commits), "the refused try, and one change")
+            own = os.path.join(self.dir, "materials", "New %s__%s" % (name, asset_id))
+            found = {os.path.relpath(os.path.join(here, one), own).replace(os.sep, "/")
+                     for here, _folders, names in os.walk(own) for one in names}
+            self.assertEqual({asset_id + ".json", asset_id + ".mat", "textures/wall.png"}
+                             | ({"comments/new.png"} if reread else set()), found,
+                             "the asset's row came back without its files")
+            record = asset_record.read(os.path.join(own, asset_id + ".json"))
+            self.assertEqual(("karma", "New " + name), (record[asset_record.BUILDER]["type"],
+                                                        record[asset_record.METADATA]["name"]))
+            disk = self.on_disk()
+            self.assertEqual(("New " + name, "keep", True), (
+                disk[ASSETS][asset_id]["name"], disk["comments"].get(asset_id, {}).get("text"),
+                disk[STARS].get(test_support.FIXTURE_USER, {}).get(asset_id)))
+            self.assertEqual([messages.EDIT_KEPT_OVER_DELETE % ("New " + name)],
+                             [told.args[0] for told in alert.call_args_list])
 
     def test_ls94_what_another_computer_removed_after_this_ones_save_is_not_put_back(self):
         self.anna.put(ASSETS, "A3", {"name": "Anna's"})

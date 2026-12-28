@@ -195,12 +195,20 @@ def _records(key: str, held: documents.Document, moved: list):
             row = held.get("assets", asset_id)
             if row is None or not material.is_safe_asset_id(asset_id):
                 continue    # the delete itself removes a deleted row's files
-            own = material.folder_in(held.guard.dir, held.name, asset_id)
-            if not os.path.isdir(own):
-                continue    # a snippet or color with no file yet has no folder
-            if held.name in library_files.ASSET_SECTIONS and not _record(change, held, own, asset_id, row):
-                continue
+            own = files = material.folder_in(held.guard.dir, held.name, asset_id)
             named = material.folder_name(row.get("name"), asset_id)
+            if asset_id in held.kept and not library_files.holds_asset(own, asset_id):
+                trashed = held.guard.asset_in_trash(library_files.SECTION_FOLDERS[held.name], asset_id)
+                if trashed:    # deleted by another session: its folder comes back with its row
+                    if not os.path.isdir(own):
+                        own = os.path.join(os.path.dirname(own), named)
+                    files = held.guard.path(*library_files.split(trashed))    # its record is written there, then moved
+                    change.bring_back(trashed, held.guard.inside(own))
+                    moved.append(asset_id)
+            if not os.path.isdir(files):
+                continue    # a snippet or color with no file yet has no folder
+            if held.name in library_files.ASSET_SECTIONS and not _record(change, held, files, asset_id, row):
+                continue
             if os.path.basename(own).lower() != named.lower():    # renamed: its folder follows the record; case alone is no move on every disk
                 change.move(held.guard.inside(own), held.guard.inside(
                     os.path.join(os.path.dirname(own), named)))
@@ -237,7 +245,7 @@ def _record(change, held, own: str, asset_id: str, row: dict) -> bool:
     """The row's sections into its `<id>.json`; False with no files of its own, or unreadable."""
     from amaze.core import asset_record
     path = os.path.join(own, asset_id + library_files.RECORD_SUFFIX)
-    if not os.path.exists(path) and not os.path.exists(os.path.join(own, asset_id + library_files.NETWORK_SUFFIX)):
+    if not library_files.holds_asset(own, asset_id):
         return False    # no files of its own: nothing to rebuild a lost database from
     if asset_record.unreadable(path):
         return False
@@ -261,6 +269,7 @@ def _save_one(key: str, held: documents.Document, also=None, report=True) -> doc
             step(change)
     saved = held.save(also=every if steps else None)
     report_save(saved, held.name, report)
+    alert_put_back(held, saved.kept)
     alert_database_problem(key, held)
     if saved.merged or held.reread or (saved and moved):    # entries the models lack, or folders their tiles name
         _call_listeners(key, held.name)
@@ -364,6 +373,14 @@ def alert_collisions(key: str, held: documents.Document) -> None:
                     by=collision.by)
         debug.alert(text, key="edit-conflict-%s-%s-%s" % (collision.document, collision.key,
                                                           collision.field))
+
+
+def alert_put_back(held: documents.Document, kept) -> None:
+    """Each asset another session deleted and this one edited, alerted once it is back."""
+    for asset_id in kept:
+        debug.event("database", "edit kept over a delete", file=held.name, key=asset_id)
+        debug.alert(messages.EDIT_KEPT_OVER_DELETE % (held.get("assets", asset_id).get("name") or asset_id),
+                    key="edit-kept-over-delete-%s-%s" % (held.name, asset_id))
 
 
 def display_name(key: str, uid: str) -> str:

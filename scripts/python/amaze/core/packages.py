@@ -394,7 +394,6 @@ def _save_model_rows(prefs, model, items, going=()) -> str:
             model._restore_unsaved_removals(going, taken)    # nothing on disk changed
     if not saved:
         return library_db.why_not_saved(saved, model.DB_FILENAME)
-    model.relist_kept(taken)
     return ""
 
 

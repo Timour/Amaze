@@ -127,6 +127,17 @@ def folder_id(name: str) -> str:
     return found if separator and head and is_safe_id(found) else ""
 
 
+def trashed_id(name: str) -> str:
+    """`folder_id` of a folder in the trash, whose name may have a number added."""
+    return folder_id(_COPY_NUMBER.sub("", name))
+
+
+def holds_asset(folder: str, owner: str) -> bool:
+    """Whether `folder` holds asset `owner`'s record or its network, the files it is rebuilt from."""
+    return any(os.path.exists(os.path.join(folder, str(owner) + suffix))
+               for suffix in (RECORD_SUFFIX, NETWORK_SUFFIX))
+
+
 def asset_id(name: str, extensions: tuple, tail: str = ""):
     """The asset id `name` belongs to, or None: the stem must be one run of letters and digits."""
     lowered = name.lower()

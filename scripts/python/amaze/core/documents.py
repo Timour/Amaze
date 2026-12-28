@@ -26,11 +26,12 @@ Collision = collections.namedtuple("Collision", "document section key field by t
 class Saved:
     """A save's outcome: whether the file holds the change, and the reason when it does not."""
 
-    __slots__ = ("ok", "reason", "detail", "merged", "raised")
+    __slots__ = ("ok", "reason", "detail", "merged", "raised", "kept")
 
     def __init__(self, ok: bool, reason: str = SAVED, detail: str = "",
-                 merged: bool = False, raised=None) -> None:
+                 merged: bool = False, raised=None, kept=()) -> None:
         self.ok, self.reason, self.detail = ok, reason, detail
+        self.kept = kept    # the assets another session deleted that this save put back
         self.raised = raised    # the disk's OSError: `detail` names its path on this computer
         self.merged = merged    # another session's changes were read into memory on the way
 
@@ -142,6 +143,24 @@ def merge_table(ours: dict, theirs: dict, base: dict, collide) -> dict:
     return out
 
 
+def _keep_whole(merged: dict, base: dict, ours: dict, theirs: dict) -> set:
+    """An asset one side removed and the other edited keeps what belongs to it; ids they removed."""
+    kept = set()
+    for key in base["assets"].keys() & merged["assets"].keys():
+        if key in ours["assets"] and key in theirs["assets"]:
+            continue
+        editor = ours if key in ours["assets"] else theirs
+        for section in guard.BELONGING:
+            if key in editor[section]:
+                merged[section].setdefault(key, _copy(editor[section][key]))
+        for user, own in editor["favorites"].items():
+            if isinstance(own, dict) and key in own:
+                merged["favorites"].setdefault(user, {}).setdefault(key, _copy(own[key]))
+        if editor is ours:
+            kept.add(key)
+    return kept
+
+
 class Document:
     """One database, held in memory as its sections; every change is stamped with a user."""
 
@@ -173,6 +192,7 @@ class Document:
             self._note_reread(was)
         self._base = self._snapshot()
         self._dirty = False
+        self.kept = set()    # the assets others deleted and this session edited: the next save puts them back
         self._own_save = ""    # the id of this document's last save, "" for none
         self._bases = {}    # save id of this computer -> the data of the file while it was the last
         self._contains(guard.saves_in(reading.document or {}))
@@ -407,6 +427,9 @@ class Document:
             else:
                 table = merge_table(ours, theirs[section], base, collide)
             merged[section] = table
+        if "assets" in merged:
+            self.kept |= _keep_whole(merged, lost or self._base, self._data, theirs)
+            self.kept = {key for key in self.kept if key in merged["assets"] and key not in theirs["assets"]}
         was = self._data
         self._data, self._base, self._extra = merged, theirs, extra    # never edited here: the disk's
         self._note_reread(was)
@@ -501,7 +524,8 @@ class Document:
         self._contains(saves)
         self._dirty = False
         self.verdict = guard.FINE
-        return Saved(True, UNFINISHED if change.waiting else SAVED, change.waiting, merged)
+        kept, self.kept = sorted(key for key in self.kept if key in self.table("assets")), set()
+        return Saved(True, UNFINISHED if change.waiting else SAVED, change.waiting, merged, kept=kept)
 
 
 class Library:
