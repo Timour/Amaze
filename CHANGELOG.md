@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.29.0
+
+- While a thumbnail renders, its tile shows a turning ring in place of the picture. A tile that waits for its render shows the ring standing still and pulsing.
+- While Houdini itself renders a geometry file or a node's picture, the ring shows and stands still.
+- The progress bar has square ends.
+
 ## 2.28.0
 
 - A file dragged from the File section over a Parameters pane can be dragged on and dropped in the network editor. Before, it could only be dropped on a parameter field after it had touched that pane.
