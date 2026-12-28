@@ -28,8 +28,8 @@ class _NetworkDrop:
         return True    # registered only while that drag runs
 
     def choices(self, _pane, _source):
-        """One choice, so Houdini opens no menu."""
-        return [""], [""], [""]
+        """One named choice: Houdini opens no menu for one, and makes no drop for an empty one."""
+        return ["amaze"], ["Amaze"], ["Amaze"]
 
     @debug.guarded("_NetworkDrop.accept")
     def accept(self, pane, _source, _position, _token) -> bool:

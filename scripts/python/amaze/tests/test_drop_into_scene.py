@@ -738,8 +738,10 @@ class WhereADropGoesTest(_Drops):
                 seen["text"], seen["formats"] = self.data.text(), list(self.data.formats())
                 seen["asked"] = nodegraphdrop.dispatchTest(network, source, (5, 5))
                 if over_network:
-                    seen["choices"] = len(nodegraphdrop.dispatchChoices(network, source, (5, 5))[0])
-                    seen["handled"] = nodegraphdrop.dispatchAccept(network, source, (5, 5), "")
+                    tokens, labels, _helps = nodegraphdrop.dispatchChoices(network, source, (5, 5))
+                    seen["choices"] = len(tokens) if all(tokens + labels) else "an empty choice"
+                    seen["handled"] = bool(tokens[0]) and nodegraphdrop.dispatchAccept(
+                        network, source, (5, 5), tokens[0])
                 return action
 
         with mock.patch.object(QtGui, "QDrag", QtDrag), \
