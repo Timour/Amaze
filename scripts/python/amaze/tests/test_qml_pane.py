@@ -218,6 +218,28 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                 self.assertTrue(not item.isVisible() or item.x() >= ends, "over a tab at %d" % width)
         self.assertEqual((False, False, False), shown()[:3], "premise: the last width has no room")
 
+    def test_qm44_an_empty_grid_and_a_tabs_name_are_placed_as_their_frames_draw_them(self):
+        panel = test_support.fixture_qml_pane(self)
+        drawn = drawn_below(panel.view.rootObject())
+        tabs, block = (next(item for item in drawn if item.metaObject().className().startswith(kind))
+                       for kind in ("SectionTabs", "EmptyState"))
+        names = sorted((item.mapToScene(QtCore.QPointF(0, 0)).x(), item.x()) for item in drawn_below(tabs)
+                       if item.metaObject().className().startswith("AmazeText"))
+        self.assertEqual([15, 17, 17, 17, 12], [at for _scene, at in names],
+                         "each name after its icon: S01's icon widths 13, 15, 15, 15, 10 and its 2 px")
+        panel.state.typeSearch("no-such-name-anywhere")
+        test_support.pump_until(lambda: panel.state.emptyHeadline != "")
+        seen = []
+        for width in (1100, 500):    # a grid wider than E06's block, then a narrower one
+            panel.resize(width, 420)
+            QtWidgets.QApplication.processEvents()
+            area, parts = block.parentItem().width(), [part for part in block.childItems() if part.isVisible()]
+            seen.append((area > 468, block.width() if area > 468 else area - block.width(),
+                         2 * block.x() + block.width() - area,
+                         [below.y() - (above.y() + above.height()) for above, below in zip(parts, parts[1:])]))
+        self.assertEqual([(True, 420, 0, [10, 10]), (False, 48, 0, [10, 10])], seen,
+                         "wide: E06's block and gaps, in the middle; narrow: 24 px to each side")
+
     def test_qm16_qt_acts_once_on_a_click_on_a_sidebar_row(self):
         panel = test_support.fixture_qml_pane(self)
         tree = next(item for item in panel.view.rootObject().findChildren(QtQuick.QQuickItem)
