@@ -78,12 +78,27 @@ def _ssl_context():
         context = ssl.create_default_context(cafile=certifi.where())
     except Exception as exc:
         debug.note("no certifi - using the system CA store", error=str(exc))    # never unverified
-        return ssl.create_default_context()
+        context = ssl.create_default_context()
     try:
         context.load_default_certs()    # the system's own: where a proxy's root is installed
     except (ssl.SSLError, OSError) as exc:
         debug.note("the system CA store could not be read - certifi alone", error=str(exc))
+    _load_system_bundle(context)
     return context
+
+
+def _load_system_bundle(context) -> None:
+    """Load the system's certificate file when OpenSSL's own paths do not exist."""
+    paths = ssl.get_default_verify_paths()
+    named = any(os.environ.get(name) for name in (paths.openssl_cafile_env, paths.openssl_capath_env))
+    if named or paths.cafile or paths.capath:    # the default store has read these
+        return
+    for bundle in hostos.certificate_bundles():
+        try:
+            context.load_verify_locations(cafile=bundle)
+        except OSError:    # missing or not certificates: the next one
+            continue
+        return
 
 
 ALLOWED_SCHEMES = ("https",)    # remote JSON supplies every URL here ▸r/matx-network-hardening

@@ -41,6 +41,18 @@ SIMREADY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "s
 REQUEST = matx_sources._request    # the real one: a fixture pane's tests block it
 URL = "https://example.invalid/v9/Stone.zip"
 HAVEN = "https://example.invalid/%s/%s"    # a PolyHaven file, by its material's uid and its name
+COMPANY_ROOT = """-----BEGIN CERTIFICATE-----
+MIIBnDCCAUGgAwIBAgIUVlexJpx2JaYGr/DcSDQVK/hey/8wCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPQW1hemUgdGVzdCByb290MCAXDTI2MTIyODAzNDEzOFoYDzIx
+MjYxMjA0MDM0MTM4WjAaMRgwFgYDVQQDDA9BbWF6ZSB0ZXN0IHJvb3QwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAARyfSxUHzo0vhdvRXY7GPuoWAp9ZHHKjRdturyX
+fiePd2VwYPkEgQtmpt0Puxd2cHQ2GUR/w7BpaMxkOtfsOVHqo2MwYTAdBgNVHQ4E
+FgQUUuXLx8QKz2/bXiq5UkvBsNH2QOMwHwYDVR0jBBgwFoAUUuXLx8QKz2/bXiq5
+UkvBsNH2QOMwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZI
+zj0EAwIDSQAwRgIhAJo8s1Y4bmvsouQtcgIdCREZ5FOliY15Vhpp4cpQUvNhAiEA
+3jr5Kk7VcIEi4D9RMy17cVsQRYOAOyEGB7ackHvS5J0=
+-----END CERTIFICATE-----
+"""    # a root made for the tests, in no public list, as a company's proxy has
 BIG = 300 * 1024    # a texture over several blocks, so its download reports progress
 PARTS = """<?xml version="1.0"?>
 <materialx version="1.39">
@@ -481,6 +493,29 @@ class OnlineSourceTest(unittest.TestCase):
                          (loaded, trusted - set(built.get_ca_certs(True)), built.verify_mode),
                          "(the system's store read, a certificate of certifi or the system not trusted, "
                          "verification)")
+        with tempfile.TemporaryDirectory() as folder:
+            missing, broken, company = (os.path.join(folder, name) for name in ("none", "broken", "company"))
+            for path, text in ((broken, "no certificate"), (company, COMPANY_ROOT)):
+                with open(path, "w", encoding="ascii") as handle:
+                    handle.write(text)
+            root = ssl.PEM_cert_to_DER_cert(COMPANY_ROOT)
+            unset = {name: value for name, value in os.environ.items()
+                     if name not in ("SSL_CERT_FILE", "SSL_CERT_DIR")}
+            for case, named, bundles, wanted in (
+                    ("in the system's file, after two that do not read", {}, (missing, broken, company),
+                     hostos.is_linux()),
+                    ("in the file the user names", {"SSL_CERT_FILE": company}, (), True),
+                    ("in the system's file, the user naming another", {"SSL_CERT_FILE": missing}, (company,),
+                     False),
+                    ("in no file that reads", {}, (missing, broken), False)):
+                with self.subTest(case), mock.patch.dict(os.environ, {**unset, **named}, clear=True), \
+                        mock.patch.object(hostos, "_CERTIFICATE_BUNDLES", bundles):
+                    built = matx_sources._ssl_context.__wrapped__()
+                    held = set(built.get_ca_certs(True))
+                    self.assertEqual(
+                        (wanted, set(), ssl.CERT_REQUIRED, True),
+                        (root in held, trusted - held, built.verify_mode, built.check_hostname),
+                        "(the root trusted, a certificate of certifi lost, verification, host name checked)")
         opened = []
 
         def refuse(opener, request, timeout=None):

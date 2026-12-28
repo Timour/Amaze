@@ -91,6 +91,17 @@ def volume_unreachable(path: str) -> bool:
     return False
 
 
+_CERTIFICATE_BUNDLES = (    # the file with the system's certificates: Red Hat, Debian, SUSE
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/ssl/ca-bundle.pem")
+
+
+def certificate_bundles() -> tuple:
+    """Where Linux may keep its certificates; none elsewhere, where Python's own default is used."""
+    return _CERTIFICATE_BUNDLES if is_linux() else ()
+
+
 def _ensure_dir(new_dir: str) -> str:
     """`new_dir`, created if missing; a failure raises at the later write, not here."""
     check_sandbox(new_dir)
