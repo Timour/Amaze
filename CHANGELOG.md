@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.28.0
+
+- A file dragged from the File section over a Parameters pane can be dragged on and dropped in the network editor. Before, it could only be dropped on a parameter field after it had touched that pane.
+- **Stop** and **Esc** also stop the loading of the online materials. A stopped request ends at once.
+- Closing the panel no longer waits for an online request to end.
+- Selecting assets no longer waits for the disk. Size and the texture count in Info appear when the folders have been read.
+- An asset edited in one Houdini after it was deleted in another keeps its files: the save brings its folder back from the trash and says so.
+- A copy that Houdini crashed during leaves no part file behind. The next start removes it.
+- On Linux, downloads work when Houdini does not find the system's certificates.
+
 ## 2.27.1
 
 - While a second Amaze panel is open, Preferences does not switch the user. A line on the Library page says to close one panel.
