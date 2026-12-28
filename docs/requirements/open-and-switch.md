@@ -20,7 +20,7 @@ LS-30, Repair CL-26. The levels and the rules for tests are in the [README](READ
 - SW-22 Wrong output: Picking another library or user in Preferences changes nothing until Apply; Apply switches both together, once.
 - SW-23 Wrong output: After a switch, every section's grid and sidebar show the new library as it is on disk, the grid filtered on the row its sidebar shows.
 - SW-24 Wrong output: Panels on one library share one set of rows: one panel's save never undoes another's edit or delete, and a panel opened later, or switched to that library, joins the same set.
-- SW-25 Wrong output: One section's database that cannot be read does not stop a switch: the others open, and saving into that one says why.
+- SW-25 Wrong output: One section's database that cannot be read does not stop a switch: the others open, and saving into that one says why. The Materials database is the exception: a switch to a library whose Materials database cannot be read is refused, and the open library stays.
 - SW-26 Wrong output: The kind picked in one panel's Filter menu changes only that panel's sidebar counts.
 - SW-27 Wrong output: The folder one panel's File grid lists is its own: another panel's File grid keeps listing its folder.
 - SW-28 Wrong output: A heart or an icon set on a file in one panel shows at once in every panel that lists the file.

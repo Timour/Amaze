@@ -560,6 +560,11 @@ class OpenTest(_Pane):
         self.assertEqual([], [name for name in library_files.LISTS
                               if not test_support.serves(name, other)])
         self.assertIn(messages.DATABASE_CORRUPT_READ_ONLY % "Nodes", log.messages("alert"))
+        third, _made = self.library("Fern")
+        test_support.put(third, MATERIALS, '{"assets": [')
+        with test_support.captured_log():
+            self.assertFalse(self.apply(third, "Fern"), "a switch went through without Materials")
+        self.assertEqual(other, self.pane.prefs.dir)
 
     def test_sw31_a_library_from_before_2_0_stays_as_it_was_and_the_message_says_why(self):
         prefs, said = self.pane.prefs, []

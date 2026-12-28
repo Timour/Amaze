@@ -11,7 +11,7 @@ the [README](README.md).
 
 - PK-01 Catastrophe: An import never writes over a file in the library: each asset gets a new folder, and each plain file a free name in `import/`.
 - PK-02 Catastrophe: An import writes only into each new asset's folder and `import/`; a member or texture path that leaves them refuses that asset.
-- PK-03 Catastrophe: Each asset arrives whole or not at all: its row and every file it brings in one change; cut off at any moment, by a full disk, a crash or a member that does not read back whole, it leaves no row, no folder and no stray file.
+- PK-03 Catastrophe: Each asset arrives whole or not at all: its row and every file it brings in one change; cut off at any moment, by a full disk, a crash or a member that does not read back whole, it leaves no row and no folder. Scratch files that a kill leaves in an asset folder are removed by Check Library (CL-23, CL-29).
 - PK-04 Catastrophe: A package that cannot be read whole changes nothing: a damaged zip, a missing or unreadable manifest, a misshapen entry, a missing member, a newer format, an add-on, or more than 16 GB unpacked is refused before the first write, with the reason.
 - PK-05 Catastrophe: An export changes nothing in the library beyond saving changes already waiting, and is written whole or not at all: a failed one leaves no package, or the old one as it was, and no scratch file.
 
