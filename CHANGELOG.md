@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.27.1
+
+- While a second Amaze panel is open, Preferences does not switch the user. A line on the Library page says to close one panel.
+
 ## 2.27.0
 
 - While another Houdini on the same computer has Amaze open, Preferences does not switch the library or the user. A line on the Library page says to quit that Houdini.
