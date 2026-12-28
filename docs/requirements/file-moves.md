@@ -10,6 +10,7 @@ The levels and the rules for tests are in the [README](README.md).
 - FM-02 Catastrophe: A move or copy cut off at any moment, by a stop, Houdini quitting, a full disk or a drive unplugged, leaves every file whole: at its source, or complete at its destination.
 - FM-03 Catastrophe: A move to another drive removes the original only after the copy is complete on disk; when the original cannot be removed, both are kept and the user is told.
 - FM-04 Catastrophe: A folder pasted into itself, or into a folder inside it, gets a copy of what it held before the paste and nothing more.
+- FM-05 Catastrophe: The hidden part file of a copy that a crash cut off is removed at the next start. No other file is removed, and neither is the part file of a copy another Houdini is running.
 
 ## Severe
 

@@ -4,6 +4,7 @@ import collections
 import errno
 import os
 import shutil
+import threading
 import types
 
 from PySide6 import QtCore
@@ -17,6 +18,7 @@ Result = collections.namedtuple("Result", "moved skipped failed")    # pairs, pa
 PART = ".amaze-part"    # suffix of a cross-drive copy until it is complete and renamed to its name
 CHUNK = 4 << 20    # bytes per read: one stop check and one progress tick between reads
 move_hooks = globals().get("move_hooks", {})    # name -> fn(preferences, pairs), set by higher-level modules
+_session = globals().get("_session", "")    # the session name `start_session` was given, kept across a reload
 
 
 def leave_scene(paths, scene: str = "") -> tuple:
@@ -124,12 +126,75 @@ def _unclaim(dest: str, mine) -> None:
         hostos.discard_scratch(dest)
 
 
+def parts_record() -> str:
+    """This computer's record of the part files being written: {path: its Houdini's session name}."""
+    return os.path.join(hostos.log_root(), "part-files.json")
+
+
+def _change_record(change) -> None:
+    """Read the record of part files, `change` it and write it in one step; never raises OSError."""
+    path = parts_record()
+    try:
+        with hostos.file_lock(path) as held:    # another Houdini writes the same record
+            before = hostos.peer_read(path)
+            if not held or before.verdict == hostos.PEER_IN_USE:
+                raise OSError(errno.EBUSY, "the record is in use")
+            parts = dict(before.document or {})
+            change(parts)
+            if parts != before.document:
+                hostos.write_json_atomic(path, parts)
+    except OSError as exc:    # the copy goes on: only a crash during it would leave its part file
+        debug.event("move", "the record of part files was not written", error=str(exc))
+
+
+def _record_part(part: str) -> None:
+    """Record `part` before it is made; without a session name no start could tell it is unused."""
+    if _session:
+        _change_record(lambda parts: parts.update({part: _session}))
+
+
+def _forget_parts(paths: list) -> None:
+    """Take `paths` out of the record."""
+    if paths:
+        _change_record(lambda parts: [parts.pop(path, None) for path in paths])
+
+
+def start_session(name: str, held_elsewhere) -> None:
+    """Record this Houdini's copies as `name`'s; remove the part files of Houdinis that have ended."""
+    global _session
+    _session = name
+    recorded = hostos.peer_read(parts_record()).document or {}    # read now: none is this Houdini's yet
+    left = [path for path, owner in recorded.items() if not held_elsewhere(str(owner))]
+    if left:    # on a thread: a network share that does not answer must not hold up the start
+        workers.start(threading.Thread(target=_remove_parts, args=(left,), daemon=True))
+
+
+def _remove_parts(left: list) -> None:
+    """Delete each path of `left` named as a part file; one that cannot go now stays recorded."""
+    done = []
+    for path in left:
+        if hostos.volume_unreachable(path):
+            continue
+        if _is_part(path):
+            hostos.discard_scratch(path)
+            if os.path.lexists(path):
+                continue
+        done.append(path)
+    _forget_parts(done)
+
+
+def _is_part(path: str) -> bool:
+    """Whether `path` has the name `write_copy` gives a part file: hidden, and ending in PART."""
+    return os.path.isabs(path) and os.path.basename(path).startswith(".") and path.endswith(PART)
+
+
 def write_copy(source: str, dest: str, tick=None, stopped=lambda: False, replace=False) -> bool:
     """Copy `source` to a part file, rename it to `dest`; False if `dest` exists and not `replace`."""
     if os.path.lexists(dest) and not replace:
         return False
     part = hostos.unique_scratch(    # a new name per copy: a part file left by an interrupted copy is no conflict
         os.path.join(os.path.dirname(dest), "." + os.path.basename(dest)), PART, create=False)
+    _record_part(part)
     made = False
     try:
         with open(source, "rb") as reader, open(part, "xb") as writer:
@@ -151,6 +216,8 @@ def write_copy(source: str, dest: str, tick=None, stopped=lambda: False, replace
     finally:
         if made:    # a part that stays is never reused: the next copy to that name uses a new one
             hostos.discard_scratch(part)
+        if not os.path.lexists(part):    # one that could not be removed stays recorded for the next start
+            _forget_parts([part])
     try:
         shutil.copystat(source, dest)    # last: a flag that locks the file would stop its own rename
     except OSError as exc:    # the content is complete; missing dates and flags do not stop the move

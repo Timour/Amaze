@@ -9,10 +9,11 @@ from PySide6 import QtCore, QtGui
 
 from amaze import branding, conversion
 from amaze import messages
-from amaze.core import debug, updater, workers
+from amaze.core import debug, file_moves, updater, workers
 from amaze.helpers import helpers, hostver
 
-updater.hold_session_lock()    # the pane, the shelf and the node menu all import this module
+if updater.hold_session_lock():    # the pane, the shelf and the node menu all import this module
+    file_moves.start_session(updater.session_name(), updater.held_elsewhere)    # before any copy starts
 
 
 def warn(text: str, details: str | None = None) -> None:

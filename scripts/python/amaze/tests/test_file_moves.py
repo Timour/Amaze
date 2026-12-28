@@ -2,8 +2,10 @@
 
 import contextlib
 import errno
+import importlib
 import os
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -16,11 +18,12 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
+import amaze  # noqa: E402
 from amaze import messages  # noqa: E402
 from amaze import conversion  # noqa: E402
 from amaze.conversion import pictures  # noqa: E402
 from amaze.core import (captures, file_moves, guard, library_db,  # noqa: E402
-                        locations, users)
+                        locations, updater, users)
 from amaze.helpers import hostos  # noqa: E402
 from amaze.tests import faults, test_support  # noqa: E402
 
@@ -179,6 +182,73 @@ class AFileIsNeverLostTest(_Folders):
             self.assertEqual([], file_moves.copy([(self.a, dest)]).failed)
             self.assertEqual(held, _tree(dest), "the copy is not what the folder held before the paste")
         self.assertEqual([(self.a, self.a)], file_moves.copy([(self.a, self.a)], replace=True).skipped)
+
+    def houdini_copying(self, name: str) -> tuple:
+        """(process, part file): another Houdini halfway through its copy of the plate to `b/name`."""
+        before = set(os.listdir(self.b))
+        import PySide6
+        packages = [os.path.dirname(os.path.dirname(module.__file__)) for module in (amaze, PySide6)]
+        other = subprocess.Popen(
+            [test_support.plain_python(), "-c", "import sys\nfrom amaze.core import file_moves, updater\n"
+             "def half(_count):\n    print('half', flush=True)\n    input()\n"
+             "updater.hold_session_lock()\n"
+             "file_moves.start_session(updater.session_name(), updater.held_elsewhere)\n"
+             "file_moves.write_copy(sys.argv[1], sys.argv[2], tick=half)",
+             self.plate, os.path.join(self.b, name)],
+            env=dict(os.environ, AMAZE=self.root, PYTHONPATH=os.pathsep.join(packages)),    # no `hou`
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(other.__exit__, None, None, None)    # closes its pipes and waits for its end
+        self.addCleanup(other.kill)
+        self.assertEqual("half", other.stdout.readline().strip())
+        part, = set(os.listdir(self.b)) - before
+        return other, os.path.join(self.b, part)
+
+    def start_houdini(self) -> None:
+        """This Houdini opens Amaze as if just started, and the threads that starts have ended."""
+        from amaze.utils import rc_calls
+        if updater._session:
+            updater._session[1].close()
+        updater._session = None
+        before = set(threading.enumerate())
+        importlib.reload(rc_calls)
+        self.addCleanup(updater._session[1].close)
+        for thread in set(threading.enumerate()) - before:
+            thread.join(10)
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fm05_the_next_start_removes_a_crashed_copys_part_file_and_no_other_file(self):
+        with mock.patch.object(updater, "install_root", lambda: self.root), \
+                mock.patch.object(updater, "_session", None), \
+                mock.patch.object(file_moves, "_session", file_moves._session):
+            running, live = self.houdini_copying("running.exr")
+            crashed, left = self.houdini_copying("crashed.exr")
+            unrecorded = os.path.join(self.b, ".mine.exr.abcd1234" + file_moves.PART)
+            test_support.write_text(unrecorded, "the user's")
+            crashed.kill()    # as a crash: nothing of its own runs
+            crashed.wait()
+            with mock.patch.object(hostos, "volume_unreachable", lambda _path: True):
+                self.start_houdini()
+            self.assertTrue(os.path.exists(left), "a drive that is not mounted was written to")
+            self.start_houdini()
+            self.assertFalse(os.path.exists(left), "the part file of the crashed copy was left")
+            self.assertTrue(os.path.exists(live), "the part file another Houdini is writing was removed")
+            self.assertTrue(os.path.exists(unrecorded), "a file Amaze did not record was removed")
+            record = file_moves.parts_record()
+            held = hostos.peer_read(record).document
+            self.assertEqual([live], list(held), "the record is not the one copy still running")
+            hostos.write_json_atomic(record, dict(held, **{self.plate: "no Houdini"}))
+            self.start_houdini()
+            self.assertEqual("plate", _read(self.plate), "a recorded path that is no part file was removed")
+            self.assertEqual([live], list(hostos.peer_read(record).document))
+            with mock.patch.object(hostos, "rename_over", mock.Mock(side_effect=OSError("cut off"))):
+                during = []    # the record while the plate is copied, its own write having been cut off
+                self.assertTrue(file_moves.write_copy(
+                    self.plate, self.moved_to, tick=lambda _count: during.append(_read(record))))
+            self.assertEqual([_read(record)], during, "a write of the record that was cut off changed it")
+            self.assertEqual({live: held[live]}, hostos.peer_read(record).document)
+            running.communicate("\n")    # the other Houdini's copy goes on to its end
+            self.assertEqual("plate", _read(os.path.join(self.b, "running.exr")))
+            self.assertEqual({}, hostos.peer_read(record).document, "an ended copy is still recorded")
 
 
 class SceneWorkIsNeverLostTest(_Folders):

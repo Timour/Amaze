@@ -325,32 +325,40 @@ def _session_names(install: str) -> list:
     return ["%s.session.%d" % (install.rstrip("/\\"), number) for number in range(MAX_SESSIONS)]
 
 
-def hold_session_lock() -> None:
-    """Lock the first free session name of this install until this Houdini ends; once per Houdini."""
+def hold_session_lock() -> bool:
+    """Lock this install's first free session name until this Houdini ends; True when taken now."""
     global _session
     from amaze.helpers import hostos
     root = install_root()
     names = _session_names(root) if root else []
     if _session and _session[0] in names:
-        return
+        return False
     for name in names:
         handle = hostos.held_lock(name, wait=False)    # a taken name is another Houdini's: the next one
         if handle is not None:
             _session = (name, handle)
-            return
+            return True
+    return False
+
+
+def session_name() -> str:
+    """The session name this Houdini has locked, "" when it has none."""
+    return _session[0] if _session else ""
+
+
+def held_elsewhere(name: str) -> bool:
+    """Whether another Houdini on this computer that still runs has locked the session `name`."""
+    from amaze.helpers import hostos
+    if name == session_name() or not os.path.isfile(hostos.lock_path(name)):
+        return False
+    with hostos.file_lock(name, wait=False) as free:    # a file whose Houdini ended is free
+        return not free
 
 
 def open_elsewhere(install: str = "") -> bool:
     """Whether another Houdini on this computer has the Amaze at `install` open; "": this Amaze."""
-    from amaze.helpers import hostos
     install = install or install_root()
-    for name in _session_names(install) if install else ():
-        if (_session and name == _session[0]) or not os.path.isfile(hostos.lock_path(name)):
-            continue
-        with hostos.file_lock(name, wait=False) as free:    # a file whose Houdini ended is free
-            if not free:
-                return True
-    return False
+    return any(held_elsewhere(name) for name in (_session_names(install) if install else ()))
 
 
 def _refuse_while_open_elsewhere(install: str) -> None:

@@ -1582,7 +1582,9 @@ prefs/persistence.py      how it is STORED - save/load/merge,
 core/folders.py           FolderTreeModel (shared Folder-archetype base over SidebarModel, locations and subfolders)
 core/file_moves.py        moves files between folders on a worker, never over an existing
                           name; a file's star, comment, icon and capture move with it.
-                          Copies files too (Paste); a copy replaces a name only when told to
+                          Copies files too (Paste); a copy replaces a name only when told to.
+                          `part-files.json` in `log_root()` names each part file while it is
+                          written; the next start removes those a crashed Houdini left
 core/scene_captures.py    Scene View screenshots as tile thumbnails + open-scene state
 core/scene_files.py       which file names are Houdini scenes (.hip,
                           .hiplc, .hipnc)
