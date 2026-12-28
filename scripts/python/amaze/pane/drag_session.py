@@ -2,9 +2,10 @@
 
 from PySide6 import QtCore, QtGui
 import hou
+import nodegraphdrop
 
 from amaze import sections
-from amaze.core import dragengine
+from amaze.core import debug, dragengine
 from amaze.sections import base as section_base
 
 
@@ -14,6 +15,27 @@ def drags(pane, section_key: str, row=None) -> bool:
     if cls is None or not (cls.DROP or cls.DROP_BY_KIND) or pane.is_online():
         return False
     return row is None or section_base.drop_rule(pane.sections.get(section_key), pane, row) is not None
+
+
+class _NetworkDrop:
+    """What Houdini's network editor asks while Qt's drag has Amaze's row. ▸r/houdini-drop-hooks"""
+
+    def __init__(self, mime_data, drop) -> None:
+        self.mime_type = mime_data.formats()[0]    # the type Houdini looks for before it asks
+        self._drop = drop
+
+    def accepts(self, _source) -> bool:
+        return True    # registered only while that drag runs
+
+    def choices(self, _pane, _source):
+        """One choice, so Houdini opens no menu."""
+        return [""], [""], [""]
+
+    @debug.guarded("_NetworkDrop.accept")
+    def accept(self, pane, _source, _position, _token) -> bool:
+        """Houdini's drop on the network editor `pane`: Amaze's, made or missed."""
+        self._drop(pane)
+        return True
 
 
 class DragSession:
@@ -139,11 +161,23 @@ class DragSession:
         return True
 
     def _run_native_drag(self, row, mime_data, action) -> None:
-        """The one real `QDrag`: the section's data, the name tag as its picture; Qt runs it to the drop."""
+        """The one real `QDrag`, run by Qt to its drop; over a network editor the drop is Amaze's."""
         drag = QtGui.QDrag(self.source)
         drag.setMimeData(mime_data)
         drag.setPixmap(self.marks.tag_picture(row.data(QtCore.Qt.ItemDataRole.DisplayRole) or ""))
-        drag.exec(action)
+        takes_drop = _NetworkDrop(mime_data, lambda pane_tab: self._drop_from_qt(row, pane_tab))
+        nodegraphdrop.registerHandler(takes_drop)    # for this drag only ▸r/houdini-drop-hooks
+        try:
+            drag.exec(action)
+        finally:
+            nodegraphdrop.unregisterHandler(takes_drop)
+
+    def _drop_from_qt(self, row, pane_tab) -> None:
+        """Qt's drag released over the network editor `pane_tab`: the row's own drop there, or a miss."""
+        model, proxy = self.pane.sections.get(self.section).tile_models()
+        key = model.tile_key(proxy.mapToSource(row).row())
+        if not self.pane.drop_placement.release(self.section, key, pane_tab, hou.paneTabType.NetworkEditor):
+            self.marks.show_miss()
 
     def _preview_node_type(self, dest, row) -> str:
         """The node type an on_space drop would create in `dest`; `""` is none: a plain box."""

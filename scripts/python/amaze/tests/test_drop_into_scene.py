@@ -709,6 +709,63 @@ class WhereADropGoesTest(_Drops):
         self.assertEqual((True, False), (self.outlined(self.geo, marks=marks), marks.tag),
                          "(outlined, its name tag shown) for a snippet, which makes a node there")
 
+    def across_parameters(self, over_network: bool, placed: bool = True) -> dict:
+        """A File tile's drag over a Parameters pane, released on a field or over a network editor."""
+        import nodegraphdrop
+        parms, editor = hou.paneTabType.Parm, hou.paneTabType.NetworkEditor
+        network = types.SimpleNamespace(pwd=lambda: self.geo, cursorPosition=lambda: hou.Vector2(0, 0))
+        self.file_tile(CUBE, "geometry")
+        proxy, marks, released, seen = QtCore.QIdentityProxyModel(), _Marks(), [], {}
+        proxy.setSourceModel(self.files)
+        self.pane.sections["file"].tile_models = lambda: (types.SimpleNamespace(tile_key=lambda row: CUBE), proxy)
+        session = drag_session.DragSession(QtWidgets.QWidget(), marks)
+        self.addCleanup(session.cancel)
+
+        class QtDrag:
+            """Qt's drag with Houdini's side of it: over a network editor Houdini asks its registry."""
+
+            def __init__(self, source):
+                pass
+
+            def setMimeData(self, data):
+                self.data = data
+
+            def setPixmap(self, picture):
+                pass
+
+            def exec(self, action):
+                source = types.SimpleNamespace(hasData=self.data.hasFormat)
+                seen["text"], seen["formats"] = self.data.text(), list(self.data.formats())
+                seen["asked"] = nodegraphdrop.dispatchTest(network, source, (5, 5))
+                if over_network:
+                    seen["choices"] = len(nodegraphdrop.dispatchChoices(network, source, (5, 5))[0])
+                    seen["handled"] = nodegraphdrop.dispatchAccept(network, source, (5, 5), "")
+                return action
+
+        with mock.patch.object(QtGui, "QDrag", QtDrag), \
+                mock.patch.object(dragengine, "pane_under_cursor_tracked", lambda: (object(), parms, True)), \
+                mock.patch.object(self.placement, "release", lambda *args: released.append(args) or placed):
+            session.begin(self.pane, "file", proxy.index(0, 0), "cube.bgeo")
+            session.move()
+        other = types.SimpleNamespace(hasData=lambda label: label == "text/plain")
+        seen.update(released=released, misses=marks.misses, on=session.running,
+                    left=len(nodegraphdrop.handlers()), later=nodegraphdrop.dispatchTest(network, other, (5, 5)))
+        self.assertEqual((network, editor), released[0][2:] if released else (network, editor))
+        seen["released"] = [args[:2] for args in released]
+        return seen
+
+    def test_dd36_a_file_dragged_over_a_parameters_pane_and_on_is_dropped_in_the_network_editor(self):
+        field = {"text": self.placement.scene_path(CUBE), "formats": ["text/plain"], "asked": True,
+                 "released": [], "misses": 0, "on": False, "left": 0, "later": False}
+        dropped = dict(field, choices=1, handled=True, released=[("file", CUBE)])
+        for name, want, seen in (
+                ("on a field", field, self.across_parameters(over_network=False)),
+                ("on to a network editor", dropped, self.across_parameters(over_network=True)),
+                ("where nothing can be made", dict(dropped, misses=1),
+                 self.across_parameters(over_network=True, placed=False))):
+            with self.subTest(name):
+                self.assertEqual(want, seen)
+
     def test_dd20_a_tile_goes_to_the_node_under_it_else_into_the_network_shown_else_nowhere(self):
         wrangle = self.geo.createNode("attribwrangle")
         self.assertTrue(self.release(node=wrangle, network=self.geo))
