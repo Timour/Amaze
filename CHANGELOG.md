@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.29.3
+
+- The message in an empty grid has more space between its lines, and its sentence is grey. A long sentence wraps into a block in the middle of the grid instead of running across it.
+
 ## 2.29.2
 
 - Some sizes in the pane's and Preferences' code are now read from the file that holds the design's values. Nothing changes in the app.
