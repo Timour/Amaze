@@ -29,6 +29,7 @@ Item {
     readonly property real lineBottom: root.textTop + root.nameHeight + root.drawn.line_gap + root.subtitleHeight
     readonly property var picture: root.model.picture || ({})
     readonly property string pictureUrl: root.picture.url || ""
+    readonly property string rendering: root.model.rendering || ""    // `core/renders.py`'s state of its picture
     readonly property string subtitle: root.model.tileSubtitle || ""
     readonly property string categoryColor: root.model.categoryColor || ""    // asked for once
 
@@ -97,8 +98,20 @@ Item {
         // cut only where the picture reaches past the square: a clip costs as much when it cuts nothing
         clip: root.picture.crop === true && item !== null
               && (item.paintedWidth > width + 0.5 || item.paintedHeight > height + 0.5)
-        sourceComponent: root.picture.art ? artPicture : root.pictureUrl.startsWith("file:") ? filePicture
+        sourceComponent: root.rendering !== "" ? busyPicture : root.picture.art ? artPicture : root.pictureUrl.startsWith("file:") ? filePicture
                          : root.pictureUrl.startsWith("image:") ? paintedPicture : null
+    }
+    Component {
+        id: busyPicture
+        Item {    // on the card, the ring drawn for the drawn picture, smaller in proportion below it
+            BusyRing {
+                anchors.centerIn: parent
+                width: root.drawn.ring.box * Math.min(1, root.side / root.drawn.thumb)
+                drawn: root.drawn.ring
+                turning: root.rendering === "rendering"
+                step: SharedState.busyStep
+            }
+        }
     }
     Component {
         id: artPicture

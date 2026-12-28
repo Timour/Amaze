@@ -638,6 +638,14 @@ class FileFiles(grid_engine.GridEngine,
         """A file row is keyed by its path, the key its icon is stored under."""
         return self.file_key(row)
 
+    def render_key(self, row: int) -> str:
+        """A file is rendered by its path."""
+        return self._full_path(row)
+
+    def rows_rendered(self, keys) -> list:
+        """Off each picture key, which holds its file's path: no path is worked out again."""
+        return [row for key, rows in self._key_rows.items() if key[1] in keys for row in rows]
+
     def info_header(self, row: int) -> tuple:
         """(name, type) heading a row in the info pane: its Name row without the stat, and its format."""
         if not 0 <= row < len(self._files):

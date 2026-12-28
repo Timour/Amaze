@@ -8,7 +8,7 @@ import os
 
 from PySide6 import QtCore, QtGui
 
-from amaze.core import debug, grid_columns, locations, thumbnails, tile_icons
+from amaze.core import debug, grid_columns, locations, renders, thumbnails, tile_icons
 
 DISPLAY = QtCore.Qt.ItemDataRole.DisplayRole
 DECORATION = QtCore.Qt.ItemDataRole.DecorationRole
@@ -86,6 +86,7 @@ class GridEngine:
     PictureRole = QtCore.Qt.ItemDataRole.UserRole + 15    #: `picture_for_view`
     TileMarksRole = QtCore.Qt.ItemDataRole.UserRole + 18    #: `tile_marks`
     FavouriteIconRole = QtCore.Qt.ItemDataRole.UserRole + 16    #: `favourite_icon`, repainted with FavoriteRole
+    RenderingRole = QtCore.Qt.ItemDataRole.UserRole + 19    #: if its picture renders or waits: `renders.py`
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -96,6 +97,7 @@ class GridEngine:
         for signal in (self.rowsInserted, self.rowsMoved, self.modelReset):
             signal.connect(self._schedule_resort)
         self.dataChanged.connect(self._rows_changed)
+        renders.tiles.changed.connect(self._renders_changed)
 
     def columnCount(self, parent=QtCore.QModelIndex()) -> int:
         return 0 if parent.isValid() else len(grid_columns.COLUMNS)    # a table row has no children
@@ -191,6 +193,18 @@ class GridEngine:
         """Repaint one row, ACROSS EVERY COLUMN."""
         if 0 <= row < self.rowCount():
             self._repaint_rows(row, row, roles)
+
+    def render_key(self, row: int) -> str:
+        """What a render of `row`'s picture is told by in `renders.tiles`."""
+        return self.tile_key(row)
+
+    def rows_rendered(self, keys) -> list:
+        """The rows whose `render_key` is in `keys`."""
+        return [row for row in range(self.rowCount()) if self.render_key(row) in keys]
+
+    def _renders_changed(self, keys) -> None:
+        for row in self.rows_rendered(keys):
+            self.row_changed(row, [self.RenderingRole])
 
     def stored_changed(self, rows, roles) -> None:
         """What the library stores for `rows` changed, shown in `roles`: every view repaints them."""
@@ -309,6 +323,8 @@ class GridEngine:
                 return self.picture_for_view(row)
             if role == self.FavouriteIconRole:
                 return self.favourite_icon(row)
+            if role == self.RenderingRole:
+                return renders.tiles.state(self.render_key(row))
             return self.tile_marks(row) if role == self.TileMarksRole else self.row_data(row, role)
         return self.cell_data(row, column, role)
 

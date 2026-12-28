@@ -7,7 +7,7 @@ import hou
 from PySide6 import QtCore, QtGui
 
 from amaze import messages, preview
-from amaze.core import debug, file_library, geo_library, scene_captures, scene_files, thumbnails
+from amaze.core import debug, file_library, geo_library, renders, scene_captures, scene_files, thumbnails
 from amaze.helpers import helpers, hostos
 from amaze.render import thumbs
 
@@ -141,6 +141,7 @@ def render_geo_misses(model, misses: list) -> None:
     model.progress_changed.emit(0, total)
     tmp_path = ""    # bound before the try: an interrupt on the first tick reaches the finally
     model.geo_waiting = waiting    # the pass runs from here to the finally
+    renders.tiles.tell(renders.IN_HOUDINI, waiting)
     try:
         with helpers.batch_operation("Rendering geometry thumbnails") as step:
             while model.geo_waiting:
@@ -170,6 +171,7 @@ def render_geo_misses(model, misses: list) -> None:
                         model.mark_missing(("geo", full, cache.cache_dir), full)
                 done += 1
                 model.progress_changed.emit(done, total)
+                renders.tiles.tell(renders.IN_HOUDINI, model.geo_waiting)
                 QtCore.QCoreApplication.processEvents(  # repaint only: user input is skipped, so the panel is not re-entered
                     QtCore.QEventLoop.ProcessEventsFlag
                     .ExcludeUserInputEvents
@@ -179,6 +181,7 @@ def render_geo_misses(model, misses: list) -> None:
                     done=done, total=total)
     finally:
         model.geo_waiting = None
+        renders.tiles.tell(renders.IN_HOUDINI, ())
         debug.event("file", "geo pass done", done=done, total=total,  # one record per pass, always
                     failed=len(failed), files=failed)
         if not model.converting():

@@ -13,7 +13,7 @@ import hou
 from PySide6 import QtCore
 
 from amaze import conversion
-from amaze.core import debug, guard, library_files, versions, workers
+from amaze.core import debug, guard, library_files, renders, versions, workers
 from amaze.helpers import hostos
 
 DELEGATES ={"Karma": "BRAY_HdKarma", "Octane": "HdOctaneRendererPlugin",
@@ -89,6 +89,13 @@ class HuskJob(QtCore.QObject):
 
     def exr(self, frame: int) -> str:
         return os.path.join(self.job_dir, "f%d.exr" % frame)
+
+    def tiles_left(self) -> list:
+        """The asset of each frame not done, in order; None where its tile gets no picture of it."""
+        if self._cancelled:
+            return []
+        return [None if asset_id in self.versions else asset_id
+                for frame, (asset_id, _png) in enumerate(self.frames, FIRST_FRAME) if frame not in self._done]
 
     def command(self) -> list:
         """husk's arguments: the frames, both scripts, progress lines, the stage."""
@@ -322,6 +329,14 @@ class Jobs(QtCore.QObject):
         self._waiting.append(job)
         if self._running is None:
             self._next()
+        else:
+            self._tell_renders()
+
+    def _tell_renders(self) -> None:
+        """Tell the grids which tiles are left: the frame husk is on first, then those after it."""
+        now = self._running.tiles_left() if self._running is not None else []
+        renders.tiles.tell(renders.HUSK, (now or [None]) + [    # None: husk is on no frame
+            asset_id for job in self._waiting for asset_id in job.tiles_left()])
 
     def cancel(self) -> None:
         """Stop the running husk and drop the waiting ones; finished thumbnails stay."""
@@ -330,6 +345,7 @@ class Jobs(QtCore.QObject):
             job.discard()
         if self._running is not None:
             self._running.cancel()
+        self._tell_renders()
 
     def _submitted(self) -> list:
         """The jobs not finished yet, the running one included."""
@@ -339,19 +355,23 @@ class Jobs(QtCore.QObject):
         """`asset_id` held `version` until now: the pictures of the jobs so far are that version's."""
         for job in self._submitted():
             job.versions.setdefault(asset_id, version)    # an earlier switch already named its own
+        self._tell_renders()
 
     def forget(self, asset_id: str, version: int) -> None:
         """`asset_id`, which holds `version`, has a newer picture: the jobs so far write none for it."""
         for job in self._submitted():
             if job.versions.get(asset_id, version) == version:    # not one kept for another version
                 job.versions[asset_id] = 0
+        self._tell_renders()
 
     def _next(self) -> None:
         if not self._waiting:
             self._running = None
+            self._tell_renders()
             self.activeChanged.emit(False)
             return
         self._running = self._waiting.pop(0)
+        self._tell_renders()
         self.activeChanged.emit(True)
         try:
             self._running.start()
@@ -384,6 +404,7 @@ class Jobs(QtCore.QObject):
             os.remove(exr)
         except OSError:
             pass
+        self._tell_renders()
 
     def _job_finished(self, job: HuskJob) -> None:
         job.discard()

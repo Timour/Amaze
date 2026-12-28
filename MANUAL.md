@@ -196,7 +196,9 @@ require `$OCIO`.
 
 Previews render in the background, one render per renderer for the
 whole selection. A progress bar above the grid follows the render, and
-each tile updates when its preview is done.
+each tile updates when its preview is done. The tile that is rendering
+shows a turning ring in place of its picture. A tile that waits shows
+the ring standing still and pulsing.
 
 **Render Image**, on the tile menu, renders the selected materials
 again. **Stop**, at the right end of the tab row, stops the render.

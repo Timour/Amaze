@@ -31,6 +31,9 @@ class Names(grid_engine.GridEngine, QtCore.QAbstractTableModel):
     def rowCount(self, parent=QtCore.QModelIndex()):
         return 0 if parent.isValid() else len(self._names)
 
+    def tile_key(self, row):
+        return self._names[row] if 0 <= row < len(self._names) else ""
+
     def row_data(self, row, role):
         if role == DISPLAY:
             return self._names[row]

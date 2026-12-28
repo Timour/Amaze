@@ -4,7 +4,7 @@ import hou
 
 from amaze import messages
 from amaze.actions import materials as material_actions
-from amaze.core import debug, material, tile_icons, usd_files
+from amaze.core import debug, material, renderers, renders, tile_icons, usd_files
 from amaze.helpers import helpers
 from amaze.render import cop_nodes, nodes, setup_usd
 
@@ -106,11 +106,16 @@ def render_thumbnails(model, rows) -> str:
     if not rows or not model.takes_edits():    # the write gate, before any file or render
         return ""
     said = []
+    left = [str(asset.mat_id) if renderers.can_hold_a_render(asset.renderer) else None
+            for asset in (model.assets[row] for row in rows)]
     try:
         with helpers.render_operation() as operation:
             for done, row in enumerate(rows):
+                renders.tiles.tell(renders.IN_HOUDINI, left[done:])
                 operation.updateProgress(done / len(rows))    # raises after an Esc, in a render too
                 said.append(render_thumbnail(model, row))
     except hou.OperationInterrupted:
         debug.event("thumb", "render image interrupted", done=len(said), total=len(rows))
+    finally:
+        renders.tiles.tell(renders.IN_HOUDINI, ())
     return next((text for text in said if text), "")

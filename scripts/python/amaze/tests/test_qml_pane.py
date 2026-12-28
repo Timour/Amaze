@@ -116,6 +116,58 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
                          "(shown, QML S03b's track height and radius with the fill's inset, height and radius, a "
                          "quarter filled, QML files using a Houdini control that loads Qt's Basic style plugin)")
 
+    def test_tp46_a_tile_that_renders_shows_a_turning_ring_and_a_waiting_one_a_pulsing_ring(self):
+        from amaze import amazetheme
+        from amaze.core import renders
+        self.addCleanup(renders.tiles.tell, renders.HUSK, ())
+        panel = test_support.fixture_qml_pane(self)
+        state, root = panel.state, panel.view.rootObject()
+        state.tileSize = amazetheme.TILE_DRAWN_SIZE
+        QtWidgets.QApplication.processEvents()
+
+        def tiles() -> list:
+            return [next(item for item in drawn_below(root) if item.metaObject().className().startswith("Tile_")
+                         and item.property("index") == row) for row in (1, 2, 3)]    # each has a picture file
+
+        def spokes(tile) -> list:
+            return sorted((item for item in drawn_below(tile) if item.objectName() == "spoke"),
+                          key=lambda spoke: spoke.property("index"))
+
+        def colours(row) -> list:
+            return [spoke.property("color").name() for spoke in spokes(tiles()[row])]
+
+        def pictures() -> list:
+            return [any("Image" in item.metaObject().className() and item.property("source").toString()
+                        == tile.property("pictureUrl") for item in drawn_below(tile)) for tile in tiles()]
+        rest = (state._busy_clock.isActive(), pictures(), [len(spokes(tile)) for tile in tiles()])
+        model = state.gridModel
+        renders.tiles.tell(renders.HUSK, [model.index(row, 0).data(model.sourceModel().IdRole) for row in (1, 2)])
+        busy = (state._busy_clock.isActive(), pictures(), [len(spokes(tile)) for tile in tiles()])
+        ring = spokes(tiles()[0])[0].parentItem()
+        top = spokes(tiles()[0])[0]
+        at = ring.mapToItem(tiles()[0], 0, 0)
+        drawn = [round(value, 3) for value in (at.x(), at.y(), ring.width(), ring.height(), top.x(), top.y(),
+                                               top.width(), top.height())]
+        state._busy_clock.stop()    # its steps are taken here by hand
+        state.busyStep = 0
+        turns, pulses = [], []
+        for _step in range(26):    # 2 seconds of the clock
+            turns.append(colours(0))
+            pulses.append(colours(1))
+            state._busy_clock.timeout.emit()
+        fade = ["#%02x%02x%02x" % ((round(255 - (255 - 32) * k / 13),) * 3) for k in range(13)]
+        renders.tiles.tell(renders.HUSK, ())
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        self.assertEqual(((False, [True] * 3, [0, 0, 0]), (True, [False, False, True], [13, 13, 0])), (rest, busy),
+                         "(the clock runs, each tile shows its picture, its spokes) at rest and while two render")
+        self.assertEqual(rest, (state._busy_clock.isActive(), pictures(), [len(spokes(tile)) for tile in tiles()]))
+        self.assertEqual([46, 46, 45, 45, 21.427, 0, 2.146, 9.729], drawn, "the ring's box, its first spoke")
+        self.assertEqual([fade[-(step // 2):] + fade[:-(step // 2)] if step > 1 else fade for step in range(26)],
+                         turns, "the bright spoke moves one spoke clockwise every second step")
+        self.assertEqual([1] * 26, [len(set(pulse)) for pulse in pulses], "a waiting ring has one colour")
+        self.assertEqual(("#202020", "#ffffff", pulses[1:13]), (pulses[0][0], pulses[13][0], pulses[:13:-1]))
+        self.assertEqual(77, state._busy_clock.interval(), "13 steps a second")
+
     def test_qm42_the_strip_says_what_the_work_is_and_offers_stop_where_it_can_stop(self):
         panel = test_support.fixture_qml_pane(self)
         pane, drawn = panel.pane, panel.view.rootObject().findChildren(QtQuick.QQuickItem)

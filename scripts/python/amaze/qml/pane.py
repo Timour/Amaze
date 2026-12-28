@@ -5,7 +5,7 @@ import shiboken6
 
 import amaze
 from amaze import amazetheme, tooltips
-from amaze.core import debug, grid_columns, grid_engine, locations
+from amaze.core import debug, grid_columns, grid_engine, locations, renders
 from amaze.dialogs import (code_window, customize_window, format_window, name_window, save_window,
                            versions_window)
 from amaze.helpers import fonts, hostos, theme, ui_helpers
@@ -137,10 +137,10 @@ def drawn_strip_buttons(frame_key: str = "QML S04") -> dict:
 
 
 def drawn_tile() -> dict:
-    """For `Tile` and the drag outline: the figures of T01, QML T20, QML T23 and QML T27."""
+    """For `Tile` and the drag outline: the figures of T01, QML T20, QML T23, QML T27 and QML T50."""
     return dict(amazetheme.drawn_tile(), strip=amazetheme.drawn_category_strip("QML T20"),
                 back=network_background(), least=amazetheme.BADGE_LEAST,
-                drag=amazetheme.drawn_drag_outline())
+                drag=amazetheme.drawn_drag_outline(), ring=amazetheme.drawn_busy_ring())
 
 
 def drawn_side_pane(drawn: dict, right_pad: str, **colours) -> dict:
@@ -195,6 +195,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     gridModel: QtCore.QAbstractItemModel = None    # the shown section's tiles: its sorted, filtered proxy
     gridSelection: QtCore.QObject = None    # the section's own selection of them, the engine's
     tile: dict = {}    # `drawn_tile`
+    busyStep: int = 0    # the one clock of every `BusyRing`, counted only while a tile renders or waits
     badges: list = []    # `badge_rows` of the shown section
     table: dict = {}    # frame L01's figures: the header's height, the text's inset, the tick's box
     listColumns: list = []    # `list_columns` of the shown section
@@ -276,6 +277,11 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self._offer = None    # the engine's menu waiting for the QML to open it: (choice, then)
         self.closing_press = ClosingPress(self)
         self.tile = drawn_tile()
+        self._busy_clock = QtCore.QTimer(self)
+        self._busy_clock.setInterval(round(1000 / self.tile["ring"]["rate"]))
+        self._busy_clock.timeout.connect(self._step_busy_rings)
+        renders.tiles.changed.connect(self._run_busy_clock)
+        self._run_busy_clock()    # a render may be going on as the pane opens
         self.table = amazetheme.drawn_list()
         tabs = amazetheme.drawn_tabs()
         self.toolbar = dict(amazetheme.drawn_toolbar(), end_gap=amazetheme.TOOLBAR_SEARCH_END_GAP,
@@ -346,6 +352,16 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self._show_info()
         self._show_comments()
         pane.library.start()
+
+    def _step_busy_rings(self) -> None:
+        self.busyStep += 1
+
+    def _run_busy_clock(self, _changed=None) -> None:
+        """The clock of the rings runs while any tile renders or waits."""
+        if not renders.tiles.going():
+            self._busy_clock.stop()
+        elif not self._busy_clock.isActive():
+            self._busy_clock.start()
 
     def _show_tabs(self) -> None:
         segments = self.pane.tabs()

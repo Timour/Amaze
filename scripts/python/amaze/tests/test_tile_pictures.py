@@ -1279,6 +1279,88 @@ class PicturesTest(_Library):
                         if files in env.get("HOUDINI_DSO_EXCLUDE_PATTERN", "")]
             self.assertEqual(sorted(set(husk_job.PLUGIN_FILES) - {renderer}), sorted(left_out), renderer)
 
+    def test_tp44_a_tile_says_that_its_picture_renders_in_the_background_or_waits(self):
+        from amaze.core import library
+        test_support.reset_database_singletons()
+        self.addCleanup(test_support.reset_database_singletons)
+        model, jobs, seen, repainted = library.MaterialLibrary(
+            preferences=test_support.fixture_prefs(self)), husk_job.Jobs(), {}, []
+        self.addCleanup(jobs._tell_renders)    # after the last cancel: no tile renders
+        ids = [model.tile_key(row) for row in range(4)]
+
+        def shown() -> list:
+            return [model.data(model.index(row, 0), model.RenderingRole) for row in range(4)]
+        model.dataChanged.connect(lambda first, _last, roles=(): repainted.append(first.row())
+                                  if model.RenderingRole in roles else None)
+        first, second = (husk_job.HuskJob(batch(), test_support.scratch_dir("amaze_job_"), [
+            (asset_id, "") for asset_id in some]) for some in (ids[:3], ids[3:]))
+        with mock.patch.object(husk_job.HuskJob, "start"):    # its output is handed in below
+            jobs.submit(first)
+            jobs.submit(second)
+            seen["asked for"] = shown()
+            del repainted[:]
+            first._handle("%s 1" % husk_job.DONE)
+            seen["first done"], rows = shown(), sorted(repainted)
+            jobs.forget(ids[1], 0)    # a capture, while husk renders it
+            seen["captured"] = shown()
+            first._handle("%s 2" % husk_job.DONE)
+            seen["second done"] = shown()
+            first._handle("%s 3" % husk_job.DONE)
+            jobs._job_finished(first)
+            seen["next job"] = shown()
+            first._done.clear()
+            jobs.submit(first)    # behind the second one
+            jobs.cancel()
+            seen["stopped"] = shown()
+        now, waits = "rendering", "waiting"
+        self.assertEqual({"asked for": [now, waits, waits, waits], "first done": ["", now, waits, waits],
+                          "captured": ["", "", waits, waits], "second done": ["", "", now, waits],
+                          "next job": ["", "", "", now], "stopped": [""] * 4}, seen)
+        self.assertEqual([0, 1], rows, "the tiles repainted when the first picture was done")
+
+    @needs_houdini
+    def test_tp45_a_tile_says_that_its_picture_renders_inside_houdini_or_waits(self):
+        from amaze.actions import files as files_actions, nodes as node_actions
+        from amaze.core import file_library, renders
+        from amaze.render import thumbs
+        folder, seen = test_support.scratch_dir("amaze_shown_"), []
+        self.addCleanup(shutil.rmtree, folder, True)
+        for name in ("a.bgeo", "b.bgeo", "c.bgeo"):
+            test_support.put(folder, name, b"geometry")
+        grid = file_library.FileFiles(test_support.fixture_prefs(self))
+        grid.set_folder(folder)
+        test_support.listed(grid)
+        setups = types.SimpleNamespace(
+            preferences=None, rowCount=lambda: 4, takes_edits=lambda: True, repaint_tile=lambda row: None,
+            assets=[types.SimpleNamespace(mat_id="tp45_%d" % row, renderer=kind, cop_net={})
+                    for row, kind in enumerate(("SOP", "DOP", "COP", "SOP"))])
+
+        def files() -> list:
+            return [grid.data(grid.index(row, 0), grid.RenderingRole) for row in range(3)]
+
+        def nodes() -> list:
+            return [renders.tiles.state(asset.mat_id) for asset in setups.assets]
+
+        def render(shown):    # Esc during the second render
+            def made(*_args):
+                seen.append(shown())
+                if len(seen) == 2:
+                    raise hou.OperationInterrupted()
+                return False
+            return made
+        now, waits = "rendering", "waiting"
+        for shown, method, run, expected in (
+                (files, "create_thumb_geo_file", lambda: files_actions.render_geo_misses(
+                    grid, [(row, grid._full_path(row)) for row in range(3)]),
+                 [[now, waits, waits], ["", now, waits], [""] * 3]),
+                (nodes, "render_network_thumbnail", lambda: node_actions.render_thumbnails(setups, [0, 2, 1, 3]),
+                 [[now, "", waits, waits], ["", "", now, waits], [""] * 4])):
+            del seen[:]
+            with self.subTest(method), test_support.captured_log(), mock.patch.object(
+                    thumbs.ThumbNailRenderer, method, side_effect=render(shown)):
+                run()
+                self.assertEqual(expected, seen + [shown()], "(during each render, then after the Esc)")
+
 
 if __name__ == "__main__":
     unittest.main()

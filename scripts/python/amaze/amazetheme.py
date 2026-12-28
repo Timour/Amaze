@@ -1011,6 +1011,17 @@ DIALOG_LAYOUT["QML T29"] = {    # a Favorite with another icon than the heart on
               ("Stack", 73, 160, 11, 11, None),
               ("favourite icon ▸ bookmark_red", 118, 10, 13, 11, None)),
 }
+DIALOG_LAYOUT["QML T50"] = {    # a tile whose thumbnail renders: the ring in place of its picture
+    "frame": (138, 177),
+    "nodes": (("thumbnail", 4, 4, 130, 130, None), ("ring", 46, 46, 45, 45, None)),
+}
+BUSY_RING = {    # QML T50's ring: what its box does not say
+    "count": 13, "spokeWidth": 2.146, "spokeLength": 9.729, "spokeRadius": 2,    # a spoke, from the ring's edge inwards
+    "bright": "#ffffff", "dark": "#202020",    # the first spoke, and what the others fade to clockwise
+    "direction": 1,    # the way the bright spoke moves: 1 clockwise, -1 counter-clockwise
+    "turn": 2000, "pulse": 2000,    # ms for one turn, and for one pulse from dark to bright and back
+    "rate": 13,    # steps a second of the pane's one clock
+}
 DIALOG_LAYOUT["QML V01"] = {    # the image view: an image maximized, the histogram button bottom left
     "frame": (614, 501),
     "nodes": (("button ▸ btn_histogram", 8, 470, 23, 23, None),
@@ -1152,6 +1163,13 @@ def drawn_drag_outline() -> dict:
 def drawn_progress(frame_key: str = "QML S03b") -> dict:
     """For `AmazeProgressBar`: the track's height and how far inside it the fill sits, above and below."""
     return {"height": drawn_node(frame_key, "track")[4], "inset": drawn_node(frame_key, "fill")[2]}
+
+
+def drawn_busy_ring(frame_key: str = "QML T50") -> dict:
+    """For `BusyRing`: the ring's box, its spokes, colours and direction, its times in clock steps."""
+    steps = {name: BUSY_RING[name] * BUSY_RING["rate"] / 1000 for name in ("turn", "pulse")}
+    return dict(BUSY_RING, box=drawn_node(frame_key, "ring")[3],
+                spokeSteps=steps["turn"] / BUSY_RING["count"], pulseSteps=steps["pulse"])
 
 
 def _badge_edge(at, size, start, span):
