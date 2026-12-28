@@ -23,8 +23,11 @@ class _NetworkDrop:
     def __init__(self, mime_data, drop) -> None:
         self.mime_type = mime_data.formats()[0]    # the type Houdini looks for before it asks
         self._drop = drop
+        self.asked = 0    # for the debug log: how often Houdini asked, and what the drop made
+        self.dropped = None
 
     def accepts(self, _source) -> bool:
+        self.asked += 1
         return True    # registered only while that drag runs
 
     def choices(self, _pane, _source):
@@ -34,8 +37,27 @@ class _NetworkDrop:
     @debug.guarded("_NetworkDrop.accept")
     def accept(self, pane, _source, _position, _token) -> bool:
         """Houdini's drop on the network editor `pane`: Amaze's, made or missed."""
-        self._drop(pane)
+        self.dropped = False    # stays so if the drop raises
+        self.dropped = bool(self._drop(pane))
         return True
+
+
+class _QtDragMoves(QtCore.QObject):
+    """An application event filter while Qt's drag runs: `moved` is called on each of its moves."""
+
+    def __init__(self, moved) -> None:
+        super().__init__()
+        self._moved = moved
+        self.count = 0
+        self.panes = []    # for the debug log: the kinds of pane passed, in order
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QtCore.QEvent.Type.DragMove and watched.isWindowType():
+            self.count += 1
+            kind = str(self._moved()).rpartition(".")[2]
+            if self.panes[-1:] != [kind]:
+                self.panes.append(kind)
+        return False
 
 
 class DragSession:
@@ -166,18 +188,35 @@ class DragSession:
         drag.setMimeData(mime_data)
         drag.setPixmap(self.marks.tag_picture(row.data(QtCore.Qt.ItemDataRole.DisplayRole) or ""))
         takes_drop = _NetworkDrop(mime_data, lambda pane_tab: self._drop_from_qt(row, pane_tab))
+        moves = _QtDragMoves(self._outline_under_qt_drag)
+        app = QtGui.QGuiApplication.instance()
         nodegraphdrop.registerHandler(takes_drop)    # for this drag only ▸r/houdini-drop-hooks
+        app.installEventFilter(moves)
+        debug.event("interact", "qt drag started", formats=list(mime_data.formats()))
         try:
-            drag.exec(action)
+            done = drag.exec(action)
         finally:
+            app.removeEventFilter(moves)
             nodegraphdrop.unregisterHandler(takes_drop)
+            dragengine.end()    # the outline drawn under Qt's drag
+        debug.event("interact", "qt drag ended", action=str(done), moves=moves.count,
+                    panes=moves.panes, asked=takes_drop.asked, dropped=takes_drop.dropped)
 
-    def _drop_from_qt(self, row, pane_tab) -> None:
+    @debug.guarded("DragSession._outline_under_qt_drag")
+    def _outline_under_qt_drag(self):
+        """One move of Qt's drag: the outline where a release would make a node; the pane's kind."""
+        pane_tab, pane_kind, _fresh = dragengine.pane_under_cursor_tracked()    # ▸p/drag-move-cost
+        self._update_drop_outline(pane_tab, pane_kind)
+        return pane_kind
+
+    def _drop_from_qt(self, row, pane_tab) -> bool:
         """Qt's drag released over the network editor `pane_tab`: the row's own drop there, or a miss."""
         model, proxy = self.pane.sections.get(self.section).tile_models()
         key = model.tile_key(proxy.mapToSource(row).row())
-        if not self.pane.drop_placement.release(self.section, key, pane_tab, hou.paneTabType.NetworkEditor):
+        made = self.pane.drop_placement.release(self.section, key, pane_tab, hou.paneTabType.NetworkEditor)
+        if not made:
             self.marks.show_miss()
+        return made
 
     def _preview_node_type(self, dest, row) -> str:
         """The node type an on_space drop would create in `dest`; `""` is none: a plain box."""

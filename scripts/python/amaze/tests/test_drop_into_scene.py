@@ -737,6 +737,12 @@ class WhereADropGoesTest(_Drops):
                 source = types.SimpleNamespace(hasData=self.data.hasFormat)
                 seen["text"], seen["formats"] = self.data.text(), list(self.data.formats())
                 seen["asked"] = nodegraphdrop.dispatchTest(network, source, (5, 5))
+                for under[0] in ((editor, parms, editor) if over_network else (parms,)):
+                    QtWidgets.QApplication.sendEvent(window, QtGui.QDragMoveEvent(
+                        QtCore.QPoint(5, 5), action, self.data, QtCore.Qt.MouseButton.LeftButton,
+                        QtCore.Qt.KeyboardModifier.NoModifier))
+                    outline.append(bool(drawn))
+                    drawn.clear()
                 if over_network:
                     tokens, labels, _helps = nodegraphdrop.dispatchChoices(network, source, (5, 5))
                     seen["choices"] = len(tokens) if all(tokens + labels) else "an empty choice"
@@ -744,13 +750,27 @@ class WhereADropGoesTest(_Drops):
                         network, source, (5, 5), tokens[0])
                 return action
 
+        window, under, drawn, outline = QtGui.QWindow(), [parms], [], []
         with mock.patch.object(QtGui, "QDrag", QtDrag), \
-                mock.patch.object(dragengine, "pane_under_cursor_tracked", lambda: (object(), parms, True)), \
+                mock.patch.object(dragengine, "pane_under_cursor_tracked",
+                                  lambda: (network if under[0] == editor else object(), under[0], True)), \
+                mock.patch.object(self.placement, "node_under_cursor", return_value=None), \
+                mock.patch.object(dragengine, "wire_under_cursor", return_value=(None, "", -1)), \
+                mock.patch.object(dragengine, "wire_highlight", lambda *args: None), \
+                mock.patch.object(dragengine, "ghost_show", lambda *args, **kwargs: drawn.append(args)), \
+                mock.patch.object(dragengine, "end", side_effect=dragengine.end) as ended, \
                 mock.patch.object(self.placement, "release", lambda *args: released.append(args) or placed):
             session.begin(self.pane, "file", proxy.index(0, 0), "cube.bgeo")
             session.move()
         other = types.SimpleNamespace(hasData=lambda label: label == "text/plain")
-        seen.update(released=released, misses=marks.misses, on=session.running,
+        under[0] = editor
+        other_data = QtCore.QMimeData()    # another drag, later
+        QtWidgets.QApplication.sendEvent(window, QtGui.QDragMoveEvent(
+            QtCore.QPoint(5, 5), QtCore.Qt.DropAction.CopyAction, other_data,
+            QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier))
+        window.destroy()
+        seen.update(outline=outline, listens=bool(drawn), cleared=ended.call_count,
+                    released=released, misses=marks.misses, on=session.running,
                     left=len(nodegraphdrop.handlers()), later=nodegraphdrop.dispatchTest(network, other, (5, 5)))
         self.assertEqual((network, editor), released[0][2:] if released else (network, editor))
         seen["released"] = [args[:2] for args in released]
@@ -758,8 +778,9 @@ class WhereADropGoesTest(_Drops):
 
     def test_dd36_a_file_dragged_over_a_parameters_pane_and_on_is_dropped_in_the_network_editor(self):
         field = {"text": self.placement.scene_path(CUBE), "formats": ["text/plain"], "asked": True,
-                 "released": [], "misses": 0, "on": False, "left": 0, "later": False}
-        dropped = dict(field, choices=1, handled=True, released=[("file", CUBE)])
+                 "released": [], "misses": 0, "on": False, "left": 0, "later": False,
+                 "outline": [False], "listens": False, "cleared": 2}    # at the hand-over and after Qt's drag
+        dropped = dict(field, choices=1, handled=True, released=[("file", CUBE)], outline=[True, False, True])
         for name, want, seen in (
                 ("on a field", field, self.across_parameters(over_network=False)),
                 ("on to a network editor", dropped, self.across_parameters(over_network=True)),
