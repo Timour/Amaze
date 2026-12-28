@@ -110,7 +110,7 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         using = [name for folder, _dirs, names in os.walk(os.path.dirname(qml_pane.PANE_QML) + "/..")
                  for name in names if name.endswith(".qml")
                  and houdinis.search(open(os.path.join(folder, name), encoding="utf-8").read())]
-        self.assertEqual((True, (6, 3, 1, 4, 0), bar.width() / 4, []),
+        self.assertEqual((True, (6, 0, 1, 4, 0), bar.width() / 4, []),
                          (bar.isVisible(), (bar.height(), bar.property("radius"), fill.y(), fill.height(),
                                             fill.property("radius")), fill.width(), using),
                          "(shown, QML S03b's track height and radius with the fill's inset, height and radius, a "

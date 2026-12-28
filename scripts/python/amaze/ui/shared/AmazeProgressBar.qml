@@ -10,7 +10,6 @@ Rectangle {
     property var drawn: ({})    // `amazetheme.drawn_progress`
 
     height: drawn.height
-    radius: height / 2
     color: Theme.field
     Rectangle {
         objectName: "progressFill"
