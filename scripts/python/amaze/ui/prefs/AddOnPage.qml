@@ -31,11 +31,12 @@ PrefsPage {
                 loadIcon: true
                 iconComponent: Component {
                     Image {
+                        readonly property real side: SharedState.addonPicture    // P05's picture box
                         source: addonRow.modelData.picture
-                        width: addonRow.modelData.halved ? implicitWidth / 2 : 54
-                        height: addonRow.modelData.halved ? implicitHeight / 2 : 54
-                        sourceSize.width: addonRow.modelData.halved ? -1 : 54
-                        sourceSize.height: addonRow.modelData.halved ? -1 : 54
+                        width: addonRow.modelData.halved ? implicitWidth / 2 : side
+                        height: addonRow.modelData.halved ? implicitHeight / 2 : side
+                        sourceSize.width: addonRow.modelData.halved ? -1 : side
+                        sourceSize.height: addonRow.modelData.halved ? -1 : side
                         fillMode: Image.PreserveAspectFit
                     }
                 }

@@ -186,12 +186,13 @@ Item {
             }
         }
     }
-    Label {    // the zoom, as Houdini's image viewers write it
+    Label {    // the zoom, as Houdini's image viewers write it, in QML V01's chip
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.margins: 8
+        anchors.rightMargin: root.drawn.zoom.right
+        anchors.bottomMargin: root.drawn.zoom.bottom
         visible: picture.status === Image.Ready && !root.histogramShown
-        padding: 4
+        padding: root.drawn.zoom.pad
         text: Math.round(root.zoom * 100) + "%"
         background: Rectangle {
             radius: 4

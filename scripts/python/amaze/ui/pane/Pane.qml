@@ -118,6 +118,10 @@ PaneRoot {
         }
 
         Item {    // the strip: the tabs on its bottom row at S01's left edge; its work label and buttons at the right
+            id: strip
+            // where a button or the work text may start: nothing is drawn over a tab
+            readonly property real tabsEnd: tabs.x + tabs.implicitWidth + SharedState.strip.tab_gap
+
             Layout.fillWidth: true
             Layout.preferredHeight: SharedState.strip.height
 
@@ -133,7 +137,7 @@ PaneRoot {
             Rectangle {    // the strip's bottom row, drawn over the tab bar
                 anchors.bottom: parent.bottom
                 width: parent.width
-                height: 1
+                height: SharedState.strip.line
                 color: Theme.surfaceLowest
             }
             ToolbarButton {    // S04's Refresh, in a section that offers one; never over a tab
@@ -145,7 +149,7 @@ PaneRoot {
                 anchors.right: parent.right
                 anchors.rightMargin: drawn.right
                 y: drawn.top
-                visible: SharedState.refreshOffered && !SharedState.workStops && x >= tabs.x + tabs.implicitWidth + 8
+                visible: SharedState.refreshOffered && !SharedState.workStops && x >= strip.tabsEnd
                 onClicked: SharedState.refreshSection()
             }
             ToolbarButton {    // S03, S05: the strip's one button while the work shown can be stopped
@@ -158,7 +162,7 @@ PaneRoot {
                 anchors.right: parent.right
                 anchors.rightMargin: drawn.right
                 y: drawn.top
-                visible: SharedState.workStops && x >= tabs.x + tabs.implicitWidth + 8
+                visible: SharedState.workStops && x >= strip.tabsEnd
                 onClicked: SharedState.cancelWork()
             }
             ToolbarButton {    // S04's image button left of Refresh; S04B's checked chip and art while maximized
@@ -172,7 +176,7 @@ PaneRoot {
                 anchors.right: parent.right
                 anchors.rightMargin: drawn.right
                 y: drawn.top
-                visible: SharedState.imageViewOffered && !SharedState.workStops && x >= tabs.x + tabs.implicitWidth + 8
+                visible: SharedState.imageViewOffered && !SharedState.workStops && x >= strip.tabsEnd
                 onClicked: SharedState.toggleImageView()
             }
             AmazeText {    // S03's work label: what the bar's work is, left of the strip's buttons
@@ -189,7 +193,7 @@ PaneRoot {
                 color: drawn.color
                 font.pixelSize: drawn.size
                 text: SharedState.workText
-                visible: SharedState.progressShown && x >= tabs.x + tabs.implicitWidth + 8    // never over a tab
+                visible: SharedState.progressShown && x >= strip.tabsEnd
             }
         }
 

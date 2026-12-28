@@ -214,7 +214,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     imageViewOpen: bool = False    # an image file's picture covers the grid
     imagePicture: str = ""    # that picture as an `IMAGE_PICTURE` url, "" while the file is read
     imageTurn: int = 1    # its file's rotation flag, 1 to 8: the view draws the stored picture turned
-    histogram: dict = {}    # frame QML V01B's bands and label, and the buttons of QML V01 and V01B
+    histogram: dict = {}    # QML V01B's bands and label, V01's and V01B's buttons, V01's zoom chip
     histogramShown: bool = False    # the histogram is in the picture's place: each picture read is counted
     imageHistogram: dict = {}    # the shown file's histogram as `image_view.heights`, {} while none
     comments: dict = {}    # frame N01's figures and the Comments pane's colours
@@ -287,13 +287,15 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.toolbar = dict(amazetheme.drawn_toolbar(), end_gap=amazetheme.TOOLBAR_SEARCH_END_GAP,
                             side_pane_turn=amazetheme.SIDE_PANE_ART_TURN)
         buttons = drawn_strip_buttons()
-        self.strip = {"height": tabs["height"], "left": tabs["left"], "refresh": buttons["btn_refresh"],
+        self.strip = {"height": tabs["height"], "left": tabs["left"], "tab_gap": amazetheme.STRIP_TAB_GAP,
+                      "line": amazetheme.STRIP_LINE_WEIGHT, "refresh": buttons["btn_refresh"],
                       "image": dict(buttons["btn_image_view"], art_on=amazetheme.drawn_strip_buttons(
                           "QML S04B")["btn_image_view"]["art"]),    # S04B's art while an image is maximized
                       "stop": drawn_strip_buttons("QML S03")["btn_stop"],
                       "work": amazetheme.drawn_work_label()}
         self.histogram = dict(amazetheme.drawn_histogram(), open=drawn_strip_buttons("QML V01")["btn_histogram"],
-                              close=drawn_strip_buttons("QML V01B")["btn_histogram_close"])
+                              close=drawn_strip_buttons("QML V01B")["btn_histogram_close"],
+                              zoom=amazetheme.drawn_zoom_chip())
         self.tips = {"online": tooltips.PANEL_ONLINE, "favourites": tooltips.PANEL_FAVORITES,
                      "viewMode": tooltips.PANEL_VIEW_MODE, "viewMenu": tooltips.PANEL_VIEW_MENU,
                      "prefs": tooltips.PANEL_PREFERENCES, "refresh": tooltips.PANEL_REFRESH,

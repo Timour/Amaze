@@ -45,6 +45,8 @@ ONLINE_ICON_COLOR = "#fdba00"    # ▸ B01c: the toolbar's Online button while t
 SCENE_ROW_COLOR = "#ff6600"    # ▸ G02b: the File sidebar's `$HIP` name while another row is selected
 ABOUT_REPO = {"row": 55, "mark": {"x": 6, "y": 15, "w": 26, "h": 25}, "gap": 10, "text": "#979797"}    # ▸ P06: GitHub's mark, its address
 TOOLBAR_SEARCH_END_GAP = 6    # the least space between the Search box and the right-end buttons, narrow
+STRIP_TAB_GAP = 8    # ▸ S01: the least space after the last tab before a button or the work text
+STRIP_LINE_WEIGHT = 1    # px: the stroke of S01's bottom line, which its node box omits
 INFO_ICON_COLOR = "#b69c51"      # ▸ the info pane (N02): its header icon, and its toolbar button while open
 INFO_DIVIDER_WEIGHT = 2             # px: the stroke of N02J's divider line, which its node box omits
 SIDE_PANE_ART_TURN = 180    # ▸ B01: the right pane's button draws the sidebar's art turned round
@@ -1031,7 +1033,9 @@ BUSY_RING = {    # QML T50's ring: what its box does not say
 DIALOG_LAYOUT["QML V01"] = {    # the image view: an image maximized, the histogram button bottom left
     "frame": (614, 501),
     "nodes": (("button ▸ btn_histogram", 8, 470, 23, 23, None),
-              ("icon ▸ btn_histogram ▸ icon_histogram.svg", 14, 476, 12, 10, None)),
+              ("icon ▸ btn_histogram ▸ icon_histogram.svg", 14, 476, 12, 10, None),
+              ("chip ▸ zoom (padding 4, 8 from the right and bottom edges)", 576, 470, 30, 23, None),
+              ("label ▸ zoom", 580, 474, 22, 15, "97%")),
 }
 DIALOG_LAYOUT["QML V01B"] = {    # the histogram in the picture's place: four bands and the close button
     "frame": (614, 493),
@@ -1332,6 +1336,7 @@ def drawn_list_rows(frame_key: str = "D15") -> dict:
         "button_top": buttons[0][2] - (view[2] + view[4]),    # the list's bottom to the buttons
         "button_gap": buttons[1][1] - (buttons[0][1] + buttons[0][3]),
         "button_widths": [n[3] for n in buttons],    # left to right
+        "button_height": buttons[0][4],
         "second_x": min(n[1] for n in paths) - view[1],    # the name column's width
     }
 
@@ -1374,6 +1379,13 @@ def drawn_histogram() -> dict:
             "markerColour": HISTOGRAM_MARKER, "lineWidth": HISTOGRAM_LINE_WIDTH, "hoverBorder": HISTOGRAM_HOVER_BORDER}
 
 
+def drawn_zoom_chip(frame_key: str = "QML V01") -> dict:
+    """The image view's zoom chip: its space to the right and bottom edges, and its padding."""
+    (width, height), chip = DIALOG_LAYOUT[frame_key]["frame"], drawn_node(frame_key, "chip", "zoom")
+    return {"right": width - (chip[1] + chip[3]), "bottom": height - (chip[2] + chip[4]),
+            "pad": drawn_node(frame_key, "label", "zoom")[1] - chip[1]}
+
+
 def drawn_toolbar(frame_key: str = "B01") -> dict:
     """The toolbar's height, edges, gaps and control sizes, off its frame. ▸r/toolbar-from-frame"""
     layout = DIALOG_LAYOUT[frame_key]
@@ -1396,6 +1408,7 @@ def drawn_toolbar(frame_key: str = "B01") -> dict:
     art = drawn_button_icons(frame_key)
     return {
         "height": layout["frame"][1],
+        "border": node("bottom border")[4],    # the line along the row's bottom
         "edge": first[1],
         "right_edge": layout["frame"][0] - right(right_end[-1][1]),
         "right_gap": right_end[-1][1][1] - right(right_end[-2][1]),    # between the right end's two

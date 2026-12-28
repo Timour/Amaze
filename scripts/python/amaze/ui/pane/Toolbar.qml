@@ -156,7 +156,7 @@ Item {
     Rectangle {    // B01's bottom border, over the row's last line
         anchors.bottom: parent.bottom
         width: parent.width
-        height: 1
+        height: root.drawn.border
         color: Theme.field
     }
 }

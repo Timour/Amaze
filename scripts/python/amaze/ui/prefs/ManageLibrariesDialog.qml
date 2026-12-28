@@ -9,7 +9,7 @@ Dialog {
 
     font.family: AmazeFont.interfaceFamily    // a pop-up takes no font from the item it is in
     title: SharedState.manageLibrariesTitle
-    implicitWidth: 420
+    implicitWidth: SharedState.manageLibrariesWidth
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
@@ -84,7 +84,7 @@ Dialog {
     footer: DialogButtonBox {
         AmazeButton {
             text: SharedState.removeFromListLabel
-            implicitHeight: 22
+            implicitHeight: SharedState.manageLibrariesButton
             enabled: (
                 tableView.selectionModel.hasSelection
                 || (tableView.itemAtCell(Qt.point(0, tableView.currentRow))?.rowSelected ?? false)

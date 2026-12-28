@@ -91,8 +91,8 @@ PrefsPage {
                 }
                 // One light for the whole check; what it found is its tip
                 Rectangle {
-                    width: 9
-                    height: 9
+                    width: SharedState.checkLightSize
+                    height: width
                     radius: width / 2
                     color: SharedState.checkLight
                     Layout.alignment: Qt.AlignVCenter

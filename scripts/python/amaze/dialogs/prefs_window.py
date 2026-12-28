@@ -239,6 +239,8 @@ class AmazePrefsState(mainprefs.PrefsState):
     libraryOptions: list = []    # the Library list as {text, value}: each folder by name
     libraryRows: QtCore.QObject = None    # Manage Libraries' rows, a `LibraryRows`
     libraryNameWidth: int = amazetheme.drawn_list_rows("D15")["second_x"]    # its name column
+    manageLibrariesWidth: int = amazetheme.DIALOG_LAYOUT["D15"]["frame"][0]    # the dialog, as D15 draws it
+    manageLibrariesButton: int = amazetheme.drawn_list_rows("D15")["button_height"]    # its buttons' height
     manageLibrariesTitle: str = amazetheme.TITLE_MANAGE_LIBRARIES
     removeFromListLabel: str = amazetheme.BTN_REMOVE_FROM_LIST
     userOptions: list = []    # the picked library's users A to Z, a new one, then the create row
@@ -249,11 +251,13 @@ class AmazePrefsState(mainprefs.PrefsState):
     applyLine: str = ""    # what Apply does to the picked library, when it warns
     cachePath: str = ""
     checkLight: str = amazetheme.P01_LIGHT_IDLE    # the Check Database row's one light
+    checkLightSize: int = amazetheme.drawn_node("P01", "CheckLight")[3]    # its diameter
     checkInfo: str = ""
     checkTip: str = ""
     checkLabel: str = amazetheme.BTN_CHECK
     checkFixable: bool = False
     addonRows: list = []    # one row per group of each installed add-on, from its package
+    addonPicture: int = amazetheme.drawn_node("P05", "add-on picture")[3]    # a row's picture, square
     addonsAltered: bool = False    # an add-on switch waits for Apply, then for a Houdini start
     addonsNone: str = messages.ADDONS_NONE
     addonsLine: str = ""
