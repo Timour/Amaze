@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.29.2
+
+- Some sizes in the pane's and Preferences' code are now read from the file that holds the design's values. Nothing changes in the app.
+
 ## 2.29.1
 
 - **Stop** in the tab row has a new icon.
