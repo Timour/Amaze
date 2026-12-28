@@ -148,7 +148,8 @@ PaneRoot {
                 visible: SharedState.refreshOffered && !SharedState.workStops && x >= tabs.x + tabs.implicitWidth + 8
                 onClicked: SharedState.refreshSection()
             }
-            ToolbarButton {    // S03's btn_stop, in Refresh's place while the work shown can be stopped
+            ToolbarButton {    // S03, S05: the strip's one button while the work shown can be stopped
+                id: stop
                 objectName: "btn_stop"
                 drawn: SharedState.strip.stop
                 node: drawn.node
@@ -171,14 +172,17 @@ PaneRoot {
                 anchors.right: parent.right
                 anchors.rightMargin: drawn.right
                 y: drawn.top
-                visible: SharedState.imageViewOffered && x >= tabs.x + tabs.implicitWidth + 8
+                visible: SharedState.imageViewOffered && !SharedState.workStops && x >= tabs.x + tabs.implicitWidth + 8
                 onClicked: SharedState.toggleImageView()
             }
             AmazeText {    // S03's work label: what the bar's work is, left of the strip's buttons
                 objectName: "work"
                 readonly property var drawn: SharedState.strip.work
-                anchors.right: maximize.visible ? maximize.left : parent.right
-                anchors.rightMargin: maximize.visible ? drawn.gap : drawn.right
+                // the leftmost button shown; with none the text ends where QML S03C draws it
+                readonly property Item beside: maximize.visible ? maximize : stop.visible ? stop
+                                               : refresh.visible ? refresh : null
+                anchors.right: beside ? beside.left : parent.right
+                anchors.rightMargin: beside ? drawn.gap : drawn.alone
                 y: drawn.top
                 height: drawn.height
                 verticalAlignment: Text.AlignVCenter

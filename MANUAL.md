@@ -578,7 +578,8 @@ is named in the status line.
 
 The image button at the right end of the tab row, or **G**, shows the
 selected image across the grid area, and the grid again. A double-click
-on the picture also shows the grid again. The wheel zooms about the
+on the picture also shows the grid again. The button is hidden while
+**Stop** shows in the tab row. The wheel zooms about the
 pointer, a right drag zooms about the press, and a left or middle drag
 pans. Zooming out stops at the whole picture, and **H** shows it whole
 again. Left and Right show the image before and after it in the grid.

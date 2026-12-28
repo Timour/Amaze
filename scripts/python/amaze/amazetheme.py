@@ -948,9 +948,15 @@ DIALOG_LAYOUT["QML S04"] = {    # the File section's strip: S01's nodes, the ima
 DIALOG_LAYOUT["QML S03"] = {    # the strip while work that can be stopped runs: the stop button in Refresh's place
     "frame": DIALOG_LAYOUT["S01"]["frame"],
     "nodes": DIALOG_LAYOUT["S01"]["nodes"] + (
-        ("label ▸ work", 806, 6.5, 0, 15, None),    # right aligned: x is its right edge, whatever its width
+        ("label ▸ work", 810, 6.5, 0, 15, None),    # right aligned: x is its right edge, whatever its width
         ("button ▸ btn_stop", 814, 3, 24, 24, None),
         ("icon ▸ btn_stop ▸ icon_stop.svg", 817, 6, 18, 18, None),
+    ),
+}
+DIALOG_LAYOUT["QML S03C"] = {    # the strip while its work text stands alone: no button shows
+    "frame": DIALOG_LAYOUT["S01"]["frame"],
+    "nodes": DIALOG_LAYOUT["S01"]["nodes"] + (
+        ("label ▸ work", 832, 6.5, 0, 15, None),    # right aligned, as S03's: x is its right edge
     ),
 }
 DIALOG_LAYOUT["QML S04B"] = {    # S04 while an image is maximized: the image button checked, with its other art
@@ -1348,10 +1354,11 @@ def drawn_strip_buttons(frame_key: str = "QML S04") -> dict:
             for owner, button in drawn_by_owner(frame_key, "button").items()}
 
 
-def drawn_work_label(frame_key: str = "QML S03") -> dict:
-    """The strip's work label: its right edge from the strip's, its gap to a button, height and text."""
+def drawn_work_label(frame_key: str = "QML S03", alone_key: str = "QML S03C") -> dict:
+    """The strip's work label: its gap to a button beside it, its right margin alone, its text."""
     label, button = drawn_node(frame_key, "label", "work"), drawn_node(frame_key, "button", "btn_stop")
-    return {"right": DIALOG_LAYOUT[frame_key]["frame"][0] - label[1], "gap": button[1] - label[1],
+    return {"gap": button[1] - label[1],
+            "alone": DIALOG_LAYOUT[alone_key]["frame"][0] - drawn_node(alone_key, "label", "work")[1],
             "top": label[2], "height": label[4], "size": WORK_LABEL_SIZE, "color": WORK_LABEL_COLOR}
 
 

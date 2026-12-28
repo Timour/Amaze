@@ -1069,6 +1069,7 @@ class TheImageViewTest(_Folders):
         pane.choose_tab("file")
         pane.sections["file"].select_sidebar_key(self.key(self.c))
         files = test_support.listed(pane.file_files_model)
+        test_support.pump_until(lambda: not panel.state.progressShown)    # no button beside Stop (QM-42)
         offered.append(button.property("visible"))
 
         def row(name):
@@ -1152,6 +1153,7 @@ class TheImageViewTest(_Folders):
         self.assertTrue(oiio.ImageBuf(oiio.ImageSpec(30, 20, 3, oiio.UINT8)).write(self.at("c", "z.sgi")))
         state.refreshSection()    # an ending OpenImageIO reads that the Info pane does not measure
         test_support.listed(files)
+        test_support.pump_until(lambda: not panel.state.progressShown)    # the button is back
         state.clickTile(row("z.sgi"), 0)
         sgi = [button.property("enabled")]
         press()

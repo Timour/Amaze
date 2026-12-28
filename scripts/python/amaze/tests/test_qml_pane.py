@@ -172,35 +172,40 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         panel = test_support.fixture_qml_pane(self)
         pane, drawn = panel.pane, panel.view.rootObject().findChildren(QtQuick.QQuickItem)
         label = next(item for item in drawn if item.objectName() == "work")
-        refresh, stop = (next(item for item in drawn if item.property("node") == node)
-                         for node in ("btn_refresh", "btn_stop"))
+        refresh, stop, maximize = (next(item for item in drawn if item.property("node") == node)
+                                   for node in ("btn_refresh", "btn_stop", "btn_image_view"))
         pane.choose_tab("file")
         test_support.listed(pane.file_files_model)
         test_support.pump_until(lambda: not panel.state.progressShown)
 
         def shown() -> tuple:
             QtWidgets.QApplication.processEvents()
-            return (label.isVisible(), refresh.isVisible(), stop.isVisible(), label.property("text"))
-        self.assertEqual((False, True, False, ""), shown(), "at rest")
+            return (label.isVisible(), refresh.isVisible(), stop.isVisible(), label.property("text"),
+                    maximize.isVisible(), label.x() + label.width())
+        self.assertEqual((False, True, False, "", True), shown()[:5], "at rest")
         stops = {}
         for kind in pane_mod.WORK_KINDS:
             with self.subTest(kind.text):
                 self.assertTrue(0 < len(kind.text) <= 30, len(kind.text))
                 pane._work_going(kind, 1, 4)
                 self.addCleanup(pane._work_ended, kind)
-                stops[kind] = shown()[2]
-                self.assertEqual((True, not stops[kind], stops[kind], kind.text), shown())
+                stops[kind] = shown()[2]    # QML S05: beside Stop no other button, the text ends at 810
+                self.assertEqual((True, not stops[kind], stops[kind], kind.text, not stops[kind],
+                                  810 if stops[kind] else 784), shown())
                 pane._work_ended(kind)
         self.assertEqual([pane_mod.IMPORTS, pane_mod.RENDERS, pane_mod.FILE_PICTURES, pane_mod.LISTING],
                          [kind for kind, offered in stops.items() if offered])
         self.assertEqual(len(pane_mod.WORK_KINDS), len({kind.text for kind in pane_mod.WORK_KINDS}))
-        pane.choose_tab("material")    # no image button: the label ends where S03 draws it
-        pane._work_going(pane_mod.RENDERS, 1, 4)
+        pane.choose_tab("material")    # no image button and no Refresh
+        pane._work_going(pane_mod.USD_FILES, 1, 4)    # no Stop either: the text ends where QML S03C draws it
+        self.assertEqual((True, False, False, pane_mod.USD_FILES.text, False, 832), shown())
+        pane._work_ended(pane_mod.USD_FILES)
+        pane._work_going(pane_mod.RENDERS, 1, 4)    # beside Stop the label ends where S03 draws it
         with mock.patch.object(pane, "cancel_work") as cancelled:
             at = stop.mapToScene(QtCore.QPointF(stop.width() / 2, stop.height() / 2)).toPoint()
             QtTest.QTest.mouseClick(panel.view, QtCore.Qt.MouseButton.LeftButton,
                                     QtCore.Qt.KeyboardModifier.NoModifier, at)
-        self.assertEqual((840, (806, 6.5, 15, 12, "#a6a6a6"), (814, 3, 24, 24), 1, (True, False, True)), (
+        self.assertEqual((840, (810, 6.5, 15, 12, "#a6a6a6"), (814, 3, 24, 24), 1, (True, False, True)), (
             stop.parentItem().width(), (label.x() + label.width(), label.y(), label.height(),
                                         label.property("font").pixelSize(), label.property("color").name()),
             (stop.x(), stop.y(), stop.width(), stop.height()), cancelled.call_count, shown()[:3]))
