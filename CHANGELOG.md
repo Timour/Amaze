@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.31.1
+
+- The plus at the pointer goes away again when a dragged file tile leaves the node. On macOS it stayed.
+
 ## 2.31.0
 
 - While a file tile is dragged over a node that takes its path, the pointer shows the system's plus. That is a node in the network editor, or the node a Parameters pane shows.
