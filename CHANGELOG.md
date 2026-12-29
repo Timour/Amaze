@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.33.0
+
+- A selected tile with a label is highlighted in its label colour. Tiles without a label are highlighted as before. On a light colour, the name and the small icons beside it are dark.
+- When the library cannot be saved, the alert says that the changes you still see in Amaze are kept in memory. The old text said it of every change, also of a new asset or a delete that Amaze had undone.
+
 ## 2.32.3
 
 - Closing Preferences no longer crashes Houdini on macOS. It could happen since 2.22.1, also when Houdini was quit with Preferences open.
