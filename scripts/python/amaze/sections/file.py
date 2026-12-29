@@ -653,23 +653,23 @@ class FileSection(FolderSection):
         base.SEPARATOR,
     ) + base.GRID_MENU_TAIL
 
-    _PATH_ONLY = base.DropRule(on_node="drop_file_path_on_node",    # per row kind: every kind sets its path on a node; a drop off any node differs
+    _PATH_ONLY = base.DropRule(on_node="drop_file_path_on_node", node_takes="node_takes_file",    # per row kind: every kind sets its path on a node; a drop off any node differs
                           click_resolve="click_copy_path", native_drag="file_path_drag")
     DROP_BY_KIND = {
         locations.KIND_IMAGE: base.DropRule(
-            on_node="drop_file_path_on_node",
+            on_node="drop_file_path_on_node", node_takes="node_takes_file",
             on_space="create_image_node_in",
             click_on_node="drop_file_path_on_node",
             holder_node_type="image_holder_node_type",    # the drag preview and the creation read it
             native_drag="file_path_drag"),
         locations.KIND_GEO: base.DropRule(
-            on_node="drop_file_path_on_node",
+            on_node="drop_file_path_on_node", node_takes="node_takes_file",
             resolve="drop_geo_at_release",
             holder_node_type="geo_holder_node_type",    # "" over a network the file goes past to /obj
             click_resolve="click_import_geo",    # a selected node is no target: Import's engine ▸r/houdini-geo-import
             native_drag="file_path_drag"),
         locations.KIND_HIP: base.DropRule(
-            on_node="drop_file_path_on_node",
+            on_node="drop_file_path_on_node", node_takes="node_takes_file",
             click_resolve="click_open_hip",
             native_drag="file_path_drag"),
         locations.KIND_OTHER: _PATH_ONLY,
@@ -730,6 +730,11 @@ class FileSection(FolderSection):
         """A File row dropped on a node sets its first file parameter; False if it has none."""
         path = self._path_of(index)
         return bool(path) and self.imports.onto_node(path, node)
+
+    def node_takes_file(self, index, node) -> bool:
+        """Whether a File row dropped on `node` has a parameter there to set."""
+        path = self._path_of(index)
+        return bool(path) and self.imports.parm_on_node(path, node) is not None
 
     def file_path_drag(self, index, _pane_tab, pane_kind):
         """Over a Parameters pane: the path per Write Paths As as text, no URL. ▸r/drag-file-url"""

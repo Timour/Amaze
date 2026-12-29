@@ -139,7 +139,10 @@ class DragSession:
         elif self._drop_rows is not None:
             self._drop_rows.clear()
         self._update_viewer_hover(pane_tab, pane_kind)    # the glow or the prim highlight; the end clears it
-        self._update_drop_outline(pane_tab, pane_kind)    # the outline; the end clears it
+        asked, node = self._ask_node(pane_tab, pane_kind)
+        self._update_drop_outline(pane_tab, pane_kind, asked, node)    # the outline; the end clears it
+        if asked:    # between two asks the pointer stays as it is
+            self.marks.pointer_adds(self._node_takes(node))
 
     def _drop(self, row):
         """Onto a sidebar category or folder or a folder tile, else into Houdini by the row's own rule."""
@@ -173,6 +176,7 @@ class DragSession:
         if self._drop_rows is not None:
             self._drop_rows.clear()
         self.marks.hide_tag()
+        self.marks.pointer_adds(False)
         if miss:
             self.marks.show_miss()
 
@@ -240,7 +244,7 @@ class DragSession:
     def _outline_under_qt_drag(self):
         """One move of Qt's drag: the outline where a release would make a node; the pane's kind."""
         pane_tab, pane_kind, _fresh = dragengine.pane_under_cursor_tracked()    # ▸p/drag-move-cost
-        self._update_drop_outline(pane_tab, pane_kind)
+        self._update_drop_outline(pane_tab, pane_kind, *self._ask_node(pane_tab, pane_kind))
         return pane_kind
 
     def _drop_from_qt(self, row, pane_tab) -> bool:
@@ -266,8 +270,25 @@ class DragSession:
         takes = rule is not None and rule.on_viewer and pane_type == hou.paneTabType.SceneViewer
         dragengine.viewer_hover(pane_tab if takes else None)
 
-    def _update_drop_outline(self, pane_tab, pane_type) -> None:
-        """Per move: outline where the node would go; pass the tracked pane. ▸p/drag-move-cost"""
+    def _ask_node(self, pane_tab, pane_type) -> tuple:
+        """(whether this move asks for its targets again, the node then under the pointer or None)."""
+        asked = dragengine.ghost_tick(pane_tab)    # one node lookup for the outline and the pointer
+        row = self._pressed_row()
+        rule = self._drop_rule(row) if row is not None else None
+        if not asked or pane_tab is None or rule is None or not rule.on_node:
+            return asked, None
+        return asked, self.pane.drop_placement.node_under_cursor(pane_tab, pane_type)
+
+    def _node_takes(self, node) -> bool:
+        """Whether a drop of the pressed row on `node` sets something, by its rule's `node_takes`."""
+        row = self._pressed_row()
+        rule = self._drop_rule(row) if row is not None and node is not None else None
+        if rule is None or not rule.node_takes:
+            return False
+        return section_base.drop_handler(self.pane.sections.get(self.section), rule.node_takes)(row, node)
+
+    def _update_drop_outline(self, pane_tab, pane_type, asked: bool, node) -> None:
+        """Per move: outline where the node would go, by `_ask_node`'s answers. ▸p/drag-move-cost"""
         row = self._pressed_row()
         rule = self._drop_rule(row) if row is not None else None
         if rule is None:
@@ -281,9 +302,9 @@ class DragSession:
                 dragengine.ghost_clear()
                 return
             spot = pane_tab.cursorPosition()
-            if dragengine.ghost_tick(pane_tab):
+            if asked:
                 placement = self.pane.drop_placement
-                blocked = bool(rule.on_node and placement.node_under_cursor(pane_tab, pane_type) is not None)
+                blocked = node is not None
                 target = (None, "", -1)    # a wire under the cursor is an insert, asked only where a chain can take it
                 type_name = "" if blocked else self._preview_node_type(pane_tab.pwd(), row)
                 if rule.holder_node_type and not placement.holds_node_type(pane_tab.pwd(), type_name):

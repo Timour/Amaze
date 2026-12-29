@@ -52,13 +52,14 @@ def cursor_overlay(text: str = "") -> QtWidgets.QLabel:
 
 
 class DragMarks:
-    """What a drag shows at the cursor: its name tag, and a miss's mark."""
+    """What a drag shows at the cursor: its name tag, the copy pointer, and a miss's mark."""
 
     MISS_MS = 167    #: how long the miss mark stays on screen (ms) ▸r/qt-windows-macos
     MISS_ICON = "icon_drop_miss.svg"    # frame X01b's mark, in the red it is drawn in
 
     def __init__(self) -> None:
         self._tag = None
+        self._pointer_adds = False    # whether the copy pointer is set
         self._miss = None    # one window, reused for every miss
         self._miss_serial = 0    # stops a stale timer hiding a newer miss
 
@@ -77,6 +78,16 @@ class DragMarks:
     def tag_shown(self, shown: bool) -> None:
         if self._tag is not None:
             self._tag.setVisible(shown)
+
+    def pointer_adds(self, shown: bool) -> None:
+        """The system's copy pointer, an arrow with a plus, on or off; a repeated call does nothing."""
+        if shown == self._pointer_adds:
+            return
+        self._pointer_adds = shown
+        if shown:
+            QtGui.QGuiApplication.setOverrideCursor(QtCore.Qt.CursorShape.DragCopyCursor)
+        else:
+            QtGui.QGuiApplication.restoreOverrideCursor()
 
     @staticmethod
     def tag_picture(name: str) -> QtGui.QPixmap:

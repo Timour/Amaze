@@ -160,6 +160,9 @@ class _Marks:
     def tag_shown(self, shown):
         self.tag = shown
 
+    def pointer_adds(self, shown):
+        pass
+
     def hide_tag(self):
         pass
 
@@ -953,6 +956,46 @@ class WhereADropGoesTest(_Drops):
         with self.subTest("a chooser pattern that lists its endings with spaces"):
             usd = types.SimpleNamespace(isValid=lambda: True, data=lambda role: os.path.join(home, "proto.usd"))
             self.assertTrue(section.drop_file_path_on_node(usd, self.lopnet.createNode("assignprototypes")))
+        network, parms = hou.paneTabType.NetworkEditor, hou.paneTabType.Parm
+        plain, copy = self.geo.node("plain"), QtCore.Qt.CursorShape.DragCopyCursor
+        for kind in ("geometry", "other"):    # a file that makes a node on space, and one that does not
+            with self.subTest("the pointer over a node that takes the file, then a release", kind=kind):
+                loader.parm("file").set("")
+                over = ((network, loader), (parms, loader), (network, None), (network, loader),
+                        (network, plain), (parms, plain), (parms, loader))
+                self.assertEqual(([copy, copy, None, copy, None, None, copy], 4, None), self.file_over(over, kind),
+                                 "(the pointer per pane, lookups in the four networks, the pointer at the end)")
+                self.assertEqual(self.placement.scene_path(CUBE), loader.parm("file").unexpandedString())
+
+    def file_over(self, over, kind) -> tuple:
+        """A File tile dragged over each (pane type, node) of `over`, released on the last, no key held."""
+        from amaze.helpers import ui_helpers
+        def pointer():
+            cursor = QtWidgets.QApplication.overrideCursor()
+            return cursor.shape() if cursor is not None else None
+        self.file_tile(CUBE, kind)
+        self.files.tile_key, proxy = lambda row: CUBE, QtCore.QIdentityProxyModel()
+        proxy.setSourceModel(self.files)
+        self.pane.sections["file"].tile_models = lambda: (self.files, proxy)
+        session, seen = drag_session.DragSession(QtWidgets.QWidget(), ui_helpers.DragMarks()), []
+        self.addCleanup(session.cancel)
+        with mock.patch.object(drag_session, "_field_drag_asked", lambda: False), \
+                mock.patch.object(dragengine, "pane_under_cursor_tracked") as tracked, \
+                mock.patch.object(self.placement, "pane_and_kind_under_cursor") as released, \
+                mock.patch.object(self.placement, "first_node_at_cursor",
+                                  side_effect=lambda pane_tab: pane_tab.node) as looked, \
+                mock.patch.object(dragengine, "wire_under_cursor", return_value=(None, "", -1)), \
+                mock.patch.object(dragengine, "wire_highlight", lambda *args: None), \
+                mock.patch.object(dragengine, "ghost_show", lambda *args, **kwargs: None):
+            session.begin(self.pane, "file", proxy.index(0, 0), "cube.bgeo")
+            for pane_type, node in over:
+                pane_tab = types.SimpleNamespace(node=node, currentNode=lambda node=node: node, pwd=lambda: self.geo,
+                                                 cursorPosition=lambda: hou.Vector2(0, 0))
+                tracked.return_value, released.return_value = (pane_tab, pane_type, True), (pane_tab, pane_type)
+                session.move()
+                seen.append(pointer())
+            session.release()
+        return seen, looked.call_count, pointer()
 
     def test_dd23_dropped_geometry_becomes_a_loader_a_sop_create_or_a_geo_shown_current_and_selected(self):
         section = file_section.FileSection(types.SimpleNamespace(

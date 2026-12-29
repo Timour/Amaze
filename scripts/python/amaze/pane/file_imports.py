@@ -187,10 +187,15 @@ class FileImports:
             network, type_name, node_name(path, "image"), position, helpers.find_file_parm,
             self.scene_path(path), "Amaze Create Image Node")
 
+    @staticmethod
+    def parm_on_node(path: str, node):
+        """The parameter of `node` a drop of `path` sets: its first that reads that kind, or None."""
+        name = os.path.basename(path)
+        return helpers.find_reading_file_parm(node, name, FILE_TYPES.get(file_library.kind_for(name)))
+
     def onto_node(self, path: str, node) -> bool:
         """A file on a node sets its first parameter that reads that kind; False, and why, if none."""
-        name = os.path.basename(path)
-        parm = helpers.find_reading_file_parm(node, name, FILE_TYPES.get(file_library.kind_for(name)))
+        parm = self.parm_on_node(path, node)
         if parm is None:
             debug.refuse(messages.NODE_HAS_NO_FILE_PARM % (node.name(), os.path.basename(path)))
             return False

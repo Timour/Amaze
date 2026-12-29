@@ -908,8 +908,11 @@ a miss indicator
 - **Images and other files** onto a parameter field: set the file, as a
   file from the OS file browser does. On macOS and Windows, hold **Option** or
   **Alt** while the tile is over the Parameters pane. Onto a node in the network editor:
-  set the node's first file parameter that reads that kind of file. When
-  the node has none, the status line says so.
+  set the node's first file parameter that reads that kind of file. The
+  pointer shows a plus while the tile is over a node that takes the file. On
+  macOS and Windows, a release on the Parameters pane without the key sets the
+  same parameter of the node the pane shows. When the node has none, the status
+  line says so.
 - **Geometry** into a network or viewport: imports it in context at the
   drop point.
 - **Code** onto a node: writes the snippet into the node's code

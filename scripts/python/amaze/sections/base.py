@@ -29,8 +29,9 @@ DropRule = collections.namedtuple(
     "DropRule",
     "on_node on_space resolve click_on_node click_resolve "    # holder_node_type: a handler, on_space's node type
     "holder_node_type native_drag "    # native_drag: a handler; DragSession switches to Qt's drag by it
-    "on_viewer",    # a handler for a release over a scene viewer; the drag highlights the object or prim
-    defaults=(None, None, None, None, None, "", None, None),
+    "on_viewer "    # a handler for a release over a scene viewer; the drag highlights the object or prim
+    "node_takes",    # a handler: whether on_node would set something on that node; the pointer shows it
+    defaults=(None, None, None, None, None, "", None, None, None),
 )
 
 
