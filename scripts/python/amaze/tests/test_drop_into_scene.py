@@ -714,7 +714,7 @@ class WhereADropGoesTest(_Drops):
         self.assertEqual((True, False), (self.outlined(self.geo, marks=marks), marks.tag),
                          "(outlined, its name tag shown) for a snippet, which makes a node there")
 
-    def across_parameters(self, over_network: bool, placed: bool = True) -> dict:
+    def across_parameters(self, over_network: bool, placed: bool = True, draws: bool = True) -> dict:
         """A File tile's drag over a Parameters pane, released on a field or over a network editor."""
         import nodegraphdrop
         parms, editor = hou.paneTabType.Parm, hou.paneTabType.NetworkEditor
@@ -763,6 +763,7 @@ class WhereADropGoesTest(_Drops):
 
         window, under, drawn, outline = QtGui.QWindow(), [parms], [], []
         with mock.patch.object(QtGui, "QDrag", QtDrag), \
+                mock.patch.object(drag_session, "_draws_under_qt_drag", lambda: draws), \
                 mock.patch.object(dragengine, "pane_under_cursor_tracked",
                                   lambda: (network if under[0] == editor else object(), under[0], True)), \
                 mock.patch.object(self.placement, "node_under_cursor", return_value=None), \
@@ -793,8 +794,11 @@ class WhereADropGoesTest(_Drops):
                  "outline": [False], "listens": False, "cleared": 2,    # at the hand-over and after Qt's drag
                  "pointer": dict.fromkeys(("CopyAction", "MoveAction", "LinkAction"), (True, 0))}
         dropped = dict(field, choices=1, handled=True, released=[("file", CUBE)], outline=[True, False, True])
+        frozen = dict(field, asked=False, cleared=1)    # where Houdini draws nothing during Qt's drag
+        del frozen["pointer"]
         for name, want, seen in (
                 ("on a field", field, self.across_parameters(over_network=False)),
+                ("on a field where nothing draws", frozen, self.across_parameters(over_network=False, draws=False)),
                 ("on to a network editor", dropped, self.across_parameters(over_network=True)),
                 ("where nothing can be made", dict(dropped, misses=1),
                  self.across_parameters(over_network=True, placed=False))):

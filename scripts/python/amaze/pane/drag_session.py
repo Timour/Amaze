@@ -6,6 +6,7 @@ import nodegraphdrop
 
 from amaze import sections
 from amaze.core import debug, dragengine
+from amaze.helpers import hostos
 from amaze.sections import base as section_base
 
 
@@ -15,6 +16,11 @@ def drags(pane, section_key: str, row=None) -> bool:
     if cls is None or not (cls.DROP or cls.DROP_BY_KIND) or pane.is_online():
         return False
     return row is None or section_base.drop_rule(pane.sections.get(section_key), pane, row) is not None
+
+
+def _draws_under_qt_drag() -> bool:
+    """Whether Houdini's panes draw while Qt runs a drag: on Linux only. ▸r/qt-drag-can-be-left"""
+    return hostos.is_linux()
 
 
 class _NetworkDrop:
@@ -183,17 +189,24 @@ class DragSession:
         return True
 
     def _run_native_drag(self, row, mime_data, action) -> None:
-        """The one real `QDrag`, run by Qt to its drop; over a network editor the drop is Amaze's."""
+        """The one real `QDrag`, run by Qt to its drop on a parameter field."""
         drag = QtGui.QDrag(self.source)
         drag.setMimeData(mime_data)
         drag.setPixmap(self.marks.tag_picture(row.data(QtCore.Qt.ItemDataRole.DisplayRole) or ""))
+        debug.event("interact", "qt drag started", formats=list(mime_data.formats()))
+        if _draws_under_qt_drag():
+            self._run_with_network_drop(drag, row, mime_data, action)
+        else:    # nothing in Houdini draws until the release
+            debug.event("interact", "qt drag ended", action=str(drag.exec(action)))
+
+    def _run_with_network_drop(self, drag, row, mime_data, action) -> None:
+        """Qt's drag where Houdini draws during it: a network editor takes the drop and shows the outline."""
         self._keep_houdini_arrow(drag)
         takes_drop = _NetworkDrop(mime_data, lambda pane_tab: self._drop_from_qt(row, pane_tab))
         moves = _QtDragMoves(self._outline_under_qt_drag)
         app = QtGui.QGuiApplication.instance()
         nodegraphdrop.registerHandler(takes_drop)    # for this drag only ▸r/houdini-drop-hooks
         app.installEventFilter(moves)
-        debug.event("interact", "qt drag started", formats=list(mime_data.formats()))
         try:
             done = drag.exec(action)
         finally:
