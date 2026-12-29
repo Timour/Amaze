@@ -23,7 +23,8 @@ import OpenImageIO as oiio  # noqa: E402
 
 from amaze.core import code_library, cop_library, file_info, file_library, gradient_library  # noqa: E402
 from amaze.core import houdini_tools  # noqa: E402
-from amaze.core import image_preview, library, library_files, material, texstore, versions  # noqa: E402
+from amaze.core import image_preview, library, library_files, material, texstore  # noqa: E402
+from amaze.core import thumbnails, versions  # noqa: E402
 from amaze.helpers import hostos, wording  # noqa: E402
 from amaze.sections import code as code_section, color as color_section  # noqa: E402
 from amaze.sections import material as material_section, node as node_section  # noqa: E402
@@ -305,7 +306,11 @@ class FactsTest(_Info):
         state.toggleImageView()
         seen = []
         for gone in (False, True):    # Refresh with the file still there, then with it deleted
-            if gone:
+            if gone:    # after every read of it: Windows deletes no file a read has open
+                engines = (file_info.engine, thumbnails.engine)
+                self.assertTrue(test_support.pump_until(lambda: not thumbnails.engine._convert_queue
+                                                        and not any(e._threads for e in engines)),
+                                "a read of one.png never ended")
                 os.remove(self.at("one.png"))
             state.refreshSection()
             test_support.listed(files)

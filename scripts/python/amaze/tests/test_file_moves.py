@@ -189,7 +189,9 @@ class AFileIsNeverLostTest(_Folders):
         import PySide6
         packages = [os.path.dirname(os.path.dirname(module.__file__)) for module in (amaze, PySide6)]
         other = subprocess.Popen(
-            [test_support.plain_python(), "-c", "import sys\nfrom amaze.core import file_moves, updater\n"
+            [test_support.plain_python(), "-c", "import os, sys\nif os.name == 'nt':\n"    # Qt's DLLs ▸r/plain-python-qt
+             "    os.add_dll_directory(os.path.join(os.path.dirname(sys.base_prefix), 'bin'))\n"
+             "from amaze.core import file_moves, updater\n"
              "def half(_count):\n    print('half', flush=True)\n    input()\n"
              "updater.hold_session_lock()\n"
              "file_moves.start_session(updater.session_name(), updater.held_elsewhere)\n"
