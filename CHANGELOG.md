@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.32.0
+
+- Comments and Info open below the grid instead of to its right. The pane keeps its height between sessions.
+- Dragged to the bottom, the pane snaps to its header bar, which shows the selected tile's full name and its type. Dragging the bar up opens Comments or Info again.
+
 ## 2.31.1
 
 - The plus at the pointer goes away again when a dragged file tile leaves the node. On macOS it stayed.
