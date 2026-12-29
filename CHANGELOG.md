@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.32.3
+
+- Closing Preferences no longer crashes Houdini on macOS. It could happen since 2.22.1, also when Houdini was quit with Preferences open.
+
 ## 2.32.2
 
 - When the old version's folder cannot be deleted, an update says that it is installed and names that folder. Before, it reported a failure although it was installed, and it blocked the next update. The next update now deletes the folder once it can.
