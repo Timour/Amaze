@@ -20,6 +20,10 @@ Rectangle {
 
     signal switched(string pane)    // a press on another pane's button
 
+    function ink(pane) {    // the colour that fills a pane's art
+        return root.iconColor.a > 0 ? root.iconColor : pane?.color ?? "transparent"
+    }
+
     implicitHeight: root.drawn.header
 
     RowLayout {    // one row; every item is centred in the drawn height
@@ -29,12 +33,27 @@ Rectangle {
         anchors.rightMargin: root.drawn.right_pad
         spacing: root.drawn.gap
 
-        IconStrip {    // Comments, then Info: N01's and N02J's switch; Info alone in QML N07C
+        Item {    // QML N07C: with one pane to show, its icon alone, where its button would be
+            visible: root.panes.length === 1
+            implicitWidth: root.drawn.segment
+            implicitHeight: root.drawn.segment
+
+            AmazeIcon {
+                anchors.centerIn: parent
+                width: root.drawn.icon
+                height: width
+                file: root.panes[0]?.icon ?? ""
+                color: root.ink(root.panes[0])
+                opacity: root.iconOpacity
+            }
+        }
+        IconStrip {    // Comments, then Info: N01's and N02J's switch
             objectName: "sidePaneSwitch"
+            visible: root.panes.length > 1
             enabled: root.switchable
             implicitHeight: root.drawn.segment
             model: root.panes.map(pane => ({ icon: pane.icon }))
-            colors: root.panes.map(pane => root.iconColor.a > 0 ? root.iconColor : pane.color)
+            colors: root.panes.map(root.ink)
             iconOpacity: root.iconOpacity
             tips: root.panes.map(pane => pane.tip)
             currentIndex: root.panes.findIndex(pane => pane.name === root.shows)
