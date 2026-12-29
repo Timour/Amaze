@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.31.0
+
+- While a file tile is dragged over a node that takes its path, the pointer shows the system's plus. That is a node in the network editor, or the node a Parameters pane shows.
+
 ## 2.30.0
 
 - On macOS and Windows, a file tile is dropped on a parameter field with **Option** or **Alt** held over the Parameters pane. Without the key, the drag passes over the pane and goes on as a drag straight from the grid.

@@ -2,7 +2,7 @@
 
 APP_NAME = "Amaze"    # change this to rename the app
 
-APP_VERSION = "2.30.0"    # the RELEASED version, MAJOR.MINOR.PATCH ▸p/version-scheme
+APP_VERSION = "2.31.0"    # the RELEASED version, MAJOR.MINOR.PATCH ▸p/version-scheme
 
 LIBRARY_FORMAT = 8   # the on-disk stamp; bump only when the on-disk shape changes ▸p/branding-stamps
 
