@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.30.0
+
+- On macOS and Windows, a file tile is dropped on a parameter field with **Option** or **Alt** held over the Parameters pane. Without the key, the drag passes over the pane and goes on as a drag straight from the grid.
+
 ## 2.29.4
 
 - On macOS and Windows, a file dragged over a Parameters pane is dropped on a parameter field, as before 2.28.0. Dragging on from there into the network editor works on Linux only.
