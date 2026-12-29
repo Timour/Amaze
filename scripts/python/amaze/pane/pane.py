@@ -140,7 +140,7 @@ class Pane(QtCore.QObject):
             selection.model().modelReset.connect(self.grid_selection_changed)    # Qt clears a selection there, unsaid
 
     def show_side_pane(self, on: bool, shows: str = "") -> None:
-        """Remember the right pane as open or closed, and which pane it shows when `shows` names one."""
+        """Remember Comments and Info as open or closed, and which one shows when `shows` names it."""
         self.prefs.show_side_pane = bool(on)
         if shows:
             self.prefs.side_pane = shows

@@ -142,7 +142,7 @@ Item {
             on: SharedState.prefsOpen
             onClicked: SharedState.showPrefs()
         }
-        IconButton {    // the right pane, Comments or Info, as the left one shows the sidebar; online too
+        IconButton {    // Comments or Info below the grid, as the left one shows the sidebar; online too
             Layout.leftMargin: root.drawn.right_gap
             node: "btn_side_pane"
             art: "icon_categories.svg"

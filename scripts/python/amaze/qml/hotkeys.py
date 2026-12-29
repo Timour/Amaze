@@ -14,7 +14,7 @@ MOVES = (    # (name, label, key): each also with Shift, which extends the selec
 )
 SELECT_ALL = "select_all"    # Ctrl+A, which Houdini maps to Cmd on a Mac
 EXTEND = "extend_"
-PANES = (    # (name, label, key): each opens the right pane on its pane, or closes it there
+PANES = (    # (name, label, key): each opens its pane below the grid, or closes it there
     ("info", "Info", "I"),
     ("comments", "Comments", "C"),
 )
@@ -42,7 +42,7 @@ def _definitions():
         _add(definitions, EXTEND + name, "Extend %s" % label, "Extend the selection: %s." % label, "Shift+" + key)
     _add(definitions, SELECT_ALL, "Select All", "Select every item the grid or list shows.", "Ctrl+A")
     for name, label, key in PANES:
-        _add(definitions, name, label, "Show %s in the right pane, or close the pane." % label, key)
+        _add(definitions, name, label, "Show %s below the grid, or close the pane." % label, key)
     _add(definitions, HOME_IMAGE, "Home Image", "Fit the maximized image to the grid area.", "H")
     _add(definitions, MAXIMIZE_IMAGE, "Maximize Image",
          "Show the selected image in the grid area, or the grid again.", "G")

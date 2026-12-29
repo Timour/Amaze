@@ -296,7 +296,7 @@ class Prefs(_Persistence):
 
     @property
     def show_side_pane(self) -> bool:
-        """Whether the right pane, Comments or Info, is open."""
+        """Whether the pane below the grid, Comments or Info, is open."""
         return self._show_side_pane
 
     @show_side_pane.setter
@@ -305,7 +305,7 @@ class Prefs(_Persistence):
 
     @property
     def side_pane(self) -> str:
-        """Which pane the right pane shows, one of `SIDE_PANES`."""
+        """Which pane shows below the grid, one of `SIDE_PANES`."""
         return self._side_pane
 
     @side_pane.setter
@@ -313,15 +313,25 @@ class Prefs(_Persistence):
         self._side_pane = val if val in SIDE_PANES else SIDE_PANES[0]
 
     @property
-    def notes_panel_width(self) -> int:
-        return self._notes_panel_width
+    def side_pane_snapped(self) -> bool:
+        """Whether the pane below the grid is snapped to its header bar."""
+        return self._side_pane_snapped
 
-    @notes_panel_width.setter
-    def notes_panel_width(self, val: int) -> None:
+    @side_pane_snapped.setter
+    def side_pane_snapped(self, val: bool) -> None:
+        self._side_pane_snapped = bool(val)
+
+    @property
+    def side_pane_height(self) -> int:
+        """The height the pane below the grid was dragged to; 0 is the drawn one."""
+        return self._side_pane_height
+
+    @side_pane_height.setter
+    def side_pane_height(self, val: int) -> None:
         try:
-            self._notes_panel_width = max(0, int(val))
+            self._side_pane_height = max(0, int(val))
         except (TypeError, ValueError):
-            self._notes_panel_width = 0
+            self._side_pane_height = 0
 
     @property
     def sidebar_width(self) -> int:

@@ -98,7 +98,7 @@ class EveryTextAsksTheDefinition(unittest.TestCase):
             for mode, side in (("grid", "info"), ("list", "comments")):
                 state.setViewMode(mode)
                 frame()
-                state.clickTile(0, 0)    # a selection gives the right pane something to show
+                state.clickTile(0, 0)    # a selection gives Comments and Info something to show
                 state.showInSidePane(side)
                 frame()
                 read["%s, %s, %s" % (state.tabs[index]["label"], mode, side)] = asked(scene)

@@ -203,11 +203,12 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     sortColumn: int = -1    # the column the shown rows are sorted by, the model's own sort
     sortDescending: bool = False
     info: dict = {}    # frame N02J's figures and the info pane's colours
-    sidePaneWidth: float = 0.0    # the right pane's width, in the pane's design px
-    sidePaneLeast: float = amazetheme.SIDE_PANE_MIN_WIDTH
-    sidePaneShown: bool = False    # the right pane is open, showing Comments or Info
-    sidePanes: list = []    # the right pane's switch, in order: each pane's name, art, colour and tip
-    infoShown: bool = False    # the right pane is open on Info
+    sidePaneHeight: float = 0.0    # the pane below the grid: its height while not snapped, in design px
+    sidePaneLeast: float = 0.0    # dragged lower than this it snaps to its header bar
+    sidePaneSnapped: bool = False    # only its header bar is shown, on Info
+    sidePaneShown: bool = False    # it is open, showing Comments or Info
+    sidePanes: list = []    # its switch, in order: each pane's name, art, colour and tip
+    infoShown: bool = False    # it is open on Info
     infoHeader: dict = {"name": "", "type": "", "dimmed": True}    # the info engine's `header`
     infoRows: QtCore.QObject = None    # an `InfoRows`
     imageViewOffered: bool = False    # the shown section has image files: the strip's image button
@@ -219,7 +220,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
     histogramShown: bool = False    # the histogram is in the picture's place: each picture read is counted
     imageHistogram: dict = {}    # the shown file's histogram as `image_view.heights`, {} while none
     comments: dict = {}    # frame N01's figures and the Comments pane's colours
-    commentsShown: bool = False    # the right pane is open on Comments
+    commentsShown: bool = False    # the pane below the grid is open on Comments
     commentsHeader: dict = {"name": "", "type": "", "dimmed": True}    # the selected current row, never several
     commentGlyphs: list = []    # each to-do's glyph and click zone, in its document's px
 
@@ -313,8 +314,9 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.info = drawn_side_pane(amazetheme.drawn_info(), "pad", color=amazetheme.INFO_ICON_COLOR)
         panes = {"comments": ("icon_comments.svg", amazetheme.COMMENT_ICON_COLOR, tooltips.PANEL_COMMENTS),
                  "info": ("icon_info.svg", amazetheme.INFO_ICON_COLOR, tooltips.PANEL_INFO)}
-        self.sidePanes = [dict(zip(("name", "icon", "color", "tip"), (name,) + panes[name]))
-                          for name in prefs_persistence.SIDE_PANES]
+        self._side_panes = [dict(zip(("name", "icon", "color", "tip"), (name,) + panes[name]))
+                            for name in prefs_persistence.SIDE_PANES]
+        self.sidePaneLeast = self.info["header"] + amazetheme.SIDE_PANE_LEAST_ROWS * self.info["row"]
         self.comments = drawn_side_pane(
             amazetheme.drawn_comments(), "chip_pad", color=amazetheme.COMMENT_ICON_COLOR,
             open=amazetheme.COMMENT_OPEN_COLOR, done=amazetheme.COMMENT_DONE_COLOR,
@@ -482,16 +484,19 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         self.tipDelay = prefs.tooltip_delay
         drawn = self.sidebar["width"]    # the last dragged width, never wider than drawn
         self.sidebarWidth = min(prefs.sidebar_width / self.uiScale, drawn) if prefs.sidebar_width else drawn
-        self.sidePaneWidth = (prefs.notes_panel_width / self.uiScale if prefs.notes_panel_width
-                              else self.comments["width"])    # the drawn width at the start
+        self.sidePaneHeight = (prefs.side_pane_height / self.uiScale if prefs.side_pane_height
+                               else self.comments["height"])    # the drawn height at the start
         self._show_side_pane_state()
 
     def _show_side_pane_state(self) -> None:
-        """The right pane's saved state: open or not, and which pane it shows; only a shown pane reads."""
+        """The saved state of the pane below the grid: open, snapped, its pane; only a shown one reads."""
         prefs = self.pane.prefs
         self.sidePaneShown = bool(prefs.show_side_pane)
-        self.infoShown = self.sidePaneShown and prefs.side_pane == "info"
-        self.commentsShown = self.sidePaneShown and prefs.side_pane == "comments"
+        self.sidePaneSnapped = bool(prefs.side_pane_snapped)
+        shows = "info" if self.sidePaneSnapped else prefs.side_pane    # the bar alone is Info's
+        self.sidePanes = [row for row in self._side_panes if not self.sidePaneSnapped or row["name"] == shows]
+        self.infoShown = self.sidePaneShown and shows == "info"
+        self.commentsShown = self.sidePaneShown and shows == "comments"
         self._open_side_panes()
 
     def _show_info(self) -> None:
@@ -513,7 +518,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
 
     def _open_side_panes(self) -> None:
         """A side pane follows the selection only while it is shown and the view is on screen."""
-        self.pane.info.set_open(self.infoShown and self._on_screen)
+        self.pane.info.set_open(self.infoShown and self._on_screen, header_only=self.sidePaneSnapped)
         self.pane.comments.set_open(self.commentsShown and self._on_screen)
 
     def set_on_screen(self, shown: bool) -> None:
@@ -657,7 +662,7 @@ class PaneState(qmlviews.SharedState, asks.Asks):
             self.keyStepped.emit(name, extend)
 
     def _key_side_pane(self, pane: str) -> None:
-        """I or C: the right pane opened on that pane, or closed when it shows it; nothing where it is off."""
+        """I or C: that pane opened below the grid, or closed when it shows; nothing where it is off."""
         takes = self.takesInfo if pane == "info" else self.takesComments
         if takes:
             shown = self.infoShown if pane == "info" else self.commentsShown
@@ -880,27 +885,37 @@ class PaneState(qmlviews.SharedState, asks.Asks):
 
     @QtCore.Slot(bool)
     def showSidePane(self, on: bool) -> None:
-        """The toolbar's right pane button: the pane opened on the pane it showed last, or closed."""
+        """The toolbar's button: the pane below the grid opened as it was last, or closed."""
         self._show_side_pane(on)
 
     @QtCore.Slot(str)
     def showInSidePane(self, pane: str) -> None:
-        """The right pane's switch: the pane opened on `pane`, comments or info, and remembered."""
+        """The switch in the header band: the pane opened on `pane`, comments or info, and remembered."""
         self._show_side_pane(True, pane)
 
     def _show_side_pane(self, on: bool, pane: str = "") -> None:
-        """Open or close the right pane, on `pane` when one is named, and remember it."""
-        self.pane.show_side_pane(on, pane)
+        """Open or close the pane below the grid, on `pane` when one is named, and remember it."""
+        prefs = self.pane.prefs
+        if on and pane == "comments":    # the header bar alone cannot show them
+            prefs.side_pane_snapped = False
+        self.pane.show_side_pane(on, "" if prefs.side_pane_snapped else pane)    # snapped: the pane before it stays
         self._show_side_pane_state()
 
+    @QtCore.Slot(bool)
+    def snapSidePane(self, on: bool) -> None:
+        """During a drag of the divider: the pane snapped to its header bar, or open again as before."""
+        if on != self.sidePaneSnapped:
+            self.pane.prefs.side_pane_snapped = on
+            self._show_side_pane_state()
+
     @QtCore.Slot(float)
-    def keepSidePaneWidth(self, width: float) -> None:
-        """A drag of the split ended: the side pane's width, in scaled px."""
-        if width <= 0:
-            return
-        self.pane.prefs.notes_panel_width = int(round(width * self.uiScale))
+    def keepSidePane(self, height: float) -> None:
+        """A drag of the divider ended: the height in scaled px, unless it snapped, and which it did."""
+        if not self.sidePaneSnapped:
+            height = max(height, self.sidePaneLeast)
+            self.pane.prefs.side_pane_height = int(round(height * self.uiScale))
+            self.sidePaneHeight = height
         self.pane.prefs.save()
-        self.sidePaneWidth = width
 
     @QtCore.Slot(bool)
     def setOnline(self, on: bool) -> None:

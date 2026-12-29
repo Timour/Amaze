@@ -94,7 +94,7 @@ The **toolbar**, from left to right:
 | <img src="docs/images/Icon-slider.svg" width="20"> | **Size slider** | Sets the tile size, 64–512 px. It is greyed in list view. |
 | <img src="scripts/python/amaze/ui/icon_search.svg" width="20"> | **Search** | Searches names and tags in the current section. A leading colon searches tags only: `:metal` finds everything tagged metal. |
 | <img src="scripts/python/amaze/ui/icon_library.svg" width="20"> | **Preferences** | Opens [Preferences](#preferences). |
-| <img src="docs/images/Icon-side-pane.svg" width="20"> | **Comments and Info** | Opens and closes the right pane, which shows [Comments](#comments) or [Info](#info). |
+| <img src="docs/images/Icon-side-pane.svg" width="20"> | **Comments and Info** | Opens and closes the pane below the grid, which shows [Comments](#comments) or [Info](#info). |
 
 The **Import/Export** and **Filter** menus:
 
@@ -141,7 +141,7 @@ will go, and releasing it sets the new order. **All** stays at the top,
 and new categories are added at the bottom. Category order is stored in the library; folder order is stored
 per machine.
 
-The sidebar keeps its width between sessions. So does the right pane.
+The sidebar keeps its width between sessions.
 
 The **heart** in a tile's top-right corner shows while the pointer is
 over the tile, and always on a favorite, where it is filled pink. A
@@ -792,13 +792,19 @@ once.
 ## Comments
 
 The <img src="docs/images/Icon-side-pane.svg" width="16"> button at
-the right end of the toolbar opens and closes the **right pane**, docked
-next to the grid, on the pane it showed last. The switch at the top of
-the pane shows <img src="scripts/python/amaze/ui/icon_comments.svg" width="16">
+the right end of the toolbar opens and closes the pane below the grid.
+The switch at the top of the pane shows
+<img src="scripts/python/amaze/ui/icon_comments.svg" width="16">
 **Comments** or <img src="scripts/python/amaze/ui/icon_info.svg" width="16">
 **Info**. **C** opens Comments and **I** opens Info; the same key
 closes the pane again. Edit ▸ Hotkeys lists both keys under Houdini ▸
 Panes ▸ Amaze.
+
+Dragging the divider under the grid changes the pane's height. Dragged
+to the bottom, the pane snaps to its header bar, which shows the
+selected tile's full name and its type. Dragging the bar up opens
+Comments or Info again, whichever was open before. The pane comes back
+at the same height, or as the bar, the next time Houdini starts.
 
 <img src="docs/images/comments_pane.png" width="820">
 
@@ -829,8 +835,9 @@ files.
 
 ## Info
 
-**Info**, on the switch at the top of the right pane, lists facts about
-the selected tile; [Comments](#comments) says how the pane opens.
+**Info**, on the switch at the top of the pane below the grid, lists
+facts about the selected tile; [Comments](#comments) says how the pane
+opens.
 
 <img src="docs/images/info_pane.png" width="820">
 

@@ -29,11 +29,11 @@ LABEL_COLOURS = (              # ▸ the sidebar's Label submenu (C09c): its fou
     ("Green", "#a4c18a"),
 )
 
-COMMENT_ICON_COLOR = "#765d99"   # ▸ the Comments pane (N01): its header icon, and its toolbar button while open
+COMMENT_ICON_COLOR = "#8458c1"   # ▸ the Comments pane (N01): its icon in the header
 COMMENT_DONE_COLOR = "#4af2a1"   # a done to-do
 COMMENT_OPEN_COLOR = "#ff7760"   # an open to-do
 COMMENT_PLACEHOLDER = "Write a comment..."    # the empty comment's grey text
-SIDE_PANE_MIN_WIDTH = 220    # the narrowest a pane with a header is dragged
+SIDE_PANE_LEAST_ROWS = 3    # ▸ QML N07C: dragged to less under its header bar, the pane snaps to the bar
 COMMENT_DIM_NAME = "Nothing Selected"   # ▸ nothing selected (N01B): the header's two labels,
 COMMENT_DIM_TYPE = "Type"
 COMMENT_DIM_TEXT_OPACITY = 0.5          # drawn at half their usual opacity
@@ -50,7 +50,7 @@ STRIP_LINE_WEIGHT = 1    # px: the stroke of S01's bottom line, which its node b
 EMPTY_SIDE_MARGIN = 24    # the empty state's least space to each side of the grid, in a narrow pane
 INFO_ICON_COLOR = "#b69c51"      # ▸ the info pane (N02): its header icon, and its toolbar button while open
 INFO_DIVIDER_WEIGHT = 2             # px: the stroke of N02J's divider line, which its node box omits
-SIDE_PANE_ART_TURN = 180    # ▸ B01: the right pane's button draws the sidebar's art turned round
+SIDE_PANE_ART_TURN = -90    # ▸ B01: the sidebar's art, its strip turned to the bottom
 HISTOGRAM_GROUND = "#000000"    # ▸ QML V01B: the histogram in the picture's place,
 HISTOGRAM_TRACES = {"blue": "#bf889cff", "green": "#528d59", "red": "#bfff8888", "brightness": "#ffffff"}    # 75%
 HISTOGRAM_MARKER = "#171717"    # the line across each band at half its height
@@ -1468,7 +1468,7 @@ def drawn_sidebar(frame_key: str = "G01") -> dict:
 
 
 def drawn_side_band(frame_key: str = "N02J") -> dict:
-    """The right pane's header band, Info's and Comments' alike: its switch, then the name."""
+    """The header band Info and Comments share: its switch, then the name."""
     header, name = drawn_node(frame_key, "header"), drawn_node(frame_key, "text", "name")
     first, second = drawn_node(frame_key, "segment 1", "side_pane"), drawn_node(frame_key, "segment 3", "side_pane")
     return {
@@ -1482,8 +1482,8 @@ def drawn_side_band(frame_key: str = "N02J") -> dict:
 
 
 def drawn_comments(frame_key: str = "N01") -> dict:
-    """The comments pane's width, header, margins and glyphs, off its frame. ▸r/comments-from-frame"""
-    width = DIALOG_LAYOUT[frame_key]["frame"][0]
+    """The comments pane's height, header, margins and glyphs, off its frame. ▸r/comments-from-frame"""
+    width, height = DIALOG_LAYOUT[frame_key]["frame"]
 
     def node(kind, owner=None):
         return drawn_node(frame_key, kind, owner)
@@ -1493,7 +1493,7 @@ def drawn_comments(frame_key: str = "N01") -> dict:
     plain, todo, plus = node("line", "1"), node("line", "2"), node("icon", "add")
     return {
         **drawn_side_band(),
-        "width": width,
+        "height": height,    # the pane's, until it is dragged
         "chip": chip[3],    # the QML pane's add button, the toolbar's chip
         "chip_pad": width - (chip[1] + chip[3]),
         "plus_at": plus[1] - chip[1],    # the art's inset in the chip
@@ -1507,8 +1507,7 @@ def drawn_comments(frame_key: str = "N01") -> dict:
 
 
 def drawn_info(frame_key: str = "N02J") -> dict:
-    """The info pane's width, header, row height and label column, off N02J."""
-    width = DIALOG_LAYOUT[frame_key]["frame"][0]
+    """The info pane's header, row height and label column, off N02J."""
 
     def node(kind, owner=None):
         return drawn_node(frame_key, kind, owner)
@@ -1516,7 +1515,6 @@ def drawn_info(frame_key: str = "N02J") -> dict:
     row = node("row", "2")
     return {
         **drawn_side_band(frame_key),
-        "width": width,
         "row": row[4],
         "label_width": node("divider")[1] - row[1],    # the value column starts at the drawn divider
         "label_inset": node("label", "1")[1] - row[1],    # each column's text inside it

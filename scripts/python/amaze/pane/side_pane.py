@@ -6,7 +6,7 @@ from amaze import amazetheme
 
 
 class SidePane(QtCore.QObject):
-    """A pane beside the grid; each kind gives subject_of, set_subject, clear and closed."""
+    """A pane below the grid; each kind gives subject_of, set_subject, clear and closed."""
 
     changed = QtCore.Signal()    # the header or what the pane shows below it changed
     NOTHING = (amazetheme.COMMENT_DIM_NAME, "", True)    # the header with nothing selected

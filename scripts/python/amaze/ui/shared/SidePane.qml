@@ -1,4 +1,4 @@
-// The right pane beside the grid in a SplitView, whose handle resizes it: its header band over its body.
+// Comments or Info below the grid, in a SplitView whose handle resizes it: its header band over its body.
 import QtQuick
 import QtQuick.Layouts
 import houdini.ui
@@ -6,7 +6,7 @@ import houdini.ui
 Rectangle {
     id: root
 
-    property string pane: ""    // which of the right pane's panes this is, its button checked in the switch
+    property string pane: ""    // "comments" or "info": its button is checked in the switch
     property var drawn: ({})    // the pane's figures and colours: its band, colour and dimmed look
     property var header: ({})    // the engine's header: name, type, dimmed
     readonly property bool dimmed: root.header.dimmed    // nothing selected: the band is dimmed

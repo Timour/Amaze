@@ -10,7 +10,7 @@ What the info pane must show about the selection: its facts. The engine is `core
 
 ## Severe
 
-- IN-10 Severe: Reading facts never holds up or crashes Houdini: it runs in the background, the folders of the selected materials and nodes included, reads nothing while the pane is hidden, stops a Houdini tool after 10 seconds, opens a USD file without its payloads, and stops when the selection changes or Houdini quits.
+- IN-10 Severe: Reading facts never holds up or crashes Houdini: it runs in the background, the folders of the selected materials and nodes included, reads nothing while the pane is hidden or only its header bar shows, stops a Houdini tool after 10 seconds, opens a USD file without its payloads, and stops when the selection changes or Houdini quits.
 
 ## Wrong output
 

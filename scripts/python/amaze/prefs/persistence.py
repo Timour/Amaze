@@ -107,13 +107,13 @@ SHARED_KEYS.update({  # every loop over the keys and __init__ read this table â–
 SHARED_KEYS.update({r.samples: (r.samples, "_" + r.samples, r.samples_default)
                     for r in renderers.ALL})
 
-SIDE_PANES = ("comments", "info")    # the right pane's two, in its switch's order
+SIDE_PANES = ("comments", "info")    # the pane below the grid shows one of them; its switch's order
 
 USER_KEYS = {  # per-user view state under `users.<uid>`: stored key -> (property, attribute, default)
     "view_mode": ("view_mode", "_view_mode", "grid"),
     "sidebar_width": ("sidebar_width", "_sidebar_width", 0),
-    "notes_panel_width":
-        ("notes_panel_width", "_notes_panel_width", 0),
+    "side_pane_height": ("side_pane_height", "_side_pane_height", 0),
+    "side_pane_snapped": ("side_pane_snapped", "_side_pane_snapped", False),
     "show_side_pane": ("show_side_pane", "_show_side_pane", False),
     "side_pane": ("side_pane", "_side_pane", SIDE_PANES[0]),
     "show_categories": ("show_categories", "_show_categories", True),

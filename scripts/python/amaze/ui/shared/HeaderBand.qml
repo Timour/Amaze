@@ -1,4 +1,4 @@
-// The band over the right pane: its switch, a name in bold and a type, then the buttons it is given.
+// The band over Comments and Info: their switch, a name in bold and a type, then the buttons it is given.
 import QtQuick
 import QtQuick.Layouts
 import houdini.pluto
@@ -29,7 +29,7 @@ Rectangle {
         anchors.rightMargin: root.drawn.right_pad
         spacing: root.drawn.gap
 
-        IconStrip {    // Comments, then Info: N01's and N02J's switch
+        IconStrip {    // Comments, then Info: N01's and N02J's switch; Info alone in QML N07C
             objectName: "sidePaneSwitch"
             enabled: root.switchable
             implicitHeight: root.drawn.segment
@@ -43,18 +43,29 @@ Rectangle {
             spacing: root.drawn.segment_gap
             onTapped: index => root.switched(root.panes[index].name)
         }
-        Label {
+        Label {    // as wide as the name; in a narrower band the name is cut in the middle and tipped whole
+            Layout.fillWidth: true
+            Layout.maximumWidth: Math.ceil(implicitWidth)
             text: root.name
             textFormat: Text.PlainText    // a name on disk, not markup
+            elide: Text.ElideMiddle
             font.bold: true
             color: Theme.fg
             opacity: root.textOpacity
+
+            AmazeToolTip {
+                text: root.name
+                hovered: parent.truncated && over.hovered
+            }
+            HoverHandler {
+                id: over
+            }
         }
         Label {
             Layout.fillWidth: true    // takes the free space
+            Layout.minimumWidth: Math.ceil(implicitWidth)    // never cut: the name gives way
             text: root.type
             textFormat: Text.PlainText
-            elide: Text.ElideRight
             color: Theme.secondarySurfaceFg
             opacity: root.textOpacity
         }

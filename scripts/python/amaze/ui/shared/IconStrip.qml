@@ -1,4 +1,4 @@
-// Houdini's strip of icon buttons, the shown one checked: the toolbar's list and grid, the right pane's switch.
+// Houdini's strip of icon buttons, the shown one checked: the toolbar's list and grid, Comments and Info.
 import QtQuick
 import houdini.pluto
 import houdini.ui

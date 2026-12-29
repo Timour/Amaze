@@ -197,17 +197,14 @@ PaneRoot {
             }
         }
 
-        SplitView {    // Houdini's split: the sidebar at its kept width, then the grid's area
+        SplitView {    // Houdini's split: the sidebar at its kept width, then the grid over its pane
             id: content
             splitColor: Theme.bg    // inside a pane, as Houdini's style draws it; paneDivider is between panes
             Layout.fillWidth: true
             Layout.fillHeight: true
             onResizingChanged: {
-                if (resizing)
-                    return
-                SharedState.keepSidebarWidth(sidebarArea.width)
-                if (side.visible)
-                    SharedState.keepSidePaneWidth(side.width)
+                if (!resizing)
+                    SharedState.keepSidebarWidth(sidebarArea.width)
             }
 
             Rectangle {    // the list's own ground below its rows, as Houdini's lists have
@@ -240,101 +237,133 @@ PaneRoot {
                     }
                 }
             }
-            Item {    // the grid's area: the grid, the list of the same rows, or one maximized image over them
+            SplitView {    // the grid's area over Comments or Info, right of the sidebar
+                id: stack
+                orientation: Qt.Vertical
+                splitColor: Theme.bg
                 SplitView.fillWidth: true
+                onResizingChanged: {
+                    if (!resizing)
+                        SharedState.keepSidePane(side.height)
+                }
 
-                Connections {    // a hotkey's move, and a pick that starts at the top, go to the one shown
-                    target: SharedState
-                    function onKeyStepped(name, extend) {
-                        (grid.active ? grid : list).item?.step(name, extend)
-                    }
-                    function onGridToTop() {
-                        (grid.active ? grid : list).item?.toTop()
-                    }
-                    function onTileRevealed() {
-                        (grid.active ? grid : list).item?.reveal()
-                    }
-                    function onImageHomed() {
-                        image.item?.home()
-                    }
-                    function onImageViewOpenChanged() {    // minimized: the image last shown is in view
-                        if (!SharedState.imageViewOpen)
+                Item {    // the grid's area: the grid, the list of the same rows, or one maximized image over them
+                    id: gridArea
+                    SplitView.fillHeight: true
+                    SplitView.minimumHeight: SharedState.sidePaneLeast    // in a low window the pane under it gives way
+
+                    Connections {    // a hotkey's move, and a pick that starts at the top, go to the one shown
+                        target: SharedState
+                        function onKeyStepped(name, extend) {
+                            (grid.active ? grid : list).item?.step(name, extend)
+                        }
+                        function onGridToTop() {
+                            (grid.active ? grid : list).item?.toTop()
+                        }
+                        function onTileRevealed() {
                             (grid.active ? grid : list).item?.reveal()
+                        }
+                        function onImageHomed() {
+                            image.item?.home()
+                        }
+                        function onImageViewOpenChanged() {    // minimized: the image last shown is in view
+                            if (!SharedState.imageViewOpen)
+                                (grid.active ? grid : list).item?.reveal()
+                        }
+                    }
+                    Loader {    // made only in grid mode, so a hidden grid holds no picture
+                        id: grid
+                        anchors.fill: parent
+                        active: SharedState.viewMode !== "list"
+                        visible: SharedState.emptyHeadline === "" && !SharedState.imageViewOpen    // an empty category is an empty grid
+                        sourceComponent: TileGrid {
+                            model: SharedState.gridModel
+                            selectionModel: SharedState.gridSelection
+                            tileSize: SharedState.tileSize
+                            drawn: SharedState.tile
+                            badges: SharedState.badges
+                            onTileClicked: (row, modifiers) => SharedState.clickTile(row, modifiers)
+                            onTileDoubleClicked: row => SharedState.doubleClickTile(row)
+                            onTileKeyed: (row, modifiers) => SharedState.keyTile(row, modifiers)
+                            onBadgeClicked: (row, name) => SharedState.clickBadge(row, name)
+                            onIconsOpened: row => SharedState.badgeIconsOpened(row)
+                            onIconPicked: (row, name, icon) => SharedState.pickBadgeIcon(row, name, icon)
+                            onTileDragged: (row, modifiers) => SharedState.dragTile(row, modifiers)
+                        }
+                    }
+                    Loader {
+                        id: list
+                        anchors.fill: parent
+                        active: SharedState.viewMode === "list"
+                        visible: SharedState.emptyHeadline === "" && !SharedState.imageViewOpen    // an empty category is an empty list
+                        sourceComponent: RowsTable {
+                            model: SharedState.gridModel    // first: a selection set before it is cleared by Qt
+                            selectionModel: SharedState.gridSelection
+                            columns: SharedState.listColumns
+                            drawn: SharedState.table
+                            sortColumn: SharedState.sortColumn
+                            descending: SharedState.sortDescending
+                            ink: colour => SharedState.listInk(colour)
+                            onRowClicked: (row, modifiers) => SharedState.clickTile(row, modifiers)
+                            onRowDoubleClicked: row => SharedState.doubleClickTile(row)
+                            onRowKeyed: (row, modifiers) => SharedState.keyTile(row, modifiers)
+                            onHeadingClicked: column => SharedState.sortList(column)
+                            onRowDragged: (row, modifiers) => SharedState.dragTile(row, modifiers)
+                        }
+                    }
+                    EmptyState {
+                        anchors.centerIn: parent
+                        width: Math.min(drawn.width, parent.width - 2 * drawn.side)    // E06's block, less in a narrow pane
+                    }
+                    Loader {    // made only while an image is maximized, so a closed view holds no picture
+                        id: image
+                        anchors.fill: parent
+                        active: SharedState.imageViewOpen
+                        sourceComponent: ImageView {
+                            source: SharedState.imagePicture
+                            turn: SharedState.imageTurn
+                            histogram: SharedState.imageHistogram
+                            histogramShown: SharedState.histogramShown
+                            ground: SharedState.tile.back    // the grid's own ground
+                            Component.onCompleted: forceActiveFocus()    // Amaze's hotkeys act on the image
+                        }
                     }
                 }
-                Loader {    // made only in grid mode, so a hidden grid holds no picture
-                    id: grid
-                    anchors.fill: parent
-                    active: SharedState.viewMode !== "list"
-                    visible: SharedState.emptyHeadline === "" && !SharedState.imageViewOpen    // an empty category is an empty grid
-                    sourceComponent: TileGrid {
-                        model: SharedState.gridModel
-                        selectionModel: SharedState.gridSelection
-                        tileSize: SharedState.tileSize
-                        drawn: SharedState.tile
-                        badges: SharedState.badges
-                        onTileClicked: (row, modifiers) => SharedState.clickTile(row, modifiers)
-                        onTileDoubleClicked: row => SharedState.doubleClickTile(row)
-                        onTileKeyed: (row, modifiers) => SharedState.keyTile(row, modifiers)
-                        onBadgeClicked: (row, name) => SharedState.clickBadge(row, name)
-                        onIconsOpened: row => SharedState.badgeIconsOpened(row)
-                        onIconPicked: (row, name, icon) => SharedState.pickBadgeIcon(row, name, icon)
-                        onTileDragged: (row, modifiers) => SharedState.dragTile(row, modifiers)
+                Item {    // Comments or Info at the kept height, or snapped to the header bar, which shows Info
+                    id: side
+                    readonly property real bar: SharedState.info.header
+
+                    visible: SharedState.sidePaneShown
+                    SplitView.preferredHeight: SharedState.sidePaneSnapped ? bar : SharedState.sidePaneHeight
+                    SplitView.minimumHeight: SharedState.sidePaneSnapped ? bar : SharedState.sidePaneLeast
+                    SplitView.maximumHeight: SharedState.sidePaneSnapped ? bar : Infinity
+
+                    InfoPane {
+                        anchors.fill: parent
+                        visible: SharedState.infoShown
                     }
-                }
-                Loader {
-                    id: list
-                    anchors.fill: parent
-                    active: SharedState.viewMode === "list"
-                    visible: SharedState.emptyHeadline === "" && !SharedState.imageViewOpen    // an empty category is an empty list
-                    sourceComponent: RowsTable {
-                        model: SharedState.gridModel    // first: a selection set before it is cleared by Qt
-                        selectionModel: SharedState.gridSelection
-                        columns: SharedState.listColumns
-                        drawn: SharedState.table
-                        sortColumn: SharedState.sortColumn
-                        descending: SharedState.sortDescending
-                        ink: colour => SharedState.listInk(colour)
-                        onRowClicked: (row, modifiers) => SharedState.clickTile(row, modifiers)
-                        onRowDoubleClicked: row => SharedState.doubleClickTile(row)
-                        onRowKeyed: (row, modifiers) => SharedState.keyTile(row, modifiers)
-                        onHeadingClicked: column => SharedState.sortList(column)
-                        onRowDragged: (row, modifiers) => SharedState.dragTile(row, modifiers)
-                    }
-                }
-                EmptyState {
-                    anchors.centerIn: parent
-                    width: Math.min(drawn.width, parent.width - 2 * drawn.side)    // E06's block, less in a narrow pane
-                }
-                Loader {    // made only while an image is maximized, so a closed view holds no picture
-                    id: image
-                    anchors.fill: parent
-                    active: SharedState.imageViewOpen
-                    sourceComponent: ImageView {
-                        source: SharedState.imagePicture
-                        turn: SharedState.imageTurn
-                        histogram: SharedState.imageHistogram
-                        histogramShown: SharedState.histogramShown
-                        ground: SharedState.tile.back    // the grid's own ground
-                        Component.onCompleted: forceActiveFocus()    // Amaze's hotkeys act on the image
+                    CommentsPane {
+                        anchors.fill: parent
+                        visible: SharedState.commentsShown
+                        onMenuAsked: (rows, under) => under.menu = root.openMenu(rows, under)
                     }
                 }
             }
-            Item {    // right of the grid, at its kept width: the right pane, showing Comments or Info
-                id: side
-                visible: SharedState.sidePaneShown
-                SplitView.preferredWidth: SharedState.sidePaneWidth
-                SplitView.minimumWidth: SharedState.sidePaneLeast
+        }
+    }
+    Item {    // over the divider under the grid: a split keeps its divider's press from every handler below it
+        visible: side.visible
+        x: content.x + stack.x
+        y: content.y + gridArea.height
+        width: stack.width
+        height: side.y - gridArea.height
 
-                InfoPane {
-                    anchors.fill: parent
-                    visible: SharedState.infoShown
-                }
-                CommentsPane {
-                    anchors.fill: parent
-                    visible: SharedState.commentsShown
-                    onMenuAsked: (rows, under) => under.menu = root.openMenu(rows, under)
-                }
+        PointHandler {    // it only follows the drag, which stays the split's
+            acceptedButtons: Qt.LeftButton
+            onPointChanged: {
+                if (stack.resizing)
+                    SharedState.snapSidePane(
+                        stack.height - stack.mapFromItem(null, point.scenePosition).y < SharedState.sidePaneLeast)
             }
         }
     }

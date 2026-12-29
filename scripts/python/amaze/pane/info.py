@@ -1,4 +1,4 @@
-"""What the info pane shows of the selection; it reads only while open."""
+"""What the info pane shows of the selection; it reads only while its rows are open."""
 
 from PySide6 import QtCore
 
@@ -17,6 +17,14 @@ class Info(side_pane.SidePane):
         self._reader.ready.connect(self._on_ready)
         self._subject = None
         self._rows = ()
+        self._header_only = False    # snapped to its header bar: the name and type, and no read
+
+    def set_open(self, on: bool, header_only: bool = False) -> None:
+        """Opened, on its header alone while snapped; snapped or open again, the subject is taken anew."""
+        if header_only != self._header_only:
+            self.stop_reading()
+            self._header_only = header_only
+        super().set_open(on)
 
     def subject_of(self):
         """What the info pane shows, or None: one selected row's, or several rows' together."""
@@ -39,7 +47,7 @@ class Info(side_pane.SidePane):
         self.stop_reading()
 
     def set_subject(self, subject) -> None:
-        """Show a `file_info.Subject`; its read is asked for only while the pane is open."""
+        """Show a `file_info.Subject`; its read is asked for only while its rows are open."""
         if not self._open:
             return
         current = self._subject
@@ -54,7 +62,7 @@ class Info(side_pane.SidePane):
             self._header = (subject.name, subject.type, False)
             self._rows = subject.rows()
             self.changed.emit()
-        if subject.request is not None:
+        if subject.request is not None and not self._header_only:
             self._reader.ask(subject.key, subject.request)
         elif current is not None:
             self._reader.stop()    # the previous subject's read is no longer wanted
