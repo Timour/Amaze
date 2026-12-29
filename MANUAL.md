@@ -512,7 +512,8 @@ Browses folders on disk.
   a File node in a Copernicus network, an RS Texture node in a Redshift
   material builder, an image texture node in an Octane material builder,
   and a MaterialX Image node anywhere else. A drag sets
-  the file on any parameter field. With
+  the file on any parameter field. On macOS and Windows, hold **Option** or **Alt**
+  while the tile is over the Parameters pane. With
   **Double-Click Maximizes Images** on in Preferences ▸ General, a double-click
   shows the picture across the grid area instead, and a double-click on
   the picture shows the grid again. **Stop**,
@@ -905,7 +906,8 @@ a miss indicator
 **Other assets**
 
 - **Images and other files** onto a parameter field: set the file, as a
-  file from the OS file browser does. Onto a node in the network editor:
+  file from the OS file browser does. On macOS and Windows, hold **Option** or
+  **Alt** while the tile is over the Parameters pane. Onto a node in the network editor:
   set the node's first file parameter that reads that kind of file. When
   the node has none, the status line says so.
 - **Geometry** into a network or viewport: imports it in context at the

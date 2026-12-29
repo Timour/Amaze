@@ -1169,6 +1169,10 @@ class PaneView(qmlviews.BaseQmlWidget):
             self._gesture().cancel()
             event.accept()
             return
+        if self.drag.running and event.key() == QtCore.Qt.Key.Key_Alt:    # held over a Parameters pane
+            self.drag.move()
+            event.accept()
+            return
         self._route(event, lambda: super(PaneView, self).keyPressEvent(event), act=True)
 
     def _route(self, event, to_qt_quick, act: bool) -> bool:

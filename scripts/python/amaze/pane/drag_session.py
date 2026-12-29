@@ -23,6 +23,17 @@ def _draws_under_qt_drag() -> bool:
     return hostos.is_linux()
 
 
+def _alt_held() -> bool:
+    """Whether Alt, Option on macOS, is down now, read from the keyboard itself."""
+    held = QtGui.QGuiApplication.queryKeyboardModifiers()
+    return bool(held & QtCore.Qt.KeyboardModifier.AltModifier)
+
+
+def _field_drag_asked() -> bool:
+    """Whether a drag over a Parameters pane becomes Qt's drag at this move."""
+    return _draws_under_qt_drag() or _alt_held()
+
+
 class _NetworkDrop:
     """What Houdini's network editor asks while Qt's drag has Amaze's row. ▸r/houdini-drop-hooks"""
 
@@ -179,6 +190,8 @@ class DragSession:
         rule = self._drop_rule(row) if row is not None and pane_tab is not None else None
         if rule is None or not rule.native_drag:
             return False
+        if pane_kind == hou.paneTabType.Parm and not _field_drag_asked():
+            return False    # Amaze's own drag goes on over the pane
         section = self.pane.sections.get(self.section)
         native = section_base.drop_handler(section, rule.native_drag)(row, pane_tab, pane_kind)
         if native is None:    # the handler's answer: None, False, or (mime data, drop action)
