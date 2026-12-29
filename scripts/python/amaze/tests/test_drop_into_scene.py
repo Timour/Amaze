@@ -160,7 +160,10 @@ class _Marks:
     def tag_shown(self, shown):
         self.tag = shown
 
-    def pointer_adds(self, shown):
+    def pointer_adds(self, shown, before):
+        pass
+
+    def pointer_back(self):
         pass
 
     def hide_tag(self):
@@ -958,17 +961,19 @@ class WhereADropGoesTest(_Drops):
             self.assertTrue(section.drop_file_path_on_node(usd, self.lopnet.createNode("assignprototypes")))
         network, parms = hou.paneTabType.NetworkEditor, hou.paneTabType.Parm
         plain, copy = self.geo.node("plain"), QtCore.Qt.CursorShape.DragCopyCursor
+        began = QtCore.Qt.CursorShape.CrossCursor    # the pointer of the view the drag begins in
         for kind in ("geometry", "other"):    # a file that makes a node on space, and one that does not
             with self.subTest("the pointer over a node that takes the file, then a release", kind=kind):
                 loader.parm("file").set("")
-                over = ((network, loader), (parms, loader), (network, None), (network, loader),
+                over = ((network, None), (network, loader), (parms, loader), (network, None), (network, loader),
                         (network, plain), (parms, plain), (parms, loader))
-                self.assertEqual(([copy, copy, None, copy, None, None, copy], 4, None), self.file_over(over, kind),
-                                 "(the pointer per pane, lookups in the four networks, the pointer at the end)")
+                self.assertEqual(([None, copy, copy, began, copy, began, began, copy], 5, None),
+                                 self.file_over(over, kind, began),
+                                 "(Qt's application pointer per pane, lookups in the five networks, it at the end)")
                 self.assertEqual(self.placement.scene_path(CUBE), loader.parm("file").unexpandedString())
 
-    def file_over(self, over, kind) -> tuple:
-        """A File tile dragged over each (pane type, node) of `over`, released on the last, no key held."""
+    def file_over(self, over, kind, began) -> tuple:
+        """A File tile dragged from a view with the pointer `began` over each (pane type, node) of `over`."""
         from amaze.helpers import ui_helpers
         def pointer():
             cursor = QtWidgets.QApplication.overrideCursor()
@@ -977,7 +982,9 @@ class WhereADropGoesTest(_Drops):
         self.files.tile_key, proxy = lambda row: CUBE, QtCore.QIdentityProxyModel()
         proxy.setSourceModel(self.files)
         self.pane.sections["file"].tile_models = lambda: (self.files, proxy)
-        session, seen = drag_session.DragSession(QtWidgets.QWidget(), ui_helpers.DragMarks()), []
+        view, seen = QtWidgets.QWidget(), []
+        view.setCursor(began)
+        session = drag_session.DragSession(view, ui_helpers.DragMarks())
         self.addCleanup(session.cancel)
         with mock.patch.object(drag_session, "_field_drag_asked", lambda: False), \
                 mock.patch.object(dragengine, "pane_under_cursor_tracked") as tracked, \

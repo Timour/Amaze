@@ -142,7 +142,7 @@ class DragSession:
         asked, node = self._ask_node(pane_tab, pane_kind)
         self._update_drop_outline(pane_tab, pane_kind, asked, node)    # the outline; the end clears it
         if asked:    # between two asks the pointer stays as it is
-            self.marks.pointer_adds(self._node_takes(node))
+            self.marks.pointer_adds(self._node_takes(node), self.source.cursor())
 
     def _drop(self, row):
         """Onto a sidebar category or folder or a folder tile, else into Houdini by the row's own rule."""
@@ -176,7 +176,7 @@ class DragSession:
         if self._drop_rows is not None:
             self._drop_rows.clear()
         self.marks.hide_tag()
-        self.marks.pointer_adds(False)
+        self.marks.pointer_back()
         if miss:
             self.marks.show_miss()
 

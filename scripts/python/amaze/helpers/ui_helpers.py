@@ -59,7 +59,8 @@ class DragMarks:
 
     def __init__(self) -> None:
         self._tag = None
-        self._pointer_adds = False    # whether the copy pointer is set
+        self._pointer_adds = False    # whether the copy pointer is the one shown
+        self._pointer_before = None    # the pointer before the drag's first plus; None: Qt holds none of the drag's
         self._miss = None    # one window, reused for every miss
         self._miss_serial = 0    # stops a stale timer hiding a newer miss
 
@@ -79,15 +80,25 @@ class DragMarks:
         if self._tag is not None:
             self._tag.setVisible(shown)
 
-    def pointer_adds(self, shown: bool) -> None:
-        """The system's copy pointer, an arrow with a plus, on or off; a repeated call does nothing."""
+    def pointer_adds(self, shown: bool, before: QtGui.QCursor) -> None:
+        """The system's copy pointer, an arrow with a plus, else `before`, the drag's pointer until then."""
         if shown == self._pointer_adds:
             return
         self._pointer_adds = shown
-        if shown:
+        if self._pointer_before is None:    # the first plus: Qt's application pointer is the drag's from here
+            self._pointer_before = QtGui.QCursor(before)
             QtGui.QGuiApplication.setOverrideCursor(QtCore.Qt.CursorShape.DragCopyCursor)
-        else:
-            QtGui.QGuiApplication.restoreOverrideCursor()
+            return
+        shape = QtGui.QCursor(QtCore.Qt.CursorShape.DragCopyCursor) if shown else self._pointer_before
+        QtGui.QGuiApplication.changeOverrideCursor(shape)    # changed, not removed ▸r/override-pointer-mid-drag
+
+    def pointer_back(self) -> None:
+        """The drag's end: `before` is shown, then the windows have their own pointers again."""
+        if self._pointer_before is None:
+            return
+        self.pointer_adds(False, self._pointer_before)
+        self._pointer_before = None
+        QtGui.QGuiApplication.restoreOverrideCursor()
 
     @staticmethod
     def tag_picture(name: str) -> QtGui.QPixmap:
