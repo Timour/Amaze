@@ -32,6 +32,10 @@ Item {
     readonly property string rendering: root.model.rendering || ""    // `core/renders.py`'s state of its picture
     readonly property string subtitle: root.model.tileSubtitle || ""
     readonly property string categoryColor: root.model.categoryColor || ""    // asked for once
+    readonly property color selection: root.categoryColor || Theme.highlightSurface    // a selected tile's colour
+    readonly property bool darkText: root.selected && root.categoryColor !== ""    // on a light label colour
+        && 0.2126 * root.selection.r + 0.7152 * root.selection.g + 0.0722 * root.selection.b > 0.45
+    readonly property color selectionFg: root.darkText ? Theme.surfaceLowest : Theme.highlightSurfaceFg
 
     function place(edge, inset, size) {    // a button's offset in the picture: from its edge, or from the middle
         return edge === "end" ? root.side - size - inset : edge === "centre" ? (root.side - size) / 2 + inset : inset
@@ -61,10 +65,10 @@ Item {
         onStarted: (at, modifiers) => root.dragged(modifiers)
     }
 
-    Rectangle {    // a selected tile is Houdini's selection around its picture and under its text
+    Rectangle {    // a selected tile's label colour, else Houdini's selection, around its picture and under its text
         anchors.fill: parent
         visible: root.selected
-        color: Theme.highlightSurface
+        color: root.selection
     }
     Rectangle {    // the card under the picture and both lines
         x: root.drawn.pad
@@ -78,10 +82,10 @@ Item {
             width: parent.width
             height: parent.height - root.side
             visible: root.selected
-            color: Theme.highlightSurface
+            color: root.selection
         }
     }
-    Rectangle {    // the category's colour under the picture, as T20 draws it; none on a selected tile
+    Rectangle {    // the category's colour under the picture, as T20 draws it; a selected tile is that colour
         x: root.drawn.pad
         y: root.drawn.pad + root.side
         width: root.side
@@ -271,6 +275,7 @@ Item {
             width: modelData.width
             height: modelData.height
             file: modelData.file + ".svg"
+            color: root.darkText && !modelData.state ? root.selectionFg : "transparent"    // as the text
         }
     }
     AmazeText {    // the name, bold; alone, it sits in the middle of the two lines' room
@@ -281,7 +286,7 @@ Item {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         font.bold: true
-        color: root.selected ? Theme.highlightSurfaceFg : Theme.secondarySurfaceFg
+        color: root.selected ? root.selectionFg : Theme.secondarySurfaceFg
         text: root.model.display || ""
         textFormat: Text.PlainText    // a name from the library or the disk, not markup
     }
@@ -295,7 +300,7 @@ Item {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         font.bold: root.selected
-        color: root.selected ? Theme.highlightSurfaceFg : Theme.dimFg
+        color: root.selected ? root.selectionFg : Theme.dimFg
         text: root.subtitle
         textFormat: Text.PlainText
     }

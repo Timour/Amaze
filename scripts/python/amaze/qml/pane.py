@@ -88,7 +88,7 @@ def _badge_icons(icons: dict, offered: bool) -> dict:
 
 
 def mark_rows() -> dict:
-    """Each mark of a model's `tile_marks` key by its name: its art and its drawn box."""
+    """Each `tile_marks` mark by its name: its art, its drawn box, `state` if its colour is one."""
     rows = {name: dict(amazetheme.drawn_line_mark((frame,), layer), file=art)
             for name, (frame, layer, art) in RENDERER_MARKS.items()}
     for mark in TILE_MARKS:
@@ -96,7 +96,7 @@ def mark_rows() -> dict:
         alone = amazetheme.drawn_line_mark(mark["alone"][:1], mark["alone"][1]) if mark["alone"] else drawn
         for name, art in ((mark["name"], mark["art"]), (mark["name"] + grid_engine.MARK_OFF, mark["off"])):
             if art:
-                rows[name] = dict(drawn, inset=alone["inset"], file=art)
+                rows[name] = dict(drawn, inset=alone["inset"], file=art, state=mark["off"] != "")
     return rows
 
 

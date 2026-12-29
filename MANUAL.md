@@ -774,9 +774,10 @@ Thin, or Regular (Feather).
 **Label**, on a category's right-click menu in the sidebar, colours the
 category **Red**, **Yellow**, **Blue** or **Green**, or any colour
 through **Custom**. Every tile in the category shows the colour in the
-strip under its thumbnail, and the category's sidebar row gets a
-matching bar on its left edge. In [list view](#the-panel-at-a-glance),
-the Category column takes the colour. **Label ▸ Remove** removes it.
+strip under its thumbnail, and a selected tile is highlighted in it. The
+category's sidebar row gets a matching bar on its left edge. In
+[list view](#the-panel-at-a-glance), the Category column takes the
+colour. **Label ▸ Remove** removes it.
 
 A renamed category keeps its colour; a deleted category takes its
 colour with it.
