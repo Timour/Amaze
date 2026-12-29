@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.32.1
+
+- The icon of a node tile with no thumbnail has gaps around its dots instead of dark rings. In a light theme the rings stood out as black.
+
 ## 2.32.0
 
 - Comments and Info open below the grid instead of to its right. The pane keeps its height between sessions.
