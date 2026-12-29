@@ -881,9 +881,11 @@ one, and no text is left to Qt's default font.
 - **API:** `hand_to(engine)` gives a view's QML `AmazeFont`, with
   `interfaceFamily` and `codeFamily`. Every view calls it in `setupEngine`,
   before its QML loads.
-- **In the QML:** the root of the pane, of the dialog windows and of Preferences is
-  a control with that family, and Qt hands it to the controls inside. A pop-up
-  takes no font from the item it is in, so each names it. Houdini's Text and
+- **In the QML:** the pane, the dialog windows and Preferences share one top part,
+  `ui/shared/ViewRoot.qml`: an `Item` that holds a control with that family, which
+  Qt hands to the controls inside. The control is never the top part itself: with
+  accessibility on, Qt crashes on macOS as it deletes a window that has one there.
+  A pop-up takes no font from the item it is in, so each names it. Houdini's Text and
   Button name a family of their own, so Amaze writes `AmazeText` and
   `AmazeButton`; the table's headings are `HeadingCell` for the same reason.
 - **Sizes** stay on Houdini's `Typography`.
@@ -1429,8 +1431,8 @@ ui/pane/*.qml             the pane's QML: Pane, Toolbar, SectionTabs,
                           InfoPane, CommentsPane, EmptyState, ImageView
 ui/shared/*.qml           the parts every view shares: TileGrid, Tile,
                           RowsTable, HeadingCell, SidebarTree, AmazeMenu,
-                          SidePane, DialogRoot, AmazeText, AmazeButton
-                          and the rest
+                          SidePane, ViewRoot, DialogRoot, AmazeText,
+                          AmazeButton and the rest
 core/thumbnails.py        THUMBNAIL ENGINE (conversions, picture changes)
 core/renders.py           which tiles' pictures render now and which wait: who renders tells
                           it, every grid model repaints the tiles whose state changed

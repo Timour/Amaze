@@ -1,13 +1,11 @@
 // Amaze Preferences: Houdini's own preferences root, with its page list, search and buttons.
 import QtQuick
-import QtQuick.Templates as T
 import houdini.pluto
 import houdini.ui
 import houdini.prefs
+import "../shared"
 
-T.Control {    // hands its font down to every control in the window
-    font.family: AmazeFont.interfaceFamily
-
+ViewRoot {
     PrefRoot {
         anchors.fill: parent
 

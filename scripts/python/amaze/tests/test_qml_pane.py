@@ -99,6 +99,20 @@ class TheQmlPaneOpensAndCloses(unittest.TestCase):
         self.assertEqual([False] * len(parts), [shiboken6.isValid(part) for part in parts],
                          "the pane, its QML view, its state, its engine or its online models outlived the close")
 
+    def test_qm45_no_top_part_of_the_pane_or_a_window_is_a_control(self):
+        panel = test_support.fixture_qml_pane(self)
+        panel.state.show_prefs()
+        panel.state.ask_name("Rename", "Wood", lambda _name: None)
+        windows = [window for window in QtGui.QGuiApplication.topLevelWindows()
+                   if isinstance(window, QtQuick.QQuickView)]
+        tops = {type(window).__name__: window.rootObject() for window in windows}
+        self.assertLessEqual({"AmazePrefsWindow", "NameWindow"}, set(tops), "premise: a window did not open")
+        tops["the pane"] = panel.view.rootObject()
+        for window in windows:
+            self.addCleanup(window.close)
+        self.assertEqual([], [name for name, top in tops.items() if top.inherits("QQuickControl")],
+                         "Qt crashes on macOS as it deletes these with accessibility on")
+
     def test_qm25_the_progress_bar_is_amazes_own_and_fills_by_the_share_done(self):
         panel = test_support.fixture_qml_pane(self)
         panel.pane._work_going(pane_mod.RENDERS, 1, 4)
