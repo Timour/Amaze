@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
@@ -193,6 +194,50 @@ class UpdateTest(_Install):
         updater.apply_update(staged, self.install)
         self.assertEqual("new", self.version_in(self.install))
 
+    @contextlib.contextmanager
+    def undeletable(self, folder):
+        """While inside, `folder` cannot be deleted, though it can be renamed with what it is in."""
+        if hostos.is_windows():    # it deletes no library in use ▸r/undeletable-folder-renames
+            import _ctypes
+            import ctypes
+            library = os.path.join(folder, "held.dll")
+            shutil.copyfile(os.path.join(os.environ["SystemRoot"], "System32", "version.dll"), library)
+            loaded = ctypes.WinDLL(library)
+            try:
+                yield
+            finally:
+                _ctypes.FreeLibrary(loaded._handle)
+            return
+        held = os.open(folder, os.O_RDONLY)    # by its handle: an update renames it meanwhile
+        os.fchmod(held, 0o500)
+        try:
+            yield
+        finally:
+            os.fchmod(held, 0o700)
+            os.close(held)
+
+    def test_up99_an_old_folder_that_cannot_be_deleted_fails_and_blocks_no_update(self):
+        def update(version):
+            found = self.found(release(version))
+            found.version = version
+            with mock.patch.object(updater, "install_root", lambda: self.install):
+                return updater.try_install(found)
+        stays = self.install + guard.ASIDE
+        installed, named = messages.UPDATE_INSTALLED, messages.UPDATE_OLD_FOLDER_STAYS % stays
+        with self.undeletable(os.path.join(self.install, "scripts")):
+            for version in ("9.9", "9.10"):    # the second meets the folder the first one left
+                self.assertEqual((True, installed % version + named), update(version))
+                self.assertEqual(version, self.version_in(self.install))
+                self.assertEqual(["Amaze", "Amaze.replacing", "the user's.txt"], sorted(os.listdir(self.dir)))
+            os.rename(self.install, stays + ".2")    # the next update crashes between its two renames
+            guard.finish_swap(self.install)
+            self.assertEqual("9.10", self.version_in(self.install), "an older folder was put back")
+        if hostos.is_windows():
+            for path in (self.install, os.path.join(self.install, "scripts", "a.txt")):
+                os.chmod(path, stat.S_IREAD)    # the read-only flag, which stops a delete there
+        self.assertEqual((True, installed % "9.11"), update("9.11"))
+        self.assertEqual(["Amaze", "the user's.txt"], sorted(os.listdir(self.dir)))
+
     def test_up26_an_update_installs_no_test_suite(self):
         material = "Amaze/scripts/python/amaze/tests/assets/library/materials/a__1/1.mat"
         updater.install(self.found(release(extra={material: "nodes"})), self.install)
@@ -310,7 +355,7 @@ class UpdateTest(_Install):
                                           create=True), \
                         mock.patch.object(updater, "check", return_value=found), \
                         mock.patch.object(updater, "configured_library", return_value=library), \
-                        mock.patch.object(updater, "install") as install:
+                        mock.patch.object(updater, "install", return_value=[]) as install:
                     start()
                     self.assertEqual([messages.LIBRARY_UPDATE_WARNING % "9.9"], warned)
                     self.assertEqual(installs, install.called)

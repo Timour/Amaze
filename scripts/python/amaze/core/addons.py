@@ -250,11 +250,11 @@ def installed_all(amaze_root: str) -> list:
         folders = sorted(os.listdir(os.path.join(amaze_root, ROOT)))
     except OSError:
         return []
-    for aside in (name for name in folders if name.endswith(guard.ASIDE)):
+    for name in sorted({guard.set_aside(folder)[0] for folder in folders} - {""}):
         try:    # a swap a crash cut off: one whole version is put back in place
-            guard.finish_swap(os.path.join(amaze_root, ROOT, aside[:-len(guard.ASIDE)]))
+            guard.finish_swap(os.path.join(amaze_root, ROOT, name))
         except OSError as exc:
-            debug.event("addons", "swap not finished", folder=aside, error=str(exc))
+            debug.event("addons", "swap not finished", folder=name, error=str(exc))
     folders = sorted(os.listdir(os.path.join(amaze_root, ROOT)))
     found = [(folder, installed(amaze_root, folder)) for folder in folders if _FOLDER.match(folder)]
     found = [(folder, manifest) for folder, manifest in found if manifest and not problems(manifest)]

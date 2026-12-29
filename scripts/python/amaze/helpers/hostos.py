@@ -760,6 +760,24 @@ def remove_file(path: str) -> None:
         raise
 
 
+def remove_folder(path: str) -> None:
+    """Delete a folder, read-only items on Windows too; raises when something in it stays."""
+    kept = []
+
+    def refused(call, name, why) -> None:
+        try:
+            if not is_windows() or call not in (os.unlink, os.rmdir):
+                raise why
+            os.chmod(name, stat.S_IWRITE, follow_symlinks=False)
+            call(name)
+        except OSError as exc:
+            kept.append(exc)
+
+    shutil.rmtree(path, onexc=refused)    # past an item that stays, the rest still goes
+    if kept:
+        raise kept[0]
+
+
 def discard_scratch(scratch: str) -> None:
     """Remove a scratch file if it is still there. Never raises."""
     if not scratch or not os.path.exists(scratch):

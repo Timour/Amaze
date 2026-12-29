@@ -295,6 +295,7 @@ LIBRARY_UPDATE_WARNING = "The library will be updated and won't work with Amaze 
 LIBRARY_NEEDS_NEWER_AMAZE = "This library is version %s and needs a newer Amaze. Update Amaze to open it."
 LIBRARY_BEFORE_2_0 = "it was made with an Amaze older than 2.0, which this Amaze does not open"
 UPDATE_INSTALLED = "Amaze %s installed. Restart Houdini to use it."
+UPDATE_OLD_FOLDER_STAYS = " The old version's folder couldn't be deleted: %s"
 UPDATE_FAILED_UNEXPECTED = "The update couldn't be installed (%s)."
 DOWNLOADING_UPDATE = 'Downloading the Amaze update'
 DOWNLOADING_ADDONS = 'Downloading add-ons'

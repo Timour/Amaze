@@ -8,7 +8,7 @@ import hashlib
 import itertools
 import json
 import os
-import shutil
+import re
 import threading
 import uuid
 
@@ -178,17 +178,26 @@ class Disk:
 
     def remove_folder(self, path: str) -> None:
         hostos.check_sandbox(path)
-        shutil.rmtree(path)
+        hostos.remove_folder(path)
 
 
 ASIDE = ".replacing"    # beside a folder being swapped: the old one, until the new one is in
+_ASIDE = re.compile(r"(.+)%s(?:\.(\d+))?$" % re.escape(ASIDE))    # numbered while an older one stays
 
 
-def swap_folder(staged: str, target: str, disk: Disk = None) -> None:
-    """The one folder swap: `staged` takes `target`'s place; the old one is removed once it is in."""
+def set_aside(name: str) -> tuple:
+    """(the folder's own name, its number) for one a swap set aside as `name`; else ("", 0)."""
+    found = _ASIDE.match(name)
+    return (found.group(1), int(found.group(2) or 1)) if found else ("", 0)
+
+
+def swap_folder(staged: str, target: str, disk: Disk = None) -> list:
+    """The one folder swap: `staged` takes `target`'s place; the old folders that would not delete."""
     disk = disk or Disk()
+    stay = finish_swap(target, disk)
     aside = target + ASIDE
-    finish_swap(target, disk)
+    if stay:    # numbered above them all: the newest is the one a cut-off swap puts back
+        aside += ".%d" % (set_aside(os.path.basename(stay[-1]))[1] + 1)
     if disk.exists(target):
         disk.move(target, aside)
     try:
@@ -197,20 +206,26 @@ def swap_folder(staged: str, target: str, disk: Disk = None) -> None:
         if disk.exists(aside):
             disk.move(aside, target)
         raise
-    if disk.exists(aside):
-        disk.remove_folder(aside)
+    return finish_swap(target, disk)
 
 
-def finish_swap(target: str, disk: Disk = None) -> None:
-    """Put right a swap a crash cut off: the old folder back if none took its place, else removed."""
+def finish_swap(target: str, disk: Disk = None) -> list:
+    """Put the newest old folder back if none took its place, delete the others; those that stay."""
     disk = disk or Disk()
-    aside = target + ASIDE
-    if not disk.exists(aside):
-        return
-    if disk.exists(target):
-        disk.remove_folder(aside)
-    else:
-        disk.move(aside, target)
+    beside, name = os.path.split(target)
+    asides = [target + found[len(name):]
+              for found in sorted(disk.names(beside), key=lambda found: set_aside(found)[1])
+              if set_aside(found)[0] == name]
+    if asides and not disk.exists(target):
+        disk.move(asides.pop(), target)
+    stay = []
+    for aside in asides:
+        try:
+            disk.remove_folder(aside)
+        except OSError as exc:    # the new folder is in: an old one that stays fails nothing
+            debug.event("guard", "an old folder was not deleted", folder=aside, error=str(exc))
+            stay.append(aside)
+    return stay
 
 
 class Ticket:

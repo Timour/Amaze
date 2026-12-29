@@ -9,7 +9,7 @@ must do. The engine is `core/updater.py`, `dialogs/update_dialog.py`, the versio
 
 ## Catastrophe
 
-- UP-01 Catastrophe: An update that fails or is cut off at any moment, by Esc, a full disk or a crash, leaves one whole Amaze installed, the old one or the new one, and no half-copied files; only a crash in the instant between the swap's two renames leaves the old one whole beside the install, as `<install>.replacing`.
+- UP-01 Catastrophe: An update that fails or is cut off at any moment, by Esc, a full disk or a crash, leaves one whole Amaze installed, the old one or the new one, and no half-copied files; only a crash in the instant between the swap's two renames leaves the old one whole beside the install, as `<install>.replacing`, numbered while an older one is still there.
 - UP-02 Catastrophe: A download is installed only when it is complete and matches the size and checksum the release published.
 - UP-03 Catastrophe: Nothing from a release is written outside the update's own folder, and a download or archive bigger than a release can be is refused before it fills the disk.
 - UP-04 Catastrophe: An update installs only Amaze's own files (`scripts`, `python_panels`, `toolbar`, `OPmenu.xml`), and a release missing one of them is not installed.
@@ -22,6 +22,7 @@ must do. The engine is `core/updater.py`, `dialogs/update_dialog.py`, the versio
 
 - UP-10 Severe: After an update is installed, the running Houdini keeps working until it restarts, and the user is told to restart.
 - UP-27 Severe: An update is installed when another program holds one of its new files for a moment, as a virus scanner does.
+- UP-99 Severe: An update whose old folder cannot be deleted is reported as installed and names the folder that stays. It blocks no later update, which deletes that folder once it can. A read-only install folder on Windows is deleted like any other.
 - UP-98 Severe: An update is refused, with nothing changed, while another Houdini on this computer has this Amaze open, one that opens it during the download too; the Houdini that updates never refuses because of itself, and one that ended or crashed blocks nothing.
 
 ## Wrong output

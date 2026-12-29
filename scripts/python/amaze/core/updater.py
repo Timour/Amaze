@@ -371,8 +371,8 @@ def _refuse_while_open_elsewhere(install: str) -> None:
 WORKSPACE = ".update."    # between an install's name and a random one: the folder one update works in
 
 
-def install(found, into: str = "") -> None:
-    """Fetch, verify, stage and swap in `found`; OSError on failure, changing nothing ▸p/updater-shape"""
+def install(found, into: str = "") -> list:
+    """Swap in a checked `found`, or OSError and no change; the old folders left ▸p/updater-shape"""
     from amaze import messages
 
     if not found or not getattr(found, "url", ""):
@@ -407,17 +407,18 @@ def try_install(found) -> tuple:
     """Install `found`: (True, the installed sentence), or (False, why it was not installed)."""
     from amaze import messages
     try:
-        install(found)
+        stay = install(found)
     except OSError as exc:
         return False, str(exc)    # the updater's own complete message
     except Exception as exc:                                  # noqa: BLE001
         debug.exception("update install", exc)
         return False, messages.UPDATE_FAILED_UNEXPECTED % exc
-    return True, messages.UPDATE_INSTALLED % found.version
+    said = messages.UPDATE_INSTALLED % found.version
+    return True, said + (messages.UPDATE_OLD_FOLDER_STAYS % ", ".join(stay) if stay else "")
 
 
-def apply_update(staged: str, install: str, disk=None) -> None:
-    """Put `staged`, with all it lacks of `install`, where that is; the old one goes once it is in."""
+def apply_update(staged: str, install: str, disk=None) -> list:
+    """Put `staged`, with all it lacks of `install`, in its place; the old folders not deleted."""
     from amaze.core import guard
     if not os.path.isdir(staged):
         raise OSError("the staged update is not there: %s" % staged)
@@ -427,8 +428,9 @@ def apply_update(staged: str, install: str, disk=None) -> None:
     _copy_missing(install, staged)    # before the swap: if this copy fails, nothing is installed
     _load_running_release()
     _refuse_while_open_elsewhere(install)    # a Houdini that opened Amaze during the download
-    guard.swap_folder(staged, install, disk)
+    stay = guard.swap_folder(staged, install, disk)
     debug.event("updater", "update applied", install=install)
+    return stay
 
 
 def _load_running_release(package=None) -> None:
