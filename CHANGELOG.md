@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.32.2
+
+- When the old version's folder cannot be deleted, an update says that it is installed and names that folder. Before, it reported a failure although it was installed, and it blocked the next update. The next update now deletes the folder once it can.
+- On Windows, an old version's folder marked read-only is deleted like any other.
+
 ## 2.32.1
 
 - The icon of a node tile with no thumbnail has gaps around its dots instead of dark rings. In a light theme the rings stood out as black.
