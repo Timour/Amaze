@@ -1,16 +1,23 @@
 <svg width="130" height="130" viewBox="0 0 130 130" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g>
+<mask id="mask0_3_11241" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="130" height="130">
+<path d="M130 130H0V0H130V130ZM65 99C62.7909 99 61 100.791 61 103C61 105.209 62.7909 107 65 107C67.2091 107 69 105.209 69 103C69 100.791 67.2091 99 65 99ZM65 80C62.7909 80 61 81.7909 61 84C61 86.2091 62.7909 88 65 88C67.2091 88 69 86.2091 69 84C69 81.7909 67.2091 80 65 80ZM42 63C39.7909 63 38 64.7909 38 67C38 69.2091 39.7909 71 42 71C44.2091 71 46 69.2091 46 67C46 64.7909 44.2091 63 42 63ZM42 44C39.7909 44 38 45.7909 38 48C38 50.2091 39.7909 52 42 52C44.2091 52 46 50.2091 46 48C46 45.7909 44.2091 44 42 44ZM88 42C85.7909 42 84 43.7909 84 46C84 48.2091 85.7909 50 88 50C90.2091 50 92 48.2091 92 46C92 43.7909 90.2091 42 88 42ZM80 23C77.7909 23 76 24.7909 76 27C76 29.2091 77.7909 31 80 31C82.2091 31 84 29.2091 84 27C84 24.7909 82.2091 23 80 23ZM96 23C93.7909 23 92 24.7909 92 27C92 29.2091 93.7909 31 96 31C98.2091 31 100 29.2091 100 27C100 24.7909 98.2091 23 96 23Z" fill="#FFFFFF"/>
+</mask>
+<g mask="url(#mask0_3_11241)">
 <path d="M42 68C42 68 41.7821 72.7579 43.5 74.5C46.9955 78.0446 53.5218 77 58.5 77C65 77 65 82 65 82C65 82 63.8332 73.295 67.5 68C71.9813 61.5289 83.7576 62.6724 87 55.5C88.3094 52.6036 88 48 88 48" stroke-width="2" stroke="#969696"/>
 <rect x="71" y="29" width="34" height="15" rx="3" stroke-width="2" stroke="#969696"/>
 <rect x="48" y="86" width="34" height="15" rx="3" stroke-width="2" stroke="#FFCF22"/>
-<mask id="stroke0_624_31" fill="#FFFFFF">
+<mask id="stroke0_3_11241" fill="#FFFFFF">
 <path d="M56 49C58.2091 49 60 50.7909 60 53V62C60 64.2091 58.2091 66 56 66H28C25.7909 66 24 64.2091 24 62V53C24 50.7909 25.7909 49 28 49H56Z"/>
 </mask>
-<path d="M56 49C58.2091 49 60 50.7909 60 53V62C60 64.2091 58.2091 66 56 66H28C25.7909 66 24 64.2091 24 62V53C24 50.7909 25.7909 49 28 49H56Z" stroke-width="4" stroke="#969696" mask="url(#stroke0_624_31)"/>
-<circle cx="65" cy="84" r="3" fill="#D9D9D9" stroke-width="2" stroke="#1B1B1B"/>
-<circle cx="65" cy="103" r="3" fill="#D9D9D9" stroke-width="2" stroke="#1B1B1B"/>
-<circle cx="42" cy="67" r="3" fill="#D9D9D9" stroke-width="2" stroke="#1B1B1B"/>
-<circle cx="42" cy="48" r="3" fill="#D9D9D9" stroke-width="2" stroke="#1B1B1B"/>
-<circle cx="88" cy="46" r="3" fill="#D9D9D9" stroke-width="2" stroke="#1B1B1B"/>
-<circle cx="80" cy="27" r="3" fill="#D9D9D9" stroke-width="2" stroke="#1B1B1B"/>
-<circle cx="96" cy="27" r="3" fill="#D9D9D9" stroke-width="2" stroke="#1B1B1B"/>
+<path d="M56 49C58.2091 49 60 50.7909 60 53V62C60 64.2091 58.2091 66 56 66H28C25.7909 66 24 64.2091 24 62V53C24 50.7909 25.7909 49 28 49H56Z" stroke-width="4" stroke="#969696" mask="url(#stroke0_3_11241)"/>
+</g>
+<circle cx="65" cy="84" r="2" fill="#D9D9D9"/>
+<circle cx="65" cy="103" r="2" fill="#D9D9D9"/>
+<circle cx="42" cy="67" r="2" fill="#D9D9D9"/>
+<circle cx="42" cy="48" r="2" fill="#D9D9D9"/>
+<circle cx="88" cy="46" r="2" fill="#D9D9D9"/>
+<circle cx="80" cy="27" r="2" fill="#D9D9D9"/>
+<circle cx="96" cy="27" r="2" fill="#D9D9D9"/>
+</g>
 </svg>
