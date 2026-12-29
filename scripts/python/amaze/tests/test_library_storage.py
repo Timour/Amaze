@@ -2226,8 +2226,9 @@ class ThroughThePreferencesTest(_Settings):
                 self.assertNotRegex(reason, r"[.\s]$")
         with mock.patch.object(library_db.debug, "alert") as alert:
             library_db.report_save(documents.Saved(False, documents.DENIED, causes[hostos.FAILED_FULL][1]), MATERIALS)
-        self.assertEqual("Amaze could not save the library: the disk is full.\nThe change is kept in memory and "
-                         "Amaze writes it with the next save that works. It is lost if Houdini closes first.",
+        self.assertEqual("Amaze could not save the library: the disk is full.\nChanges you still see in Amaze "
+                         "are kept in memory, and Amaze writes them with the next save that works. "
+                         "They are lost if Houdini closes first.",
                          alert.call_args[0][0])
         self.assertEqual("The library could not be opened because it could not be updated for this Amaze: the "
                          "disk is full.\n\nOnce that is solved, open the library again.\n\nAmaze keeps the "
