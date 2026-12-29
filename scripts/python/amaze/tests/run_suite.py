@@ -1,4 +1,5 @@
 """Run unittest, report, exit via `sys.exit` ▸r/windows-exit; the only path insert is here."""
+import gc
 import json
 import os
 import sys
@@ -45,6 +46,7 @@ def close_qt_windows() -> None:
     app = QtWidgets.QApplication.instance()
     if app is None:
         return
+    gc.collect()    # a window freed while Qt's windows are listed ended the run with a bus error
     for window in app.topLevelWidgets() + [w for w in QtGui.QGuiApplication.topLevelWindows()
                                            if isinstance(w, QtGui.QWindow) and w.isVisible()]:
         window.close()
