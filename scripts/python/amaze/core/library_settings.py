@@ -25,7 +25,6 @@ def _folder(library_dir: str):
 
 
 THIS_AMAZE = tuple(stored.STORES.values())    # the three numbers this Amaze writes
-STAMPED = tuple(stored.STORES)    # their fields in the policy's `library` entry
 FILES_NOT_READ = THIS_AMAZE[:1] + library_policy.FORMAT_2_0_0[1:]    # what they hold is not known: the next open converts
 
 

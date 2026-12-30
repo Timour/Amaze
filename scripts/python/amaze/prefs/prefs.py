@@ -508,11 +508,3 @@ class Prefs(_Persistence):
     def matx_parallel_downloads(self, val: int) -> None:
         self._matx_parallel_downloads = _clamped(val, DOWNLOADS_RANGE)
 
-    @property
-    def accent_color(self) -> str:
-        return self._accent_color
-
-    @accent_color.setter
-    def accent_color(self, val: str) -> None:
-        self._accent_color = val if val else "#5d7abd"
-

@@ -20,7 +20,7 @@ ANNA, ERIK = "a" * 32, "e" * 32
 STARS, FOLDERS = "favorites", "locations"
 OTHER_VALUES = {"view_mode": "list", "path_style": "absolute", "usd_import": "sublayer", "icon_line_weight": "feather",
                 "geometry_shading_mode": "wire", "geometry_bg": "white",
-                "accent_color": "#123456", "matx_resolution": "4k", "side_pane": "info",
+                "matx_resolution": "4k", "side_pane": "info",
                 "tooltip_delay": 1000}    # a number kept to its steps: one more or less is the same step
 
 
