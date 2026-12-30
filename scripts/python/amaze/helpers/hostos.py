@@ -5,6 +5,7 @@ import contextlib
 import errno
 import functools
 import hashlib
+import itertools
 import json
 import os
 import platform
@@ -1107,11 +1108,13 @@ def safe_filename(name: str, fallback: str = "unnamed") -> str:
 def free_name(folder: str, name: str, taken=os.path.exists) -> str:
     """`folder/name`, else `name_1`, `name_2`... before the extension: the first `taken` says is free."""
     stem, ext = os.path.splitext(name)
-    target, bump = os.path.join(folder, name), 0
-    while taken(target):
-        bump += 1
-        target = os.path.join(folder, "%s_%d%s" % (stem, bump, ext))
-    return target
+    numbered = ("%s_%d%s" % (stem, number, ext) for number in itertools.count(1))
+    return first_free(folder, itertools.chain([name], numbered), taken)
+
+
+def first_free(folder: str, names, taken=os.path.exists) -> str:
+    """The path in `folder` of the first of `names` that `taken` says is free."""
+    return next(path for path in (os.path.join(folder, name) for name in names) if not taken(path))
 
 
 def bundled_binary(hfs: str, name: str) -> str | None:

@@ -555,9 +555,11 @@ Browses folders on disk.
   those copied here paste there. When a name is already in the folder,
   Paste asks once: **Overwrite** replaces those files, **Skip** pastes the
   others and **Cancel** pastes nothing. A folder whose name is taken is
-  merged into the one already there. A pasted file starts without the
-  original's favorite, comment and tile icon. Paste is greyed while the
-  clipboard holds no files or folders.
+  merged into the one already there. Pasting a file or folder where it
+  already is makes a duplicate beside it: `wood` gives `wood copy`, then
+  `wood copy 2`. A pasted file starts without the original's favorite,
+  comment and tile icon. Paste is greyed while the clipboard holds no
+  files or folders.
 
 The right-click menu: **New Folder**, **Copy**, **Paste**, **Move To
 Trash**, **Open Scene**, **Save Scene Here**, **Import**, **Copy Path**, **Convert

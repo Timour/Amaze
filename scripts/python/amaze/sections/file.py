@@ -513,7 +513,7 @@ class FolderSection(base.Section):
                                     and not file_moves.same_file(*pair)])
         if asked is not None:
             pairs, answer = asked
-            self._start_job(pairs, "paste", self._folder_name(folder),
+            self._start_job(file_library.beside_itself(pairs), "paste", self._folder_name(folder),
                             copying=True, replace=answer == "overwrite")
 
     def _asked(self, pairs, taken):

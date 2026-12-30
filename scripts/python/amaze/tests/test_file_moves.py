@@ -599,6 +599,29 @@ class WhatAMoveDoesTest(_Folders):
         self.assertEqual(([], both), file_moves.copy(both, replace=True)[:2])
         self.assertEqual("other", _read(self.moved_to), "a file of the paste was replaced")
 
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fm35_what_is_pasted_into_the_folder_it_is_in_gets_a_copy_beside_it(self):
+        for name in ("cube.bgeo.sc", "wood.v2/x.txt", "b/plate.exr"):
+            test_support.write_text(os.path.join(self.a, name), name)
+        section = self.section_on(self.a)
+        row = self.pane.file_folders_model.index_of(hostos.canonical_path_key(self.a))
+        self.addCleanup(QtGui.QGuiApplication.clipboard().clear)
+        refused = mock.Mock(side_effect=AssertionError("a name was asked about"))
+        with mock.patch.object(hou, "ui", types.SimpleNamespace(displayMessage=refused), create=True):
+            for names in (("plate.exr", "cube.bgeo.sc", "wood.v2"), ("plate.exr", "wood.v2"),
+                          ("plate copy.exr", "plate.exr")):    # the last two both take the next number
+                copied = QtCore.QMimeData()
+                copied.setUrls([QtCore.QUrl.fromLocalFile(os.path.join(self.a, name)) for name in names])
+                QtGui.QGuiApplication.clipboard().setMimeData(copied)
+                section.menu_paste([], row)
+                test_support.pump_until(lambda: not file_moves.mover.busy())
+        plates = ["plate%s.exr" % each for each in ("", " copy", " copy 2", " copy 3", " copy 4")]
+        woods = ["wood.v2%s" % each for each in ("", " copy", " copy 2")]
+        self.assertEqual(sorted(["b", "cube.bgeo.sc", "cube copy.bgeo.sc"] + plates + woods),
+                         sorted(os.listdir(self.a)))
+        self.assertEqual({"plate"}, {_read(os.path.join(self.a, name)) for name in plates})
+        self.assertEqual([["x.txt"]] * 3, [_tree(os.path.join(self.a, name)) for name in woods])
+
     def test_fm32_a_copy_gets_its_dates_and_flags_once_it_has_its_own_name(self):
         stamped = []    # (the file given the dates and flags, the part files beside it)
         dated = shutil.copystat

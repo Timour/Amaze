@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import functools
+import itertools
 import os
+import re
 import stat
 
 from PySide6 import QtCore
@@ -42,6 +44,30 @@ def name_and_format(name: str, kind: str = "") -> tuple:
     ending = ENDING_OF.get(kind, lambda each: os.path.splitext(each)[1])(name)
     text = ending.lstrip(".")    # a scene ending is a word: capitalized, not upper-cased
     return name[:len(name) - len(ending)], text.capitalize() if kind == locations.KIND_HIP else text.upper()
+
+
+def beside_itself(pairs) -> list:
+    """`pairs` of a copy; one onto itself goes to a free name instead: `wood copy`, `wood copy 2`..."""
+    named, placed = {hostos.comparable_path(dest) for _source, dest in pairs}, []
+
+    def taken(path):
+        return os.path.lexists(path) or hostos.comparable_path(path) in named
+    for source, dest in pairs:
+        if file_moves.same_file(source, dest):
+            dest = hostos.first_free(os.path.dirname(dest), _copy_names(dest), taken)
+            named.add(hostos.comparable_path(dest))
+        placed.append((source, dest))
+    return placed
+
+
+def _copy_names(path: str):
+    """The names for a copy of `path`, in order; a file's ending stays last."""
+    name = os.path.basename(path)
+    stem = name_and_format(name, locations.KIND_FOLDER if os.path.isdir(path) else "")[0]
+    ending, stem = name[len(stem):], re.sub(r" copy( \d+)?$", "", stem)    # a copy's copy counts on
+    yield "%s copy%s" % (stem, ending)
+    for number in itertools.count(2):
+        yield "%s copy %d%s" % (stem, number, ending)
 
 
 def new_name_refusal(name: str) -> str:

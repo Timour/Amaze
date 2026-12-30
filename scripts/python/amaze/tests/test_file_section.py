@@ -1493,6 +1493,7 @@ class FolderTilesTest(_Folders):
     @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fi67_a_subfolder_has_move_to_trash_and_is_dragged_and_a_location_has_neither(self):
         os.makedirs(self.at("a", "wood", "oak"))
+        os.makedirs(self.at("a", "plates.exr"))
         panel, state, section = self.pane_on(self.a)
         pane = panel.pane
         self.assertTrue(pane.file_folders_model.add_folder(self.key(self.at("a", "wood", "oak"))))
@@ -1509,10 +1510,13 @@ class FolderTilesTest(_Folders):
                 "sorted", "moved"))
         for index in (location, sub):
             state.dragSidebarRow(index)
+        plates = self.tile(state, "plates.exr")
+        state.dragTile(plates.row(), 0)
         self.assertEqual(([("Remove", True)], [("Move To Trash", True)], [("Remove", False)],
-                          [("sorted", None), ("moved", [self.at("a", "sub")])]),
+                          [("sorted", None), ("moved", [self.at("a", "sub")]), ("moved", None)]),
                          (offered(location), offered(sub), offered(scene), started),
-                         "(a location's, a subfolder's and `$HIP`'s entry; what a drag of the first two does)")
+                         "(a location's, a subfolder's and `$HIP`'s entry; what a drag of the first two and of a "
+                         "folder tile does)")
         with mock.patch.object(file_moves, "to_trash", self._trashed):
             wood = self.tile(state, "wood")
             said = self.on_disk(lambda: section.menu_trash([wood], wood))    # a location is in it
