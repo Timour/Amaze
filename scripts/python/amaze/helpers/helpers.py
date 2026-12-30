@@ -11,7 +11,7 @@ from amaze import messages
 from amaze.helpers import hostos
 
 _STYLE_VARS = {"hip": "$HIP", "job": "$JOB", "home": "$HOME"}
-_selection_block_depth = 0    # open preserving_selection_and_current blocks; only the outermost defers a restore
+_selection_block_depth = 0    # open preserving_selection_and_current blocks
 _RETRY_MS = 100
 
 
@@ -293,10 +293,7 @@ def preserving_selection_and_current():
                     node.setSelected(True)
                 except (hou.OperationFailed, hou.ObjectWasDeleted):
                     pass
-            _restore_editors(editors, "immediate")
-        if not _selection_block_depth:    # an inner block's restore would run last and apply a mid-operation state
-            run_at_top_of_loop(functools.partial(_restore_editors, editors, "deferred"),
-                               "editor restore")    # Houdini's posted dive runs after the first restore ▸r/editor-put-back
+            _restore_editors(editors)    # before the event loop, so Houdini has no new node to dive to ▸r/editor-put-back
 
 
 @contextlib.contextmanager
@@ -376,7 +373,7 @@ def inside_amaze_work(frame) -> bool:
     return False
 
 
-def _restore_editors(editors, pass_name: str) -> None:
+def _restore_editors(editors) -> None:
     """Return each editor to the network and current node it had."""
     from amaze.core import debug
     moved = []
@@ -399,8 +396,7 @@ def _restore_editors(editors, pass_name: str) -> None:
                     hou.ObjectWasDeleted):
                 pass
     if moved:
-        debug.event("interact", "editor restored after a dive",
-                    pass_name=pass_name, moves=moved)
+        debug.event("interact", "editor restored after a dive", moves=moved)
 
 
 _last_placed: list = []  # the nodes the last place_nodes or auto_place call positioned
