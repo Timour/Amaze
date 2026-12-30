@@ -73,7 +73,17 @@ def usd_renderer(mat) -> str:
     return ""
 
 
+def _load_setup(network, file_name: str) -> None:
+    """A saved setup into `network`, by the load an import makes; a type this session lacks raises."""
+    lacks = nodes.load_items(network, file_name)
+    if lacks:
+        raise hou.OperationFailed(lacks)
+
+
 class ThumbNailRenderer:
+    _geo_look_announced = None    # the look the log named last
+    _geo_rop_announced = False
+
     def __init__(self, preferences: prefs.Prefs) -> None:
         self._preferences = preferences  # the caller's own Prefs, not reloaded here
 
@@ -214,10 +224,7 @@ class ThumbNailRenderer:
                 return False
             file_parm.set(file_path)
             loader.setDisplayFlag(True)
-            try:
-                loader.setRenderFlag(True)
-            except AttributeError:
-                pass
+            loader.setRenderFlag(True)
 
             bbox = None
             try:
@@ -257,81 +264,50 @@ class ThumbNailRenderer:
             preview.safe_set(cam, "far", distance * 2.0)
             light = hou.node("/obj").createNode("envlight")
 
-            rop = None
-            renderer_used = ""
             try:
-                candidate = hou.node("/out").createNode("flipbook")  # the viewport's own renderer
-                if candidate.parm("camera") is not None:  # no camera parm: destroyed below, and the Karma CPU ROP is used instead
-                    rop = candidate
-                    renderer_used = "flipbook ROP (viewport renderer)"
-                    preview.safe_set(rop, "vobjects", geo.path())  # scoped to our nodes, not the user's whole /obj scene and lights
-                    preview.safe_set(rop, "alights", light.path())
-                    wanted = shading_token(self._preferences.geometry_shading_mode)
-                    preview.safe_set(rop, "shadingmode", wanted)    # the ROP's own token
-                    preview.safe_set(rop, "wireblend", 1.0)  # full strength, so wires read against a solid background
-                    preview.safe_set(rop, "wirewidth", 1.0)
-                    bg_mode = getattr(  # background from Preferences: the flipbook's sky, or a solid bgimage
-                        self._preferences, "geometry_bg", "black"
-                    )
-                    if bg_mode in ("black", "white"):
-                        bg_file = amaze.package_file(
-                            "res", "img", "geo_bg_%s.png" % bg_mode)
-                        if os.path.exists(bg_file):
-                            preview.safe_set(rop, "bgimage", bg_file)
-                            preview.safe_set(rop, "skyusesky", 0)
-                        else:
-                            debug.note("geometry thumbnail - bg image "
-                                "missing at " + bg_file)
-                    look_key = (wanted, bg_mode)  # logs the look whenever it changes; debug.event only
-                    if look_key != getattr(
-                        ThumbNailRenderer, "_geo_look_announced", None
-                    ):
-                        ThumbNailRenderer._geo_look_announced = look_key
-                        debug.event(
-                            "geo", "look in effect", shading=rop.parm("shadingmode").evalAsString(),
-                            wireblend=rop.parm("wireblend").eval()
-                            if rop.parm("wireblend") else "?",
-                            bg=bg_mode,
-                        )
+                rop = hou.node("/out").createNode("flipbook")  # the viewport's own renderer
+            except hou.Error as exc:
+                debug.note("geometry thumbnail - the flipbook ROP was not created (%s)" % exc)
+                return False
+            preview.safe_set(rop, "vobjects", geo.path())  # scoped to our nodes, not the user's whole /obj scene and lights
+            preview.safe_set(rop, "alights", light.path())
+            wanted = shading_token(self._preferences.geometry_shading_mode)
+            preview.safe_set(rop, "shadingmode", wanted)    # the ROP's own token
+            preview.safe_set(rop, "wireblend", 1.0)  # full strength, so wires read against a solid background
+            preview.safe_set(rop, "wirewidth", 1.0)
+            bg_mode = getattr(  # background from Preferences: the flipbook's sky, or a solid bgimage
+                self._preferences, "geometry_bg", "black"
+            )
+            if bg_mode in ("black", "white"):
+                bg_file = amaze.package_file(
+                    "res", "img", "geo_bg_%s.png" % bg_mode)
+                if os.path.exists(bg_file):
+                    preview.safe_set(rop, "bgimage", bg_file)
+                    preview.safe_set(rop, "skyusesky", 0)
                 else:
-                    candidate.destroy()
-            except hou.OperationFailed:
-                rop = None
-            if rop is None:
-                try:
-                    rop = hou.node("/out").createNode("karma")
-                    renderer_used = "karma ROP (CPU)"
-                except hou.Error:
-                    debug.note("geometry thumbnail - neither flipbook "
-                        "nor karma ROP available, skipped")
-                    return False
-                preview.safe_set(rop, "engine", "cpu")
-                preview.safe_set(rop, "samplesperpixel", 9)
-            if renderer_used != getattr(
-                ThumbNailRenderer, "_geo_rop_announced", None
-            ):
-                ThumbNailRenderer._geo_rop_announced = renderer_used
-                parms = {}  # once per session: the renderer and every parm value, into the debug log
+                    debug.note("geometry thumbnail - bg image "
+                        "missing at " + bg_file)
+            look_key = (wanted, bg_mode)  # logs the look whenever it changes; debug.event only
+            if look_key != ThumbNailRenderer._geo_look_announced:
+                ThumbNailRenderer._geo_look_announced = look_key
+                debug.event(
+                    "geo", "look in effect", shading=rop.parm("shadingmode").evalAsString(),
+                    wireblend=rop.parm("wireblend").eval()
+                    if rop.parm("wireblend") else "?",
+                    bg=bg_mode,
+                )
+            if not ThumbNailRenderer._geo_rop_announced:
+                ThumbNailRenderer._geo_rop_announced = True
+                parms = {}  # once per session: every parm value of the ROP, into the debug log
                 for p in rop.parms():
                     try:
                         parms[p.name()] = str(p.eval())
                     except hou.Error:
                         parms[p.name()] = "?"
-                debug.event("geo", "rop in effect", rop=renderer_used,
-                            rop_type=rop.type().name(), parms=parms)
-            preview.safe_set(rop, "trange", 0)    # either ROP renders at the camera's resx and resy
-            cam_parm = rop.parm("camera")
-            if cam_parm is None:
-                debug.note("geometry thumbnail - ROP has no camera "
-                    "parm, skipped")
-                return False
-            cam_parm.set(cam.path())
-            picture_parm = rop.parm("picture") or helpers.find_file_parm(rop)
-            if picture_parm is None:
-                debug.note("geometry thumbnail - no output picture parm "
-                    "found on the " + rop.type().name() + " ROP, skipped")
-                return False
-            picture_parm.set(out_path)    # the caller's scratch, extension last ▸r/image-extension
+                debug.event("geo", "rop in effect", rop_type=rop.type().name(), parms=parms)
+            preview.safe_set(rop, "trange", 0)    # it renders at the camera's resx and resy
+            rop.parm("camera").set(cam.path())
+            rop.parm("picture").set(out_path)    # the caller's scratch, extension last ▸r/image-extension
             rop.render()
             if not os.path.isfile(out_path) or not os.path.getsize(out_path):    # so does an ESC
                 debug.note("geometry thumbnail - render ended without "
@@ -388,20 +364,15 @@ class ThumbNailRenderer:
                 for child in temp.children():
                     child.destroy()      # the default file SOP
                 try:
-                    temp.loadItemsFromFile(file_name)
+                    _load_setup(temp, file_name)
                 except (OSError, hou.Error) as exc:
                     debug.note("SOP thumbnail - could not load the asset "
                         "(%s)" % exc)
                     return False
-                children = [c for c in temp.children()
-                            if isinstance(c, hou.SopNode)]
-                if not children:
+                target = helpers.pick_cop_display_child(temp)
+                if target is None:
                     debug.note("SOP thumbnail - no SOP nodes in the asset")
                     return False
-                target = next((c for c in children if c.isDisplayFlagSet()), None)  # the display node if the archive kept one
-                if target is None:
-                    terminals = [c for c in children if not c.outputs()]  # else a terminal - nothing consumes its output
-                    target = terminals[-1] if terminals else children[-1]  # else simply the last
                 tmp_geo = hostos.unique_scratch(  # a unique name: the scratch directory is shared by every Houdini process
                     os.path.join(hostos.cache_root(),
                                  "sop_thumb_%s.bgeo" % asset_id),
@@ -432,7 +403,7 @@ class ThumbNailRenderer:
         file_name = material.payload_path(
             self._preferences, str(asset_id), library_files.NETWORK_SUFFIX, nodes.NODES)
         with nodes.scratch_network("copnet") as temp:
-            temp.loadItemsFromFile(file_name, ignore_load_warnings=True)
+            _load_setup(temp, file_name)
 
             out = temp.node(source_name) if source_name else None    # the node the save recorded, by name
             if out is None:
@@ -441,22 +412,11 @@ class ThumbNailRenderer:
                 return False
 
             rop = temp.createNode("rop_image")
-            out_index = 0  # multi-output nodes: prefer an output named like a color image
-            out_name = ""
-            try:
-                names = list(out.outputNames())
-                for i, name in enumerate(names):
-                    lowered = name.lower()
-                    if "color" in lowered or "rgb" in lowered or lowered == "c":
-                        out_index = i
-                        out_name = name
-                        break
-                if not out_name and names:
-                    out_name = names[0]
-            except AttributeError:
-                pass
+            names = list(out.outputNames())
+            out_index = next((at for at, name in enumerate(names)    # prefer an output named like a color image
+                              if "color" in name.lower() or "rgb" in name.lower() or name.lower() == "c"), 0)
             debug.event("thumb", "cop render", source=out.name(),
-                        output=out_name or "")
+                        output=names[out_index] if names else "")
             try:
                 rop.setInput(0, out, out_index)
             except hou.InvalidInput:
@@ -468,18 +428,10 @@ class ThumbNailRenderer:
                 debug.note("COP thumbnail - no file parm found on "
                     "rop_image, skipped")
                 return False
-            execute_parm = None if isinstance(rop, hou.RopNode) else rop.parm("execute")  # render(), else press it
-            if execute_parm is None and not isinstance(rop, hou.RopNode):
-                debug.note("COP thumbnail - rop_image has no "
-                    "execute parm to press, skipped")
-                return False
 
             def render(scratch):
                 picture_parm.set(scratch)
-                if execute_parm is None:
-                    rop.render()
-                else:
-                    execute_parm.pressButton()
+                rop.render()
             if not guard.put_rendered(out_path, render, self._user()):
                 debug.note("COP thumbnail - render finished but wrote "
                     "no image at " + out_path)

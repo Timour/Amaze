@@ -113,41 +113,14 @@ def code_parm_language(parm: hou.Parm) -> str:
 def pick_cop_display_child(
     net: hou.Node, children: list | None = None
 ) -> hou.Node | None:
-    """The child that best shows a COP network's picture, among `children` when given; None if none."""
-    kids = list(children) if children is not None else list(net.children())
-    if not kids:
-        return None
-    display = None
-    try:
-        display = net.displayNode()
-    except AttributeError:
-        display = None
-    if display is not None and display not in kids:
-        display = None
-    if display is None:
-        for child in kids:
-            try:
-                if child.isGenericFlagSet(hou.nodeFlag.Display):
-                    display = child
-                    break
-            except (AttributeError, TypeError, hou.OperationFailed):
-                break
-    if display is not None:
-        return display
-    outs = [c for c in kids if c.name().lower().startswith("out")]
-    for child in outs:
-        lowered = child.name().lower()
-        if "color" in lowered or "rgb" in lowered:
-            return child
-    if outs:
-        return outs[0]
-    for child in kids:
-        if "output" in child.type().name().lower():
-            return child
-    terminals = [c for c in kids if not c.outputConnections()]
-    if terminals:
-        return terminals[-1]
-    return kids[-1]
+    """The node a network shows, or the end of the wires among `children` when given; None if none."""
+    kids = set(net.children() if children is None else children)
+    shown = {node for node in kids if node.isGenericFlagSet(hou.nodeFlag.Display)}
+    if children is None and shown:
+        return next(node for node in net.children() if node in shown)
+    ends = [node for node in children or net.children() if kids.isdisjoint(node.outputs())]
+    return next((node for node in ends if node in shown),
+                next((node for node in ends if node.isCurrent()), ends[0] if ends else None))
 
 
 def find_color_ramp_parm(node: hou.Node) -> hou.Parm | None:

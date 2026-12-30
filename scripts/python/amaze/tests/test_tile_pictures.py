@@ -279,6 +279,43 @@ class PicturesTest(_Library):
                     self.assertEqual(NEW, self.shown(os.path.join(base, "Tile__Z1", "Z1.png")))
 
     @needs_houdini
+    def test_tp47_a_node_setups_picture_is_made_from_what_an_import_of_it_makes(self):
+        from amaze.actions import nodes as node_actions
+        from amaze.core import cop_library
+        from amaze.render import nodes, thumbs
+        test_support.reset_database_singletons()
+        self.addCleanup(test_support.reset_database_singletons)
+        prefs = test_support.fixture_prefs(self)
+        prefs.render_on_import, prefs.rendersize = 0, 16
+        model, thumber = cop_library.CopLibrary(preferences=prefs), thumbs.ThumbNailRenderer(prefs)
+        asset = os.path.join(self.dir, "tool.hda")
+        with hou.undos.disabler():
+            sops = hou.node("/obj").createNode("geo", "tp47_sops")
+            tool = sops.createNode("subnet").createDigitalAsset("tp47_tool", asset, "Tool")
+            tool.createNode("box").setDisplayFlag(True)
+            kind = tool.type().definition()
+            kind.updateFromNode(tool)
+            controls = kind.parmTemplateGroup()
+            controls.append(hou.FloatParmTemplate("amount", "Amount", 1))
+            kind.setParmTemplateGroup(controls)
+            tool.parm("amount").set(3)
+            cops = hou.node("/obj").createNode("copnet", "tp47_cops")
+            cops.createNode("subnet").createDigitalAsset("tp47_cop", asset, "Cop").setDisplayFlag(True)
+        for node in (sops, cops):
+            self.addCleanup(test_support.drop_node, node)
+            with mock.patch.object(nodes, "hda_fallbacks_needed", return_value=False):
+                node_actions.add_asset(model, node, "", "")
+        setup, plate = (node.userData("assetlib_id") for node in (sops, cops))
+        for node in (sops, cops):
+            test_support.drop_node(node)
+        controls.remove("amount")
+        kind.setParmTemplateGroup(controls)    # the asset has lost a control the setup had set
+        self.assertTrue(thumber.render_network_thumbnail("SOP", setup), "the SOP setup has no picture")
+        hou.hda.uninstallFile(asset)
+        with self.assertRaisesRegex(hou.OperationFailed, "tp47_cop"):
+            thumber.render_network_thumbnail("COP", plate, "tp47_cop1")
+
+    @needs_houdini
     def test_tp11_a_render_leaves_the_users_scene_as_it_found_it(self):
         from pxr import Usd, UsdGeom
         from amaze import preview
