@@ -1,6 +1,7 @@
-"""How Amaze's threads start and stop, and how an engine is replaced. ▸r/model-contracts"""
+"""How Amaze's threads start and stop, and the engines that keep them. ▸r/model-contracts"""
 
 import atexit
+import functools
 import gc
 import threading
 import time
@@ -10,11 +11,10 @@ from amaze.core import debug
 WAIT_MS = 3000    # ONE timeout shared by all threads: a blocked socket must not delay quitting
 TERMINATE_MS = 500    # the timeout after terminate(), also shared by all threads
 
-_unstoppable: list = globals().get("_unstoppable", [])    # kept until exit, across reloads ▸r/module-reload
-_installed: dict = globals().get("_installed", {})    # name -> the engine install() made last
-_loop = globals().get("_loop")    # Houdini's main loop, as `set_loop` was given it
-_running: list = globals().get("_running", [])    # what `start` started, until it has ended
-_turn = globals().get("_turn")    # what the loop calls while a thread runs, None with none running
+_unstoppable: list = []    # kept until exit
+_loop = None    # Houdini's main loop, as `set_loop` was given it
+_running: list = []    # what `start` started, until it has ended
+_turn = None    # what the loop calls while a thread runs, None with none running
 
 
 def set_loop(loop) -> None:
@@ -44,7 +44,7 @@ def start(thread) -> None:
     """Start any thread of Amaze; until it ends Python's cleanup runs in the main loop. ▸r/qml-gc-abort"""
     global _turn
     if _turn is None and _loop is not None and gc.isenabled() and _loop.add(_clean_up):
-        _turn = _clean_up    # a reload makes another `_clean_up`: this one is what the loop holds
+        _turn = _clean_up
         gc.disable()    # from here no thread runs the cleanup by itself
     thread.start()
     if _turn is not None:
@@ -108,30 +108,38 @@ def _running_after(threads, window_ms: int) -> list:
     return running
 
 
-def install(name: str, make, app, keep=None):
-    """`make()` as the process's one `name` engine; the previous one is stopped and disconnected."""
-    old = _installed.get(name)
-    if old is not None and keep is not None and keep(old):
-        return old    # the running engine is kept, with its quit hooks
-    if old is not None:
-        _retire(old, app)
+def install(make, app):
+    """`make()` with its quit hooks: the process's one engine of its kind."""
     engine = make()
     if app is not None:
         app.aboutToQuit.connect(engine.shutdown)    # quitting Houdini mid-run
     atexit.register(engine.shutdown)    # headless, aboutToQuit never fires ▸r/model-contracts
-    _installed[name] = engine
     return engine
 
 
-def _retire(engine, app) -> None:
-    """Stop `engine` and remove its quit hooks, or each reload adds a stopped engine to them."""
-    try:
-        engine.shutdown()
-    except Exception:                                    # noqa: BLE001 - the new engine is built anyway
-        pass
-    atexit.unregister(engine.shutdown)
-    if app is not None:
-        try:
-            app.aboutToQuit.disconnect(engine.shutdown)
-        except (RuntimeError, TypeError):
-            pass    # never connected, or already gone
+class ReadEngine:
+    """Keeps every running read's thread until it ends; stops them on quit. ▸r/model-contracts"""
+
+    def __init__(self, label: str) -> None:
+        self.label = label    # what the log calls its threads
+        self._threads = []    # a running QThread must keep a reference until it ends ▸r/model-contracts
+        self.stops = 0    # how often shutdown stopped every read: a Reader starts no ask kept before it
+
+    def start(self, worker, ended=None):
+        """Start `worker` and keep it until its `finished` arrives here, then `ended(worker)`; the worker."""
+        worker.finished.connect(    # bound here, never sender(): ordering is per sender ▸r/model-contracts
+            functools.partial(self._finished, worker, ended))
+        self._threads.append(worker)
+        start(worker)
+        return worker
+
+    def _finished(self, worker, ended) -> None:
+        self._threads = [t for t in self._threads if t is not worker and not gone(t)]
+        if ended is not None:
+            ended(worker)
+
+    def shutdown(self) -> None:
+        """Stop every read, THEN wait for each; safe twice and with nothing running."""
+        stop(self._threads, self.label)
+        self._threads = []
+        self.stops += 1

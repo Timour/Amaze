@@ -112,12 +112,12 @@ def _ensure_dir(new_dir: str) -> str:
     return new_dir
 
 
-_cache_override = globals().get("_cache_override", "")  # user-chosen cache root, "" for the OS default; survives a reload
+_cache_override = ""  # user-chosen cache root, "" for the OS default
 
 CACHE_DIR_ENV = "AMAZE_CACHE_DIR"  # environment override; used when the user preference is empty
 
 
-_cache_generation = globals().get("_cache_generation", 0)  # incremented when the cache root changes; cached paths recompute on change
+_cache_generation = 0  # incremented when the cache root changes; cached paths recompute on change
 
 
 def cache_generation() -> int:

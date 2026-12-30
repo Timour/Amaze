@@ -2,7 +2,6 @@
 
 import datetime
 import errno
-import importlib
 import importlib.util
 import json
 import os
@@ -112,7 +111,6 @@ class LogTest(_Log):
                 mock.patch.object(debug, "_excepthook_installed", False), \
                 mock.patch.object(debug, "_previous_excepthook", None):
             debug.configure(False, self.log)    # what a pane's start runs: it installs the recorder
-            importlib.reload(debug)    # a pane opened again reloads the module ▸r/module-reload
             debug.configure(False, self.log)
             try:
                 raise ValueError("an uncaught error")

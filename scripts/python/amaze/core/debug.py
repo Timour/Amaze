@@ -26,16 +26,16 @@ _enabled = False
 _path = os.path.join(DEFAULT_DIR, DEFAULT_NAME)
 _session = ""
 _seq = 0
-_excepthook_installed = globals().get("_excepthook_installed", False)
-_crash_counts: dict = globals().get("_crash_counts", {})    # kept across a module reload, like the two counters below
+_excepthook_installed = False
+_crash_counts: dict = {}
 
 REPEAT_VERBATIM = 5
 REPEAT_MARKER_EVERY = 1000
 REPEAT_DECAY_SECONDS = 300
 
-_crash_recorded: dict = globals().get("_crash_recorded", {})
-_crash_last_seen: dict = globals().get("_crash_last_seen", {})
-_repeat_lock = globals().get("_repeat_lock") or threading.RLock()    # the three counters, together; re-entrant
+_crash_recorded: dict = {}
+_crash_last_seen: dict = {}
+_repeat_lock = threading.RLock()    # the three counters, together; re-entrant
 
 
 def _repeat_key(kind: str, exc_type_name: str, tb_text: str) -> str:
@@ -126,11 +126,11 @@ def flush_repeats() -> None:
             pass
         _crash_counts.pop(key, None)
         _crash_recorded.pop(key, None)
-_previous_excepthook = globals().get("_previous_excepthook")
-_installed = globals().get("_installed", False)
+_previous_excepthook = None
+_installed = False
 _rotation_blocked = False
 
-_pass_spent: dict = globals().get("_pass_spent", {})
+_pass_spent: dict = {}
 
 
 def begin_pass(name: str) -> None:
@@ -372,7 +372,7 @@ def _write_locked(record: dict) -> None:
 
 _SIZE_CHECK_EVERY = 500
 
-_write_lock = globals().get("_write_lock") or threading.Lock()
+_write_lock = threading.Lock()
 
 
 def _maybe_rotate_inline() -> None:
@@ -485,8 +485,8 @@ def _print(message: str) -> None:
     print("Amaze: " + message)
 
 
-_alerted: set = globals().get("_alerted", set())
-_ui = globals().get("_ui")    # what `set_ui` was given, kept across a reload
+_alerted: set = set()
+_ui = None    # what `set_ui` was given
 
 
 def set_ui(ui) -> None:
@@ -671,7 +671,7 @@ def node_snapshot(node, depth: int = 1) -> dict:
 
 
 def _install_excepthook() -> None:
-    """Capture propagating exceptions; its state is kept across a reload ▸r/module-reload"""
+    """Capture propagating exceptions."""
     global _excepthook_installed, _previous_excepthook
     if _excepthook_installed:
         return

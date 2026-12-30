@@ -18,7 +18,7 @@ SAVED, UNCHANGED, NO_USER, MOVED, DENIED = "", "unchanged", "no-user", "moved", 
 UNFINISHED = "unfinished"    # recorded in the journal; the next read or save puts the files in place
 
 _GONE = object()
-_changes = globals().get("_changes") or itertools.count(1)    # numbers every document's changes
+_changes = itertools.count(1)    # numbers every document's changes
 
 Collision = collections.namedtuple("Collision", "document section key field by theirs")    # theirs: the value not kept
 

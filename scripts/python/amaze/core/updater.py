@@ -317,7 +317,7 @@ def install_root() -> str:
 
 
 MAX_SESSIONS = 32    # how many Houdinis with one Amaze open are recorded at a time
-_session = globals().get("_session")    # (name, open file) of this Houdini's own lock; kept across a reload
+_session = None    # (name, open file) of this Houdini's own lock
 
 
 def _session_names(install: str) -> list:

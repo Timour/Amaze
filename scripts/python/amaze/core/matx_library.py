@@ -156,7 +156,7 @@ class _PreviewWorker(_Worker):
 
 
 engine = workers.install(    # every Online thread in the process: it outlives the pane that asked
-    __name__, functools.partial(file_info.ReadEngine, "online"), QtCore.QCoreApplication.instance())
+    functools.partial(workers.ReadEngine, "online"), QtCore.QCoreApplication.instance())
 
 
 class MatxOnlineLibrary(grid_engine.GridEngine,

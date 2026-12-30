@@ -27,7 +27,7 @@ class Work:
         self.inside = inside    # inside(item, outcome) on the main thread; outcome: value or exception
         self.finished = finished    # finished(stopped) on the main thread, once
         self.parallel = max(1, int(parallel))    # connections, and how far `outside` may be ahead
-        self.name = name    # name(item): the item in the status line
+        self.name = name    # name(item): the item in the status line; None: the title alone
         self.discard = discard or (lambda outcomes: None)    # removes what `inside` never took; any thread
         self.ready = collections.deque()    # the outcomes `inside` has not taken, in order
         self.fetched = self.taken = 0    # items `outside` and `inside` are done with
@@ -44,7 +44,7 @@ class Work:
 
 
 class Works(QtCore.QObject):
-    """A queue of background work, one at a time; `works` and `library_works` are the session's."""
+    """A queue of background work, one at a time; the session has `works`, `library_works`, `checks`."""
 
     activeChanged = QtCore.Signal(bool)    # the first work was submitted, or the last one ended
     progressed = QtCore.Signal(int, int)    # the running work's share done, never decreasing
@@ -288,8 +288,8 @@ class Works(QtCore.QObject):
         """The item in work in the status line, once: `Importing online materials 3/15  Oak`."""
         if work.named != work.taken and work.taken < len(work.items):    # none left, or none at all: no name
             work.named = work.taken
-            debug.status("%s %d/%d  %s" % (work.title, work.taken + 1, len(work.items),
-                                           work.name(work.items[work.taken])))
+            debug.status(work.title if work.name is None else "%s %d/%d  %s" % (
+                work.title, work.taken + 1, len(work.items), work.name(work.items[work.taken])))
 
     def _finish_cancelled(self) -> None:
         """`finished(True)` of each cancelled work, but one whose `inside` is still on the stack."""
@@ -310,6 +310,20 @@ class Works(QtCore.QObject):
             debug.exception("background work", exc, title=work.title, stopped=stopped)
 
 
-works = workers.install(__name__, Works, QtCore.QCoreApplication.instance())
+works = workers.install(Works, QtCore.QCoreApplication.instance())
 library_works = workers.install(    # apart: an import never waits for a library's own files
-    __name__ + ".library", Works, QtCore.QCoreApplication.instance())
+    Works, QtCore.QCoreApplication.instance())
+checks = workers.install(Works, QtCore.QCoreApplication.instance())    # apart: an answer never waits for an import
+
+
+def ask(title: str, question, answered, *, owner, ended=lambda: None) -> None:
+    """`question()` on a thread, then `answered(its value)`, last `ended()`; one at a time per `owner`."""
+    if checks.work_of(owner) is not None:
+        return
+
+    def inside(_item, outcome) -> None:
+        if isinstance(outcome, Exception):
+            raise outcome    # `_take` records it
+        answered(outcome)
+    checks.submit(Work(title, [question], lambda _item, _progress: question(), inside,
+                       lambda _stopped: ended(), parallel=1, name=None, owner=owner))

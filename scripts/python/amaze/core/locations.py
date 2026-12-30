@@ -23,7 +23,7 @@ KIND_HIP = "hip"
 KIND_OTHER = "other"    # every file that is not an image, geometry or a scene
 KIND_FOLDER = "folder"    # a folder in the folder shown: a row of the File grid alone, never in a package
 
-_generation = globals().get("_generation", 0)    # increases on every location write; a token for painting
+_generation = 0    # increases on every location write; a token for painting
 _id_map: tuple = ("", -1, {})    # (library, generation, {path identity: smallest id at it})
 
 

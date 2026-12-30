@@ -49,7 +49,7 @@ def matched_extension(name: str) -> str:
     return hostos.matched_extension(name, IMAGE_EXTENSIONS)
 
 
-_LIVE = globals().get("_LIVE", weakref.WeakSet())    # every ThumbnailCache alive in this process
+_LIVE = weakref.WeakSet()    # every ThumbnailCache alive in this process
 
 
 def live_caches(cache_dir: str) -> list:
@@ -71,14 +71,12 @@ def save_live_caches() -> None:
 
 
 class _CacheSignals(QtCore.QObject):
-    """Signals kept across reloads, as the thumbnail engine's: the File models connect here."""
+    """The File models connect here."""
 
     cleared = QtCore.Signal()    # every thumbnail folder was deleted: a model lists its folder again
 
 
-signals = globals().get("signals")
-if signals is None or not hasattr(signals, "cleared"):
-    signals = _CacheSignals()
+signals = _CacheSignals()
 
 
 def clear_caches() -> None:

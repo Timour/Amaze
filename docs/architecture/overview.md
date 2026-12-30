@@ -1465,8 +1465,8 @@ core/workers.py           how every thread of Amaze starts (while one runs,
                           Python's cleanup runs in Houdini's main loop only,
                           as it deletes the Qt objects nobody holds), how
                           every engine stops its QThreads (one shared
-                          timeout, then terminate, then kept until exit) and
-                          is replaced on a reload; base layer
+                          timeout, then terminate, then kept until exit), and
+                          the engine that keeps a read's thread; base layer
 core/grid_engine.py       GRID ENGINE (every grid model's cells and row order)
 core/library.py           Library Model (Materials) + base for Cop/Code;
                           no cleanup of its own - Check Library is
@@ -1499,7 +1499,8 @@ core/background.py        The background work engine (`works`): one Work at a ti
                           its items fetched on a thread, each then taken in a
                           turn of Houdini's own loop; progress, stop. An
                           online import is one Work; `library_works`, a
-                          queue of its own, writes a library's USD files
+                          queue of its own, writes a library's USD files, and
+                          `checks` asks the store for updates and add-ons
 core/downloads.py         The download engine: an import's files fetched several at
                           a time on threads, the next materials' files ahead
 core/matx_import.py       Online import: a record fetched (any thread), then saved or

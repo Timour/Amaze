@@ -68,12 +68,7 @@ class _Signals(QtCore.QObject):
     tiles_changed = QtCore.Signal(object, object)    # (keys, the roles that show the change)
 
 
-_RELAY_VERSION = 3    # bumped when a signal is added, removed or changes arity
-
-signals = globals().get("signals")    # kept across a module reload, so connections made before it keep working
-if signals is None or getattr(signals, "version", None) != _RELAY_VERSION:
-    signals = _Signals()
-    signals.version = _RELAY_VERSION
+signals = _Signals()
 
 
 def signal_tiles_changed(keys, roles) -> None:

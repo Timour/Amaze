@@ -62,33 +62,14 @@ class _FolderWorker(QtCore.QThread):
             self.done.emit(self.path, self.token, result)
 
 
-class _FolderReads(QtCore.QObject):
-    """Runs every folder count and listing in the process; stops them on quit. ▸r/model-contracts"""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._threads = []    # a running QThread must keep a reference until it ends ▸r/model-contracts
+class _FolderReads(workers.ReadEngine):
+    """Runs every folder count and listing in the process."""
 
     def start(self, job, on_done, ended=None):
         """One worker over one folder: `on_done(path, token, result)`, then `ended(worker)`; the worker."""
         worker = _FolderWorker(*job)
         worker.done.connect(on_done)
-        worker.finished.connect(    # bound here, never sender(): ordering is per sender ▸r/model-contracts
-            functools.partial(self._finished, worker, ended))
-        self._threads.append(worker)
-        workers.start(worker)
-        return worker
-
-    def _finished(self, worker, ended) -> None:
-        self._threads = [t for t in self._threads
-                         if t is not worker and not workers.gone(t)]
-        if ended is not None:
-            ended(worker)
-
-    def shutdown(self) -> None:
-        """Stop every read, THEN wait for each; safe twice and with nothing running."""
-        workers.stop(self._threads, "folders")
-        self._threads = []
+        return super().start(worker, ended)
 
 
 ALREADY_A_LOCATION = -2    # `relocate_folder`'s return value for a folder that is a location already
@@ -646,4 +627,4 @@ class FolderTreeModel(sidebar_model.SidebarModel):
         self.dataChanged.emit(index, index)
 
 
-reads = workers.install(__name__, _FolderReads, QtCore.QCoreApplication.instance())
+reads = workers.install(functools.partial(_FolderReads, "folders"), QtCore.QCoreApplication.instance())

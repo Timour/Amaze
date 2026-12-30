@@ -260,37 +260,8 @@ class ThumbnailEngine(QtCore.QObject):
                 if self._current(key, token):    # never a newer request's key, still converting elsewhere
                     self._states.pop(key, None)    # neither made nor failed: unrequested
                     self._owners.pop(key, None)
-                    try:
-                        self.ready.emit(key)
-                    except RuntimeError:
-                        return   # the engine's C++ object was deleted by a reload between turns; nothing to repaint
+                    self.ready.emit(key)
         QtCore.QTimer.singleShot(0, _forget)    # a turn later: its own queued results are handled first ▸p/prune-ran-before-deliveries
 
 
-_previous_engine = globals().get("engine")    # its signals are disconnected below; install() stops it
-
-class _EngineSignals(QtCore.QObject):
-    """Signals kept across reloads: models connect here; a method would keep old code ▸r/module-reload"""
-
-    ready = QtCore.Signal(object)
-    convert_attempted = QtCore.Signal(object)
-    converted = QtCore.Signal(object, str)
-
-
-signals = globals().get("signals")
-if signals is None or not hasattr(signals, "converted"):
-    signals = _EngineSignals()    # rebuilt when absent or missing a signal
-
-if _previous_engine is not None:
-    for _sig, _relay in (("ready", signals.ready),
-                         ("convert_attempted", signals.convert_attempted),
-                         ("converted", signals.converted)):
-        try:
-            getattr(_previous_engine, _sig).disconnect(_relay)
-        except (AttributeError, RuntimeError, TypeError):    # an older engine may lack the signal
-            pass
-
-engine = workers.install(__name__, ThumbnailEngine, QtCore.QCoreApplication.instance())
-engine.ready.connect(signals.ready)
-engine.convert_attempted.connect(signals.convert_attempted)
-engine.converted.connect(signals.converted)
+engine = workers.install(ThumbnailEngine, QtCore.QCoreApplication.instance())

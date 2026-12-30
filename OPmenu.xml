@@ -38,12 +38,7 @@ return False ]]>
                 <label>Save to Library</label>
                 <scriptCode>
 <![CDATA[
-import os
 from amaze.utils import rc_calls
-# Reload only with the dev switch on, as the pypanel does.
-if os.environ.get("AMAZE_DEV_RELOAD"):
-    import importlib
-    importlib.reload(rc_calls)
 rc_calls.save(kwargs.get("node", None))
 ]]>
                 </scriptCode>
@@ -64,12 +59,7 @@ except Exception:
                 </context>
                 <scriptCode>
 <![CDATA[
-import os
 from amaze.utils import rc_calls
-# Reload only with the dev switch on, as the pypanel does.
-if os.environ.get("AMAZE_DEV_RELOAD"):
-    import importlib
-    importlib.reload(rc_calls)
 rc_calls.show_in_library(kwargs.get("node", None))
 ]]>
                 </scriptCode>
@@ -91,12 +81,7 @@ except Exception:
                 </context>
                 <scriptCode>
 <![CDATA[
-import os
 from amaze.utils import rc_calls
-# Reload only with the dev switch on, as the pypanel does.
-if os.environ.get("AMAZE_DEV_RELOAD"):
-    import importlib
-    importlib.reload(rc_calls)
 rc_calls.change_to_library(kwargs.get("node", None))
 ]]>
                 </scriptCode>
@@ -118,12 +103,7 @@ except Exception:
                 </context>
                 <scriptCode>
 <![CDATA[
-import os
 from amaze.utils import rc_calls
-# Reload only with the dev switch on, as the pypanel does.
-if os.environ.get("AMAZE_DEV_RELOAD"):
-    import importlib
-    importlib.reload(rc_calls)
 rc_calls.convert(kwargs.get("node", None), "Redshift")
 ]]>
                 </scriptCode>
@@ -144,12 +124,7 @@ except Exception:
                 </context>
                 <scriptCode>
 <![CDATA[
-import os
 from amaze.utils import rc_calls
-# Reload only with the dev switch on, as the pypanel does.
-if os.environ.get("AMAZE_DEV_RELOAD"):
-    import importlib
-    importlib.reload(rc_calls)
 rc_calls.convert(kwargs.get("node", None), "Karma")
 ]]>
                 </scriptCode>

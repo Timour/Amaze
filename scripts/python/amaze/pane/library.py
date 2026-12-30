@@ -23,7 +23,7 @@ from amaze import sections
 from amaze.utils import rc_calls
 from amaze.sections import color as color_section
 from amaze.sections import online as online_section
-_FOLDERS_GIVEN_ICONS = globals().get("_FOLDERS_GIVEN_ICONS", set())    # library folders given their icon this session
+_FOLDERS_GIVEN_ICONS = set()    # library folders given their icon this session
 
 
 def _give_folder_icons(library_dir: str) -> None:

@@ -70,7 +70,7 @@ class SharedModels(QtCore.QObject):
             self._unwatch(watch)
 
 
-_models: dict = globals().get("_models", {})    # library key -> SharedModels; survives the panel's module reload ▸r/module-reload
+_models: dict = {}    # library key -> SharedModels
 
 
 def shared(preferences) -> SharedModels:

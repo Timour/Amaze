@@ -263,10 +263,10 @@ class FileFiles(grid_engine.GridEngine,
         self.render_usd = None    # Render Image on USD files, by husk: `(paths) -> the text to show`
         self.os_icon = None    # the system's file icons; the panel sets them, a model without them draws none
         self._colour_cache: dict = {}  # folder -> owning location's colour band; paint path; cleared on rescan and by colours_changed()
-        thumbnails.signals.ready.connect(self._on_thumb_key_ready)  # the relay, not the engine a reload replaces
-        thumbnails.signals.convert_attempted.connect(
+        thumbnails.engine.ready.connect(self._on_thumb_key_ready)
+        thumbnails.engine.convert_attempted.connect(
             self._on_convert_attempted)
-        thumbnails.signals.converted.connect(self._on_converted)
+        thumbnails.engine.converted.connect(self._on_converted)
         texture_library.signals.cleared.connect(self.refresh_current_folder)    # its rows name deleted pictures
         captures.signals.tiles_changed.connect(self._on_tiles_changed)    # from any panel or the shelf
 

@@ -17,8 +17,8 @@ from amaze.helpers import hostos
 Result = collections.namedtuple("Result", "moved skipped failed")    # pairs, pairs, (source, why)
 PART = ".amaze-part"    # suffix of a cross-drive copy until it is complete and renamed to its name
 CHUNK = 4 << 20    # bytes per read: one stop check and one progress tick between reads
-move_hooks = globals().get("move_hooks", {})    # name -> fn(preferences, pairs), set by higher-level modules
-_session = globals().get("_session", "")    # the session name `start_session` was given, kept across a reload
+move_hooks = {}    # name -> fn(preferences, pairs), set by higher-level modules
+_session = ""    # the session name `start_session` was given
 
 
 def leave_scene(paths, scene: str = "") -> tuple:
@@ -558,5 +558,4 @@ class _MoveEngine(QtCore.QObject):
         self._worker, self._job = None, None
 
 
-mover = workers.install(__name__, _MoveEngine, QtCore.QCoreApplication.instance(),
-                        keep=lambda old: old.busy())    # a reload keeps the engine while it runs a move
+mover = workers.install(_MoveEngine, QtCore.QCoreApplication.instance())

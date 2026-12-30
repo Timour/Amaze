@@ -10,14 +10,14 @@ from amaze import messages
 from amaze.core import debug, documents, guard, library_files
 from amaze.helpers import hostos
 
-_libraries: dict = globals().get("_libraries", {})    # library key -> documents.Library
-_preferences: dict = globals().get("_preferences", {})    # library key -> the Prefs last passed in
-_schedulers: list = globals().get("_schedulers", [])    # the panels' save timers, newest last
-_offers: list = globals().get("_offers", [])    # the panels' offers of Update Amaze, newest last
-_alerted: dict = globals().get("_alerted", {})    # (library key, database or none) -> the verdict last alerted
-_listeners: dict = globals().get("_listeners", {})    # called after each save: the models
-_in_use: set = globals().get("_in_use", set())    # library keys in use by a panel's models
-_users: dict = globals().get("_users", {})    # library key -> the user last making changes there
+_libraries: dict = {}    # library key -> documents.Library
+_preferences: dict = {}    # library key -> the Prefs last passed in
+_schedulers: list = []    # the panels' save timers, newest last
+_offers: list = []    # the panels' offers of Update Amaze, newest last
+_alerted: dict = {}    # (library key, database or none) -> the verdict last alerted
+_listeners: dict = {}    # called after each save: the models
+_in_use: set = set()    # library keys in use by a panel's models
+_users: dict = {}    # library key -> the user last making changes there
 
 TROUBLE = (guard.CORRUPT, guard.MISSING, guard.NEWER, guard.OLDER, guard.BEFORE_2_0)
 
@@ -158,7 +158,7 @@ def drop_scheduler(schedule=None) -> None:
 
 def on_saved(listener) -> None:
     """`listener(key, database)` after every save: the models load what the save merged in."""
-    _listeners[listener.__module__ + "." + listener.__qualname__] = listener    # a reload replaces it
+    _listeners[listener.__module__ + "." + listener.__qualname__] = listener
 
 
 def _deferred(save) -> None:
