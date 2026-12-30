@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.36.1
+
+- After an import, the network editors are put back once. A second pass that waited for Houdini is removed.
+
 ## 2.36.0
 
 - Pasting a file or folder where it already is makes a duplicate beside it. `wood` gives `wood copy`, then `wood copy 2`. Before, it was not pasted.
