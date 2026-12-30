@@ -102,7 +102,7 @@ def pane_under_cursor_tracked(now=None):
         try:
             kind = tab.type()
             rect = tab.qtScreenGeometry()
-        except (AttributeError, hou.OperationFailed, hou.ObjectWasDeleted):
+        except (hou.OperationFailed, hou.ObjectWasDeleted):
             tab, kind, rect = None, None, None
     _move["pane"] = tab
     _move["pane_kind"] = kind
@@ -149,7 +149,7 @@ def _is_vop_network(editor) -> bool:
     from amaze.render import cop_nodes
     try:
         pwd = editor.pwd()
-    except (AttributeError, hou.OperationFailed):
+    except hou.OperationFailed:
         return False
     return cop_nodes.accepts_context(pwd, "Vop")
 
@@ -234,12 +234,12 @@ def _shape_for(type_name: str) -> str:
                      hou.lopNodeTypeCategory(), hou.cop2NodeTypeCategory()):
         try:
             node_type = hou.nodeType(category, type_name)
-        except (AttributeError, hou.OperationFailed):
+        except hou.OperationFailed:
             node_type = None
         if node_type is not None:
             try:
                 found = node_type.defaultShape() or ""
-            except (AttributeError, hou.OperationFailed):
+            except hou.OperationFailed:
                 found = ""
             break
     _shape_cache[type_name] = found
@@ -269,7 +269,7 @@ def ghost_show(editor, position, type_name: str = "",
         editor.setOverlayShapes(
             splice_preview(editor, connection, position, (drawn,)))
         editor.redraw()
-    except (AttributeError, hou.OperationFailed, hou.ObjectWasDeleted):
+    except (hou.OperationFailed, hou.ObjectWasDeleted):
         return
     if editor not in _editors_with_overlay:
         _editors_with_overlay.append(editor)
@@ -284,7 +284,7 @@ def ghost_clear() -> None:
         try:
             editor.setOverlayShapes([])
             editor.setDropTargetItem(None, "", -1)
-        except (AttributeError, hou.OperationFailed, hou.ObjectWasDeleted):
+        except (hou.OperationFailed, hou.ObjectWasDeleted):
             pass
 
 
@@ -300,7 +300,7 @@ def _drop_items_at(editor, position):
             hou.Vector2(spot.x() - radius, spot.y() - radius),
             hou.Vector2(spot.x() + radius, spot.y() + radius),
             for_drop=True)
-    except (AttributeError, hou.OperationFailed, hou.ObjectWasDeleted):
+    except (hou.OperationFailed, hou.ObjectWasDeleted):
         return None
 
 
@@ -319,7 +319,7 @@ def wire_under_cursor(editor, position, exclude=()):
                 if (item.inputItem() in exclude
                         or item.outputItem() in exclude):
                     continue
-            except (AttributeError, hou.ObjectWasDeleted):
+            except hou.ObjectWasDeleted:
                 pass
             return (item, name, index)
     return (None, "", -1)
@@ -339,7 +339,7 @@ def connector_under_cursor(editor, position, exclude=()):
         try:
             if editor.itemRect(item, False).contains(position):
                 return (None, "", -1)
-        except (AttributeError, hou.OperationFailed,
+        except (hou.OperationFailed,
                 hou.ObjectWasDeleted):
             continue
 
@@ -419,7 +419,7 @@ def connect_to_neighbour(target, nodes, editor=None) -> bool:
                     node.setInput(index, last)
                 else:
                     return False
-    except (AttributeError, hou.InvalidInput,    # a connector the node lost since the hover is caught here
+    except (hou.InvalidInput,    # a connector the node lost since the hover is caught here
             hou.OperationFailed, hou.PermissionError,
             hou.ObjectWasDeleted):
         return False
@@ -461,7 +461,7 @@ def wire_highlight(editor, target) -> None:
     item, name, index = target
     try:
         editor.setDropTargetItem(item, name, index)
-    except (AttributeError, hou.OperationFailed, hou.ObjectWasDeleted):
+    except (hou.OperationFailed, hou.ObjectWasDeleted):
         return
     if editor not in _editors_with_overlay:
         _editors_with_overlay.append(editor)
@@ -491,7 +491,7 @@ def splice_preview(editor, connection, position, shapes=()) -> tuple:
                                        bottom, hou.Vector2(0, -1),
                                        colour, 0.8),
         )
-    except (AttributeError, hou.OperationFailed, hou.ObjectWasDeleted):
+    except (hou.OperationFailed, hou.ObjectWasDeleted):
         return tuple(shapes)
 
 
@@ -519,7 +519,7 @@ def splice_into_wire(connection, nodes, editor=None) -> bool:
 
 
 def pane_tab_under_cursor():
-    """The pane tab under the mouse, or None, including when there is no ui. ▸r/status-bar"""
+    """The pane tab under the mouse, or None; Houdini names none over a Scene View. ▸r/drop-resolution"""
     ui = getattr(hou, "ui", None)
     if ui is None:
         return None

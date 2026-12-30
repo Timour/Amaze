@@ -116,7 +116,7 @@ class DropPlacement:
                 hou.Vector2(p.x() + r, p.y() + r),
                 for_drop=True,
             )
-        except (AttributeError, TypeError, hou.OperationFailed):
+        except (TypeError, hou.OperationFailed):
             return ()
 
     @staticmethod
@@ -126,10 +126,7 @@ class DropPlacement:
         pane_tab = dragengine.pane_tab_under_cursor()
         if pane_tab is None:
             return None, None
-        try:
-            return pane_tab, pane_tab.type()
-        except AttributeError:
-            return None, None
+        return pane_tab, pane_tab.type()
 
     def viewer_under_cursor(self, pane_tab=None, pane_type=None):
         """The scene viewer under the cursor when it shows objects or a USD stage; pass the pane."""
@@ -149,7 +146,7 @@ class DropPlacement:
         if pane_type == hou.paneTabType.Parm:    # the node that pane shows
             try:
                 return pane_tab.currentNode()
-            except (AttributeError, hou.OperationFailed):
+            except hou.OperationFailed:
                 return None
         if pane_type != hou.paneTabType.NetworkEditor:
             return None
@@ -177,10 +174,7 @@ class DropPlacement:
             include_viewports    # a drop on a Scene Viewer returns the viewer's pwd
             and pane_type == hou.paneTabType.SceneViewer
         ):
-            try:
-                return pane_tab.pwd()
-            except AttributeError:
-                return None
+            return pane_tab.pwd()
         if pane_type != hou.paneTabType.NetworkEditor:    # only a network editor takes node drops
             return None
         node = self.first_node_at_cursor(pane_tab)
@@ -192,10 +186,7 @@ class DropPlacement:
             )
             if hit:
                 return node
-        try:
-            return pane_tab.pwd()
-        except AttributeError:
-            return None
+        return pane_tab.pwd()
 
     def drop_materials_on_prim(self, ids, viewer, hit) -> bool:
         """The prim's rows at once; only the row picked imports, then assigns ▸r/solaris-drop-timing"""
@@ -405,30 +396,27 @@ class DropPlacement:
             debug.event("interact", "no drop point - no editor under "
                         "the cursor", net=net.path() if net else None)
             return None
-        try:
-            if pane_tab.type() != hou.paneTabType.NetworkEditor:
-                return None
-            if pane_tab.pwd() != net:    # the editor under the cursor shows another network
-                debug.event("interact", "no drop point - the editor "
-                            "shows another network",
-                            showing=pane_tab.pwd().path(),
-                            destination=net.path())
-                return None
-            spot = dragengine.ghost_snap_position() \
-                or pane_tab.cursorPosition()    # the drag preview showed the snapped point, so the node goes there
-            debug.event("interact", "drop point",
-                        at=[round(spot.x(), 3), round(spot.y(), 3)],
-                        net=net.path())
-            return spot
-        except AttributeError:
+        if pane_tab.type() != hou.paneTabType.NetworkEditor:
             return None
+        if pane_tab.pwd() != net:    # the editor under the cursor shows another network
+            debug.event("interact", "no drop point - the editor "
+                        "shows another network",
+                        showing=pane_tab.pwd().path(),
+                        destination=net.path())
+            return None
+        spot = dragengine.ghost_snap_position() \
+            or pane_tab.cursorPosition()    # the drag preview showed the snapped point, so the node goes there
+        debug.event("interact", "drop point",
+                    at=[round(spot.x(), 3), round(spot.y(), 3)],
+                    net=net.path())
+        return spot
 
     @staticmethod
     def holds_node_type(dest, type_name: str) -> bool:
         """Whether network `dest` can hold a `type_name` node; False for "" and for a node with none."""
         try:
             category = dest.childTypeCategory()
-        except (AttributeError, hou.OperationFailed):
+        except hou.OperationFailed:
             return False
         return bool(type_name) and category is not None and hou.nodeType(category, type_name) is not None
 

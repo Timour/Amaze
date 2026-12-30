@@ -260,7 +260,7 @@ class DragSession:
         """The node type an on_space drop would create in `dest`; `""` is none: a plain box."""
         try:
             return section_base.holder_node_type(self.pane.sections.get(self.section), row, dest) or ""
-        except (AttributeError, hou.OperationFailed):
+        except hou.OperationFailed:
             return ""
 
     def _update_viewer_hover(self, pane_tab, pane_type) -> None:
@@ -318,7 +318,7 @@ class DragSession:
                 dragengine.ghost_clear()    # over a node Houdini's own highlight shows it; elsewhere none
                 return
             dragengine.ghost_show(pane_tab, spot, type_name, connection=target[0])
-        except (AttributeError, hou.OperationFailed):
+        except hou.OperationFailed:
             dragengine.ghost_clear()
 
     def _drop_rule(self, row):
