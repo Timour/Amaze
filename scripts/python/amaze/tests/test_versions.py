@@ -14,10 +14,11 @@ from amaze import messages, preview
 from amaze.actions import materials as material_actions
 from amaze.conversion.pictures import render_to_tile
 from amaze.core import asset_files, asset_record, captures, documents, guard, library, library_db
+from amaze.conversion import stored
 from amaze.core import library_files, library_settings, notes, packages, texstore, usd_files, versions
 from amaze.dialogs import versions_window
 from amaze.pane import assets, saving
-from amaze.render import husk_job, material_usd
+from amaze.render import asset_usd, husk_job, material_usd
 from amaze.tests import faults, test_support
 
 _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -156,7 +157,6 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(0, versions.create_version(self.prefs, GOLD))
         self.assertFalse(versions.keep_base(self.prefs, GOLD))
         self.assertFalse(versions.switch_active(self.prefs, GOLD, 1))
-        self.assertFalse(versions.rename_version(self.prefs, GOLD, 1, "Hero"))
         self.assertFalse(versions.delete_version(self.prefs, GOLD, 1))
         self.assertEqual(before, self.kept())
 
@@ -363,6 +363,20 @@ class StoreTest(unittest.TestCase):
             opened[0](2)    # the material holds it now: nothing to put on it
         switched.assert_not_called()
 
+    def test_vs40_a_version_is_selected_while_a_rename_of_the_material_waits_to_be_saved(self):
+        def usd(prefs, mat, _number):
+            return asset_usd.staged(prefs, mat.mat_id, MATERIALS, lambda folder, path: test_support.put(
+                folder, os.path.basename(path), b"its usd"))
+        model = library.MaterialLibrary(preferences=self.prefs)
+        with library_db.library_for(self.prefs).holding():
+            library_db.document(self.prefs, MATERIALS).edit("assets", GOLD, name="Renamed")
+        self.assertTrue(model.switch_version(GOLD, 1, usd))
+        self.files = asset_files.asset_files_for(self.prefs, GOLD, MATERIALS)
+        own = os.path.dirname(self.files["mat"])
+        self.assertEqual(("Renamed__" + GOLD, b"network 1", b"its usd"), (
+            os.path.basename(own), read(self.files["mat"]), read(os.path.join(own, GOLD + ".usd"))))
+        self.assertEqual([], [name for name in os.listdir(own) if name.endswith(guard.SCRATCH)])
+
     def test_vs21_a_metadata_change_makes_no_version(self):
         library_db.document(self.prefs, MATERIALS).edit(
             "assets", GOLD, name="Renamed", categories=["Wood"], tags=["new"])
@@ -405,9 +419,8 @@ class StoreTest(unittest.TestCase):
 
     def test_vs28_delete_asks_first_and_names_the_version(self):
         model = library.MaterialLibrary(preferences=self.prefs)
-        self.assertTrue(model.rename_version(GOLD, 1, "Hero"))
         asked, shown = self.delete_answered(model, 1, 1)
-        self.assertEqual([(messages.VERSION_DELETE_CONFIRM % "Hero",
+        self.assertEqual([(messages.VERSION_DELETE_CONFIRM % "Version 1",
                            messages.HELP_DELETE_VERSION % guard.TRASH_DAYS,
                            messages.BUTTONS_DELETE)], asked)
         self.assertEqual([1, 2], [entry["n"] for entry in shown["listed"]])
@@ -439,7 +452,6 @@ class StoreTest(unittest.TestCase):
     def said_on_a_full_disk(self, act) -> list:
         """The messages shown by `act(the pane's assets, the model)` once the disk is full."""
         model = library.MaterialLibrary(preferences=self.prefs)
-        self.assertTrue(model.rename_version(GOLD, 1, "Hero"))
         said = []
 
         def message(text, **_how):
@@ -458,7 +470,7 @@ class StoreTest(unittest.TestCase):
                 lambda pane, model: pane.select_version(model, GOLD, 1))
         self.assertEqual(([], []), (alert.call_args_list, said), "the save alert was shown")
         status.assert_called_once_with(messages.VERSION_NOT_SELECTED_BECAUSE
-                                       % ("Hero", "the disk is full"))
+                                       % ("Version 1", "the disk is full"))
         self.assertEqual(2, versions.active_version(self.prefs, GOLD))
 
     def test_vs39_a_version_or_material_in_another_amazes_format_is_not_selected_or_kept(self):
@@ -487,8 +499,8 @@ class StoreTest(unittest.TestCase):
         shown = []
         said = self.said_on_a_full_disk(
             lambda pane, model: shown.append(pane.delete_version(model, GOLD, 1)))
-        self.assertEqual([messages.VERSION_DELETE_CONFIRM % "Hero",
-                          messages.VERSION_NOT_DELETED % "Hero"], said)
+        self.assertEqual([messages.VERSION_DELETE_CONFIRM % "Version 1",
+                          messages.VERSION_NOT_DELETED % "Version 1"], said)
         self.assertEqual(([1, 2], 2), ([entry["n"] for entry in shown[0]["listed"]],
                                        shown[0]["active"]))
 
@@ -709,7 +721,7 @@ class SavedOverTest(unittest.TestCase):
         for keeps in (True, False):    # a newer Amaze updated the library meanwhile: said as that alone
             self.assertTrue(library_settings.set_allow_overwrite(self.prefs, keeps))
             number, *others = library_settings.THIS_AMAZE
-            others = dict(zip(library_settings.STAMPED[1:], others))
+            others = dict(zip(list(stored.STORES)[1:], others))
             test_support.set_library_version(self.prefs.dir, number + 1, **others)
             before = test_support.library_state(self.prefs.dir)
             with mock.patch.object(library_db.debug, "refuse") as told, \

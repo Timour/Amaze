@@ -934,15 +934,17 @@ class AssetLibrary(grid_engine.GridEngine,
 
     def switch_version(self, mat_id: str, number: int, usd_for) -> bool:
         """Put version `number` on `mat_id`, with what `usd_for(prefs, mat, n)` gives: `asset_usd.staged`."""
-        row = self._version_row(mat_id)
-        if row < 0:
+        if self._version_row(mat_id) < 0:
             return False
         if versions.base_holds(self.preferences, mat_id, number):
             return True    # the material holds this version already: nothing to put on it
         if not versions.takes_select(self.preferences, mat_id, number):
             return False
+        library_db.flush(self.preferences)    # a rename waiting to be saved moves the material's folder
+        row = self._version_row(mat_id)
+        if row < 0:    # another session deleted it: the save read that
+            return False
         usd = usd_for(self.preferences, self._assets[row], number)
-        library_db.flush(self.preferences)    # the material's files as the switch will find them
         versions.keep_base(self.preferences, mat_id)    # so they have a number; the switch checks it
         before = versions.active_version(self.preferences, mat_id)
         if not versions.switch_active(self.preferences, mat_id, number, usd=usd):
@@ -963,14 +965,6 @@ class AssetLibrary(grid_engine.GridEngine,
         if not left or (number == active and not self.switch_version(mat_id, left[0], usd_for)):
             return False
         if not versions.delete_version(self.preferences, mat_id, number):
-            return False
-        self.versions_changed(mat_id)
-        return True
-
-    def rename_version(self, mat_id: str, number: int, name: str) -> bool:
-        """Rename one version of `mat_id`, clear the cache and repaint the view."""
-        if self._version_row(mat_id) < 0 or not versions.rename_version(
-                self.preferences, mat_id, number, name):
             return False
         self.versions_changed(mat_id)
         return True

@@ -11,11 +11,11 @@ for tests are in the [README](README.md).
 - VS-01 Catastrophe: Switching versions never loses the material's current content: what no version holds yet is kept as a new version first, and when that cannot be written, nothing switches.
 - VS-02 Catastrophe: Making or switching a version is applied whole or not at all: cut off by a full disk, a crash or a file another program holds, the material is left on one version, never part of one and part of another, and the list names the version its files hold.
 - VS-03 Catastrophe: A new version never writes over a version file already on disk, even one the list does not name, such as another computer's arriving by sync.
-- VS-04 Catastrophe: A version list that cannot be read is never written over: no version is made, switched, renamed or deleted until it can be read.
+- VS-04 Catastrophe: A version list that cannot be read is never written over: no version is made, switched or deleted until it can be read.
 - VS-05 Catastrophe: Losing a material's versions, the whole folder or only its list, never touches the material itself: it still opens, imports and renders.
 - VS-06 Catastrophe: Deleting a version takes away that version's files and its line in the list, and nothing else: no other version's file and none of the material's own. The files go to the library's trash.
 - VS-07 Catastrophe: Deleting a version is applied whole or not at all: cut off by a full disk, a crash or a file another program holds, the list names every version whose files are in place and none whose files are gone.
-- VS-65 Catastrophe: Select, Rename and Delete act only on the material they were asked for, also when another computer's changes move the materials in the grid while the question is open or while the version is being switched.
+- VS-65 Catastrophe: Select and Delete act only on the material they were asked for, also when another computer's changes move the materials in the grid while the question is open or while the version is being switched.
 
 ## Severe
 
@@ -44,5 +44,6 @@ for tests are in the [README](README.md).
 - VS-35 Wrong output: After a save-over that made no version, the Versions window and the Version column show no version as in use, and any version can be selected or deleted: Select first keeps the saved-over state as a new version.
 - VS-36 Wrong output: Selecting a version gives the material the list of the textures that version was saved with, also when it had none, so an export after it packs those textures.
 - VS-37 Wrong output: Updating a library gives each version that does not say which textures it was saved with, one from an earlier Amaze, a list of every file in the material's folder that is not one of Amaze's own (its network, record, picture, USD file, versions and comment pictures), also one outside `textures` that a later save over no longer listed. A version that has a list keeps it, and a damaged record is left as it is. Selecting such a version then gives the material that list.
+- VS-40 Wrong output: Selecting a version works while a rename of its material still waits to be saved: the rename is saved first, and the version goes into the renamed folder.
 - VS-39 Wrong output: A version whose record an older or a newer Amaze wrote, or one with no record, is not selected: nothing changes, no version is made, and the status line says why. No version is made of a material whose own record is refused.
 - VS-38 Wrong output: A material that still is a version from an earlier Amaze, as it was saved or as Select put it there, still is that version once the library is updated, and gets no extra version at the next Select or save over. The version the last save made gets the material's own list.

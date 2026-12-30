@@ -405,22 +405,6 @@ def record_render(preferences, mat_id: str) -> bool:
     return True
 
 
-def rename_version(preferences, mat_id: str, number: int, name: str) -> bool:
-    """Rename one version in the ledger; a name is a label, so no file moves."""
-    name = str(name or "").strip()
-    if not name:
-        return False
-
-    def fill(change, held):
-        ledger, raw = ledger_read(_ledger_path(preferences, mat_id), mat_id)
-        row = _row_for(ledger, number)
-        if row is None:    # an unreadable list has no row
-            raise guard.Refused("version %s is not in the version list" % number)
-        row["name"] = name
-        put_ledger(change, held, _ledger_path(preferences, mat_id), ledger, raw)
-    return not library_db.commit(preferences, fill, "rename version")
-
-
 def delete_version(preferences, mat_id: str, number: int) -> bool:
     """Trash version `number`'s files and take out its row as one commit; never the one in use."""
     def fill(change, held):
