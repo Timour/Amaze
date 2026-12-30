@@ -37,14 +37,24 @@ def exists(path: str) -> bool:
         return False
 
 
+def any_stored(preferences) -> bool:
+    """Whether the library holds a file's capture at all, from one look into its folder."""
+    try:
+        with os.scandir(folder(preferences)) as held:
+            return any(True for _entry in held)
+    except OSError:
+        return False
+
+
 def move_file_captures(preferences, keys: dict) -> list:
     """Each moved file's capture to its new key, `{old: new}`, in ONE change; the keys moved."""
     from amaze.core import guard, library_db
     held, moved = library_db.guard_of(preferences), []
     change = held.change(library_db.user(preferences))
-    for old_key, new_key in keys.items():
+    stored = set(os.listdir(folder(preferences))) if any_stored(preferences) else ()
+    for old_key, new_key in keys.items():    # a moved folder's files: most have no capture
         old, new = file_path(preferences, old_key), file_path(preferences, new_key)
-        if not exists(old):
+        if os.path.basename(old) not in stored or not exists(old):
             continue
         if os.path.lexists(new):    # a capture already at the new key is trashed
             change.trash(held.inside(new))

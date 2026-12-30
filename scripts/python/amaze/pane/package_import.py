@@ -111,7 +111,6 @@ class PackageImport:
             listed = {hostos.canonical_path_key(path)
                       for path in self.pane.prefs.file_folders}
             if folder not in listed:
-                self.pane.prefs.set_file_folder_name(folder, "Import")    # before the row is added, and only here: a user rename is kept
                 if folders is None:
                     self.pane.prefs.add_file_folder(folder)
                 else:

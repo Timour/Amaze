@@ -111,8 +111,8 @@ Plus one *view mode*, not a section:
   icon. A folder inside the folder shown is a row of the kind `folder`
   (`locations.KIND_FOLDER`, never written into a package): its tile is the folder
   drawing, it keeps a heart and comments by its own key as a file does, and it takes
-  no custom icon, capture or render. Per-location recursion, custom names and the remove-time cache
-  cleanup are implemented in `FileFolders`. A subfolder row browses its own path
+  no custom icon, capture or render. Per-location recursion and the remove-time cache
+  cleanup are implemented in `FileFolders`. A location shows its folder's name. A subfolder row browses its own path
   (`BrowseRole`) by the rules of the location it is in
   (`FolderTreeModel.top_of`, the innermost when locations nest), and has
   no `PathRole`, so every location action skips it. The `$HIP` row is
@@ -157,10 +157,10 @@ Plus one *view mode*, not a section:
 | `delete_prompt(count, name)` | what deleting costs: `messages.DELETE_ONE` or `DELETE_MANY`, filled with the section's `delete_words` (a `base.DeleteWords`) |
 | `sidebar_key(index)` | what a **Sidebar** row is keyed by, read from the row's `category.SIDEBAR_KEY_ROLE` — a category's id, the folder a File row shows, an online category, `""` on All; File reads a registered location through `location_key(index)` |
 | `sidebar_colour(name)` / `set_sidebar_colour(name, colour)` | read and write that row's colour — one implementation, which asks the section's sidebar list (`color_of`, `set_color`); each list keeps it in its own store (a category's in the section's database, a File location's in its location record), and `repaint_grid_colours()` repaints the tiles after a change |
-| `takes_file_drops` + `accepts_file_drop` / `drop_folder` / `move_files_to` / `can_undo_move` / `menu_undo_move` | a **Grid** tile released on a **Sidebar** folder or on a folder tile moves the selected files there on disk (File only; `core/file_moves.py`), and Undo Move puts the last move back. `drop_folder` reads the folder off a sidebar row or a folder tile, telling them apart by their model; `tile_folder` reads it off a grid row |
-| `menu_copy` / `menu_paste` / `menu_paste_enabled` | File's **Grid** menu: Copy puts the selected files on the system clipboard (`pane/files.copy_files`); Paste copies the clipboard's files into the folder shown on the same worker (`file_moves.copy`), asking once about names in use |
+| `takes_file_drops` + `accepts_file_drop` / `drop_folder` / `move_files_to` / `can_undo_move` / `menu_undo_move` | a **Grid** tile released on a **Sidebar** folder or on a folder tile moves the selected files and folders there on disk (File only; `core/file_moves.py`), and Undo Move puts the last move back. A subfolder dragged in the sidebar moves the same way, and Rename is a move of one folder to a new name. `drop_folder` reads the folder off a sidebar row or a folder tile, telling them apart by their model; `tile_folder` reads it off a grid row |
+| `menu_copy` / `menu_paste` / `can_paste` | File's **Grid** and **Sidebar** menus, files and folders alike: Copy puts the selection, or the sidebar row's folder, on the system clipboard (`pane/files.copy_files`); Paste copies what the clipboard holds into the folder clicked, or into the one shown, on the same worker (`file_moves.copy`), asking once about names in use |
 | `double_click(index)` | a **Tile** is double-clicked (the *primary action*) — calls `pane.loading.click_on_row` (below); File's folder tile goes into its folder instead, as a click on its sidebar row. With Double-Click Maximizes Images on (`prefs.double_click_maximizes`), the pane's `double_click` sends an image file to the image view instead, by `image_view.toggle()` as `G` does |
-| `GRID_MENU` / `SIDEBAR_MENU` | right-click on the **Grid** or the **Sidebar** — `pane/menus.py` turns the table into rows and `ui/shared/AmazeMenu.qml` shows them. `tile_menu(indexes, current)` picks a tile's table and rows: `GRID_MENU` on the selection; File's folder tile gets `SIDEBAR_MENU` on that folder, and its grid menu takes the selected files alone |
+| `GRID_MENU` / `SIDEBAR_MENU` | right-click on the **Grid** or the **Sidebar** — `pane/menus.py` turns the table into rows and `ui/shared/AmazeMenu.qml` shows them. `tile_menu(indexes, current)` picks a tile's table and rows: `GRID_MENU` on the selection; File's folder tile gets `SIDEBAR_MENU` on that folder, and its grid menu's entries take the selected files alone, but Copy takes the folders too |
 | `can_save(nodes)` / `save_categories()` / `takes_language` | `pane.saving.save_from_node` (through `_save_targets`) calls every section to learn whether it can save these scene nodes, and what its Category row offers; `takes_language` lights the Language row (Code only). One right-click entry and the panel drop both go through `pane.saving.save_from_node` |
 
 The engine's shared handlers dispatch to `pane.active_section().<method>()`
@@ -1018,11 +1018,14 @@ which keeps the mouse while a button is down, hands it the moves and the release
 list holds its flicking while a tile or row is pressed, or at a UI scale under 1 the flick
 takes a downward drag. Over the sidebar, `Sidebar.drop_target` says which row a tile may drop
 on; the tree lights that row as it lights its selected rows. Over the grid, a folder tile takes
-the selected files in the same way, lit as the selected tiles are (`qml/pane.py` `DropRows`).
+the selected files and folders in the same way, lit as the selected tiles are (`qml/pane.py`
+`DropRows`). A subfolder's row in the File sidebar starts the same session, so it is moved as its
+tile is; a location's row starts the sidebar's own reorder drag.
 Over the sidebar, the grid and the list, the pane draws an outline the size of a small tile
 centred on the pointer, above all three, and two stacked tiles when several are dragged (`Pane.qml`
 `showDragOutline`, `ui/drag_outline.svg` and `drag_outline_multi.svg`).
-A row drags only where its section has a drop rule for it, so a folder tile does not drag.
+A row drags only where its section has a drop rule for it. A folder's rule is empty: it goes to
+another folder and nowhere in Houdini's panes.
 The name tag is hidden while another application is in front.
 Sections' release handlers call the import code. What a release does is one engine call,
 `DropPlacement.release(section_key, key, pane_tab, pane_kind)` in `pane/drop_placement.py`: the

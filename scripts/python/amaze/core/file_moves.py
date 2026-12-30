@@ -1,9 +1,11 @@
 """Move and copy files between folders; only a copy told to replaces a file. ▸r/cross-volume-move"""
 
 import collections
+import contextlib
 import errno
 import os
 import shutil
+import stat
 import threading
 import types
 
@@ -22,16 +24,28 @@ _session = ""    # the session name `start_session` was given
 
 
 def leave_scene(paths, scene: str = "") -> tuple:
-    """(going, kept): the files of `paths` that may move, and the open `scene`, which may not."""
-    kept = [path for path in paths if path and scene and same_file(path, scene)]
+    """(going, kept): the `paths` that may move; the open `scene` and a folder it is in may not."""
+    kept = [path for path in paths if path and scene and holds(path, scene)]
     return [path for path in paths if path and path not in kept], kept
 
 
+def holds(path: str, other: str) -> bool:
+    """Whether `other` is `path`, or in the folder `path`, however either is spelled."""
+    if same_file(path, other):
+        return True
+    at, above = other, os.path.dirname(os.path.normpath(other))
+    while os.path.isdir(path) and above != at:
+        if same_file(path, above):
+            return True
+        at, above = above, os.path.dirname(above)
+    return False
+
+
 def targets(paths, folder: str, scene: str = "") -> tuple:
-    """(pairs, kept): (source, destination) per file not in `folder`; `kept`, the open `scene`."""
+    """(pairs, kept): (source, destination) per path not in `folder`; `kept`, as `leave_scene`'s."""
     going, kept = leave_scene(paths, scene)
     return [(path, os.path.join(folder, os.path.basename(path))) for path in going
-            if not same_file(os.path.dirname(path), folder)], kept
+            if not same_file(os.path.dirname(path), folder) and not holds(path, folder)], kept
 
 
 def back(pairs, scene: str = "") -> tuple:
@@ -77,11 +91,13 @@ def _patiently(call, *args):
 
 
 def place(source: str, dest: str) -> bool:
-    """Move a file within one drive; False, and nothing changed, when `dest` exists."""
+    """Move a file or folder within one drive; False, and nothing changed, when `dest` exists."""
     try:
         return _patiently(hostos.rename_exclusive, source, dest)    # one call ▸r/no-replace-rename
     except hostos.NoExclusiveRename:
         pass
+    if _is_folder(source):    # a folder takes no hard link
+        return _claimed(source, dest)
     try:
         os.link(source, dest)    # a hard link also fails when `dest` exists
     except FileExistsError:
@@ -97,17 +113,17 @@ def place(source: str, dest: str) -> bool:
 
 
 def _claimed(source: str, dest: str) -> bool:
-    """Create an empty file at `dest` first, then rename over it; False when `dest` exists."""
+    """Make an empty file or folder at `dest`, then rename over it; False when `dest` exists."""
+    folder = _is_folder(source)
+    if folder and same_file(source, dest):    # `wood` to `Wood`, one folder where case makes no difference
+        os.rename(source, dest)
+        return True
     try:
-        claim = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)    # fails if `dest` exists
+        mine = _claim(dest, folder)
     except FileExistsError:
         return False
     try:
-        mine = os.fstat(claim)
-    finally:
-        os.close(claim)
-    try:
-        os.rename(source, dest)    # replaces only the empty file created above
+        os.rename(source, dest)    # replaces only the empty one made above
     except OSError as exc:
         _unclaim(dest, mine)
         if isinstance(exc, FileExistsError):    # a share removed the empty file and another file got the name
@@ -116,14 +132,33 @@ def _claimed(source: str, dest: str) -> bool:
     return True
 
 
-def _unclaim(dest: str, mine) -> None:
-    """Remove the empty file `_claimed` created, but only while it is still that same empty file."""
+def _is_folder(path: str) -> bool:
+    """A folder itself, not a link to one, which moves as a file does."""
+    return os.path.isdir(path) and not os.path.islink(path)
+
+
+def _claim(dest: str, folder: bool):
+    """The stat of an empty file or folder made at `dest`; FileExistsError when the name is taken."""
+    if folder:
+        os.mkdir(dest)
+        return os.lstat(dest)
+    claim = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
+        return os.fstat(claim)
+    finally:
+        os.close(claim)
+
+
+def _unclaim(dest: str, mine) -> None:
+    """Remove what `_claim` made, but only while it is still that one, and empty."""
+    with contextlib.suppress(OSError):
         now = os.lstat(dest)
-    except OSError:
-        return
-    if (now.st_dev, now.st_ino, now.st_size) == (mine.st_dev, mine.st_ino, 0):
-        hostos.discard_scratch(dest)
+        if (now.st_dev, now.st_ino) != (mine.st_dev, mine.st_ino):
+            return
+        if stat.S_ISDIR(now.st_mode):
+            os.rmdir(dest)    # fails on a folder that holds something
+        elif not now.st_size:
+            hostos.discard_scratch(dest)
 
 
 def parts_record() -> str:
@@ -175,12 +210,20 @@ def _remove_parts(left: list) -> None:
     for path in left:
         if hostos.volume_unreachable(path):
             continue
-        if _is_part(path):
-            hostos.discard_scratch(path)
-            if os.path.lexists(path):
-                continue
+        if _is_part(path) and not _discard_part(path):
+            continue
         done.append(path)
     _forget_parts(done)
+
+
+def _discard_part(path: str) -> bool:
+    """Delete a part file, or the part folder of a folder's copy; whether it is gone. Never raises."""
+    if _is_folder(path):
+        with contextlib.suppress(OSError):
+            hostos.remove_folder(path)
+    else:
+        hostos.discard_scratch(path)
+    return not os.path.lexists(path)
 
 
 def _is_part(path: str) -> bool:
@@ -188,17 +231,25 @@ def _is_part(path: str) -> bool:
     return os.path.isabs(path) and os.path.basename(path).startswith(".") and path.endswith(PART)
 
 
+@contextlib.contextmanager
+def _part_for(dest: str):
+    """A new hidden name beside `dest`, on record while it is written; what is left of it is deleted."""
+    part = hostos.unique_scratch(    # a new name per copy: a part left by an interrupted copy is no conflict
+        os.path.join(os.path.dirname(dest), "." + os.path.basename(dest)), PART, create=False)
+    _record_part(part)
+    try:
+        yield part
+    finally:
+        if _discard_part(part):    # one that could not be deleted stays recorded for the next start
+            _forget_parts([part])
+
+
 def write_copy(source: str, dest: str, tick=None, stopped=lambda: False, replace=False) -> bool:
     """Copy `source` to a part file, rename it to `dest`; False if `dest` exists and not `replace`."""
     if os.path.lexists(dest) and not replace:
         return False
-    part = hostos.unique_scratch(    # a new name per copy: a part file left by an interrupted copy is no conflict
-        os.path.join(os.path.dirname(dest), "." + os.path.basename(dest)), PART, create=False)
-    _record_part(part)
-    made = False
-    try:
+    with _part_for(dest) as part:
         with open(source, "rb") as reader, open(part, "xb") as writer:
-            made = True
             while True:
                 if stopped():
                     raise Stopped()
@@ -212,12 +263,6 @@ def write_copy(source: str, dest: str, tick=None, stopped=lambda: False, replace
             os.fsync(writer.fileno())
         if not _put(part, dest, replace):
             return False
-        made = False
-    finally:
-        if made:    # a part that stays is never reused: the next copy to that name uses a new one
-            hostos.discard_scratch(part)
-        if not os.path.lexists(part):    # one that could not be removed stays recorded for the next start
-            _forget_parts([part])
     try:
         shutil.copystat(source, dest)    # last: a flag that locks the file would stop its own rename
     except OSError as exc:    # the content is complete; missing dates and flags do not stop the move
@@ -247,17 +292,35 @@ def write_made(source: str, dest: str, write, stopped=lambda: False, replace=Fal
 
 
 def copy_across(source: str, dest: str, tick=None, stopped=lambda: False) -> bool:
-    """Copy `source` to `dest` with `write_copy`, then delete `source`; False if `dest` exists."""
+    """Copy a file, or a folder whole, to `dest`, then delete `source`; False if `dest` exists."""
     if os.path.lexists(dest):
         return False
-    _patiently(hostos.check_deletable, source)    # open elsewhere on Windows: the copy would leave two files
-    if not write_copy(source, dest, tick, stopped):
+    folder = _is_folder(source)
+    files = [os.path.join(source, name) for name in files_in(source, stopped)] if folder else [source]
+    for path in files:    # open elsewhere on Windows: the copy would leave two files
+        _patiently(hostos.check_deletable, path)
+    if not (_copy_whole if folder else write_copy)(source, dest, tick, stopped):
         return False
     try:
-        hostos.remove_file(source)    # a read-only source is removed too, as on POSIX
+        for path in files:
+            hostos.remove_file(path)    # a read-only source is removed too, as on POSIX
+        for root, _folders, _files in os.walk(source, topdown=False) if folder else ():
+            os.rmdir(root)    # fails on a folder with a file written since: that one stays
     except OSError as exc:
         raise OSError(exc.errno, messages.MOVE_KEPT_BOTH % (exc.strerror or exc)) from exc
     return True
+
+
+def _copy_whole(source: str, dest: str, tick, stopped) -> bool:
+    """`copy` a folder to a part folder, then name that `dest`; one file that fails stops it all."""
+    with _part_for(dest) as part:
+        failed = copy([(source, part)], tick, stopped).failed
+        if stopped():
+            raise Stopped()
+        if failed:
+            path, why = failed[0]
+            raise OSError(errno.EIO, "%s: %s" % (os.path.basename(path), why))
+        return place(part, dest)
 
 
 def _move_one(source: str, dest: str, tick, stopped) -> bool:
@@ -416,21 +479,21 @@ def _each(pairs, one, tick, stopped, moved=None) -> Result:
     return Result(moved, skipped, failed)
 
 
-def rekey_moved_files(preferences, pairs) -> None:
-    """Re-key what Amaze stores for each moved file: star, comment, icon, capture, thumbnails."""
-    keys = {}
+def rekey_moved_files(preferences, pairs, inside=None) -> None:
+    """What Amaze stores for each moved file, and all `inside` a moved folder, follows it."""
+    files = dict(pairs)
     for old, new in pairs:
-        before = captures.file_key(preferences, old)
-        after = captures.file_key(preferences, new)
-        if before and after and before != after:
-            keys[before] = after
-    if keys:
-        locations.files_moved(preferences, keys)
-        try:
-            captures.move_file_captures(preferences, keys)
-        except OSError as exc:
-            debug.event("move", "the captures did not follow their files",
-                        files=len(keys), error=str(exc))
+        files.update((os.path.join(old, name), os.path.join(new, name))
+                     for name in (inside or {}).get(old, ()))
+    before = {old: captures.file_key(preferences, old) for old in files}
+    locations.files_moved(preferences, dict(pairs))    # a location in a moved folder moves too
+    after = {before[old]: captures.file_key(preferences, new) for old, new in files.items()}
+    keys = {old: new for old, new in after.items() if old and new and old != new}
+    try:
+        captures.move_file_captures(preferences, keys)
+    except OSError as exc:
+        debug.event("move", "the captures did not follow their files",
+                    files=len(keys), error=str(exc))
     for name, hook in list(move_hooks.items()):
         try:
             hook(preferences, pairs)
@@ -439,10 +502,23 @@ def rekey_moved_files(preferences, pairs) -> None:
 
 
 def _size(path: str) -> int:
+    """The bytes a copy of `path` reads, a folder's files together."""
+    if _is_folder(path):
+        return sum(_size(os.path.join(path, name)) for name in files_in(path))
     try:
         return os.path.getsize(path)
     except OSError:
         return 0
+
+
+def files_in(folder: str, stopped=lambda: False) -> list:
+    """Every file in `folder` and the folders in it, relative to it."""
+    found = []
+    for root, _folders, names in os.walk(folder):
+        if stopped():
+            break
+        found.extend(os.path.relpath(os.path.join(root, name), folder) for name in names)
+    return found
 
 
 class _MoveWorker(QtCore.QThread):
@@ -452,14 +528,15 @@ class _MoveWorker(QtCore.QThread):
     move_finished = QtCore.Signal(object)    # the Result
 
     def __init__(self, pairs, copying=False, replace=False, write=None, trashing=False,
-                 restoring=False) -> None:
+                 restoring=False, listing=False) -> None:
         super().__init__()
         self.pairs = list(pairs)
         self.copying, self.replace, self.write, self.trashing = copying, replace, write, trashing
-        self.restoring = restoring
+        self.restoring, self.listing = restoring, listing    # `listing`: fill `inside` first
         self._canceled = False
         self.result = None    # the Result once run ends
         self.moved = []    # each pair as it moves: a quit re-keys from it, also when run never ends
+        self.inside = {}    # a folder to move -> its files, listed before it moves for the same reason
 
     def cancel(self) -> None:
         self._canceled = True
@@ -487,6 +564,9 @@ class _MoveWorker(QtCore.QThread):
             else:
                 sized(sum(_size(source) for source, dest in self.pairs
                           if not same_drive(source, os.path.dirname(dest))))
+                if self.listing:
+                    self.inside = {source: files_in(source, self._stopped)
+                                   for source, _dest in self.pairs if _is_folder(source)}
                 result = (restore if self.restoring else move)(self.pairs, tick, self._stopped, self.moved)
         except Exception as exc:                          # noqa: BLE001 - logged; `move_finished` is still emitted
             debug.event("move", "move failed", error=str(exc))
@@ -511,7 +591,8 @@ class _MoveEngine(QtCore.QObject):
         """Move, copy, trash, restore or, given `write`, make `pairs` on a worker; False if busy."""
         if self._worker is not None:
             return False
-        worker = _MoveWorker(pairs, copying, replace, write, trashing, restoring)
+        worker = _MoveWorker(pairs, copying, replace, write, trashing, restoring,    # captures are found
+                             not restoring and captures.any_stored(preferences))    # by file name alone
         worker.ticked.connect(self._ticked)    # BOUND slots, so each call runs on this object's thread
         worker.move_finished.connect(self._on_move_finished)
         worker.finished.connect(self._finished)
@@ -537,7 +618,7 @@ class _MoveEngine(QtCore.QObject):
         self._job = None    # settled: a move_finished still in the queue finds nothing to do
         preferences, _ticked, on_finished, keys_stay = job
         if not keys_stay:    # copied, made, trashed or restored: what Amaze stores stays at the source's path
-            rekey_moved_files(preferences, list(worker.moved))    # on the GUI thread, where the stores are written
+            rekey_moved_files(preferences, list(worker.moved), worker.inside)    # on the GUI thread
         if not report:
             return
         try:

@@ -579,7 +579,7 @@ class InThePaneTest(unittest.TestCase):
             self.bundle = {arc: bundle.read(arc) for arc in bundle.namelist()}
             return json.loads(self.bundle[packages.MANIFEST])["entries"]
 
-    def test_pk25_a_plain_file_goes_into_import_numbered_and_its_location_keeps_a_users_name(self):
+    def test_pk25_a_plain_file_goes_into_import_numbered_and_that_folder_shows_in_the_sidebar(self):
         plain = [{"type": "file", "kind": "text", "name": name, "arc": "files/0_" + name}
                  for name in ("colors.json", "notes.txt")]    # the first named like a database
         path = os.path.join(self.out, "plain.amazepkg")
@@ -599,13 +599,9 @@ class InThePaneTest(unittest.TestCase):
             for write in (change.put_file, change.take):
                 with self.subTest(database), self.assertRaises(guard.Refused):
                     write(database, b"")
-        self.assertEqual((["colors.json", "colors_1.json", "notes.txt", "notes_1.txt"], True, "Import"), (
-            sorted(os.listdir(folder)), key in listed,
-            self.pane.prefs.file_folder_names.get(key)))
+        self.assertEqual((["colors.json", "colors_1.json", "notes.txt", "notes_1.txt"], True),
+                         (sorted(os.listdir(folder)), key in listed))
         self.assertIsNotNone(self.pane.file_folders_model.row_of(key), "not in the File sidebar")
-        self.pane.prefs.set_file_folder_name(key, "Packages")
-        self.pane.package_import.import_file(path)
-        self.assertEqual("Packages", self.pane.prefs.file_folder_names.get(key))
 
     def test_pk27_the_user_is_told_the_counts_each_refusal_and_the_comments_not_written(self):
         refused = [brick(n) for n in (2, 3)]

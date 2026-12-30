@@ -11,7 +11,7 @@ are in the [README](README.md).
 
 ## Catastrophe
 
-- FI-01 Catastrophe: Browsing, counting, and adding, renaming, locating, sorting or removing a location never writes, moves or removes a file in the user's folders.
+- FI-01 Catastrophe: Browsing, counting, and adding, locating, sorting or removing a location never writes, moves or removes a file in the user's folders.
 - FI-02 Catastrophe: New Folder and Save Scene never write over anything: a name in use, or one with a slash, is refused and nothing is made.
 
 ## Severe
@@ -21,13 +21,14 @@ are in the [README](README.md).
 
 - FI-34 Severe: Amaze starts no thumbnail render for a `.bgeo.sc`, `.bgeo.gz` or `.vdb` file, since a folder can hold thousands of them.
 - FI-36 Severe: Reading an image file's picture never holds up or crashes Houdini: off the UI thread, reading only the smallest MIP level as wide as asked and only colour and alpha, and stopped when another picture is asked for or Houdini quits.
+- FI-68 Severe: The library open in Amaze, a folder it is in and the folders Amaze keeps in it are never renamed, moved or put in the trash, and the user is told why. The user's own folders in `import/` can be.
 - FI-65 Severe: Remove Location and Locate act on the locations the user picked, also when another session's changes to the locations are read in while the question or the folder picker is open.
 
 ## Wrong output
 
 - FI-20 Wrong output: A location lists every file and folder in its own folder, hidden ones excepted, and nothing below them; its sidebar row's subfolders and count leave out the same ones. Hidden is a name that starts with a dot, or an entry Windows marks hidden. A file's kind follows its extension.
-- FI-21 Wrong output: A location keeps one id for every user, so renaming, locating or adding a location around it keeps its files' data; its name, colour and place in the list are each user's own.
-- FI-22 Wrong output: Locate points a location at another folder, keeping its id, name and its files' data. A folder that is already a location, of this user or of any other, is refused and nothing moves; so is one that would bring a location inside it onto another location. The refusal says the folder is already added when this user has it, and otherwise that another user has it.
+- FI-21 Wrong output: A location keeps one id for every user, so renaming, locating or adding a location around it keeps its files' data. It shows its folder's name; its colour and place in the list are each user's own.
+- FI-22 Wrong output: Locate points a location at another folder, keeping its id and its files' data. A folder that is already a location, of this user or of any other, is refused and nothing moves; so is one that would bring a location inside it onto another location. The refusal says the folder is already added when this user has it, and otherwise that another user has it.
 - FI-60 Wrong output: With several sidebar rows selected, Locate points the location that was right-clicked at the new folder and leaves the other selected locations as they were.
 - FI-63 Wrong output: When a location is the same folder as `$HIP`, the row picked, the location's or `$HIP`'s, stays the one selected when the rows are read again or sorted and when File is opened again. Whatever asks for that folder by its path, a drag, Locate and a colour included, gets the location.
 - FI-64 Wrong output: A location that another session of the same user added, renamed, coloured, located or removed shows so in the sidebar of an open pane once this session reads the library or saves to it. The row selected stays selected, and no other row is drawn again.
@@ -44,7 +45,7 @@ are in the [README](README.md).
 - FI-25 Wrong output: A path written into the scene, and Copy Path's text, are spelled as Write Paths As says, one path per line.
 - FI-26 Wrong output: The `$HIP` row is the first row and shows the folder Houdini's `$HIP` names, for a scene not yet saved too, and follows Save, Open and New.
 - FI-49 Wrong output: Undo Move after Move To Trash takes each file back out of the trash, and where the trash keeps a record of the file, that record goes too.
-- FI-56 Wrong output: A folder with no name of its own, a whole drive, is not pasted: Paste Folder is off while the clipboard holds nothing else.
+- FI-56 Wrong output: A folder with no name of its own, a whole drive, is not pasted: Paste is off while the clipboard holds nothing else.
 - FI-57 Wrong output: Undo Move is offered only while the library the move was made in is open, so a file moved back keeps its comments, tile picture, capture and hearts.
 - FI-61 Wrong output: A move or a Move To Trash in which no file moved leaves Undo Move offered for the move before it.
 - FI-62 Wrong output: A File tile's menu shows Render Image only when a selected file can be rendered: `.bgeo.sc`, `.bgeo.gz` and `.vdb` files alone, which Amaze never renders (FI-34), do not show it.
@@ -63,8 +64,10 @@ are in the [README](README.md).
 - FI-38 Wrong output: The picture shown is always of the file asked for last; a late one for another file is dropped.
 - FI-39 Wrong output: No decoded picture is kept: a file read again is read from disk again.
 - FI-40 Wrong output: A folder inside the folder shown is a tile with the folder icon and its name, and Folder on its second line and in the list's Type column. Folders come first, and the sort picked orders the folders among themselves and the files among themselves. The Filter's kinds keep folders shown.
-- FI-41 Wrong output: A double-click on a folder tile shows that folder in the grid and selects its row in the sidebar, with the tree opened down to it. A right-click on it opens that row's menu, which acts on the folder. With files and folders selected, the grid's menu and Export Package act on the files alone. In the list, a right-click on the column headings opens no menu and leaves the selection as it is, also with the list scrolled part of a row under them.
-- FI-42 Wrong output: Files dropped on a folder tile move into that folder, as on its sidebar row. A folder tile does not drag, and moving the selected files leaves the selected folders where they are. Files dragged over the list's column headings light no row and drop on none, also with a folder row scrolled part way under them.
+- FI-41 Wrong output: A double-click on a folder tile shows that folder in the grid and selects its row in the sidebar, with the tree opened down to it. A right-click on it opens that row's menu, which acts on the folder. With files and folders selected, Copy takes them all, from the menu of either; the file menu's other entries and Export Package act on the files alone. In the list, a right-click on the column headings opens no menu and leaves the selection as it is, also with the list scrolled part of a row under them.
+- FI-66 Wrong output: Rename on a location, a subfolder or a folder tile renames the folder on disk, and the sidebar and the grid show it under its new name. A name that is taken or not allowed is refused with a message. Undo Move gives the old name back. `$HIP` has no Rename.
+- FI-67 Wrong output: A subfolder's row and a folder tile drag to another folder, and their menu has Move To Trash where a location's has Remove. A location is only sorted and removed. A folder with a location in it is not moved to the trash, and the user is told why.
+- FI-42 Wrong output: Files and folders dropped on a folder tile move into that folder, as on its sidebar row, and a folder is never dropped into itself. Files dragged over the list's column headings light no row and drop on none, also with a folder row scrolled part way under them.
 - FI-43 Wrong output: A folder tile takes a heart and comments as a file does, and Favorites only shows it while it is hearted. It has no custom icon, capture or Render Image. The Info pane shows its Name, Created, Modified and the folder it is in.
 - FI-44 Wrong output: With Double-Click Maximizes Images on in Preferences ▸ General, a double-click on an image file shows its picture in the grid's area, as the image button does. On any other tile, and on every tile while the switch is off, a double-click does the section's own action. A left double-click on the shown picture shows the grid again, with the switch on or off.
 - FI-45 Wrong output: A scene with no captured picture shows the spiral: light while it is the scene open in Houdini, dark otherwise. Opening, saving or clearing a scene changes the spiral on its tile at once.

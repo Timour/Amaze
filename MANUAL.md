@@ -502,8 +502,8 @@ Browses folders on disk.
 - **Folders** in the folder you are looking at come first, each a tile with
   the folder icon. **Double-click** opens the folder in the grid and selects
   it in the sidebar. Right-clicking a folder tile opens the
-  [sidebar's menu](#locations) for that folder. Files dragged onto a
-  folder tile move into that folder.
+  [sidebar's menu](#locations) for that folder. Files and folders dragged
+  onto a folder tile move into that folder.
   A folder can be a favorite and have comments, like a file, and it stays in
   the grid whichever kind the Filter shows.
 - **Images** (PNG, JPG, EXR, HDR, TGA, TIFF, PSD and more) get cached
@@ -548,15 +548,16 @@ Browses folders on disk.
   are looking at. **Save Scene Here** asks for a name and saves the open
   scene as a new file there, with the extension your license writes, and
   that file becomes the one you are working in.
-- **Copy** puts the selected files on the system clipboard. **Paste**
-  copies the files on the clipboard into the folder you are looking at.
-  The clipboard is the system's: files copied in Finder or Explorer paste
-  here, and files copied here paste there. When a name is already in the
-  folder, Paste asks once: **Overwrite** replaces those files, **Skip**
-  pastes the others and **Cancel** pastes nothing. A folder on the
-  clipboard is not pasted. A pasted file starts without the original's
-  favorite, comment and tile icon. Paste is greyed while the clipboard
-  holds no files.
+- **Copy** puts the selected files and folders on the system clipboard.
+  **Paste** copies what is on the clipboard into the folder you are
+  looking at, or into the folder you right-clicked. The clipboard is the
+  system's: files and folders copied in Finder or Explorer paste here, and
+  those copied here paste there. When a name is already in the folder,
+  Paste asks once: **Overwrite** replaces those files, **Skip** pastes the
+  others and **Cancel** pastes nothing. A folder whose name is taken is
+  merged into the one already there. A pasted file starts without the
+  original's favorite, comment and tile icon. Paste is greyed while the
+  clipboard holds no files or folders.
 
 The right-click menu: **New Folder**, **Copy**, **Paste**, **Move To
 Trash**, **Open Scene**, **Save Scene Here**, **Import**, **Copy Path**, **Convert
@@ -595,16 +596,19 @@ The sidebar's right-click menu:
 
 - **Add Location** registers a folder.
 - **Locate** points a registered folder at its new place on disk and
-  keeps its favorites, name and settings.
-- **Rename** sets a display name. **Set to Default** restores the
-  folder's own name.
-- **Remove** unregisters the folder for you and clears the name and
+  keeps its favorites and settings.
+- **Rename** renames the folder on disk, whether it is a location, a folder
+  inside one or a folder tile. Everyone who has the location sees the new
+  name.
+- **Remove** unregisters the folder for you and clears the
   colour you gave it and its cached thumbnails. The favorites, comments
   and tile icons of its files are cleared for every user. While another
   user of the library has the folder as a location too, they are kept.
   Captures are kept.
-- **Copy Folder** puts the folder on the system clipboard. **Paste
-  Folder** copies the folders on the clipboard into it.
+- **Move To Trash** is there instead of Remove on a folder inside a location
+  and on a folder tile. It moves the folder to the system's trash.
+- **Copy** puts the folder on the system clipboard, and **Paste** copies the
+  files and folders on the clipboard into it.
 - **Copy Path** copies the folder's path, and **Show Location** opens it
   in the system's file browser.
 - **Sort by name** sorts the locations alphabetically by the name each
@@ -620,34 +624,41 @@ narrows the list to images, geometry or scenes.
 A location that holds folders has an arrow before its name. Clicking the
 arrow shows the folders inside it, and each of those opens the same way;
 a double-click and the Right and Left arrow keys also open and close a
-folder. Clicking a folder lists the files in it. Locate, Rename, Remove
-and Label act on locations and are greyed out on the folders inside
-them. Folders stay open until the panel closes, and the File tab reopens
-on the last folder clicked.
+folder. Clicking a folder lists the files in it. Locate and Label act on
+locations and are greyed out on the folders inside them. Folders stay open
+until the panel closes, and the File tab reopens on the last folder clicked.
 
 **$HIP**, the first row of the sidebar, shows the folder of the scene
 open in Houdini: Houdini's `$HIP`. Its folders open as a location's do.
 Locate, Rename, Remove and Label are greyed out on it, and it cannot be
 dragged.
 
-Dragging files from the grid onto a folder in the sidebar, or onto a folder
-tile, moves them into that folder on disk, all the selected files together. A file whose name is
-already taken in that folder stays where it is, and the status line names
-it; the scene open in Houdini also stays. On another drive each file is copied first,
-with the progress on the status line, and the original is removed once
-its copy is complete. A moved file keeps its favorite, comment, tile icon,
-capture and thumbnail. Its path changes, so a scene that reads it from the old path
-finds nothing there. After a move, **Undo Move** at the top of the
-right-click menu puts the files back.
+Dragging files and folders from the grid onto a folder in the sidebar, or onto
+a folder tile, moves them into that folder on disk. All the selected files and
+folders move together. A folder inside a location can also be dragged from the
+sidebar. A location itself is only sorted: dragging its row changes its place
+in the list.
 
-**Move To Trash** on the right-click menu moves the selected files to the
+A file or folder whose name is already taken in that folder stays where it is,
+and the status line names it. The scene open in Houdini also stays, and so does
+a folder it is in. On another drive the files are copied first, with the
+progress on the status line, and the originals are removed once the copy is
+complete. A moved file keeps its favorite, comment, tile icon, capture and
+thumbnail, also when the folder it is in was moved or renamed. Its path
+changes, so a scene that reads it from the old path finds nothing there. After
+a move or a rename, **Undo Move** at the top of the right-click menu puts
+everything back.
+
+**Move To Trash** on the right-click menu moves the selected files, or the
+folder you clicked, to the
 system's trash: the Trash on macOS and Linux, the Recycle Bin on Windows.
 On macOS the Finder moves them, so the first time, macOS asks whether
 Houdini may control the Finder. The answer is kept in System Settings ▸
 Privacy & Security ▸ Automation.
-The scene open in Houdini stays where it is. **Undo Move** puts the files
-back. A file put back, by Undo Move or from the trash itself, still has its
-favorite, comment, tile icon and capture.
+The scene open in Houdini stays where it is, and so does a folder that holds
+it. A folder with a location inside it stays too. **Undo Move** puts back
+what was moved. A file put back, by Undo Move or from the trash itself,
+still has its favorite, comment, tile icon and capture.
 
 Each user has their own list of locations. Removing one takes it off
 your list only. An Amaze that is running on another computer shows the

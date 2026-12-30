@@ -716,15 +716,23 @@ class PaneState(qmlviews.SharedState, asks.Asks):
         if self.gridSelection is not None and not self.gridSelection.isSelected(index):
             self._choose(row, modifiers)    # as Qt's views select an unselected row at its press
         carried = [each for each in self.pane.active_section().grid_selection()
-                   if drag_session.drags(self.pane, key, each)]    # a selected folder tile stays
+                   if drag_session.drags(self.pane, key, each)]    # a selected location's tile stays
+        folders = [folder for folder in map(self.pane.active_section().folder_on_disk, carried) if folder]
         self.drag.begin(self.pane, key, index, index.data(QtCore.Qt.ItemDataRole.DisplayRole) or "",
-                        drop_rows=DropRows(self.drag.source, many=len(carried) > 1))
+                        drop_rows=DropRows(self.drag.source, many=len(carried) > 1, folders=folders))
 
     @QtCore.Slot(QtCore.QModelIndex)
     def dragSidebarRow(self, index: QtCore.QModelIndex) -> None:
-        """A press on sidebar row `index` moved past the drag distance: the row may move between rows."""
-        if self.reorder is not None and index.isValid():
+        """A sidebar row dragged: a subfolder to another folder on disk, any other row between rows."""
+        if self.reorder is None or self.drag is None or self.drag.running or not index.isValid():
+            return
+        folder = self.pane.active_section().folder_on_disk(index)
+        if not folder:
             self.reorder.begin(index)
+            return
+        self.drag.begin(self.pane, self.pane.current_section, index,
+                        index.data(QtCore.Qt.ItemDataRole.DisplayRole) or "",
+                        drop_rows=DropRows(self.drag.source, folders=[folder]), paths=[folder])
 
     @QtCore.Slot(int, result="QVariantList")
     def tileMenu(self, row: int) -> list:
@@ -1332,9 +1340,10 @@ class PaneView(qmlviews.BaseQmlWidget):
 class DropRows:
     """Where a dragged tile is: the row or folder tile it drops on, lit, and the outline at the cursor."""
 
-    def __init__(self, view, many: bool = False) -> None:
+    def __init__(self, view, many: bool = False, folders=()) -> None:
         self.view = view
         self.many = many    # several tiles dragged: the outline is QML T27B's, else T27's
+        self._dragged = {hostos.canonical_path_key(folder): "/" for folder in folders}
         self._lit = QtCore.QPersistentModelIndex()
         self._lit_tile = -1
 
@@ -1360,18 +1369,22 @@ class DropRows:
             return None
         return context.tile_folder(state.gridModel.index(row, 0)) or None
 
+    def _takes(self, side, row: int) -> tuple:
+        """(category, folder) a drop there goes to; (None, None) also in a folder that is dragged."""
+        category, folder = (self.view.sharedState().pane.sidebar.drop_target(side) if side.isValid()
+                            else (None, self._tile_folder(row)))
+        inside = folder and locations.moved_path(hostos.canonical_path_key(folder), self._dragged)
+        return (None, None) if inside else (category, folder)
+
     def target(self) -> tuple:
-        side, row = self._under(self._at())
-        if side.isValid():
-            return self.view.sharedState().pane.sidebar.drop_target(side)
-        return None, self._tile_folder(row)
+        return self._takes(*self._under(self._at()))
 
     def hover(self) -> None:
         """The row a drop takes lit, and the outline at the cursor over the sidebar or the tiles."""
         at = self._at()
         side, row = self._under(at)
-        takes = side.isValid() and self.view.sharedState().pane.sidebar.drop_target(side) != (None, None)
-        self._light(side if takes else QtCore.QModelIndex(), row if self._tile_folder(row) else -1)
+        takes = self._takes(side, row) != (None, None)
+        self._light(side if takes else QtCore.QModelIndex(), row if takes else -1)
         self._ask("showDragOutline", at.x(), at.y(), self.many)
 
     def clear(self) -> None:

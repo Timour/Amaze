@@ -10,7 +10,7 @@ from PySide6 import QtCore
 from amaze import conversion, messages
 from amaze.actions import files as files_actions
 from amaze.conversion import pictures
-from amaze.core import (debug, file_library, file_moves, grid_columns, image_preview,
+from amaze.core import (debug, file_library, file_moves, grid_columns, image_preview, library_files,
                         locations, notes, scene_captures, section_list, sidebar_model)
 from amaze.helpers import hostos, wording
 from amaze.pane import file_imports, files as pane_files
@@ -25,12 +25,11 @@ UNDO_MOVE = (    # first in both File menus while the last move can be undone
 )
 
 
-_JOB_SAID = {"move": "moved", "paste": "pasted", "convert": "converted"}    # for a name in use
-
-
-def _file_count(count: int) -> str:
-    """`1 file` or `3 files`, for the move messages."""
-    return messages.MOVE_ONE_FILE if count == 1 else messages.MOVE_FILES % count
+def _counted(sources, folders=()) -> str:
+    """`3 files`, `1 folder` or `3 files and 1 folder`, for the move messages."""
+    inside = sum(source in folders for source in sources)
+    counts = ((len(sources) - inside, "file"), (inside, "folder"))
+    return wording.and_list(wording.count(count, noun) for count, noun in counts if count)
 
 
 class MenuFiles(list):
@@ -237,8 +236,14 @@ class FolderSection(base.Section):
     def menu_load_scene(self, indexes, current, payload=None) -> None:
         self.open_hip_scene(current)
 
+    def _menu_paths(self, indexes, current) -> list:
+        """The folder a menu opened on, else the selected files."""
+        folder = self.drop_folder(current)
+        paths = [folder] if folder else [self._path_of(index) for index in indexes]
+        return [os.path.normpath(path) for path in paths if path]
+
     def menu_copy_path(self, indexes, current, payload=None) -> None:
-        self.pane.files.copy_paths(indexes)
+        self.pane.files.copy_as_paths(self._menu_paths(indexes, current))
 
     _convert_key = pictures.FORMATS[0].key    # the Format window opens on the last one picked
 
@@ -271,13 +276,9 @@ class FolderSection(base.Section):
                             replace=answer == "overwrite", write=write)
 
     def menu_reveal(self, indexes, current, payload=None) -> None:
-        path = self._path_of(current)
-        if not path:
-            return
-        try:
+        """The file or folder the menu opened on, in Finder or Explorer."""
+        for path in self._menu_paths([current], current):
             pane_files.reveal(path)
-        except Exception as exc:                         # noqa: BLE001
-            debug.event("file", "reveal failed", error=str(exc))
 
     def menu_new_enabled(self, indexes, current) -> bool:
         """New Folder and Save Scene act on the folder shown: none while no folder is shown."""
@@ -326,9 +327,8 @@ class FolderSection(base.Section):
             folders.refresh_counts()
 
     takes_file_drops = True    # ▸r/cross-volume-move
-    _last_move = ()    # (source, destination) per file of the last move, until it is undone
-    _last_trashed = False    # that move was Move To Trash: its undo restores from the trash
-    _last_library = ""    # the library that move was made in, which holds the moved files' data
+    _last_move = ()    # (source, destination) per file or folder of the last move, until it is undone
+    _last_job = {}    # that move's `_move_job`: a rename, or Move To Trash, and the library it was made in
 
     def accepts_file_drop(self, index) -> bool:
         """Every sidebar row and every folder tile: each shows a folder."""
@@ -372,12 +372,27 @@ class FolderSection(base.Section):
         files.kinds = {kind for kind in kinds if kind != locations.KIND_FOLDER}
         return self.GRID_MENU, files, current
 
-    def move_files_to(self, folder: str) -> bool:
-        """Move the grid's selected files into `folder`, on a worker; True when a move started."""
+    def _is_scene_row(self, index) -> bool:
+        """The sidebar's `$HIP` row, never a tile."""
+        folders = self._p(self.sidebar_attr)
+        return folders is not None and not self._is_tile(index) and folders.is_scene_row(index)
+
+    def folder_on_disk(self, index) -> str:
+        """The folder of a subfolder's row or a tile, dragged and trashed as files are; "" for any other."""
+        folder, folders = self.drop_folder(index), self._p(self.sidebar_attr)
+        if not folder or self._is_scene_row(index) or folders is None or folders.is_location(folder):
+            return ""    # a location is only sorted and removed
+        return os.path.normpath(folder)
+
+    def drags_row(self, index) -> bool:
+        return not self.tile_folder(index) or bool(self.folder_on_disk(index))
+
+    def move_files_to(self, folder: str, paths=()) -> bool:
+        """Move `paths`, else the grid's selection, into `folder`, on a worker; True when a move started."""
         selection = self._p(self.selection_attr)
-        paths = [self._path_of(index) for index in    # a selected folder stays where it is
-                 (grid_columns.selected_rows(selection) if selection is not None else ())
-                 if not self.tile_folder(index)]
+        paths = paths or [self._path_of(index) for index in
+                          (grid_columns.selected_rows(selection) if selection is not None else ())
+                          if self.drags_row(index)]
         pairs, kept = file_moves.targets(paths, folder, scene_captures.current_scene_path())
         return self._start_moves(pairs, kept, self._folder_name(folder))
 
@@ -385,25 +400,71 @@ class FolderSection(base.Section):
         return bool(indexes) and not file_moves.mover.busy()
 
     def menu_trash(self, indexes, current, payload=None) -> None:
-        """The selected files to the system's trash, on the move worker; Undo Move brings them back."""
-        going, kept = file_moves.leave_scene([self._path_of(index) for index in indexes],
-                                             scene_captures.current_scene_path())
+        """The selected files, or the folder clicked, to the system's trash; Undo Move brings them back."""
+        folder = self.folder_on_disk(current)
+        inner = locations.location_in(self.pane.prefs, folder) if folder else ""
+        if inner:    # no location's row is left without its folder
+            debug.refuse(messages.FOLDER_HOLDS % (os.path.basename(folder), messages.HOLDS_LOCATION
+                                                  % self._folder_name(inner)))
+            return
+        going, kept = file_moves.leave_scene(
+            [folder] if folder else [self._path_of(index) for index in indexes],
+            scene_captures.current_scene_path())
         self._start_moves([(path, "") for path in going], kept,
                           messages.TRASH_WINDOWS if hostos.is_windows() else messages.TRASH,
                           trashing=True)
 
-    def _start_moves(self, pairs, kept, name: str, **start) -> bool:
-        """A move of `pairs` into `name` started; the open scene, `kept`, named on the status line."""
-        notices = [messages.MOVE_OPEN_SCENE % os.path.basename(path) for path in kept]
+    def can_rename(self, indexes, current) -> bool:
+        """Every folder but `$HIP`'s, which holds the open scene, and a whole drive's, which has no name."""
+        return bool(os.path.basename(os.path.normpath(self.drop_folder(current) or os.sep))
+                    and not self._is_scene_row(current) and not file_moves.mover.busy())
+
+    def menu_rename(self, indexes, current, payload=None) -> None:
+        folder = os.path.normpath(self.drop_folder(current))
+        self.pane.ui.ask_name("Rename Folder", os.path.basename(folder),
+                              lambda name: self._rename(folder, (name or "").strip()))
+
+    def _rename(self, folder: str, name: str) -> None:
+        """`folder` gets the name `name` on disk, a move of its own; Undo Move gives the old one back."""
+        if not name or name == os.path.basename(folder):
+            return
+        refusal = file_library.new_name_refusal(name)
+        if refusal:
+            debug.refuse(refusal)
+            return
+        going, kept = file_moves.leave_scene([folder], scene_captures.current_scene_path())
+        self._start_moves([(path, os.path.join(os.path.dirname(path), name)) for path in going], kept,
+                          name, "rename")
+
+    def _start_moves(self, pairs, kept, name: str, kind: str = "move", **start) -> bool:
+        """A move of `pairs` into `name` started; what stays, `kept` for the scene, on the status line."""
+        notices = [(messages.FOLDER_HOLDS % (os.path.basename(path), messages.HOLDS_SCENE)
+                    if os.path.isdir(path) else messages.MOVE_OPEN_SCENE % os.path.basename(path)) for path in kept]
+        folders = {source for source, _dest in pairs if os.path.isdir(source)}
+        staying = {folder: said for folder, said in ((each, self._library_keeps(each)) for each in folders) if said}
+        notices += staying.values()
+        pairs = [pair for pair in pairs if pair[0] not in staying]
         if not pairs:
             if notices:
                 debug.refuse(" ".join(notices))
             return False
-        return self._start_job(pairs, "move", name, notices, **start)
+        return self._start_job(pairs, kind, name, notices, folders=folders, **start)
+
+    def _library_keeps(self, folder: str) -> str:
+        """Why `folder` stays for the open library: it holds it, or is one of its own; "" when it may go."""
+        library, name = self.pane.prefs.dir, os.path.basename(folder)
+        if not library:
+            return ""
+        if file_moves.holds(folder, library):
+            return messages.FOLDER_HOLDS % (name, messages.HOLDS_LIBRARY)
+        imported = os.path.join(library, library_files.IMPORT_FOLDER)    # what is in there is the user's
+        own = file_moves.holds(library, folder) and (
+            file_moves.same_file(imported, folder) or not file_moves.holds(imported, folder))
+        return messages.FOLDER_OF_LIBRARY % name if own else ""
 
     def can_undo_move(self, indexes, current) -> bool:
         """A last move, made in the library open now: its undo re-keys the files' data there."""
-        return bool(self._last_move and self._last_library == self.pane.prefs.dir
+        return bool(self._last_move and self._last_job.get("library") == self.pane.prefs.dir
                     and not file_moves.mover.busy())
 
     def menu_undo_move(self, indexes, current, payload=None) -> None:
@@ -411,40 +472,37 @@ class FolderSection(base.Section):
         if not self.can_undo_move(indexes, current):
             return
         pairs, kept = file_moves.back(self._last_move, scene_captures.current_scene_path())
-        self._last_move = tuple(kept)
-        self._start_moves(pairs, [dest for _source, dest in kept],
-                          self._folder_name(os.path.dirname(pairs[0][1])) if pairs else "",
-                          undo=True, restoring=self._last_trashed)
+        self._last_move, kind = tuple(kept), self._last_job["kind"]
+        to = (pairs[0][1] if kind == "rename" else os.path.dirname(pairs[0][1])) if pairs else ""
+        self._start_moves(pairs, [dest for _source, dest in kept], self._folder_name(to), kind,
+                          undo=True, restoring=self._last_job["trashed"])
 
     def menu_copy(self, indexes, current, payload=None) -> None:
-        """The selected files go on the system clipboard, as files."""
-        paths = [self._path_of(index) for index in indexes]
+        """The selected files and folders, or the sidebar row's folder, go on the system clipboard."""
+        paths = ([self._path_of(index) for index in self.grid_selection()] if self._is_tile(current)
+                 else [self.drop_folder(current)])
+        paths = [os.path.normpath(path) for path in paths if path]
         if pane_files.copy_files(paths):
-            debug.event("file", "files copied", count=len([path for path in paths if path]))
+            debug.event("file", "copied", count=len(paths))
 
-    def menu_paste_enabled(self, indexes, current) -> bool:
-        """A folder is shown, the clipboard holds a file, and no move or paste is running."""
-        return bool(self.shown_folder() and self._clipboard(folders=False)
-                    and not file_moves.mover.busy())
+    def _paste_folder(self, current) -> str:
+        """Where Paste copies to: the row's or folder tile's folder; over the files, the one shown."""
+        on_files = current is None or self._is_tile(current) and not self.tile_folder(current)
+        return self.shown_folder() if on_files else self.drop_folder(current)
+
+    def can_paste(self, indexes, current) -> bool:
+        """A folder to paste into, a file or folder on the clipboard, and no move or paste running."""
+        return bool(self._paste_folder(current) and self._clipboard() and not file_moves.mover.busy())
 
     def menu_paste(self, indexes, current, payload=None) -> None:
-        """The clipboard's files into the folder shown: the grid pastes what it shows."""
-        self._paste(self._clipboard(folders=False), self.shown_folder())
-
-    def can_paste_folder(self, indexes, current) -> bool:
-        """A row with a folder, the clipboard holds a folder, and no move or paste is running."""
-        return bool(self.drop_folder(current) and self._clipboard(folders=True)
-                    and not file_moves.mover.busy())
-
-    def menu_paste_folder(self, indexes, current, payload=None) -> None:
-        """The clipboard's folders into the row's folder: the sidebar pastes what it shows."""
-        self._paste(self._clipboard(folders=True), self.drop_folder(current))
+        """The clipboard's files and folders into the folder clicked, or into the one shown."""
+        self._paste(self._clipboard(), self._paste_folder(current))
 
     @staticmethod
-    def _clipboard(folders: bool) -> list:
-        """The clipboard's folders, or its files, as normalized paths; never a drive, which has no name."""
+    def _clipboard() -> list:
+        """The clipboard's files and folders as normalized paths; never a drive, which has no name."""
         paths = [os.path.normpath(path) for path in pane_files.clipboard_files()]
-        return [path for path in paths if os.path.basename(path) and os.path.isdir(path) == folders]
+        return [path for path in paths if os.path.basename(path)]
 
     def _paste(self, paths, folder: str) -> None:
         """Copy `paths` into `folder` on the move worker; names in use are asked about once."""
@@ -472,7 +530,7 @@ class FolderSection(base.Section):
         ui = getattr(hou, "ui", None)
         if ui is None:
             return "skip"
-        lines = self._name_in_use_lines(taken, "asked")
+        lines = self._name_in_use_lines(taken, "ask")
         if any(os.path.isdir(source) for source, _dest in taken):
             lines.append(messages.PASTE_MERGE)
         choice = ui.displayMessage(
@@ -488,13 +546,14 @@ class FolderSection(base.Section):
             debug.refuse(messages.MOVE_BUSY)
         return busy
 
-    def _start_job(self, pairs, kind: str, name: str, notices=(), undo=False, **start) -> bool:
-        """A move, paste or convert on the move worker, True when it started; `name` ends its lines."""
+    def _start_job(self, pairs, kind: str, name: str, notices=(), undo=False, folders=(), **start) -> bool:
+        """A move, rename, paste or convert on the move worker; `name` ends its lines. True: started."""
         if self._engine_busy():    # the running job's record stays its own
             return False
-        self._move_job = {"count": len(pairs), "name": name, "notices": list(notices),
-                          "undo": undo, "percent": -1, "kind": kind,
-                          "trashed": bool(start.get("trashing")), "library": self.pane.prefs.dir}
+        self._move_job = {"count": _counted([source for source, _dest in pairs], folders), "name": name,
+                          "notices": list(notices), "undo": undo, "percent": -1, "kind": kind,
+                          "folders": folders, "trashed": bool(start.get("trashing")),
+                          "library": self.pane.prefs.dir}
         return file_moves.mover.start(pairs, self.pane.prefs, self._move_progress,
                                       self._move_finished, **start)
 
@@ -504,9 +563,8 @@ class FolderSection(base.Section):
         percent = int(done * 100 / total) if total else 100
         if percent != job["percent"]:
             job["percent"] = percent
-            name, kind = job["name"], job["kind"]
-            count = _file_count(job["count"])    # a paste's is known only once its folders are read
-            debug.status(
+            name, kind, count = job["name"], job["kind"], job["count"]
+            debug.status(    # a paste's count is known only once its folders are read
                 messages.PASTE_PROGRESS % (name, percent) if kind == "paste"
                 else messages.CONVERT_PROGRESS % (count, name, percent) if kind == "convert"
                 else messages.MOVE_PROGRESS % (count, name, percent))
@@ -514,22 +572,28 @@ class FolderSection(base.Section):
     def _move_finished(self, result) -> None:
         """Refresh the models, offer Undo after a move, and show the result on one line."""
         job = self._move_job
-        self.refresh_shown()
         kind, name = job["kind"], job["name"]
-        if kind == "move" and result.moved and not job["undo"]:    # any other job keeps what is undoable
-            self._last_move, self._last_trashed = tuple(result.moved), job["trashed"]
-            self._last_library = job["library"]    # the one whose data an undo re-keys
+        moves = kind in ("move", "rename")
+        shown = self._shown_after(result.moved, job["trashed"]) if moves else ""
+        self.refresh_shown()    # first: a moved location has its new row before it is selected
+        if shown:
+            self.select_sidebar_key(shown)
+        if moves and result.moved and not job["undo"]:    # any other job keeps what is undoable
+            self._last_move, self._last_job = tuple(result.moved), job
         lines = list(job["notices"])
         if result.moved:
-            count = _file_count(len(result.moved))
-            lines.insert(0, messages.MOVE_BACK % count if job["undo"]
+            sources = [source for source, _dest in result.moved]
+            count = _counted(sources, job["folders"])
+            lines.insert(0, messages.RENAME_DONE % (os.path.basename(sources[0]), name) if kind == "rename"
+                         else messages.MOVE_BACK % count if job["undo"]
                          else messages.PASTE_DONE % (count, name) if kind == "paste"
                          else messages.CONVERT_DONE % (count, name) if kind == "convert"
                          else messages.MOVE_DONE % (count, name))
-        lines += self._name_in_use_lines(result.skipped, _JOB_SAID[kind])
+        lines += self._name_in_use_lines(result.skipped, kind)
         for source, why in result.failed:
             file = os.path.basename(source)
-            lines.append(messages.PASTE_FAILED % (file, why) if kind == "paste"
+            lines.append(messages.RENAME_FAILED % (file, why) if kind == "rename"
+                         else messages.PASTE_FAILED % (file, why) if kind == "paste"
                          else messages.CONVERT_FAILED % (file, why) if kind == "convert"
                          else messages.MOVE_FAILED % (file, why))
         if job["notices"] or result.skipped or result.failed:
@@ -537,8 +601,16 @@ class FolderSection(base.Section):
         elif lines:
             debug.status(" ".join(lines))
 
-    def _name_in_use_lines(self, skipped, said="moved") -> list:
-        """One sentence per folder with names in use: `moved`, `pasted`, `converted` or `asked`."""
+    def _shown_after(self, moved, trashed: bool) -> str:
+        """The folder to show once `moved` took away the one shown or one above it; "" when none did."""
+        key, shown = hostos.canonical_path_key, hostos.canonical_path_key(self.shown_folder() or "/")
+        if not trashed:
+            return locations.moved_path(shown, {key(old): key(new) for old, new in moved})
+        return next((os.path.dirname(key(old)) for old, _place in moved    # the folder it was in
+                     if locations.moved_path(shown, {key(old): "/"})), "")
+
+    def _name_in_use_lines(self, skipped, kind: str) -> list:
+        """One sentence per folder with names in use, for a job's `kind` or for the paste question, `ask`."""
         by_folder = {}
         for _source, dest in skipped:
             by_folder.setdefault(os.path.dirname(dest), []).append(os.path.basename(dest))
@@ -547,15 +619,13 @@ class FolderSection(base.Section):
             shown = names[:3] + ([messages.MOVE_MORE % (len(names) - 3)] if len(names) > 3 else [])
             listed, name = wording.and_list(shown), self._folder_name(folder)
             one, many = {
-                "moved": (messages.MOVE_TAKEN % (listed, name),
-                          messages.MOVE_TAKEN_MANY % (listed, name)),
-                "pasted": (messages.PASTE_TAKEN % (listed, name),
-                           messages.PASTE_TAKEN_MANY % (listed, name)),
-                "converted": (messages.CONVERT_TAKEN % (listed, name),
-                              messages.CONVERT_TAKEN_MANY % (listed, name)),
-                "asked": (messages.PASTE_ASK % (listed, name),
-                          messages.PASTE_ASK_MANY % (listed, name)),
-            }[said]
+                "move": (messages.MOVE_TAKEN % (listed, name), messages.MOVE_TAKEN_MANY % (listed, name)),
+                "rename": (messages.RENAME_TAKEN % (listed, name),) * 2,    # one folder at a time
+                "paste": (messages.PASTE_TAKEN % (listed, name), messages.PASTE_TAKEN_MANY % (listed, name)),
+                "convert": (messages.CONVERT_TAKEN % (listed, name),
+                            messages.CONVERT_TAKEN_MANY % (listed, name)),
+                "ask": (messages.PASTE_ASK % (listed, name), messages.PASTE_ASK_MANY % (listed, name)),
+            }[kind]
             lines.append(one if len(names) == 1 else many)
         return lines
 
@@ -633,8 +703,7 @@ class FileSection(FolderSection):
                        opens="ask_name", glyph="folder"),
         base.SEPARATOR,
         base.MenuEntry("Copy", handler="menu_copy", glyph="copy"),
-        base.MenuEntry("Paste", handler="menu_paste", needs="menu_paste_enabled",
-                       glyph="arrow_bend_right_down"),
+        base.MenuEntry("Paste", handler="menu_paste", needs="can_paste", glyph="arrow_bend_right_down"),
         base.MenuEntry("Move To Trash", handler="menu_trash", needs="menu_trash_enabled",
                        glyph="trash"),
         base.SEPARATOR,
@@ -673,6 +742,7 @@ class FileSection(FolderSection):
             click_resolve="click_open_hip",
             native_drag="file_path_drag"),
         locations.KIND_OTHER: _PATH_ONLY,
+        locations.KIND_FOLDER: base.DropRule(),    # onto a folder of the pane alone; nothing in Houdini takes it
         "": _PATH_ONLY,
     }
 
@@ -762,7 +832,7 @@ class FileSection(FolderSection):
 
     def click_copy_path(self, index) -> bool:
         """Copy the path: the only click action for a file of unknown kind."""
-        self.pane.files.copy_paths([index])
+        self.pane.files.copy_as_paths([self._path_of(index)])
         return True
 
     SIDEBAR_MENU = UNDO_MOVE + (  # per-location entries need a location row: `$HIP` and subfolders are none
@@ -770,22 +840,20 @@ class FileSection(FolderSection):
                   glyph="stack_plus"),
         base.MenuEntry("Locate", handler="menu_locate_location",
                   needs="on_a_location", glyph="magnifying_glass"),
-        base.MenuEntry("Rename", handler="menu_rename_location", needs="on_a_location",
+        base.MenuEntry("Rename", handler="menu_rename", needs="can_rename",
                   opens="ask_name", glyph="textbox"),
-        base.MenuEntry("Set to Default", handler="menu_default_location_name",
-                  needs="named_location", glyph="arrow_u_up_left"),    # greyed with no name set
         base.MenuEntry("Remove", handler="menu_remove_location",
-                  needs="on_a_location", glyph="backspace"),
+                  needs="on_a_location", shown="offers_remove", glyph="backspace"),
+        base.MenuEntry("Move To Trash", handler="menu_trash", needs="menu_trash_enabled",
+                  shown="offers_trash", glyph="trash"),    # in Remove's place: a row shows one of the two
         base.SEPARATOR,
-        base.MenuEntry("Copy Folder", handler="menu_copy_folder", needs="on_a_folder",
-                  glyph="copy"),
-        base.MenuEntry("Paste Folder", handler="menu_paste_folder", needs="can_paste_folder",
-                  glyph="arrow_bend_right_down"),
+        base.MenuEntry("Copy", handler="menu_copy", needs="on_a_folder", glyph="copy"),
+        base.MenuEntry("Paste", handler="menu_paste", needs="can_paste", glyph="arrow_bend_right_down"),
         base.SEPARATOR,
-        base.MenuEntry("Copy Path", handler="menu_copy_folder_path", needs="on_a_folder",
+        base.MenuEntry("Copy Path", handler="menu_copy_path", needs="on_a_folder",
                   glyph="cursor_text"),
         base.SEPARATOR,
-        base.MenuEntry("Show Location", handler="menu_reveal_folder", needs="on_a_folder",
+        base.MenuEntry("Show Location", handler="menu_reveal", needs="on_a_folder",
                   glyph="folders"),
         base.SEPARATOR,
         base.MenuEntry("Sort by name", handler="menu_sort_locations",
@@ -813,49 +881,12 @@ class FileSection(FolderSection):
         """A row, not the space below the rows: each row shows a folder."""
         return bool(self.drop_folder(current))
 
-    def menu_copy_folder_path(self, indexes, current, payload=None) -> None:
-        """The row's folder path on the clipboard as text, as the grid's Copy Path writes a file's."""
-        folder = self.drop_folder(current)
-        if folder:
-            self.pane.files.copy_as_paths([os.path.normpath(folder)])
+    def offers_trash(self, indexes, current) -> bool:
+        """A subfolder or a folder tile; a location is removed from the sidebar instead."""
+        return bool(self.folder_on_disk(current))
 
-    def menu_reveal_folder(self, indexes, current, payload=None) -> None:
-        """The row's folder in Finder or Explorer, as the grid's Show Location shows a file."""
-        folder = self.drop_folder(current)
-        if folder:
-            pane_files.reveal(os.path.normpath(folder))
-
-    def menu_copy_folder(self, indexes, current, payload=None) -> None:
-        """The row's folder goes on the system clipboard, as Copy puts files there."""
-        folder = self.drop_folder(current)
-        if folder and pane_files.copy_files([os.path.normpath(folder)]):
-            debug.event("file", "folder copied")
-
-    def named_location(self, indexes, current) -> bool:
-        """A location with a name of its own, which Set to Default clears."""
-        path = self.location_key(current)
-        return bool(path and self.pane.prefs.file_folder_names.get(path))
-
-    def menu_default_location_name(self, indexes, current, payload=None) -> None:
-        """Back to the folder's own name."""
-        path = self.location_key(current)
-        if path:
-            self._name_location(path, "")
-
-    def menu_rename_location(self, indexes, current, payload=None) -> None:
-        path = self.location_key(current)
-        if not path:
-            return
-        prefs = self.pane.prefs
-        self.pane.ui.ask_name(
-            "Rename Location", prefs.file_folder_names.get(path)
-            or os.path.basename(path.rstrip("/\\")),    # the field starts with the name, never the path
-            lambda name: name is not None and self._name_location(path, name))
-
-    def _name_location(self, path: str, name: str) -> None:
-        """Show the location at `path` as `name`; "" goes back to its folder's own name."""
-        self.pane.prefs.set_file_folder_name(path, name)
-        self._p(self.sidebar_attr).apply_refresh()
+    def offers_remove(self, indexes, current) -> bool:
+        return not self.offers_trash(indexes, current)
 
     def menu_add_location(self, indexes, current, payload=None) -> None:
         self.pane.files.add_location()

@@ -115,18 +115,16 @@ class AFileIsNeverLostTest(_Folders):
         row = self.pane.file_folders_model.index_of(hostos.canonical_path_key(self.b))
         for choice, held in ((2, ("other", False)), (1, ("other", True)), (0, ("plate", True))):
             with answer(choice):
-                for paste in (section.menu_paste, section.menu_paste_folder):
-                    paste([], row)
-                    test_support.pump_until(lambda: not file_moves.mover.busy())
+                section.menu_paste([], row)
+                test_support.pump_until(lambda: not file_moves.mover.busy())
             for folder in (self.b, in_folder):
                 self.assertEqual(held, (_read(os.path.join(folder, "plate.exr")),
                                         os.path.exists(os.path.join(folder, "extra.exr"))),
                                  "(the file of a name in use, the other file pasted) in %s after button %d"
                                  % (folder, choice))
         buttons = (("Overwrite", "Skip", "Cancel"), 1, 2)    # Return skips, closing the window cancels
-        self.assertEqual([(messages.PASTE_ASK % ("plate.exr", "b"),) + buttons,
-                          (messages.PASTE_ASK % ("a", "b") + " " + messages.PASTE_MERGE,) + buttons],
-                         asked[:2])
+        self.assertEqual([(messages.PASTE_ASK_MANY % ("plate.exr and a", "b") + " " + messages.PASTE_MERGE,)
+                          + buttons], asked[:1], "one question for the files and the folder of one paste")
 
     def test_fm02_a_move_or_copy_cut_off_at_any_moment_leaves_every_file_whole(self):
         test_support.write_text(self.plate, "123456789abc")    # three blocks of 4
@@ -253,6 +251,48 @@ class AFileIsNeverLostTest(_Folders):
             self.assertEqual({}, hostos.peer_read(record).document, "an ended copy is still recorded")
 
 
+class AFolderMovesWholeTest(_Folders):
+
+    def test_fm33_a_folder_moves_whole_on_every_drive_and_never_onto_a_taken_name(self):
+        test_support.put(self.a, "inner/deep.exr", "deep")
+        os.makedirs(os.path.join(self.a, "empty"))
+        held, to = _tree(self.a), os.path.join(self.b, "a")
+
+        def no_such_rename(_source, dest):
+            raise hostos.NoExclusiveRename(errno.ENOTSUP, "no such rename", dest)
+        two_drives = mock.patch.object(file_moves, "same_drive", return_value=False)
+        for way, there in (("one drive", contextlib.nullcontext()), ("two drives", two_drives), (
+                "exFAT", mock.patch.object(hostos, "rename_exclusive", no_such_rename))):
+            with self.subTest(way), there:
+                self.assertEqual([(self.a, to)], file_moves.move([(self.a, to)]).moved)
+                self.assertEqual((held, ["a"], False), (_tree(to), os.listdir(self.b), os.path.exists(self.a)))
+                os.makedirs(self.a)    # an empty folder holds the name
+                self.assertEqual([(to, self.a)], file_moves.move([(to, self.a)]).skipped)
+                self.assertEqual((held, []), (_tree(to), os.listdir(self.a)))
+                os.rmdir(self.a)
+                self.assertEqual([(to, self.a)], file_moves.move([(to, self.a)]).moved)
+
+        real = file_moves.write_copy
+
+        def refused(source, *args, **options):
+            if source.endswith("deep.exr"):
+                raise OSError(errno.EIO, "unreadable")
+            return real(source, *args, **options)
+        with two_drives:    # a file that cannot be copied, and a stop: the folder stays where it was
+            with mock.patch.object(file_moves, "write_copy", refused):
+                failed = file_moves.move([(self.a, to)]).failed
+            with self.assertRaises(file_moves.Stopped):
+                file_moves.copy_across(self.a, to, stopped=lambda: True)
+            self.assertIn("deep.exr", failed[0][1])
+            self.assertEqual((held, []), (_tree(self.a), os.listdir(self.b)))
+
+            def late(_count):    # another program saves into the folder during the copy
+                test_support.write_text(os.path.join(self.a, "late.exr"), "late")
+            kept = file_moves.move([(self.a, to)], late).failed
+        self.assertIn(messages.MOVE_KEPT_BOTH.split("%s")[0], kept[0][1])
+        self.assertEqual((held, "late"), (_tree(to), _read(os.path.join(self.a, "late.exr"))))
+
+
 class SceneWorkIsNeverLostTest(_Folders):
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
@@ -279,11 +319,13 @@ class SceneWorkIsNeverLostTest(_Folders):
             scene = self.select("plate.exr")
             section.menu_trash(scene, scene[0])
             test_support.pump_until(lambda: not file_moves.mover.busy())
-        self.assertEqual((["plate.exr"], ["other.exr"], [messages.MOVE_DONE % (messages.MOVE_ONE_FILE, "b")
+        self.assertEqual((["plate.exr"], ["other.exr"], [messages.MOVE_DONE % ("1 file", "b")
                                                          + " " + why, why]),
                          (os.listdir(self.a), os.listdir(self.b), log.messages("refuse")),
                          "(folder a, folder b, what the user was told) after a move and Move To Trash "
                          "of the open scene")
+        self.assertEqual(([], [self.a]), file_moves.leave_scene([self.a], self.plate),
+                         "(what goes, what stays) of the folder the open scene is in")
 
     def test_fm11_a_file_another_program_holds_is_tried_again_then_left_and_reported(self):
         real, refusals = hostos.rename_exclusive, [2]
@@ -304,31 +346,66 @@ class SceneWorkIsNeverLostTest(_Folders):
 
 class WhatAMoveDoesTest(_Folders):
 
-    def test_fm20_a_moved_file_keeps_its_data_for_every_user_and_a_copy_gets_none(self):
+    def library(self) -> tuple:
+        """(prefs, another user's id): a new library in the scratch root, its fixture user open."""
         test_support.reset_database_singletons()
         self.addCleanup(test_support.reset_database_singletons)
         prefs = types.SimpleNamespace(dir=os.path.join(self.root, "library") + os.sep,
                                       library_user=test_support.FIXTURE_USER)
         os.makedirs(prefs.dir)
         test_support.with_fixture_user(prefs.dir)
-        other = users.create(prefs, "Other")
-        self.assertTrue(locations.register(prefs, self.root))
-        old = captures.file_key(prefs, self.plate)
+        return prefs, users.create(prefs, "Other")
+
+    def store(self, prefs, other, path) -> None:
+        """A comment, an icon, a capture and both users' hearts for the file `path`."""
+        key = captures.file_key(prefs, path)
         held = library_db.document(prefs, locations.FILES)
-        held.put(locations.COMMENTS, old, {"items": [{"t": "text", "text": "kept"}]})
-        held.put(locations.ICONS, old, {"name": "activity"})
+        held.put(locations.COMMENTS, key, {"items": [{"t": "text", "text": "kept"}]})
+        held.put(locations.ICONS, key, {"name": "activity"})
         library_db.save(prefs, locations.FILES)
         for user in (other, test_support.FIXTURE_USER):
             prefs.library_user = user
-            self.assertTrue(locations.set_favourites(prefs, {self.plate: True}))
-        test_support.write_text(captures.file_path(prefs, old), "picture")
+            self.assertTrue(locations.set_favourites(prefs, {path: True}))
+        test_support.write_text(captures.file_path(prefs, key), "picture")
+
+    @staticmethod
+    def stored(prefs, path) -> tuple:
+        """(comment, icon, capture, how many hearts) stored for the file `path`."""
+        key, star = captures.file_key(prefs, path), locations._file_star_key(prefs, path)
+        held = library_db.document(prefs, locations.FILES)
+        return (bool(held.get(locations.COMMENTS, key)), bool(held.get(locations.ICONS, key)),
+                captures.exists(captures.file_path(prefs, key)),
+                sum(star in own for own in held.everyones(locations.FAVORITES).values()))
+
+    def test_fm34_what_is_stored_for_the_files_in_a_moved_folder_follows_them(self):
+        deep = test_support.put(self.a, "inner/deep.exr", "deep")
+        with mock.patch.object(hostos, "_home_root", return_value=hostos.canonical_path_key(self.root)):
+            prefs, other = self.library()
+            prefs.library_user = other
+            self.assertTrue(locations.register(prefs, os.path.dirname(deep)))    # only the other user's
+            for path in (self.plate, deep):    # the plate is in no location
+                self.store(prefs, other, path)
+            to = os.path.join(self.b, "renamed")
+            file_moves.mover.start([(self.a, to)], prefs, lambda *_: None, lambda _r: None)
+            _wait_for_the_mover()
+            prefs.library_user = other
+            self.assertEqual(((True, True, True, 2), (True, True, True, 2), (False, False, False, 0),
+                              [hostos.canonical_path_key(os.path.join(to, "inner"))]),
+                             (self.stored(prefs, os.path.join(to, "plate.exr")),
+                              self.stored(prefs, os.path.join(to, "inner", "deep.exr")),
+                              self.stored(prefs, self.plate),
+                              [path.rstrip("/") for path in locations.paths(prefs)]),
+                             "(comment, icon, capture, hearts) of the plate and of the file in a location in "
+                             "the folder, of the plate's old path; then the other user's locations")
+
+    def test_fm20_a_moved_file_keeps_its_data_for_every_user_and_a_copy_gets_none(self):
+        prefs, other = self.library()
+        self.assertTrue(locations.register(prefs, self.root))
+        self.store(prefs, other, self.plate)
+        kept = (True, True, True, 2)
 
         def data(path):
-            key = captures.file_key(prefs, path)
-            return (bool(held.get(locations.COMMENTS, key)), bool(held.get(locations.ICONS, key)),
-                    captures.exists(captures.file_path(prefs, key)),
-                    sorted(user for user, own in held.everyones(locations.FAVORITES).items() if key in own))
-        kept = (True, True, True, sorted([other, test_support.FIXTURE_USER]))
+            return self.stored(prefs, path)
         slate, slate_to = os.path.join(self.a, "slate.exr"), os.path.join(self.b, "slate.exr")
         test_support.write_text(slate, "slate")
         test_support.write_text(captures.file_path(prefs, captures.file_key(prefs, slate)), "its")
@@ -342,7 +419,7 @@ class WhatAMoveDoesTest(_Folders):
                                copying=True)
         _wait_for_the_mover()
         self.assertEqual("plate", _read(copied))
-        self.assertEqual((False, False, False, []), data(copied))
+        self.assertEqual((False, False, False, 0), data(copied))
         last, quit_to = os.path.join(self.a, "last.exr"), os.path.join(self.root, "plate.exr")
         test_support.write_text(last, "last")
         real = file_moves._move_one
@@ -369,6 +446,7 @@ class WhatAMoveDoesTest(_Folders):
                               os.path.join(self.a, "stuck.exr"))
         for path in (one, stuck):
             test_support.write_text(path, "file")
+        held = library_db.document(prefs, locations.FILES)
         held.put(locations.COMMENTS, captures.file_key(prefs, one), {"items": [{"t": "text", "text": "one"}]})
         library_db.save(prefs, locations.FILES)
         release = threading.Event()
@@ -430,7 +508,7 @@ class WhatAMoveDoesTest(_Folders):
                          (_read(self.moved_to), _read(taken), _read(os.path.join(self.b, "taken.exr"))))
         told, = log.messages("refuse")
         moved_and_skipped, failed, why = told.partition("gone.exr" + messages.MOVE_FAILED.split("%s")[1])
-        self.assertEqual((messages.MOVE_DONE % (messages.MOVE_ONE_FILE, "b") + " "
+        self.assertEqual((messages.MOVE_DONE % ("1 file", "b") + " "
                           + messages.MOVE_TAKEN % ("taken.exr", "b") + " ", True, True),
                          (moved_and_skipped, bool(failed), bool(why.strip("."))),
                          "(the moved and the skipped file as told, the failed file told, with its reason)")

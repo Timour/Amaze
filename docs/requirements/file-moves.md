@@ -10,16 +10,18 @@ The levels and the rules for tests are in the [README](README.md).
 - FM-02 Catastrophe: A move or copy cut off at any moment, by a stop, Houdini quitting, a full disk or a drive unplugged, leaves every file whole: at its source, or complete at its destination.
 - FM-03 Catastrophe: A move to another drive removes the original only after the copy is complete on disk; when the original cannot be removed, both are kept and the user is told.
 - FM-04 Catastrophe: A folder pasted into itself, or into a folder inside it, gets a copy of what it held before the paste and nothing more.
+- FM-33 Catastrophe: A folder moves or is renamed whole, on every kind of drive and to another drive, and only to a name that is free. One that cannot be copied whole to another drive stays where it is. A file saved into the folder while it is copied is kept.
 - FM-05 Catastrophe: The hidden part file of a copy that a crash cut off is removed at the next start. No other file is removed, and neither is the part file of a copy another Houdini is running.
 
 ## Severe
 
-- FM-10 Severe: The scene open in Houdini is never moved, and the user is told why.
+- FM-10 Severe: The scene open in Houdini is never moved, and neither is a folder it is in. The user is told why.
 - FM-11 Severe: A file another program has open is tried again for a moment; still held, it is left where it is and reported.
 
 ## Wrong output
 
 - FM-20 Wrong output: A moved file keeps its comments, tile picture, capture and every user's heart; a copy gets none of them.
+- FM-34 Wrong output: The files in a moved or renamed folder keep their comments, tile pictures, captures and every user's hearts. A location in that folder follows it for every user who has it.
 - FM-21 Wrong output: After a move, the user is told which files moved, which were skipped because the name was taken, and which failed and why.
 - FM-22 Wrong output: Undo moves the last move's files back to where they were.
 - FM-23 Wrong output: Only one move or copy runs at a time; a second one started while the first runs is refused with a message.

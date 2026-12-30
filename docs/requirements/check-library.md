@@ -41,7 +41,7 @@ shelf tool show one report with the same fixes. The levels and the rules for tes
 - CL-31 Wrong output: Restoring a backup or rebuilding from records keeps each asset in its category, made again from the category id and name in its record. An asset whose category was deleted, while another category now has its name, goes to Recovered.
 - CL-32 Wrong output: An asset whose category is missing from the list counts as having no category, and Fix puts it in Uncategorized.
 - CL-33 Wrong output: A favorite of a file on a drive that is not connected is kept: it is not reported as a favorite of a missing file, and no fix removes it.
-- CL-34 Wrong output: A File location that is set aside keeps the name and colour the user gave it, which come back when the folder is added again.
+- CL-34 Wrong output: A File location that is set aside keeps the colour the user gave it, which comes back when the folder is added again.
 - CL-35 Wrong output: An asset's folder is read as its folder whatever its name holds: an asset named like a scratch file or a system file keeps its files in the report, and no fix trashes its folder as a leftover.
 - CL-36 Wrong output: On Linux a deleted File location on a drive mounted at any depth under `/run/media`, `/media` or `/mnt` is listed as gone and a fix sets it aside; it is not reported as on a drive that is not connected.
 - CL-37 Wrong output: An asset whose id two folders carry has its files when either folder holds its network: its row is not reported as missing files, and removing a row whose files are missing trashes every folder of its id and no other.

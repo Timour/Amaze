@@ -62,11 +62,6 @@ class Files:
             return ""
         return index.data(files.PathRole) or ""
 
-    def copy_paths(self, proxy_indexes) -> None:
-        """Copy the selection's paths to the clipboard as Houdini paths, one per line."""
-        self.copy_as_paths([proxy_index.data(self.pane.file_files_model.PathRole) or ""
-                            for proxy_index in proxy_indexes])
-
     def copy_as_paths(self, paths) -> None:
         """Put `paths` on the clipboard as text, each spelled as Write Paths As says, one per line."""
         paths = [self.pane.drop_placement.scene_path(path)    # written as the session writes parm paths
@@ -156,8 +151,8 @@ class Files:
         if context is not None:
             context.reselect_sidebar_row()    # a cancelled or failed Locate moved only the highlight
 
-    def move_files(self, folder: str) -> bool:
-        """Move the ACTIVE section's selected files into `folder`; True when a move started."""
+    def move_files(self, folder: str, paths=()) -> bool:
+        """Move `paths`, else the ACTIVE section's selection, into `folder`; True when a move started."""
         context = self.pane.active_section()
         return bool(context is not None and context.takes_file_drops
-                    and context.move_files_to(folder))
+                    and context.move_files_to(folder, paths))

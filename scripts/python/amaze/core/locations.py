@@ -15,7 +15,8 @@ FAVOURITE_ICONS = amazetheme.favourite_icon_names()
 HEART = "heart"    # the favourite icon a Favorite stored as `true` shows
 LOC_PREFIX = "loc:"    # `loc:<id>[/<relative>]`: a location's own key, and every file key under it
 
-FIELDS = ("registered", "name", "color")  # the record's fields, each with its own branch in normalise()
+FIELDS = ("registered", "color")  # the record's fields, each with its own branch in normalise()
+NO_LONGER_KEPT = ("name",)    # a location shows its folder's name since 2.34; a stored one is dropped
 
 KIND_IMAGE = "image"  # what a file is to the File section; written into packages, so fixed
 KIND_GEO = "geometry"
@@ -31,12 +32,9 @@ def normalise(value) -> dict:
     """A well-formed location record, or {} for a non-dict; unknown fields are kept."""
     if not isinstance(value, dict):
         return {}
-    record = {k: v for k, v in value.items() if k not in FIELDS}
+    record = {k: v for k, v in value.items() if k not in FIELDS + NO_LONGER_KEPT}
     if value.get("registered"):
         record["registered"] = True
-    name = value.get("name")
-    if isinstance(name, str) and name.strip():
-        record["name"] = name
     color = value.get("color")
     if isinstance(color, str) and color.strip():
         record["color"] = color
@@ -340,16 +338,25 @@ class AlreadyALocation(ValueError):
     """A folder that has an id already was to get a second one."""
 
 
-def _relocated(held, old: str, new: str) -> dict:
-    """`{id: its path}` once the location at `old` is at `new`: its own and each one inside it."""
-    old_edge, new_edge, moves = _boundary(old), _boundary(new), {}
-    for lid, row in held.table(PATHS).items():
-        path = str((row or {}).get("path") or "")
-        if path_identity(path) == path_identity(old):
-            moves[lid] = new
-        elif path.startswith(old_edge):
-            moves[lid] = new_edge + path[len(old_edge):]
-    return moves
+def moved_path(path: str, moves: dict) -> str:
+    """Where `path` is after `moves`, `{old: new}`: moved itself or in a moved folder; "" for neither."""
+    above = path_identity(path)
+    while above and above not in moves:
+        above = above.rpartition("/")[0]
+    return moves[above] + path[len(above):] if above else ""
+
+
+def _relocated(held, moves: dict) -> dict:
+    """`{id: its path}` of each location that `moves`, `{old: new}` as stored, takes to another path."""
+    now = {lid: moved_path(str((row or {}).get("path") or ""), moves)
+           for lid, row in held.table(PATHS).items()}
+    return {lid: path for lid, path in now.items() if path}
+
+
+def _put_paths(held, moves: dict) -> bool:
+    """Each location of `moves`, `{id: path}`, at its path from now on; whether any was written."""
+    return any([held.put(PATHS, lid, dict(held.get(PATHS, lid), path=path))
+                for lid, path in moves.items()])
 
 
 def relocate_record(preferences, old: str, new: str) -> bool:
@@ -360,19 +367,23 @@ def relocate_record(preferences, old: str, new: str) -> bool:
         return False
     _read_latest(preferences)    # another session may have made `new` a location
     held, ids = _files(preferences), _id_table(preferences)
-    moves = _relocated(held, old, new)
+    to = {path_identity(old): path_identity(new)}
+    moves = _relocated(held, to)
     if any(ids.get(path_identity(path), lid) != lid for lid, path in moves.items()):
         raise AlreadyALocation(new)
     order = _copy_order(preferences)
-    moved = False
     with library_db.saving(preferences, FILES) as done:
-        for lid, path in moves.items():
-            moved = held.put(PATHS, lid, dict(held.get(PATHS, lid), path=path)) or moved
+        moved = _put_paths(held, moves)
     _generation += 1
     if moved and done.saved:
-        _keep_order(preferences, [new if path_identity(p) == path_identity(old) else p
-                                  for p in order if path_identity(p) != path_identity(new)])
+        _keep_order(preferences, _order_after(order, to))
     return moved and bool(done.saved)
+
+
+def _order_after(order: list, moves: dict) -> list:
+    """The sidebar `order` with each location that `moves` took elsewhere in its own place."""
+    return [moved_path(path, moves) or path for path in order
+            if path_identity(path) not in moves.values()]
 
 
 def _stars(preferences, database: str) -> dict:
@@ -444,8 +455,8 @@ def _file_keys(held) -> list:
     return list(held.table(COMMENTS)) + list(held.table(ICONS)) + _everyones_favorite_keys(held)
 
 
-def _rekey(held, old: str, new: str) -> None:
-    """A file's comment, icon and favorites moved to `new`: comments joined, an icon replaced."""
+def _rekey(held, old: str, new: str, star: str = "") -> None:
+    """Join a file's comment and icon into `new`, and its favorites into `star` when given."""
     for section in (COMMENTS, ICONS):
         entry, there = held.get(section, old), held.get(section, new)
         if entry is None:
@@ -455,7 +466,7 @@ def _rekey(held, old: str, new: str) -> None:
             entry = dict(there, items=there["items"] + entry["items"])
         held.put(section, new, entry)
         held.drop(section, old)
-    held.rekey_everyones(FAVORITES, old, new)
+    held.rekey_everyones(FAVORITES, old, star or new)
 
 
 def fold_duplicate_ids(preferences) -> int:
@@ -490,15 +501,42 @@ def fold_duplicate_ids(preferences) -> int:
     return len(pairs) if done.saved else 0
 
 
-def files_moved(preferences, keys: dict) -> bool:
-    """Re-key `{old: new}`: the file's comments, icon and every user's favorite follow it."""
-    held = _files(preferences)
-    if not keys or not held.writable or not held.user():
-        return not keys
+def files_moved(preferences, moves: dict) -> bool:
+    """Files and folders moved on disk, `{old: new}` paths: what is stored for all in them follows."""
+    global _generation
+    if not moves or not ready(preferences):
+        return not moves
+    _read_latest(preferences)
+    held, ids = _files(preferences), _id_table(preferences)
+    moves = {path_identity(hostos.storage_path_key(old)): path_identity(hostos.storage_path_key(new))
+             for old, new in moves.items()}
+    taken = _relocated(held, moves)    # the locations in a moved folder, for every user
+    owners = {path_identity(taken.get(lid, path)): lid for path, lid in ids.items()}
+    keys = {}
+    for key in set(_file_keys(held)):
+        place = moved_path(hostos.storage_path_key(_path_of_key(preferences, key)), moves)
+        owned = _ident_under(owners, place) if place else ""
+        if place and owned != key:    # in no location, a favorite's key is spelled `~/`, the others whole
+            keys[key] = (owned or hostos.expand_storage_path(place), owned or place)
+    if not taken and not keys:
+        return True
+    order = _copy_order(preferences)
     with library_db.saving(preferences, FILES) as done:
-        for old, new in keys.items():
-            _rekey(held, str(old), str(new))
+        _put_paths(held, taken)
+        for old, (new, star) in keys.items():
+            _rekey(held, old, new, star)
+    _generation += 1
+    if taken and done.saved:
+        _keep_order(preferences, _order_after(order, moves))
+        fold_duplicate_ids(preferences)    # a location whose folder was gone had the new name already
     return bool(done.saved)
+
+
+def location_in(preferences, folder: str) -> str:
+    """A location of any user at or inside `folder`, as an absolute path; or ""."""
+    held = {path_identity(hostos.storage_path_key(folder)): "/"}
+    return next((hostos.expand_storage_path(path) for path in sorted(_id_table(preferences))
+                 if moved_path(path, held)), "")
 
 
 def _under(key: str, lid: str, prefix: str) -> bool:

@@ -158,6 +158,14 @@ class Section:
     def restore_sidebar_selection(self) -> None:
         """Select this section's sidebar row on entering; a `setModel` leaves none. Default: nothing."""
 
+    def drags_row(self, index) -> bool:
+        """Whether this one row drags, where its kind does; the File section keeps a location."""
+        return True
+
+    def folder_on_disk(self, index) -> str:
+        """The folder a sidebar row's drag moves on disk; "" for a row that is only sorted."""
+        return ""
+
     def grid_selection(self) -> list:
         """This section's grid selection as its own proxy's indexes, one per row."""
         return grid_columns.selected_rows(self.grid_selection_model())

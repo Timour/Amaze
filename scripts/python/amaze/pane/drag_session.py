@@ -15,7 +15,8 @@ def drags(pane, section_key: str, row=None) -> bool:
     cls = sections.SECTION_INDEX.get(section_key)    # online is no section: its rows have no node or file
     if cls is None or not (cls.DROP or cls.DROP_BY_KIND) or pane.is_online():
         return False
-    return row is None or section_base.drop_rule(pane.sections.get(section_key), pane, row) is not None
+    section = pane.sections.get(section_key)
+    return row is None or (section_base.drop_rule(section, pane, row) is not None and section.drags_row(row))
 
 
 def _draws_under_qt_drag() -> bool:
@@ -88,10 +89,12 @@ class DragSession:
         self.section = ""
         self._row = QtCore.QPersistentModelIndex()    # the pressed row; persistent, so a removed row is a miss
         self._drop_rows = None    # the host's rows a tile drops on, or None: none under the cursor
+        self._paths = ()    # what a sidebar folder's drag moves on disk; () for tiles: the selection
 
-    def begin(self, pane, section_key: str, row, name: str, drop_rows=None) -> None:
-        """Start dragging `row`, the pressed row at column 0: its name follows the cursor."""
+    def begin(self, pane, section_key: str, row, name: str, drop_rows=None, paths=()) -> None:
+        """Start dragging `row`, the pressed row at column 0, or a sidebar row's `paths`."""
         self.pane, self.section, self._drop_rows = pane, section_key or "", drop_rows
+        self._paths = paths
         self._row = QtCore.QPersistentModelIndex(row)
         self.running = True
         dragengine.begin(self.section)
@@ -151,8 +154,10 @@ class DragSession:
         if category is not None:
             self.pane.sidebar.assign_category(category)
             return True
-        if folder is not None:    # File: the selected files move into that folder, on disk
-            return self.pane.files.move_files(folder)
+        if folder is not None:    # File: the selection, or the sidebar's folder, moves in there on disk
+            return self.pane.files.move_files(folder, self._paths)
+        if self._paths:    # nothing in Houdini takes a sidebar's folder
+            return self.pane.sections.get(self.section).reject_drop()
         model, proxy = self.pane.sections.get(self.section).tile_models()
         return self.pane.drop_placement.release(self.section, model.tile_key(proxy.mapToSource(row).row()))
 
@@ -322,5 +327,5 @@ class DragSession:
             dragengine.ghost_clear()
 
     def _drop_rule(self, row):
-        """This row's declared drop behaviour by section key, resolved by `section_base.drop_rule`."""
-        return section_base.drop_rule(sections.SECTION_INDEX.get(self.section), self.pane, row)
+        """This row's declared drop behaviour by section key; None for a sidebar row's drag."""
+        return None if self._paths else section_base.drop_rule(sections.SECTION_INDEX.get(self.section), self.pane, row)

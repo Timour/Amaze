@@ -266,33 +266,11 @@ class Prefs(_Persistence):
     def last_file_folder(self, val: str) -> None:
         self._last_file_folder = str(val or "")
 
-    @property
-    def file_folder_names(self) -> dict:
-        return self._field_table("name")
-
-    def set_file_folder_name(self, path: str, name: str) -> None:
-        """Custom display name for a location; empty clears it back to the default, the folder's name."""
-        self._set_location_field(path, "name", str(name or "").strip())
-
     def set_file_folder_color(self, path: str, color: str) -> None:
         """Colour one location, or clear it with an empty colour - the File section's Label ▸."""
-        self._set_location_field(path, "color", str(color or "").strip())
-
-
-    def _field_table(self, field: str) -> dict:
         from amaze.core import locations
-        table = {}
-        for path in locations.paths(self):
-            record = locations.record(self, path)
-            if field in record:
-                table[path] = record[field]
-        return table
-
-    def _set_location_field(self, path: str, field: str, value) -> None:
-        from amaze.core import locations
-        if not path:
-            return
-        locations.set_field(self, path, field, value)
+        if path:
+            locations.set_field(self, path, "color", str(color or "").strip())
 
     @property
     def show_side_pane(self) -> bool:

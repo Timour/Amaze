@@ -129,15 +129,11 @@ MOVE_DONE = 'Moved %s to %s.'
 
 MOVE_BACK = 'Moved %s back.'
 
-MOVE_ONE_FILE = '1 file'
-
-MOVE_FILES = '%d files'
-
 MOVE_PROGRESS = 'Moving %s to %s: %d%%'
 
-MOVE_TAKEN = 'A file named %s is already in %s, so it was not moved.'
+MOVE_TAKEN = '%s is already in %s, so it was not moved.'
 
-MOVE_TAKEN_MANY = 'Files named %s are already in %s, so they were not moved.'
+MOVE_TAKEN_MANY = '%s are already in %s, so they were not moved.'
 
 MOVE_MORE = '%d more'
 
@@ -148,6 +144,22 @@ COPY_LINKED_FOLDER = 'a linked folder is not copied'    # ▸ MOVE_FAILED's reas
 MOVE_KEPT_BOTH ='the copy is in place, but the original could not be removed (%s)'
 
 MOVE_OPEN_SCENE = '%s is the scene open in Houdini, so it was not moved.'
+
+FOLDER_HOLDS = '%s holds %s, so it stays as it is.'    # a folder not moved, renamed or trashed, and why
+
+FOLDER_OF_LIBRARY = '%s is a folder of the library open in Amaze, so it stays as it is.'
+
+HOLDS_SCENE = 'the scene open in Houdini'
+
+HOLDS_LIBRARY = 'the library open in Amaze'
+
+HOLDS_LOCATION = 'the location %s'
+
+RENAME_DONE = 'Renamed %s to %s.'
+
+RENAME_TAKEN = 'The name %s is already used in %s.'
+
+RENAME_FAILED = '%s could not be renamed: %s.'
 
 MOVE_BUSY = 'Another move is still running.'
 

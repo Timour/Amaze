@@ -236,11 +236,13 @@ class CommentsTest(unittest.TestCase):
         self.assertTrue(locations.register(self.prefs, a))
         self.assertTrue(notes.set_note(self.prefs, notes.note_key(
             "file", locations.file_ident(self.prefs, shot)), written))
-        self.assertTrue(locations.set_field(self.prefs, a, "name", "Shots"))
-        self.assertEqual(written, comment(shot), "lost by a rename")
-        os.rename(a, b)
+        renamed = os.path.join(root, "renamed")
+        os.rename(a, renamed)
+        self.assertTrue(locations.files_moved(self.prefs, {a: renamed}))
+        self.assertEqual(written, comment(os.path.join(renamed, "sub", "shot.exr")), "lost by a rename")
+        os.rename(renamed, b)
         shot = os.path.join(b, "sub", "shot.exr")
-        self.assertTrue(locations.relocate_record(self.prefs, a, b))
+        self.assertTrue(locations.relocate_record(self.prefs, renamed, b))
         self.assertEqual(written, comment(shot), "lost by a relocate")
         held = library_db.guard_of(self.prefs)
         held.disk = faults.FaultDisk(full_from=1)    # the library cannot be written at the add

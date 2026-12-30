@@ -153,7 +153,6 @@ class TheUsersFilesAreSafeTest(_Folders):
         grid.set_folder(self.a)
         grid.set_folder(self.b)
         self.assertEqual(6, sum(_counts(sidebar)), "premise: the locations were not counted")    # a: 4 + sub
-        self.prefs.set_file_folder_name(self.key(self.a), "Shots")
         sidebar.sort_folders()
         sidebar.commit_order()
         self.assertGreaterEqual(sidebar.relocate_folder(sidebar.row_of(self.key(self.b)), self.c), 0)
@@ -231,11 +230,11 @@ class LocationsTest(_Folders):
         near = self.at("a2")
         os.makedirs(near)
         a, a2 = self.key(self.a), self.key(near)
-        for path, name in ((a, "one"), (a2, "two")):
-            self.assertTrue(locations.set_record(self.prefs, path, {"registered": True, "name": name}))
+        for path, color in ((a, "#111111"), (a2, "#222222")):
+            self.assertTrue(locations.set_record(self.prefs, path, {"registered": True, "color": color}))
         self.prefs.remove_file_folder(a)
-        self.assertEqual(({}, "two"), (locations.record(self.prefs, a),
-                                       locations.record(self.prefs, a2).get("name")))
+        self.assertEqual(({}, "#222222"), (locations.record(self.prefs, a),
+                                           locations.record(self.prefs, a2).get("color")))
 
     def test_fi20_a_location_lists_its_own_files_and_folders_but_hidden_ones_by_their_kind(self):
         os.makedirs(self.at("a", ".cache"))
@@ -539,7 +538,7 @@ class LocationsTest(_Folders):
         self.assertEqual((names, dict.fromkeys(names, (True, False)), [None]), (sorted(made), pictured, again),
                          "(every render started, (has a picture, marked unreadable) per file, listed again once)")
 
-    def test_fi21_one_id_for_every_user_and_each_users_own_name_colour_and_place(self):
+    def test_fi21_one_id_for_every_user_its_folders_name_and_each_users_own_colour_and_place(self):
         second = prefs_mod.Prefs()
         second.dir, second.path = self.prefs.dir, test_support.scratch_dir("amaze_fi_second_")
         self.addCleanup(shutil.rmtree, second.path, True)
@@ -550,12 +549,15 @@ class LocationsTest(_Folders):
             for path in order:
                 self.assertTrue(sidebar.add_folder(path))
         self.assertEqual(locations.location_id(self.prefs, a), locations.location_id(second, a))
-        self.prefs.set_file_folder_name(a, "Shots")
+        held = locations._files(self.prefs)    # a name stored before 2.34: the folder's own is shown
+        held.put_mine(locations.LOCATIONS, locations.LOC_PREFIX + locations.location_id(self.prefs, a),
+                      {"registered": True, "name": "Shots"})
         self.prefs.set_file_folder_color(a, "#123456")
-        self.assertEqual(([a, b], "Shots", "#123456"), (self.prefs.file_folders, self.prefs.file_folder_names.get(
-            a), self.prefs._field_table("color").get(a)))
-        self.assertEqual(([b, a], {}, {}), (second.file_folders, second.file_folder_names,
-                                            second._field_table("color")))
+        sidebar = file_library.FileFolders(self.prefs)
+        self.assertEqual(([a, b], {"registered": True, "color": "#123456"}, "a"),
+                         (self.prefs.file_folders, locations.record(self.prefs, a), sidebar.index_of(a).data()))
+        self.assertEqual(([b, a], [{"registered": True}] * 2),
+                         (second.file_folders, [locations.record(second, path) for path in (a, b)]))
         ident = locations.file_ident(self.prefs, self.at("a", "notes.txt"))
         self.assertTrue(notes.set_note(self.prefs, notes.note_key("file", ident),
                                        [{"t": "text", "text": "the first user's"}]))
@@ -563,18 +565,17 @@ class LocationsTest(_Folders):
         self.assertEqual(ident, locations.file_ident(second, self.at("a", "notes.txt")))
         self.assertTrue(notes.has_note(second, notes.note_key("file", ident)))
 
-    def test_fi22_locate_keeps_the_locations_id_name_and_data_and_refuses_a_location(self):
+    def test_fi22_locate_keeps_the_locations_id_and_data_and_refuses_a_location(self):
         sidebar = file_library.FileFolders(self.prefs)
         for path in (self.a, self.b):
             sidebar.add_folder(self.key(path))
         a = self.key(self.a)
-        self.prefs.set_file_folder_name(a, "Shots")
         self.assertTrue(locations.set_favourites(self.prefs, {a + "notes.txt": True}))
         lid = locations.location_id(self.prefs, a)
         self.assertEqual(folders.ALREADY_A_LOCATION, sidebar.relocate_folder(sidebar.row_of(a), self.b))
         self.assertEqual(1, sidebar.relocate_folder(sidebar.row_of(a), self.c))
         c = self.key(self.c)
-        self.assertEqual((lid, "Shots"), (locations.location_id(self.prefs, c), self.prefs.file_folder_names.get(c)))
+        self.assertEqual(lid, locations.location_id(self.prefs, c))
         self.assertIn(c + "notes.txt", self.prefs.file_favorites)
 
         sidebar.add_folder(self.key(self.at("c", "sub")))
@@ -695,10 +696,8 @@ class LocationsTest(_Folders):
                           ("asked who has it", lambda: locations.held_by_another(prefs, a))):
             for what, change, signal, shown in (
                     ("added", (b, plain), ("added", at, at), ("b", "")),
-                    ("renamed", (b, dict(plain, name="Plates")), ("changed", at, at), ("Plates", "")),
-                    ("coloured", (b, dict(plain, name="Plates", color="#123456")), ("changed", at, at),
-                     ("Plates", "#123456")),
-                    ("located", (b, dict(plain, color="#123456"), c), ("changed", at, at), ("c", "#123456")),
+                    ("coloured", (b, dict(plain, color="#123456")), ("changed", at, at), ("b", "#123456")),
+                    ("located or renamed", (b, dict(plain, color="#123456"), c), ("changed", at, at), ("c", "#123456")),
                     ("removed", (c, None), ("removed", at, at), None),
                     ("back at its first folder", (c, None, b), None, None)):
                 with self.subTest(what, how=how):
@@ -971,7 +970,7 @@ class IntoTheSceneTest(_Folders):
         b, under = hostos.canonical_path_key(self.b), self.key(home)    # Windows keeps temp under home
         for style, first in (("home", "$HOME/plate.exr"), ("absolute", self.key(home) + "plate.exr")):
             self.pane.prefs.path_style = style
-            pane_files.Files(self.pane).copy_paths(self.rows(os.path.join(home, "plate.exr"), self.b))
+            pane_files.Files(self.pane).copy_as_paths([os.path.join(home, "plate.exr"), self.b])
             second = "$HOME/" + b[len(under):] if style == "home" and b.startswith(under) else b
             self.assertEqual(first + "\n" + second, QtGui.QGuiApplication.clipboard().text())
 
@@ -1338,27 +1337,32 @@ class FolderTilesTest(_Folders):
         panel, state, section = self.pane_on(self.a)
         pane, sub = panel.pane, hostos.canonical_path_key(self.at("a", "sub"))
         rows = {row["text"]: row for row in state.tileMenu(self.tile(state, "sub").row()) if "text" in row}
-        lit = {text: rows[text]["enabled"] for text in ("Copy Folder", "Copy Path", "Show Location",
-                                                        "Rename", "Remove") if text in rows}
+        lit = {text: rows[text]["enabled"] for text in ("Copy", "Copy Path", "Show Location",
+                                                        "Rename", "Move To Trash") if text in rows}
         apart = ["Settings" in rows]
         with mock.patch.object(pane.files, "copy_as_paths") as folder_path:
             state.pickMenu(rows["Copy Path"]["key"])
         state.clickTile(self.tile(state, "notes.txt").row(), 0)
         state.clickTile(self.tile(state, "sub").row(), QtCore.Qt.KeyboardModifier.ControlModifier.value)
         rows = {row["text"]: row for row in state.tileMenu(self.tile(state, "notes.txt").row()) if "text" in row}
-        apart += ["Copy Folder" in rows, "Settings" in rows]
+        apart += ["Add Location" in rows, "Settings" in rows]
         with mock.patch.object(file_section.pane_files, "copy_files", return_value=True) as copied:
+            state.pickMenu(rows["Copy"]["key"])
+            rows = {row["text"]: row for row in state.tileMenu(self.tile(state, "sub").row()) if "text" in row}
             state.pickMenu(rows["Copy"]["key"])
         exported = section.export_package_to(section.grid_selection(), self.at("out.amaze"))
         state.doubleClickTile(self.tile(state, "sub").row())
         opened = test_support.pump_until(lambda: pane.file_files_model.browsing() == sub and [
             index.data(folders.FolderTreeModel.BrowseRole) for index in pane.sidebar.rows()] == [sub])
-        self.assertEqual(({"Copy Folder": True, "Copy Path": True, "Show Location": True, "Rename": False,
-                           "Remove": False}, [False, False, True], [os.path.normpath(sub)],
-                          [hostos.canonical_path_key(self.at("a", "notes.txt"))], 1, True),
-                         (lit, apart, folder_path.call_args.args[0], copied.call_args.args[0], exported, opened),
-                         "(the folder's rows; the two menus apart; its Copy Path; the files' Copy and "
-                         "Export Package; the double-click shows it, its sidebar row selected)")
+        both = sorted([os.path.normpath(sub), hostos.canonical_path_key(self.at("a", "notes.txt"))])
+        self.assertEqual((dict.fromkeys(("Copy", "Copy Path", "Show Location", "Rename", "Move To Trash"),
+                                        True), [False, False, True], [os.path.normpath(sub)],
+                          [both, both], 1, True),
+                         (lit, apart, folder_path.call_args.args[0],
+                          [sorted(call.args[0]) for call in copied.call_args_list], exported, opened),
+                         "(the folder's rows; the two menus apart; its Copy Path; Copy of a selected file and "
+                         "folder, from the menu of either; Export Package; the double-click shows it, its "
+                         "sidebar row selected)")
 
         panel, state, _section = self.pane_on(self.a)    # the list's headings are no row: no menu, no pick
         state.clickTile(self.tile(state, "notes.txt").row(), 0)
@@ -1396,12 +1400,12 @@ class FolderTilesTest(_Folders):
         self.assertEqual(scrolled, tree.property("contentY"), "the tree's scroll after its shown row is selected again")
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
-    def test_fi42_files_dropped_on_a_folder_tile_move_into_it_and_a_folder_tile_never_drags(self):
+    def test_fi42_files_and_folders_dropped_on_a_folder_tile_move_into_it(self):
         from PySide6 import QtQuick
         from amaze.qml import pane as qml_pane
+        os.makedirs(self.at("a", "wood", "oak"))
         panel, state, section = self.pane_on(self.a)
         folder, text = self.tile(state, "sub"), self.tile(state, "notes.txt")
-        drags = (drag_session.drags(panel.pane, "file", folder), drag_session.drags(panel.pane, "file", text))
         self.assertEqual(0, folder.row(), "premise: the folder is the first tile")
         grid = next(item for item in panel.view.rootObject().findChildren(QtQuick.QQuickItem)
                     if item.property("tileSize") is not None and item.property("dropRow") is not None)
@@ -1413,17 +1417,21 @@ class FolderTilesTest(_Folders):
         with mock.patch.object(QtGui.QCursor, "pos", return_value=panel.view.mapToGlobal(at)):
             target = rows.target()
             rows.hover()
-        lit = grid.property("dropRow") == folder.row()
-        rows.clear()
+            lit = grid.property("dropRow") == folder.row()
+            rows.clear()
+            on_itself = qml_pane.DropRows(panel.view, folders=[self.at("a", "sub")]).target()
         state.clickTile(text.row(), 0)
-        state.clickTile(folder.row(), QtCore.Qt.KeyboardModifier.ControlModifier.value)
+        for name in ("wood", "sub"):    # the folder dropped on is selected too: it stays
+            state.clickTile(self.tile(state, name).row(), QtCore.Qt.KeyboardModifier.ControlModifier.value)
         moved = bool(target[1]) and section.move_files_to(target[1])
         test_support.pump_until(lambda: not file_moves.mover.busy())
-        self.assertEqual(((False, True), (None, hostos.canonical_path_key(self.at("a", "sub"))), True, True,
-                          [".hidden", "cube.bgeo", "shot.hip", "sub", "top.png"], ["buried.txt", "notes.txt"]),
-                         (drags, target, lit, moved, sorted(os.listdir(self.a)), sorted(os.listdir(self.at("a", "sub")))),
-                         "(a folder tile and a file tile drag; the tile under the pointer takes the drop, lit; "
-                         "the file moved in, the folder left where it was)")
+        self.assertEqual(((None, hostos.canonical_path_key(self.at("a", "sub"))), True, (None, None), True,
+                          [".hidden", "cube.bgeo", "shot.hip", "sub", "top.png"],
+                          ["buried.txt", "notes.txt", "wood"], ["oak"]),
+                         (target, lit, on_itself, moved, sorted(os.listdir(self.a)),
+                          sorted(os.listdir(self.at("a", "sub"))), os.listdir(self.at("a", "sub", "wood"))),
+                         "(the tile under the pointer takes the drop, lit, but not of itself; the file and the "
+                         "folder moved in whole)")
 
         panel, state, _section = self.pane_on(self.a)    # over the list's headings, the folder row under them
         at = self.list_heading(panel)
@@ -1434,6 +1442,102 @@ class FolderTilesTest(_Folders):
             rows.hover()
             self.assertEqual(((None, None), -1), (rows.target(), table.property("dropRow")),
                              "(the drop's target, the row lit) with a file dragged over the list's headings")
+
+    def on_disk(self, act) -> list:
+        """What the user is told once `act()` and the move it started are done."""
+        said = []
+        with mock.patch.object(debug, "status", said.append), mock.patch.object(debug, "refuse", said.append):
+            act()
+            test_support.pump_until(lambda: not file_moves.mover.busy())
+        return said
+
+    def sidebar_row(self, pane, path: str):
+        """The sidebar's index of the folder `path`, once the folder above it is read."""
+        model = pane.file_folders_model
+        self.assertTrue(test_support.pump_until(lambda: model.index_of(hostos.canonical_path_key(path)).isValid()),
+                        "premise: %s has no sidebar row" % path)
+        return model.index_of(hostos.canonical_path_key(path))
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi66_rename_gives_the_folder_its_new_name_on_disk_wherever_it_is_picked(self):
+        panel, state, section = self.pane_on(self.a)
+        pane = panel.pane
+
+        def rename(index, name) -> list:
+            with mock.patch.object(pane.ui, "ask_name", lambda _title, _start, then: then(name)):
+                return self.on_disk(lambda: section.menu_rename([index], index))
+        said = rename(self.tile(state, "sub"), "wood")
+        test_support.listed(pane.file_files_model)
+        said += rename(self.sidebar_row(pane, self.a), "shots")    # the location shown
+        test_support.listed(pane.file_files_model)
+        self.assertEqual((["b", "c", "shots"], ["buried.txt"], self.key(self.at("shots")),
+                          [self.key(self.at("shots"))], "shots", True,
+                          [messages.RENAME_DONE % ("sub", "wood"), messages.RENAME_DONE % ("a", "shots")]),
+                         (sorted(set(os.listdir(self.root)) & {"a", "b", "c", "shots"}),
+                          os.listdir(self.at("shots", "wood")), pane.file_files_model.browsing(),
+                          [path for path in pane.prefs.file_folders if os.path.basename(self.root) in path],
+                          self.sidebar_row(pane, self.at("shots")).data(),
+                          "wood" in self.names(state.gridModel), said),
+                         "(the folders on disk, the subfolder's files, the folder shown, the locations, the "
+                         "location's row, the grid lists the new name, what the user was told)")
+        location = self.sidebar_row(pane, self.at("shots"))
+        self.assertEqual([[messages.RENAME_TAKEN % ("b", os.path.basename(self.root))],
+                          [messages.NEW_NAME_HAS_A_SLASH % "x/y"], []],
+                         [rename(location, name) for name in ("b", "x/y", "")])
+        self.on_disk(lambda: section.menu_undo_move([], None))
+        self.assertTrue(os.path.isdir(self.a), "Undo Move did not give the folder its old name back")
+        pane.file_folders_model.set_scene_folder(self.b)
+        scene = pane.file_folders_model.index(pane.file_folders_model.scene_row(), 0)
+        self.assertFalse(section.can_rename([scene], scene), "$HIP offers Rename")
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi67_a_subfolder_has_move_to_trash_and_is_dragged_and_a_location_has_neither(self):
+        os.makedirs(self.at("a", "wood", "oak"))
+        panel, state, section = self.pane_on(self.a)
+        pane = panel.pane
+        self.assertTrue(pane.file_folders_model.add_folder(self.key(self.at("a", "wood", "oak"))))
+        pane.file_folders_model.set_scene_folder(self.b)
+        location, sub = self.sidebar_row(pane, self.a), self.sidebar_row(pane, self.at("a", "sub"))
+        scene = pane.file_folders_model.index(pane.file_folders_model.scene_row(), 0)
+
+        def offered(index) -> list:
+            return [(row["text"], row["enabled"]) for row in state.sidebarMenu(index)
+                    if row.get("text") in ("Remove", "Move To Trash")]
+        started = []
+        state.reorder, state.drag = (types.SimpleNamespace(running=False, source=panel.view, begin=(
+            lambda *args, kind=kind, **options: started.append((kind, options.get("paths"))))) for kind in (
+                "sorted", "moved"))
+        for index in (location, sub):
+            state.dragSidebarRow(index)
+        self.assertEqual(([("Remove", True)], [("Move To Trash", True)], [("Remove", False)],
+                          [("sorted", None), ("moved", [self.at("a", "sub")])]),
+                         (offered(location), offered(sub), offered(scene), started),
+                         "(a location's, a subfolder's and `$HIP`'s entry; what a drag of the first two does)")
+        with mock.patch.object(file_moves, "to_trash", self._trashed):
+            wood = self.tile(state, "wood")
+            said = self.on_disk(lambda: section.menu_trash([wood], wood))    # a location is in it
+            self.on_disk(lambda: section.menu_trash([sub], sub))
+        self.assertEqual((True, False, [messages.FOLDER_HOLDS % ("wood", messages.HOLDS_LOCATION % "oak")]),
+                         (os.path.isdir(self.at("a", "wood")), os.path.exists(self.at("a", "sub")), said),
+                         "(the folder with a location in it, the trashed folder still on disk, what the user was told)")
+        self.on_disk(lambda: section.menu_undo_move([], None))
+        self.assertEqual(["buried.txt"], os.listdir(self.at("a", "sub")))
+
+    @unittest.skipUnless(hou, "Houdini is not loaded")
+    def test_fi68_the_librarys_own_folders_are_never_renamed_moved_or_trashed(self):
+        panel, _state, section = self.pane_on(self.a)
+        library = os.path.normpath(panel.pane.prefs.dir)
+        kept = {os.path.dirname(library): messages.FOLDER_HOLDS % (os.path.basename(os.path.dirname(library)),
+                                                                   messages.HOLDS_LIBRARY),
+                os.path.join(library, "materials"): messages.FOLDER_OF_LIBRARY % "materials",
+                os.path.join(library, "import"): messages.FOLDER_OF_LIBRARY % "import",
+                os.path.join(library, "import", "mine"): ""}
+        for folder in kept:
+            os.makedirs(folder, exist_ok=True)
+        with mock.patch.object(section, "_start_job", return_value=True) as started:
+            said = [self.on_disk(lambda folder=folder: section._start_moves([(folder, folder + "2")], [], "b"))
+                    for folder in kept]
+        self.assertEqual(([[text] if text else [] for text in kept.values()], 1), (said, started.call_count))
 
     def test_fi43_a_folder_tile_takes_a_heart_and_comments_and_shows_its_folders_info(self):
         grid = self.grid(self.a)
@@ -1477,7 +1581,8 @@ class FolderTilesTest(_Folders):
         places = {}
         for path in paths:
             name = os.path.basename(path)
-            places[path] = test_support.put(self.root, "trash/files/" + name, "")
+            places[path] = self.at("trash", "files", name)
+            os.makedirs(os.path.dirname(places[path]), exist_ok=True)
             os.replace(path, places[path])
             test_support.put(self.root, "trash/info/%s.trashinfo" % name,
                              "[Trash Info]\nPath=%s\n" % urllib.parse.quote(path))
@@ -1489,10 +1594,10 @@ class FolderTilesTest(_Folders):
         with mock.patch.object(pane_files, "clipboard_files", return_value=[drive]), \
                 mock.patch.object(section, "_ask_overwrite", return_value="skip"), \
                 mock.patch.object(file_moves.mover, "start") as started:
-            offered = section.can_paste_folder([into], into)
-            section.menu_paste_folder([into], into)
+            offered = section.can_paste([into], into)
+            section.menu_paste([into], into)
         self.assertEqual((False, 0), (offered, started.call_count),
-                         "(Paste Folder offered with a drive on the clipboard, the pastes started)")
+                         "(Paste offered with a drive on the clipboard, the pastes started)")
 
     def test_fi57_undo_move_is_offered_only_in_the_library_the_move_was_made_in(self):
         panel, state, section = self.pane_on(self.a)

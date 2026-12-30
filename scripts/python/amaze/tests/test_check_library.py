@@ -783,20 +783,18 @@ class WhatTheReportSaysTest(_Library):
             check_library.drop_favorites(prefs, {"favorites_gone": [star]}, [("favorite", star)])
         self.assertTrue(locations.is_favourite(prefs, star), "the favorite was removed")
 
-    def test_cl34_a_location_set_aside_keeps_its_name_and_colour(self):
+    def test_cl34_a_location_set_aside_keeps_its_colour(self):
         prefs = self.prefs()
         folder = hostos.canonical_path_key(self.at("import", "shots"))
         os.makedirs(folder)
         self.assertTrue(locations.register(prefs, folder))
-        for field, value in (("name", "Shots"), ("color", "red")):
-            self.assertTrue(locations.set_field(prefs, folder, field, value))
+        self.assertTrue(locations.set_field(prefs, folder, "color", "red"))
         shutil.rmtree(folder)
         check_library.fix_safe(self.dir, prefs, check_library.survey(self.dir, prefs), USER)
         self.assertEqual([], locations.registered_paths(prefs))
         os.makedirs(folder)
         self.assertTrue(locations.register(prefs, folder))
-        self.assertEqual({"registered": True, "name": "Shots", "color": "red"},
-                         locations.record(prefs, folder))
+        self.assertEqual({"registered": True, "color": "red"}, locations.record(prefs, folder))
 
     def test_cl35_an_asset_folder_is_its_assets_whatever_its_name_holds(self):
         document = guard.Guard(self.dir).read(MATERIALS).document

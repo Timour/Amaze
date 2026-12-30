@@ -117,14 +117,15 @@ def sweep_folder_cache(folder: str, remaining) -> int:
 
 
 def move_thumbnails(preferences, pairs) -> int:
-    """Move the cached pictures of moved files: in every cache, each picture and manifest entry."""
+    """Move the cached pictures of moved files, those in a moved folder too, in every cache."""
     key = texture_library.ThumbnailCache._key
-    moves = {key(old): key(new) for old, new in pairs if key(old) != key(new)}
+    moved_to = {key(old): key(new) for old, new in pairs if key(old) != key(new)}
 
     def move(cache_dir, manifest):
-        found = [(old, new, manifest.pop(old)) for old, new in moves.items() if old in manifest]
-        moved = 0
-        for old, new, entry in found:
+        found = [(old, new) for old, new in
+                 ((path, locations.moved_path(path, moved_to)) for path in manifest) if new]
+        moves, moved = {**moved_to, **dict(found)}, 0
+        for old, new, entry in [(old, new, manifest.pop(old)) for old, new in found]:
             if not entry.get("failed"):    # a failure is an entry with no picture
                 try:
                     os.replace(*(texture_library.picture_path(cache_dir, path) for path in (old, new)))
@@ -141,7 +142,7 @@ def move_thumbnails(preferences, pairs) -> int:
                                           else ("tex", path, cache.size))
         return moved, after if found else None
 
-    return texture_library.change_caches(move) if moves else 0
+    return texture_library.change_caches(move) if moved_to else 0
 
 
 file_moves.move_hooks["thumbnails"] = move_thumbnails    # a file move also moves its cached pictures
@@ -164,13 +165,6 @@ class FileFolders(folders.FolderTreeModel):
     def matches(filename: str) -> bool:
         """Every file: `folders.scan_folder` leaves out a hidden one, as `list_folder` does."""
         return True
-
-    def display_name(self, path: str) -> str:
-        """The name the location was given, else its folder's name."""
-        record = self._record(path)
-        if record.get("name"):
-            return record["name"]
-        return os.path.basename(path.rstrip("/\\")) or path
 
     def remove_folder(self, row: int) -> bool:
         path = self.registered_at(row)
