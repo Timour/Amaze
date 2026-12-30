@@ -228,7 +228,8 @@ saves over the material and keeps no version.
 
 - **Double-click**, or **Import** on the tile menu, imports the selected
   materials into the Material Library, `/mat` or Material Network the
-  network editor shows. In any other network nothing is built, and a
+  network editor shows. With several editors open, the first that fits
+  is used. In any other network nothing is built, and a
   message says where to go.
 - **Dragging** the tile onto an object assigns the material; dragging it
   into a network imports it there. See [Drag and drop](#drag-and-drop).
@@ -260,7 +261,8 @@ tile onto a category in the sidebar moves it to that category.
 
 **Convert ▸ MaterialX**, **Redshift** or **Octane** builds a copy of
 the material for that renderer next to the original, with the same name
-and textures. Anything that cannot be converted is listed in a report.
+and textures. Keyframes, expressions and links are kept. A report lists
+every input that is different in the copy.
 
 **Amaze ▸ Convert to Redshift** and **Amaze ▸ Convert to Karma**, on the
 right-click menu of a material node in the network editor, convert the
@@ -416,7 +418,7 @@ network container (a `geo`, `copnet`, `lopnet` or `subnet`) or the
 selected nodes.
 
 **Double-click**, or **Import** on the right-click menu, imports the
-nodes into the network the network editor shows, or into a new
+nodes into the first open network that can hold them, or into a new
 container of the right type there. A drag imports them into the network
 under the pointer.
 

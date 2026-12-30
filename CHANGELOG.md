@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.34.0
+
+- A converted material keeps the keyframes, expressions and links of its values. A link to one of the material's own controls goes to the same control on the copy. A value that has to be calculated for the new renderer is set as a number, and the report gives that number and its frame.
+- The conversion report says what the new material has in place of each input that differs.
+- Saving a classic Redshift or Octane builder names the outputs and controls that the Solaris builder in the library has none for.
+- With several network editors open, an import goes into the first network that can hold the asset. The editors in front come first.
+- When Houdini refuses to make a node setup in a network, the message gives Houdini's reason.
+- The picture of a saved selection of nodes shows the node its own wires end in. Before, it could show another one, depending on the order they were selected in.
+- When saving an asset fails, only that change is undone. Before, a change saved from another Houdini at the same time could be lost.
+- Selecting a version works while a rename of its material is still being saved.
+- Houdini keeps responding while Amaze checks for an update or for new add-ons.
+- When the renderer of a Solaris viewport cannot be read, Capture Image asks you to set the viewport to Houdini VK.
+- In Colors, the category menu on the All row shows Rename, Delete and Label greyed out, as in the other sections.
+
 ## 2.33.0
 
 - A selected tile with a label is highlighted in its label colour. Tiles without a label are highlighted as before. On a light colour, the name and the small icons beside it are dark.
