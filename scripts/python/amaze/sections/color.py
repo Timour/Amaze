@@ -102,21 +102,6 @@ class GradientSection(base.AssetSection):
     def accepts_category_drop(self, index, name: str) -> bool:
         return name in dict(self.pane.gradient_model.user_categories())    # no synthetic row
 
-    SIDEBAR_MENU = (  # everything below All is a real user category, so the per-category entries exist only on such a row
-        base.MenuEntry("Add Category", handler="menu_add_category", needs="always", opens="ask_name",
-                  glyph="stack_plus"),
-        base.MenuEntry("Rename", handler="menu_rename_category", needs="one", opens="ask_name",
-                  shown="on_a_category", glyph="textbox"),
-        base.MenuEntry("Delete", handler="menu_remove_category",
-                  shown="on_a_category", glyph="trash"),
-        base.SEPARATOR,
-        base.MenuEntry("Sort by name", handler="menu_sort_categories",
-                  needs="always", glyph="sort_ascending"),
-        base.SEPARATOR,
-        base.MenuEntry("Label", handler="menu_label_colour", children="label_colours",
-                  shown="on_a_category", glyph="tag"),
-    )
-
     def _entry_at(self, index):
         """The palette under a grid index, or None."""
         model, rows = self._model_and_rows([index])

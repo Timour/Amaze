@@ -487,7 +487,7 @@ class Section:
 
 
 class AssetSection(Section):
-    """Material, Node and Code: an AssetLibrary model and a Categories sidebar behind the proxy."""
+    """Material, Node, Color and Code: an AssetLibrary model and a Categories sidebar behind the proxy."""
 
 
     model_attr = ""
@@ -514,7 +514,7 @@ class AssetSection(Section):
 
     takes_category_drops = True
 
-    SIDEBAR_MENU = (  # shared by Material, Node and Code; Rename acts on one category, the rest on the selection
+    SIDEBAR_MENU = (    # Rename acts on one category, the rest on the selection
         MenuEntry("Add Category", handler="menu_add_category", needs="always", opens="ask_name",
                   glyph="stack_plus"),
         MenuEntry("Rename", handler="menu_rename_category", needs="on_one_category", opens="ask_name",
