@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.37.0
+
+- Files and folders in the File grid have the same right-click menu. Before, a folder had the sidebar's menu, with **Add Location** in it.
+- The menu acts on everything selected. **Move To Trash** and **Copy Path** take files and folders together.
+- **Rename** also renames files. The file keeps its ending, its favorite, its comments and its tile icon.
+
 ## 2.36.1
 
 - After an import, the network editors are put back once. A second pass that waited for Houdini is removed.
