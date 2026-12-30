@@ -82,40 +82,33 @@ def viewer_context(viewer) -> str:
         return ""
 
 
-def viewport_state(viewer=None) -> dict:
-    """The scene view's renderer state; read it before a capture, which renders. ▸r/tile-captures"""
-    state = {
-        "renderer": "",
-        "blocking": False,
-        "paused": None,
-        "readable": False,
-    }
-    try:
-        if viewer is None:
-            viewer = scene_viewer()
-    except Exception as exc:                             # noqa: BLE001
-        state["error"] = "no scene viewer: %s" % exc
-        return state
-    if viewer is None:
-        state["error"] = "no scene viewer"
-        return state
-    try:
-        state["renderer"] = str(viewer.currentHydraRenderer())
-        state["readable"] = True
-    except Exception as exc:                             # noqa: BLE001
-        state["error"] = str(exc)  # an OBJ viewport raises here; that is not blocking
-    state["blocking"] = (
-        state["readable"] and not delegate_is_fast(state["renderer"]))
-    try:
-        state["paused"] = bool(viewer.isRendererPaused())
-    except Exception:                                    # noqa: BLE001
-        state["paused"] = None
-    return state
-
-
-
 class CaptureRefused(Exception):
     """The capture did not happen; the message is the reason."""
+
+
+def stage_renderer(viewer) -> str:
+    """The renderer that draws a view of a USD stage, "" for an object view. ▸r/tile-captures"""
+    if not viewer.isViewingSceneGraph():
+        return ""
+    try:
+        renderer, error = str(viewer.currentHydraRenderer()), ""
+    except hou.Error as exc:
+        renderer, error = "", str(exc)
+    if not renderer:
+        debug.event("hip", "capture not taken - the viewport's renderer was not read", error=error)
+        raise CaptureRefused(messages.CAPTURE_RENDERER_NOT_READ)
+    return renderer
+
+
+def _check_not_rendering(renderer: str) -> None:
+    """Refuse while a renderer other than Houdini's own draws the view: a capture waits for it."""
+    if not renderer or delegate_is_fast(renderer):
+        return
+    debug.event("hip", "capture not taken - viewport is rendering", renderer=renderer)
+    message = messages.CAPTURE_VIEWPORT_RENDERING
+    if debug.is_on():    # Debug Mode only: the renderer's name is for diagnosing
+        message += messages.CAPTURE_RENDERER_DETECTED % renderer
+    raise CaptureRefused(message)
 
 
 def _looks_blank(png_path: str) -> bool:
@@ -147,9 +140,11 @@ def capture_viewport(out: str, viewer=None, user: str = "") -> str:
         from husd import assetutils
     except ImportError as exc:
         raise CaptureRefused(messages.CAPTURE_NO_ASSETUTILS % exc)
-    viewer = viewer or scene_viewer()    # pass the one _viewer_for_capture checked ▸r/tile-captures
+    viewer = viewer or scene_viewer()
     if viewer is None:
         raise CaptureRefused(messages.CAPTURE_NO_VIEWER)
+    renderer = stage_renderer(viewer)    # every check before a frame is asked for: that renders
+    _check_not_rendering(renderer)
     try:
         width, height = viewer.curViewport().resolutionInPixels()
     except Exception as exc:                             # noqa: BLE001
@@ -161,12 +156,6 @@ def capture_viewport(out: str, viewer=None, user: str = "") -> str:
         scale = MAX_THUMB_EDGE / float(longest)
         width, height = int(width * scale), int(height * scale)
 
-    renderer = "unknown"  # logged before the call, so a capture that blocks still leaves a record
-    try:
-        renderer = str(viewer.currentHydraRenderer())
-    except Exception as exc:                             # noqa: BLE001
-        debug.event("hip", "could not read the viewport renderer",
-                    error=str(exc))
     debug.event("hip", "capture starting", file=out,
                 renderer=renderer, res=(width, height))
     started = time.time()
@@ -238,7 +227,7 @@ def capture_open_scene(preferences, target: str = "") -> str:
 
 def capture_tile(out: str, key: str, user: str = "") -> str:
     """Capture the Scene View as the thumbnail of tile `key`, by `user`, then signal every model."""
-    path = capture_viewport(out, _viewer_for_capture(), user)
+    path = capture_viewport(out, None, user)
     captures.signal_capture_saved(key)    # the engine serves a decoded copy until the model drops it
     return path
 
@@ -256,20 +245,3 @@ def capture_first(out: str, key: str, user: str = "") -> str:
     except BaseException:
         material.release_folders(folder)
         raise
-
-
-def _viewer_for_capture():
-    """The Scene View to capture, checked BEFORE asking it for a frame: every capture renders."""
-    viewer = scene_viewer()
-    state = viewport_state(viewer)
-    if state.get("blocking"):
-        debug.event("hip", "capture not taken - viewport is rendering",
-                    renderer=state.get("renderer", ""),
-                    error=state.get("error", ""))
-        message = messages.CAPTURE_VIEWPORT_RENDERING
-        if debug.is_on():    # Debug Mode only: the renderer's name is for diagnosing
-            message += messages.CAPTURE_RENDERER_DETECTED % (state.get("renderer") or "unreadable")
-        raise CaptureRefused(message)
-    return viewer
-
-

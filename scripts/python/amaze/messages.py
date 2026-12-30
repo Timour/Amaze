@@ -112,6 +112,7 @@ CAPTURE_OTHER_SCENE = "Houdini has a different scene open, so the capture would 
 CAPTURE_SCENE_UNSAVED = "This scene has not been saved yet, so there is nothing to file a thumbnail against.\n\nSave the scene first."
 CAPTURE_VIEWPORT_RENDERING = "Please stop the viewport render before capturing."
 CAPTURE_RENDERER_DETECTED = "\n\nDetected: %s"
+CAPTURE_RENDERER_NOT_READ = "The viewport's renderer could not be read. Set the viewport to Houdini VK, then capture again."
 NO_LIBRARY_CONFIGURED_2 = "Set up a library first: open Preferences, add one under Library, press Apply."
 NO_NODE_TO_SAVE = "Right-click the node or network you want to save."
 RESTART_TO_FINISH_UPDATE = "Amaze was updated while Houdini was running. Restart Houdini to finish."

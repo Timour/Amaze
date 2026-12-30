@@ -1,7 +1,6 @@
 """Tile pictures and captures: one test per requirement in docs/requirements/tile-pictures.md."""
 
 import errno
-import importlib
 import json
 import os
 import shutil
@@ -27,7 +26,7 @@ except ImportError:    # without Houdini: the engine modules import it; no test 
 import amaze  # noqa: E402
 from amaze import messages  # noqa: E402
 from amaze.conversion.pictures import file_to_tile, render_to_tile  # noqa: E402
-from amaze.core import guard, library_files, scene_captures, thumbnails, tile_icons  # noqa: E402
+from amaze.core import debug, guard, library_files, scene_captures, thumbnails, tile_icons  # noqa: E402
 from amaze.core import library_policy, texture_library, workers  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.render import husk_job  # noqa: E402
@@ -74,20 +73,22 @@ def full(path, *_args, **_kwargs):
 
 
 class Viewer:
-    """A Scene View: its size, and the renderer drawing it."""
+    """A Scene View: its size, and the renderer drawing its stage; `renderer` None: it is not read."""
 
-    def __init__(self, size=(600, 300), renderer="Houdini VK"):
-        self.size, self.renderer = size, renderer
+    def __init__(self, size=(600, 300), renderer="Houdini VK", stage=True):
+        self.size, self.renderer, self.stage = size, renderer, stage
 
     def curViewport(self):
         return types.SimpleNamespace(resolutionInPixels=lambda: self.size, name=lambda: "persp1",
                                      camera=lambda: None)
 
-    def currentHydraRenderer(self):
-        return self.renderer
+    def isViewingSceneGraph(self):
+        return self.stage
 
-    def isRendererPaused(self):
-        return False
+    def currentHydraRenderer(self):
+        if self.renderer is None or not self.stage:
+            raise hou.OperationFailed("Specified view is not a scene graph view.")
+        return self.renderer
 
 
 def capturing(made):
@@ -407,17 +408,22 @@ class PicturesTest(_Library):
                 section.open_hip_scene(None)
                 QtWidgets.QApplication.processEvents()
             self.assertEqual([], asked + calls, "opening a scene took a capture")
-            for renderer, taken in (("Karma XPU", False), ("Houdini VK", True)):
-                with mock.patch.object(scene_captures, "scene_viewer", lambda: Viewer(
-                        renderer=renderer)), self.subTest(renderer):
+            for name, viewer, refusal in (
+                    ("Karma XPU", Viewer(renderer="Karma XPU"), messages.CAPTURE_VIEWPORT_RENDERING),
+                    ("a renderer not read", Viewer(renderer=None), messages.CAPTURE_RENDERER_NOT_READ),
+                    ("Houdini VK", Viewer(), None), ("an object view", Viewer(stage=False), None)):
+                del calls[:]
+                with mock.patch.object(scene_captures, "scene_viewer", lambda: viewer), \
+                        mock.patch.object(debug, "event") as logged, self.subTest(name):
                     try:
                         scene_captures.capture_tile(self.picture, "A1", ANNA)
                     except scene_captures.CaptureRefused as refused:
-                        self.assertTrue(
-                            str(refused).startswith(messages.CAPTURE_VIEWPORT_RENDERING))
-                    self.assertEqual(taken, bool(calls), "a capture was drawn through " + renderer)
+                        self.assertTrue(str(refused).startswith(refusal or "none"), refused)
+                    self.assertEqual(refusal is None, bool(calls), "a capture was drawn through " + name)
+                    self.assertNotIn("could not read the viewport renderer",
+                                     [call.args[1] for call in logged.call_args_list] if refusal is None else ())
 
-    def test_tp14_a_reload_while_pictures_load_frees_no_running_thread(self):
+    def test_tp14_quitting_while_pictures_load_frees_no_running_thread(self):
         from amaze.core import houdini_tools
 
         def slow(_path, _size, cancelled, **_options):
@@ -426,14 +432,13 @@ class PicturesTest(_Library):
                               30000, cancelled)
             return None, True
         with mock.patch.object(file_to_tile, "convert_image", slow):
-            before = thumbnails.engine
-            before.request_convert(("reload", self.picture), self.picture, 64,
+            engine = thumbnails.engine
+            engine.request_convert(("quit", self.picture), self.picture, 64,
                                    os.path.join(self.dir, "plate.png"))
-            test_support.pump_until(lambda: any(t.isRunning() for t in before._threads))
-            loaders = list(before._threads)
+            test_support.pump_until(lambda: any(t.isRunning() for t in engine._threads))
+            loaders = list(engine._threads)
             self.assertTrue(loaders, "premise: no loader was running")
-            importlib.reload(thumbnails)
-        self.assertIsNot(before, thumbnails.engine, "premise: the reload kept the engine")
+            engine.shutdown()    # what a quit runs
         freed = [t for t in loaders if t.isRunning() and t not in workers._unstoppable]
         self.assertEqual([], freed, "a loader still running lost its last reference")
         stuck = mock.Mock(isRunning=lambda: True, wait=lambda ms: False)
@@ -441,7 +446,6 @@ class PicturesTest(_Library):
                 mock.patch.object(workers, "TERMINATE_MS", 10):
             workers.stop([stuck], "test")
         self.addCleanup(workers._unstoppable.remove, stuck)
-        importlib.reload(workers)
         self.assertIn(stuck, workers._unstoppable, "a thread that would not stop was let go")
 
     @needs_houdini
