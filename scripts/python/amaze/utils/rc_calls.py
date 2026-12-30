@@ -211,7 +211,7 @@ def change_to_library(node=None) -> None:
         warn(refused[0][1])
     else:
         warn(messages.CHANGED_TO_LIBRARY_SUMMARY % (len(made), len(names)),
-             "\n".join(messages.NODE_SKIPPED_LINE % (name, reason) for name, reason in refused))
+             "\n".join(messages.MATERIAL_NOT_UPDATED_LINE % (name, reason) for name, reason in refused))
 
 
 def node_renderer(node) -> str:
@@ -305,7 +305,7 @@ def convert(node, target, swap=None) -> None:
         if outcome.why and not outcome.unfinished:    # refused: nothing was built
             skipped.append(messages.NODE_NOT_A_MATERIAL % item.name if not item.form
                            else outcome.why if len(items) == 1
-                           else messages.NODE_SKIPPED_LINE % (item.name, outcome.why))
+                           else messages.MATERIAL_NOT_UPDATED_LINE % (item.name, outcome.why))
             continue
         sources.add(item.form)
         if outcome.unfinished:

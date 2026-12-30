@@ -8,7 +8,7 @@ import hou
 
 from amaze import messages
 from amaze.conversion.materials import walker
-from amaze.core import debug, texstore
+from amaze.core import debug
 from amaze.helpers import wording
 
 SIGNATURE = {"float": "default", "color3": "color3", "vector3": "vector3"}
@@ -64,20 +64,20 @@ NO_FORM = (    # material inputs with no MaterialX form: said when wired or set
     "customAovChannel", "layer", "transmissionType", "specularMap",
 )
 REFUSED = {    # Octane materials with nothing faithful to become, each with the reason
-    "octane::NT_MAT_LAYER": "a layered material - MaterialX surfaces have no layer stack here",
+    "octane::NT_MAT_LAYER": "a layered material, and a MaterialX surface has no layer stack here",
     "octane::NT_MAT_LAYER_GROUP": "a material layer group, which only a layered material reads",
     "octane::NT_MAT_DIFFUSE_LAYER": "a material layer, which only a layered material reads",
     "octane::NT_MAT_METALLIC_LAYER": "a material layer, which only a layered material reads",
     "octane::NT_MAT_SPECULAR_LAYER": "a material layer, which only a layered material reads",
     "octane::NT_MAT_SHEEN_LAYER": "a material layer, which only a layered material reads",
-    "octane::NT_MAT_TOON": "a non-photorealistic Toon material - MaterialX has no cel model",
-    "octane::NT_MAT_HAIR": "a hair material - Standard Surface has no hair BSDF",
+    "octane::NT_MAT_TOON": "a Toon material, and MaterialX has no cel model",
+    "octane::NT_MAT_HAIR": "a hair material, and Standard Surface has no hair BSDF",
     "octane::NT_MAT_COMPOSITE": "a composite material, which blends by Octane's own rules",
     "octane::NT_MAT_CLIPPING": "a clipping material, which cuts geometry rather than shades it",
     "octane::NT_MAT_NULL": "a null material, which renders nothing",
     "octane::NT_MAT_PORTAL": "a portal material, which guides Octane's light sampling",
     "octane::NT_MAT_SHADOW_CATCHER": "a shadow catcher, a compositing material",
-    "octane::NT_TEX_TRIPLANAR": "a triplanar map of textures - MaterialX's triplanar takes files",
+    "octane::NT_TEX_TRIPLANAR": "a triplanar map of textures, and MaterialX's triplanar takes files",
     "octane::NT_TEX_UVW_TRANSFORM": "a UVW transform of a whole texture, which has no MaterialX node",
 }
 COLOUR_SPACES = {    # Octane's colour space -> mtlximage's filecolorspace
@@ -111,16 +111,6 @@ QUALITY = {    # displacement settings with no MaterialX form, at Octane's defau
     "displaceRestPosition": "0",
 }
 DISPLACEMENTS = ("octane::NT_DISPLACEMENT", "octane::NT_VERTEX_DISPLACEMENT")
-
-
-def _values(node, name) -> tuple:
-    values = node.parmTuple(name)
-    return tuple(values.eval()) if values is not None else ()
-
-
-def _token(node, name) -> str:
-    parm = node.parm(name)
-    return parm.evalAsString() if parm is not None else ""
 
 
 def _set(node, name, value) -> None:
@@ -160,30 +150,40 @@ class Reader(walker.Walker):
         if key not in self._made:
             copy = hou.copyNodesTo((node,), self.builder)[0]
             self._made[key] = copy
+            for held in node.parmTuples():    # a link to a control goes to the control on the new builder
+                if any(walker.live(parm) for parm in held):
+                    walker.copy_constant_parm(node, held.name(), copy, held.name(), self.report)
             for name, (upstream, index) in walker.feeds(node).items():
                 self.wire(copy, name, self.read(upstream, _role_of(copy, name), index))
         return (self._made[key], output)
 
+    def carry_value(self, source, octane_name, target, mtlx_name, role) -> None:
+        """The value on `source`'s `octane_name` onto a MaterialX input whose type follows `role`."""
+        held = source.parmTuple(octane_name)
+        if held is not None:
+            walker.carry_poly(held, target, mtlx_name, SIGNATURE.get(role, role), self.report,
+                              "%s.%s" % (source.name(), octane_name))
+
     def copy_input(self, source, octane_name, target, mtlx_name, role="", poly=False) -> None:
         """One input across: its value always, what feeds it when wired."""
         role = role or _role_of(target, mtlx_name)
-        values = _values(source, octane_name)
-        if values and poly:
-            walker.set_poly_parm(target, mtlx_name, values, SIGNATURE.get(role, role))
-        elif values:
+        if poly:
+            self.carry_value(source, octane_name, target, mtlx_name, role)
+        else:
             walker.copy_constant_parm(source, octane_name, target, mtlx_name, self.report)
         fed = walker.feeds(source).get(octane_name)
         if fed is not None:
             self.wire(target, mtlx_name, self.read(fed[0], role, fed[1]))
 
-    def report_unless_default(self, node, names, why) -> None:
-        """Each of `names` wired or set away from its default, said once with `why`."""
+    def in_use(self, node, names) -> list:
+        """Each of `names` that is wired on `node` or set away from its default."""
         wired = walker.feeds(node)
-        for name in names:
-            if node.parmTuple(name) is None and name not in wired:
-                continue
-            if name in wired or not at_default(node, name):
-                self.report.skip('"%s" uses %s, %s' % (node.name(), name, why))
+        return [name for name in names if name in wired or not at_default(node, name)]
+
+    def report_unless_default(self, node, names) -> None:
+        """Each of `names` in use on `node`, said once as having no MaterialX form."""
+        for name in self.in_use(node, names):
+            self.report.skip(messages.CONVERSION_NO_FORM % (node.name(), name))
 
 
 def _set_signature(node, role) -> None:
@@ -216,9 +216,9 @@ def _shader(reader, node, kind, pairs, extra=None, consumed=()):
     handled = {name for name, _mtlx in pairs} | set(HANDLED) | set(consumed) | set(NO_FORM)
     for name, (upstream, _index) in walker.feeds(node).items():
         if name not in handled:
-            reader.report.skip('"%s" feeds %s, which has no conversion mapping yet' % (
-                upstream.name(), name))
-    reader.report_unless_default(node, NO_FORM, "which MaterialX has no form for")
+            reader.report.skip(messages.CONVERSION_INPUT_WIRED_NOT_CARRIED % (
+                upstream.name(), name, shader.type().description()))
+    reader.report_unless_default(node, NO_FORM)
     return shader
 
 
@@ -228,9 +228,8 @@ def _dispersion(reader, node, shader, kind) -> None:
         return
     target = ("transmission_dispersion" if kind == "mtlxstandard_surface"
               else "transmission_dispersion_abbe_number")
-    if _token(node, "dispersionMode") == "2":
-        reader.report_unless_default(node, ("dispersion_coefficient_B",),
-                                     "a Cauchy coefficient, which MaterialX has no form for")
+    if walker.token(reader.report, node, "dispersionMode") == "2":    # a Cauchy coefficient
+        reader.report_unless_default(node, ("dispersion_coefficient_B",))
         return
     reader.copy_input(node, "dispersion_coefficient_B", shader, target)
 
@@ -243,10 +242,9 @@ def _normals(reader, node, shader, pairs) -> None:
             reader.wire(shader, mtlx_name, _normal_map(reader, *feeds[octane_name]))
     if "bump" not in feeds:
         return
-    scale = _values(node, "bumpHeight")
     bump = walker.bump_from_height(
         reader, reader.read(feeds["bump"][0], "float", feeds["bump"][1]),
-        scale[0] if scale else 1.0, node.name(), feeds["bump"][0])
+        node.parm("bumpHeight"), node.name(), feeds["bump"][0])
     if bump is None:
         return
     normal_name = pairs[0][1] if pairs else "normal"
@@ -274,8 +272,7 @@ def _displacement(reader, node) -> None:
         displacement = reader.make("mtlxdisplacement", fed[0], "float")
         reader.wire(displacement, "displacement", height)
         reader.displacement = displacement
-        reader.report.approximate('"%s" displaces "%s" directly - it crossed at height 1' % (
-            fed[0].name(), node.name()))
+        reader.report.approximate(messages.CONVERSION_BARE_DISPLACEMENT % (fed[0].name(), node.name()))
 
 
 def read_standard(reader, node, role):
@@ -294,8 +291,8 @@ def read_open_pbr(reader, node, role):
 
 def _lobe(reader, node, octane_name, shader, weight, colour) -> None:
     """An Octane colour lobe as MaterialX's weight 1 and colour, or 0 when black and unwired."""
-    values = _values(node, octane_name)
-    on = octane_name in walker.feeds(node) or any(v > 0 for v in values)
+    held = node.parmTuple(octane_name) or ()
+    on = octane_name in walker.feeds(node) or any(walker.live(parm) or parm.eval() > 0 for parm in held)
     _set(shader, weight, 1.0 if on else 0.0)
     if on:
         reader.copy_input(node, octane_name, shader, colour)
@@ -303,22 +300,21 @@ def _lobe(reader, node, octane_name, shader, weight, colour) -> None:
 
 def _metal_ior(reader, node, shader) -> bool:
     """RGB IOR mode: each channel's (n, k) as its head-on reflectance, metalness 1."""
-    if _token(node, "metallicMode") != "2":
+    if walker.token(reader.report, node, "metallicMode") != "2":
         return False
     from amaze.conversion.materials import materialx    # one home for the physics
-    channels = [_values(node, name) for name in ("index", "index2", "index3")]
+    channels = [walker.values(reader.report, node, name) for name in ("index", "index2", "index3")]
     shader.setInput(shader.inputIndex("base_color"), None)    # the measured colour replaces it
-    shader.parmTuple("base_color").set(tuple(
-        materialx.normal_incidence_reflectance(float(n), float(k)) for n, k in channels))
+    walker.set_values(shader.parmTuple("base_color"), [
+        materialx.normal_incidence_reflectance(float(n), float(k)) for n, k in channels],
+        reader.report, node.name() + ".index")
     _set(shader, "metalness", 1.0)
-    reader.report.approximate('"%s": the RGB complex index of refraction became a metalness-1 '
-                              "surface with its head-on reflectance as base colour" % node.name())
+    reader.report.approximate(messages.CONVERSION_METAL % node.name())
     return True
 
 
 def _approximated(reader, node, what) -> None:
-    reader.report.approximate('"%s": %s became a Standard Surface, lobe by lobe' % (
-        node.name(), what))
+    reader.report.approximate(messages.CONVERSION_LOBES % (node.name(), what))
 
 
 def _film(reader, node, shader) -> None:
@@ -330,8 +326,8 @@ def _film(reader, node, shader) -> None:
         reader.wire(scaled, "in1", width)
         _set(scaled, "in2", 1000.0)
         reader.wire(shader, "thin_film_thickness", (scaled, 0))
-    elif _values(node, "filmwidth"):
-        _set(shader, "thin_film_thickness", _values(node, "filmwidth")[0] * 1000.0)
+    elif node.parmTuple("filmwidth") is not None:
+        _set(shader, "thin_film_thickness", walker.value(reader.report, node, "filmwidth") * 1000.0)
 
 
 SHARED = (("roughness", "specular_roughness"), ("anisotropyTexture", "specular_anisotropy"),
@@ -364,7 +360,7 @@ def read_diffuse(reader, node, role):
         _set(shader, "specular", 0.0)
         reader.copy_input(node, "diffuse", shader, "base_color")
         reader.copy_input(node, "roughness", shader, "diffuse_roughness")
-        reader.report_unless_default(node, ("transmission",), "which MaterialX has no form for")
+        reader.report_unless_default(node, ("transmission",))
         _approximated(reader, node, "Octane's Diffuse material")
     return _shader(reader, node, "mtlxstandard_surface", (("opacity", "opacity"),), lobes,
                    ("diffuse", "roughness", "transmission"))
@@ -419,8 +415,7 @@ def read_mix_material(reader, node, role):
     first, second = (reader.read(feeds[name][0], "surface", feeds[name][1])
                      if name in feeds else None for name in ("material1", "material2"))
     if first is None or second is None:
-        reader.report.skip('"%s" mixes a material that did not convert - the other one '
-                           "stands alone" % node.name())
+        reader.report.skip(messages.CONVERSION_MIX_ONE % node.name())
         return first or second
     mix = reader.make("mtlxmix", node)
     reader.wire(mix, "fg", first)
@@ -433,19 +428,17 @@ def _colour_space(reader, node, image, role) -> None:
     """mtlximage's colour space from Octane's own; a vector3 signature reads untransformed."""
     if role == "vector3":
         return
-    space = _token(node, "colorSpace")
+    space = walker.token(reader.report, node, "colorSpace")
     if space == "NAMED_COLOR_SPACE_LINEAR_SRGB_WITH_LEGACY_GAMMA":
-        gamma = round(_values(node, "gamma")[0], 2) if _values(node, "gamma") else 1.0
+        gamma = round(walker.value(reader.report, node, "gamma", 1.0), 2)
         target = LEGACY_GAMMA.get(gamma)
         if target is None:
-            reader.report.approximate('"%s": legacy gamma %g has no colour space of its own - '
-                                      "read as linear" % (node.name(), gamma))
+            reader.report.approximate(messages.CONVERSION_LEGACY_GAMMA % (node.name(), "%g" % gamma))
             target = "lin_rec709"
     else:
         target = COLOUR_SPACES.get(space)
     if target is None:
-        reader.report.skip('"%s" reads its file as %s, which mtlximage has no colour space '
-                           "for - left at the image's default" % (node.name(), space))
+        reader.report.skip(messages.CONVERSION_COLOUR_SPACE % (node.name(), space))
         return
     _set(image, "filecolorspace", target)
 
@@ -460,18 +453,16 @@ def _texcoord(reader, node, image) -> None:
     _set(texcoord, "signature", "vector2")
     if projection is not None:
         if projection[0].type().name() == "octane::NT_PROJ_UVW":
-            uv_set = _values(projection[0], "uvSet")
-            _set(texcoord, "index", max(0, int(uv_set[0]) - 1) if uv_set else 0)
+            _set(texcoord, "index", max(0, int(walker.value(reader.report, projection[0], "uvSet", 1)) - 1))
         else:
-            reader.report.skip('"%s" is a %s projection, which has no MaterialX form - the '
-                               "image reads the mesh UVs" % (projection[0].name(),
-                                                             projection[0].type().name()))
+            reader.report.skip(messages.CONVERSION_PROJECTION % (
+                projection[0].name(), projection[0].type().name()))
     if transform is None:
         reader.wire(image, "texcoord", (texcoord, 0))
         return
     if transform[0].type().name() != "octane::NT_TRANSFORM_2D":
-        reader.report.skip('"%s" is a %s, which has no MaterialX form - the image is placed '
-                           "as it was" % (transform[0].name(), transform[0].type().name()))
+        reader.report.skip(messages.CONVERSION_TRANSFORM % (
+            transform[0].name(), transform[0].type().name()))
         reader.wire(image, "texcoord", (texcoord, 0))
         return
     place = reader.make("mtlxplace2d", transform[0])
@@ -490,10 +481,10 @@ def read_image(reader, node, role):
     signature = "color4" if alpha else SIGNATURE.get(role, "color3")
     image = reader.make("mtlximage", node)
     _set(image, "signature", signature)
-    _set(image, "file", texstore.raw_path(node.parm("A_FILENAME")))
+    walker.carry_path(node, "A_FILENAME", image.parm("file"), reader.report)
     _colour_space(reader, node, image, role)
     for axis in ("U", "V"):
-        mode, fill = ADDRESS.get(_token(node, "borderMode" + axis), ("periodic", None))
+        mode, fill = ADDRESS.get(walker.token(reader.report, node, "borderMode" + axis), ("periodic", None))
         _set(image, axis.lower() + "addressmode", mode)
         if fill is not None:
             walker.set_poly_parm(image, "default", (fill,) * 4, signature)
@@ -505,15 +496,14 @@ def read_image(reader, node, role):
         reader.wire(extract, "in", made)
         _set(extract, "index", 3)
         made = _widen(reader, (extract, 0), role)
-    if _values(node, "invert") and _values(node, "invert")[0]:    # Octane inverts, then powers
+    if walker.value(reader.report, node, "invert"):    # Octane inverts, then powers
         invert = reader.make("mtlxinvert", node, role)
         reader.wire(invert, "in", made)
         made = (invert, 0)
-        if not (_values(node, "linearSpaceInvert") and _values(node, "linearSpaceInvert")[0]):
-            reader.report.approximate('"%s" inverts before linearising - MaterialX inverts '
-                                      "the linear value" % node.name())
-    power = walker.feeds(node).get("power")
-    if power is not None or (_values(node, "power") and _values(node, "power")[0] != 1.0):
+        if not walker.value(reader.report, node, "linearSpaceInvert"):
+            reader.report.approximate(messages.CONVERSION_INVERT_LINEAR % node.name())
+    power = node.parm("power")
+    if "power" in walker.feeds(node) or (power is not None and (walker.live(power) or power.eval() != 1.0)):
         multiply = reader.make("mtlxmultiply", node, role)
         reader.wire(multiply, "in1", made)
         reader.copy_input(node, "power", multiply, "in2", role, poly=True)
@@ -532,18 +522,9 @@ def _widen(reader, made, role):
 
 
 def read_rgb(reader, node, role):
-    values = _values(node, "A_VALUE")
+    """An Octane colour or number as a constant, one value of it where the input wants one."""
     constant = reader.make("mtlxconstant", node, role)
-    walker.set_poly_parm(constant, "value", values[:1] if role == "float" else values,
-                   SIGNATURE.get(role, "color3"))
-    return constant
-
-
-def read_float(reader, node, role):
-    value = _values(node, "A_VALUE")[:1] or (0.0,)
-    constant = reader.make("mtlxconstant", node, role)
-    walker.set_poly_parm(constant, "value", value * (1 if role == "float" else 3),
-                   SIGNATURE.get(role, "color3"))
+    reader.carry_value(node, "A_VALUE", constant, "value", role)
     return constant
 
 
@@ -586,10 +567,10 @@ def read_range(reader, node, role):
     for octane_name, mtlx_name in (("inputMin", "inlow"), ("inputMax", "inhigh"),
                                    ("outputMin", "outlow"), ("outputMax", "outhigh")):
         reader.copy_input(node, octane_name, ranged, mtlx_name, role, poly=True)
-    _set(ranged, "doclamp", 1 if _values(node, "clamp") and _values(node, "clamp")[0] else 0)
-    curve = _token(node, "interpolationType")
+    _set(ranged, "doclamp", 1 if walker.value(reader.report, node, "clamp") else 0)
+    curve = walker.token(reader.report, node, "interpolationType")
     if curve and curve != "0":
-        reader.report.approximate('"%s" interpolates by %s - MaterialX\'s range is linear' % (
+        reader.report.approximate(messages.CONVERSION_RANGE_LINEAR % (
             node.name(), dict((("1", "steps"), ("2", "smoothstep"), ("3", "smootherstep"),
                                ("4", "posterize"))).get(curve, curve)))
     return ranged
@@ -597,15 +578,14 @@ def read_range(reader, node, role):
 
 def _convert_space(reader, node, made, role):
     """A channel picker's or merger's colour space conversion, where MaterialX has one."""
-    conversion = _token(node, "colorSpaceConversion")
+    conversion = walker.token(reader.report, node, "colorSpaceConversion")
     kind = {"1": "mtlxrgbtohsv", "2": "mtlxhsvtorgb"}.get(conversion)
     if kind is not None:
         converted = reader.make(kind, node, "color3")
         reader.wire(converted, "in", made)
         return (converted, 0)
     if conversion and conversion != "0":
-        reader.report.skip('"%s" converts colour spaces (%s), which has no MaterialX node - '
-                           "the channels cross unconverted" % (node.name(), conversion))
+        reader.report.skip(messages.CONVERSION_CHANNELS_AS_READ % (node.name(), conversion))
     return made
 
 
@@ -620,7 +600,7 @@ def read_channel_pick(reader, node, role):
     extract = reader.make("mtlxextract", node)
     _set(extract, "signature", "color3")
     reader.wire(extract, "in", source)
-    _set(extract, "index", int(_token(node, "colorChannel") or 0))
+    _set(extract, "index", int(walker.token(reader.report, node, "colorChannel") or 0))
     return _widen(reader, (extract, 0), role)
 
 
@@ -642,7 +622,7 @@ def read_pass_through(reader, node, role):
 
 
 def read_math_binary(reader, node, role):
-    operation = _token(node, "operationType")
+    operation = walker.token(reader.report, node, "operationType")
     if operation == "6":    # log_b(a) = ln(a) / ln(b)
         logs = []
         for operand in ("texture1", "texture2"):
@@ -655,8 +635,7 @@ def read_math_binary(reader, node, role):
         return divide
     kind = BINARY.get(operation)
     if kind is None:
-        reader.report.skip('"%s" runs operation %s, which has no conversion mapping yet' % (
-            node.name(), operation))
+        reader.report.skip(messages.CONVERSION_OPERATION % (node.name(), operation))
         return None
     vector = kind in ("mtlxcrossproduct", "mtlxdotproduct")
     made = reader.make(kind, node, "vector3" if vector else role)
@@ -664,8 +643,7 @@ def read_math_binary(reader, node, role):
     _operand(reader, node, "texture1", made, first, "vector3" if vector else role)
     _operand(reader, node, "texture2", made, second, "vector3" if vector else role)
     if operation == "5":
-        reader.report.approximate('"%s" keeps the sign of a negative remainder - MaterialX\'s '
-                                  "modulo is always positive" % node.name())
+        reader.report.approximate(messages.CONVERSION_MODULO % node.name())
     if kind == "mtlxdotproduct":
         return _widen(reader, (made, 0), role)
     return made
@@ -678,13 +656,11 @@ def _operand(reader, node, octane_name, target, mtlx_name, role) -> None:
         reader.wire(target, mtlx_name, reader.read(fed[0], role, fed[1]))
         return
     slot = {"float": "_float", "color3": "_color", "vector3": "_vector"}.get(role, "_float")
-    values = _values(node, octane_name + slot)
-    if values:
-        walker.set_poly_parm(target, mtlx_name, values, SIGNATURE.get(role, role))
+    reader.carry_value(node, octane_name + slot, target, mtlx_name, role)
 
 
 def read_math_unary(reader, node, role):
-    operation = _token(node, "operationType")
+    operation = walker.token(reader.report, node, "operationType")
     fed = walker.feeds(node).get("texture")
     if fed is None:
         return None
@@ -708,13 +684,13 @@ def read_math_unary(reader, node, role):
         base = math.log(2.0 if operation == "16" else 10.0)
         walker.set_poly_parm(divide, "in2", (base,) * 3, SIGNATURE.get(role, role))
         return divide
-    reader.report.skip('"%s" runs operation %s, which has no conversion mapping yet' % (
-        node.name(), operation))
+    reader.report.skip(messages.CONVERSION_OPERATION % (node.name(), operation))
     return None
 
 
 def read_compare(reader, node, role):
-    kind, a_first, true_first = COMPARE.get(_token(node, "operationType"), (None, True, True))
+    kind, a_first, true_first = COMPARE.get(
+        walker.token(reader.report, node, "operationType"), (None, True, True))
     if kind is None:
         return None
     made = reader.make(kind, node, role)
@@ -729,7 +705,7 @@ def read_compare(reader, node, role):
 
 def read_gradient(reader, node, role):
     """A gradient map as a chain of ranged mixes, one per pair of keys, linear between them."""
-    ramp = node.parm("octane_gradient").evalAsRamp() if node.parm("octane_gradient") else None
+    ramp = walker.ramp(reader.report, node, "octane_gradient")
     keys = sorted(zip(ramp.keys(), (tuple(v) for v in ramp.values()))) if ramp else []
     fed = walker.feeds(node).get("input")
     driver = reader.read(fed[0], "float", fed[1]) if fed is not None else None
@@ -750,30 +726,26 @@ def read_gradient(reader, node, role):
         walker.set_poly_parm(mix, "fg", colour, SIGNATURE.get(role, "color3"))
         reader.wire(mix, "mix", (ranged, 0))
         made = (mix, 0)
-    if _token(node, "gradientInterpolationType") not in ("", "2"):
-        reader.report.approximate('"%s" interpolates its keys other than linearly - they '
-                                  "cross as linear" % node.name())
+    if walker.token(reader.report, node, "gradientInterpolationType") not in ("", "2"):
+        reader.report.approximate(messages.CONVERSION_GRADIENT_LINEAR % node.name())
     return made
 
 
 def read_color_correction(reader, node, role):
     """The texture passes through; each correction set away from neutral is said."""
-    reader.report_unless_default(
-        node, ("brightness", "invert", "hue", "saturation", "gamma", "contrast", "gain",
-               "exposure", "mask"),
-        "a colour correction with no faithful MaterialX twin, so the texture crosses "
-        "uncorrected")
+    for name in reader.in_use(node, ("brightness", "invert", "hue", "saturation", "gamma", "contrast",
+                                     "gain", "exposure", "mask")):
+        reader.report.skip(messages.CONVERSION_NOT_CORRECTED % (node.name(), name))
     fed = walker.feeds(node).get("texture")
     return reader.read(fed[0], role, fed[1]) if fed is not None else None
 
 
 def read_normal(reader, node, role):
     normal = reader.make("mtlxnormal", node)
-    space = _token(node, "coordinateSystem")
+    space = walker.token(reader.report, node, "coordinateSystem")
     _set(normal, "space", {"0": "world", "2": "object"}.get(space, "world"))
     if space not in ("0", "2"):
-        reader.report.approximate('"%s" reads the normal in a space MaterialX has no node for '
-                                  "- read in world space" % node.name())
+        reader.report.approximate(messages.CONVERSION_NORMAL_WORLD % node.name())
     return normal
 
 
@@ -798,26 +770,24 @@ def read_uv(reader, node, role):
 def read_displacement(reader, node, role):
     """Texture or vertex displacement: (texture - mid level) x height, as mtlxdisplacement."""
     vector = (node.type().name() == "octane::NT_VERTEX_DISPLACEMENT"
-              and _token(node, "displacementMapType") == "0")
+              and walker.token(reader.report, node, "displacementMapType") == "0")
     displacement = reader.make("mtlxdisplacement", node, "vector3" if vector else "float")
     fed = walker.feeds(node).get("texture")
     if fed is not None:
-        height = reader.read(fed[0], "vector3" if vector else "float", fed[1])
-        level = _values(node, "black_level")[0] if _values(node, "black_level") else 0.0
-        if height is not None and level and not vector:
+        height, level = reader.read(fed[0], "vector3" if vector else "float", fed[1]), node.parm("black_level")
+        if (height is not None and level is not None and not vector
+                and (walker.live(level) or level.eval())):
             shifted = reader.make("mtlxsubtract", node, "float")
             reader.wire(shifted, "in1", height)
-            _set(shifted, "in2", level)
+            reader.carry_value(node, "black_level", shifted, "in2", "float")
             height = (shifted, 0)
         reader.wire(displacement, "displacement", height)
     reader.copy_input(node, "amount", displacement, "scale", "float")
     if vector:
-        reader.report.approximate('"%s" displaces by a vector map - its axes and space are '
-                                  "assumed to be MaterialX's" % node.name())
+        reader.report.approximate(messages.CONVERSION_VECTOR_AXES % node.name())
     for name, default in QUALITY.items():
-        if _token(node, name) not in ("", default):
-            reader.report.skip('"%s" sets %s, an Octane displacement setting with no MaterialX '
-                               "form" % (node.name(), name))
+        if walker.token(reader.report, node, name) not in ("", default):
+            reader.report.skip(messages.CONVERSION_NO_FORM % (node.name(), name))
     return displacement
 
 
@@ -834,7 +804,7 @@ READERS = {    # Octane node type -> its reader; anything absent is reported, ne
     "octane::NT_TEX_FLOATIMAGE": read_image,
     "octane::NT_TEX_ALPHAIMAGE": read_image,
     "octane::NT_TEX_RGB": read_rgb,
-    "octane::NT_TEX_FLOAT": read_float,
+    "octane::NT_TEX_FLOAT": read_rgb,
     "octane::NT_TEX_MIX": read_mix_texture,
     "octane::NT_TEX_MULTIPLY": _two("mtlxmultiply", "texture1", "texture2"),
     "octane::NT_TEX_ADD": _two("mtlxadd", "texture1", "texture2"),

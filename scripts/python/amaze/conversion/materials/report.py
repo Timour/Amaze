@@ -1,4 +1,4 @@
-"""What one conversion did, for an honest summary rather than a bare pass or fail."""
+"""What one conversion made, input by input, and the message after a batch."""
 
 from amaze import messages
 from amaze.core import renderers
@@ -11,7 +11,7 @@ def summary(made: int, total: int, sources, target: str) -> str:
 
 
 class ConversionReport:
-    """One conversion's skipped and approximated inputs, said instead of guessed."""
+    """What the copy has in place of each input that differs, one line each; a repeated line once."""
 
     def __init__(self, mat_name: str) -> None:
         self.mat_name = mat_name
@@ -20,20 +20,18 @@ class ConversionReport:
         self.refused: list[str] = []    # why the copy was not saved, each a sentence of its own
 
     def skip(self, msg: str) -> None:
-        self.skipped.append(msg)
+        if msg not in self.skipped:
+            self.skipped.append(msg)
 
     def approximate(self, msg: str) -> None:
-        self.approximated.append(msg)
+        if msg not in self.approximated:
+            self.approximated.append(msg)
 
     def is_clean(self) -> bool:
         return not self.skipped and not self.approximated
 
     def summary_lines(self) -> list[str]:
         lines = [f'"{self.mat_name}":']
-        for msg in self.approximated:
-            lines.append("  [approximated] " + msg)
-        for msg in self.skipped:
-            lines.append("  [skipped] " + msg)
-        if self.is_clean():
-            lines.append("  fully converted, no skipped inputs")
-        return lines
+        lines += [messages.CONVERSION_APPROXIMATED_LINE % msg for msg in self.approximated]
+        lines += [messages.CONVERSION_DIFFERS_LINE % msg for msg in self.skipped]
+        return lines if len(lines) > 1 else lines + [messages.CONVERSION_WHOLE_LINE]

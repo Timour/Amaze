@@ -23,7 +23,7 @@ from amaze.conversion.materials.redshift_reader import (    # the forward conver
     STANDARD_MATERIAL_PARM_MAP,
     TANGENT_SPACE_NORMAL,
 )
-from amaze.core import debug, renderers, texstore
+from amaze.core import debug, renderers
 from amaze.render import nodes
 
 GEOMETRY_TYPES = ("mtlxtexcoord", "mtlxtangent", "mtlxnormal", "mtlxposition")    # Redshift supplies these itself: nothing to build
@@ -65,16 +65,15 @@ def convert_karma_network(source: hou.Node, builder: hou.Node, report: Conversio
 
 
 def _value_behind(node) -> tuple | None:
-    """The value a constant or a promoted control feeds a wire, through mtlxdot; None for others."""
+    """(node, parm tuple) of the constant or control behind a wire, through mtlxdot; None for others."""
     for _hop in range(8):
         if node is None:
             return None
         kind = materialx.kind(node)
-        if kind == "mtlxconstant":
-            held = walker.input_parm(node, "value", walker.effective_signature(node))
-            return tuple(held.eval()) if held is not None else None
-        if kind == CONTROL:
-            return walker.control_value(node)
+        if kind in ("mtlxconstant", CONTROL):
+            held = (walker.control_parm(node) if kind == CONTROL
+                    else walker.input_parm(node, "value", walker.effective_signature(node)))
+            return (node, held) if held is not None else None
         if kind != "mtlxdot":
             return None
         node = walker.named_inputs(node).get("in")
@@ -86,10 +85,13 @@ def _connect(w, target: hou.Node, name: str, fed: tuple, role: str) -> bool:
     made = w.read(fed[0], role, fed[1])
     if made is not None:
         return w.wire(target, name, made)
-    values = _value_behind(fed[0])
-    held = target.parmTuple(name)
-    return bool(values and held is not None and walker.set_values(
-        held, values, w.report, "%s.%s" % (fed[0].name(), name)))
+    behind, slot = _value_behind(fed[0]), target.parmTuple(name)
+    if behind is None or slot is None:
+        return False
+    node, held = behind
+    if materialx.kind(node) == CONTROL:
+        return walker.carry_control(node, slot, w.report)
+    return walker.carry(held, slot, w.report, "%s.%s" % (node.name(), held.name()))
 
 
 def _inputs_across(w, node, target, pairs, role) -> bool:
@@ -134,21 +136,21 @@ CHAIN_INPUT = {"mtlxmultiply": "in1", "mtlxadd": "in1", "mtlxsubtract": "in1",
                "mtlxrotate2d": "in", "mtlxplace2d": "texcoord"}    # where the UVs come in
 
 
-def _affine(node: hou.Node) -> tuple | None:
+def _affine(w, node: hou.Node) -> tuple | None:
     """The UV step of `node` as (matrix, shift), new uv = matrix uv + shift; None when it is none."""
     kind, fed = materialx.kind(node), walker.named_inputs(node)
     if kind in ("mtlxmultiply", "mtlxadd", "mtlxsubtract"):
         if "in2" in fed and _value_behind(fed["in2"]) is None:
             return None
-        u, v = _pair(node, "in2", (1.0, 1.0) if kind == "mtlxmultiply" else (0.0, 0.0))
+        u, v = _pair(w, node, "in2", (1.0, 1.0) if kind == "mtlxmultiply" else (0.0, 0.0))
         if kind == "mtlxmultiply":
             return (u, 0.0, 0.0, v), (0.0, 0.0)
         sign = 1.0 if kind == "mtlxadd" else -1.0
         return (1.0, 0.0, 0.0, 1.0), (sign * u, sign * v)
     if kind == "mtlxrotate2d" and "amount" not in fed:    # clockwise, in degrees ▸r/rs-sampler-uv
-        return _turn(-node.parm("amount").eval()), (0.0, 0.0)
+        return _turn(-walker.value(w.report, node, "amount")), (0.0, 0.0)
     if kind == "mtlxplace2d" and not set(fed) - {"texcoord"}:
-        return _place2d(node)
+        return _place2d(w, node)
     return None
 
 
@@ -169,12 +171,12 @@ def _apply(m: tuple, xy: tuple) -> tuple:
     return (m[0] * xy[0] + m[1] * xy[1], m[2] * xy[0] + m[3] * xy[1])
 
 
-def _place2d(node: hou.Node) -> tuple:
+def _place2d(w, node: hou.Node) -> tuple:
     """mtlxplace2d as (matrix, shift): it divides by scale and subtracts offset. ▸r/rs-sampler-uv"""
-    pivot, scale, offset = (tuple(node.parmTuple(name).eval()) for name in ("pivot", "scale", "offset"))
+    pivot, scale, offset = (walker.values(w.report, node, name) for name in ("pivot", "scale", "offset"))
     divide = (1.0 / scale[0] if scale[0] else 0.0, 0.0, 0.0, 1.0 / scale[1] if scale[1] else 0.0)
-    turn = _turn(-node.parm("rotate").eval())
-    if node.parm("operationorder").eval() == 0:    # SRT: rotate((uv - pivot) / scale) - offset + pivot
+    turn = _turn(-walker.value(w.report, node, "rotate"))
+    if walker.value(w.report, node, "operationorder") == 0:    # SRT: rotate((uv - pivot) / scale) - offset + pivot
         matrix = _times(turn, divide)
         moved = _apply(matrix, pivot)
         return matrix, (pivot[0] - moved[0] - offset[0], pivot[1] - moved[1] - offset[1])
@@ -202,16 +204,16 @@ def _placement(w, image: hou.Node, matrix: tuple, shift: tuple):
     """The image's UV chain after (matrix, shift) as sampler (scale, offset, rotate); None if not."""
     first = feeding = walker.named_inputs(image).get("texcoord")
     while feeding is not None and materialx.kind(feeding) != "mtlxtexcoord":
-        step = _affine(feeding)
+        step = _affine(w, feeding)
         if step is None:
             w.report.skip(messages.CONVERSION_PLACEMENT_NOT_CARRIED % (image.name(), feeding.name()))
             return None
         moved = _apply(matrix, step[1])
         matrix, shift = _times(matrix, step[0]), (shift[0] + moved[0], shift[1] + moved[1])
         feeding = walker.named_inputs(feeding).get(CHAIN_INPUT[materialx.kind(feeding)])
-    index = feeding.parm("index") if feeding is not None else None
-    if index is not None and index.eval():
-        w.report.skip(messages.CONVERSION_UV_SET_NOT_CARRIED % (image.name(), index.eval()))
+    index = walker.value(w.report, feeding, "index") if feeding is not None else None
+    if index:
+        w.report.skip(messages.CONVERSION_UV_SET_NOT_CARRIED % (image.name(), index))
     placed = _sampler_placement(matrix, shift)
     if placed is None:
         w.report.skip(messages.CONVERSION_PLACEMENT_NOT_CARRIED % (
@@ -219,21 +221,22 @@ def _placement(w, image: hou.Node, matrix: tuple, shift: tuple):
     return placed
 
 
-def _pair(node: hou.Node, name: str, default: tuple) -> tuple:
+def _pair(w, node: hou.Node, name: str, default: tuple) -> tuple:
     """A (u, v) input's value: a wired constant's or control's when one feeds it, else its parm."""
-    values = _value_behind(walker.named_inputs(node).get(name))    # a wire takes precedence
-    if values is None:
-        held = walker.input_parm(node, name, walker.effective_signature(node))
-        values = tuple(held.eval()) if held is not None else ()
-    return walker.fitted([float(value) for value in values], 2) if values else default
+    source, held = _value_behind(walker.named_inputs(node).get(name)) or (    # a wire takes precedence
+        node, walker.input_parm(node, name, walker.effective_signature(node)))
+    if held is None:
+        return default
+    if materialx.kind(source) == CONTROL:
+        w.report.skip(messages.CONVERSION_CONTROL_VALUE % source.name())
+    return walker.fitted([float(value) for value in walker.numbers(
+        held, w.report, "%s.%s" % (source.name(), held.name()))], 2)
 
 
 def convert_image(w, node: hou.Node, role: str, matrix=(1.0, 0.0, 0.0, 1.0), shift=(0.0, 0.0)):
     """mtlximage -> RS Texture Sampler, its UV chain as the sampler's placement. ▸r/redshift-nodes"""
     sampler = w.make("redshift::TextureSampler", node)
-    file_parm = node.parm("file")
-    if file_parm is not None:
-        sampler.parm("tex0").set(texstore.raw_path(file_parm))
+    walker.carry_path(node, "file", sampler.parm("tex0"), w.report)
     colour = role == "color" and walker.effective_signature(node) in ("color3", "color4")
     sampler.parm("tex0_colorSpace").set("sRGB" if colour else "Raw")    # data types read raw, as in Karma
     placed = _placement(w, node, matrix, shift)
@@ -247,7 +250,7 @@ def convert_image(w, node: hou.Node, role: str, matrix=(1.0, 0.0, 0.0, 1.0), shi
 
 def convert_tiledimage(w, node: hou.Node, role: str):
     """mtlxtiledimage -> a sampler placed by uv * uvtiling - uvoffset. ▸r/rs-sampler-uv"""
-    tiling, offset = _pair(node, "uvtiling", (1.0, 1.0)), _pair(node, "uvoffset", (0.0, 0.0))
+    tiling, offset = _pair(w, node, "uvtiling", (1.0, 1.0)), _pair(w, node, "uvoffset", (0.0, 0.0))
     return convert_image(w, node, role, (tiling[0], 0.0, 0.0, tiling[1]), (-offset[0], -offset[1]))
 
 
@@ -258,7 +261,7 @@ def convert_normalmap(w, node: hou.Node, role: str):
     walker.copy_constant_parm(node, "scale", bump, "scale", w.report)
     fed = walker.feeds(node).get("in")
     if fed is None:
-        w.report.skip('"%s": normal map has no texture to convert' % node.name())
+        w.report.skip(messages.CONVERSION_NO_TEXTURE % (node.name(), "normal map"))
         return bump
     _connect(w, bump, "input", fed, "normal")
     return bump
@@ -270,13 +273,13 @@ def convert_displacement(w, node: hou.Node, role: str):
     if walker.effective_signature(node) == "vector3":    # a tangent-space vector (encoding 0, space 2), not a height ▸r/redshift-nodes
         disp.parm("map_encoding").set("0")
         disp.parm("space_type").set("2")
-        w.report.approximate('"%s": vector displacement written as a tangent-space vector map' % node.name())
+        w.report.approximate(messages.CONVERSION_VECTOR_MAP % node.name())
     else:
         disp.parm("map_encoding").set("2")
     walker.copy_constant_parm(node, "scale", disp, "scale", w.report)
     fed = walker.feeds(node).get("displacement")
     if fed is None:
-        w.report.skip('"%s": displacement has no texture to convert' % node.name())
+        w.report.skip(messages.CONVERSION_NO_TEXTURE % (node.name(), "displacement"))
         return disp
     _connect(w, disp, "texMap", fed, "data")
     return disp
@@ -289,10 +292,10 @@ def convert_bump(w, node: hou.Node, role: str):
     walker.copy_constant_parm(node, "scale", bump, "scale", w.report)
     fed = walker.feeds(node).get("height")
     if fed is None:
-        w.report.skip('"%s": bump has no height to convert' % node.name())
+        w.report.skip(messages.CONVERSION_NO_TEXTURE % (node.name(), "bump"))
     else:
         _connect(w, bump, "input", fed, "data")
-    w.report.approximate(walker.BUMP_APPROXIMATED % node.name())
+    w.report.approximate(messages.CONVERSION_BUMP_SCALE % node.name())
     walker.report_uncarried(w.report, node, {"height", "scale"}, bump)
     return bump
 
@@ -325,33 +328,29 @@ def convert_math(w, node: hou.Node, role: str):
     return _whole(made, _inputs_across(w, node, made, pairs, role))
 
 
-def convert_clamp(w, node: hou.Node, role: str):
-    """mtlxclamp -> RS Change Range, clamp on; float only, a colour clamp is reported."""
-    if not _is_scalar(node):
-        w.report.skip('"%s" (mtlxclamp %s) has no Redshift equivalent - the input keeps '
-                      "the shader's own value" % (node.name(), walker.effective_signature(node)))
+def _change_range(w, node: hou.Node, role: str, pairs, clamps: int):
+    """`node` as RS Change Range by (MaterialX, Redshift) `pairs`; None, reported, for a colour."""
+    signature = walker.effective_signature(node)
+    if signature not in ("default", "float", "FA"):
+        w.lost(w.unmapped(node.name(), "%s %s" % (materialx.kind(node), signature)), role)
         return None
     rng = w.make("redshift::RSMathRange", node)
-    for mtlx_name, rs_names in (("low", ("old_min", "new_min")), ("high", ("old_max", "new_max"))):
-        for rs_name in rs_names:
-            walker.copy_constant_parm(node, mtlx_name, rng, rs_name, w.report)
-    rng.parm("clamp").set(1)
+    for mtlx_name, rs_name in pairs:
+        walker.copy_constant_parm(node, mtlx_name, rng, rs_name, w.report)
+    rng.parm("clamp").set(clamps)    # on by default; a MaterialX remap runs past its range ▸r/redshift-nodes
     return _whole(rng, _inputs_across(w, node, rng, (("in", "input"),), "data"))
+
+
+def convert_clamp(w, node: hou.Node, role: str):
+    """mtlxclamp -> RS Change Range, clamp on; float only, a colour clamp is reported."""
+    return _change_range(w, node, role, (("low", "old_min"), ("low", "new_min"),
+                                         ("high", "old_max"), ("high", "new_max")), 1)
 
 
 def convert_remap(w, node: hou.Node, role: str):
     """mtlxremap -> RS Change Range, clamp off; float only, a colour remap is reported."""
-    signature = walker.effective_signature(node)
-    if signature not in ("default", "float"):
-        w.report.skip('"%s" (mtlxremap %s) has no Redshift equivalent - the input keeps '
-                      "the shader's own value" % (node.name(), signature))
-        return None
-    rng = w.make("redshift::RSMathRange", node)
-    for mtlx_name, rs_name in (("inlow", "old_min"), ("inhigh", "old_max"),
-                               ("outlow", "new_min"), ("outhigh", "new_max")):
-        walker.copy_constant_parm(node, mtlx_name, rng, rs_name, w.report)
-    rng.parm("clamp").set(0)    # on by default; a MaterialX remap runs past its range ▸r/redshift-nodes
-    return _whole(rng, _inputs_across(w, node, rng, (("in", "input"),), "data"))
+    return _change_range(w, node, role, (("inlow", "old_min"), ("inhigh", "old_max"),
+                                         ("outlow", "new_min"), ("outhigh", "new_max")), 0)
 
 
 def _channel(w, node, role, index: int):
@@ -365,9 +364,7 @@ def _channel(w, node, role, index: int):
 
 def convert_extract(w, node: hou.Node, role: str):
     """mtlxextract -> RS Color Splitter, the channel picked as the output by `index`."""
-    index_parm = node.parm("index")
-    index = int(index_parm.eval()) if index_parm is not None else 0
-    return _channel(w, node, role, index)
+    return _channel(w, node, role, int(walker.value(w.report, node, "index", 0)))
 
 
 def convert_separate(w, node: hou.Node, role: str, output: int):
@@ -382,28 +379,21 @@ def convert_dot(w, node: hou.Node, role: str):
 
 
 def convert_nothing(w, node: hou.Node, role: str):
-    """A constant has no Redshift node: `_connect` copies its value."""
+    """A constant and a promoted control have no Redshift node: `_connect` carries what they hold."""
     return None
 
 
 def convert_geometry(w, node: hou.Node, role: str):
     """A geometry input has no Redshift node; read as a value, not as the normal, it is named."""
     if role != "normal":
-        w.report.skip(w.UNMAPPED % (node.name(), node.type().name()))
-    return None
-
-
-def convert_control(w, node: hou.Node, role: str):
-    """A promoted control has no Redshift node: `_connect` copies the value it holds, named here."""
-    w.report.skip(messages.CONVERSION_CONTROL_NOT_CARRIED % node.name())
-    return None
+        w.lost(w.unmapped(node.name(), node.type().name()), role)
 
 
 def _copy_signature_parm(w, src: hou.Node, src_name: str, dst: hou.Node, dst_name: str) -> None:
     """Copy a MaterialX input under the node's signature into a Redshift parm, width-aware."""
     held, target = walker.input_parm(src, src_name, walker.effective_signature(src)), dst.parmTuple(dst_name)
     if held is not None and target is not None:
-        walker.set_values(target, held.eval(), w.report, "%s.%s" % (src.name(), held.name()))
+        walker.carry(held, target, w.report, "%s.%s" % (src.name(), held.name()))
 
 
 class RedshiftWriter(walker.Walker):
@@ -422,7 +412,7 @@ class RedshiftWriter(walker.Walker):
         "mtlxconvert": convert_dot,
         "mtlxnormalmap": convert_normalmap,
         "mtlxbump": convert_bump,
-        CONTROL: convert_control,
+        CONTROL: convert_nothing,
         "mtlxdisplacement": convert_displacement,
         "mtlxmix": convert_mix,
         "mtlxremap": convert_remap,
@@ -435,11 +425,14 @@ class RedshiftWriter(walker.Walker):
     }
     OUTPUTS = {category: convert_separate for category in (
         "mtlxseparate2", "mtlxseparate3c", "mtlxseparate3v", "mtlxseparate4c", "mtlxseparate4v")}
-    UNMAPPED = '"%s" (%s) has no Redshift equivalent - the input keeps the shader\'s own value'
+    INPUT_HAS = messages.CONVERSION_FEEDS_SHADER_VALUE
     AREA = "redshift"
 
     def kind(self, node) -> str:
         return materialx.kind(node)
+
+    def unmapped(self, name: str, kind: str) -> str:
+        return messages.CONVERSION_NO_REDSHIFT % (name, kind)
 
 
 CLASSIC_TERMINAL = nodes.REDSHIFT_TERMINALS[0]    # `redshift_material`, the OBJ-only output the upgrade does not keep
@@ -454,8 +447,8 @@ def _bypass_dots(builder: hou.Node) -> None:
             debug.event("redshift", "dot wire not carried", error=str(exc))
 
 
-def upgrade_to_usd_builder(builder: hou.Node) -> hou.Node:
-    """A legacy `redshift_vopnet` rebuilt as an `rs_usd_material_builder` in place. ▸r/redshift-nodes"""
+def upgrade_to_usd_builder(builder: hou.Node, without: list) -> hou.Node:
+    """A classic `redshift_vopnet` rebuilt in place for Solaris; `without` gets each output it lacks."""
     if builder.type().name() != renderers.REDSHIFT.classic_container:
         return builder
     name = builder.name()
@@ -470,30 +463,20 @@ def upgrade_to_usd_builder(builder: hou.Node) -> hou.Node:
                 conn.inputNode().name(), conn.outputIndex())
     movers = [c for c in builder.children() if c not in terminals]
     fresh = make_redshift_builder(builder.parent(), name + "_usd")
-    try:    # the container's colour and user data, which holds the row's id
-        fresh.setColor(builder.color())
-        fresh.setPosition(builder.position())
-        for key, value in builder.userDataDict().items():
-            fresh.setUserData(key, value)
-    except hou.Error as exc:
-        debug.event("redshift", "container look not carried", error=str(exc))
-    try:    # and its interface: spare parms and container values
-        nodes.apply_builder(fresh, nodes.capture_builder(builder))
-    except Exception as exc:                          # noqa: BLE001
-        debug.event("redshift", "container interface not carried", error=str(exc))
+    nodes.carry_look(builder, fresh)
+    nodes.apply_builder(fresh, nodes.capture_builder(builder))    # its controls and their values
+    without += nodes.controls_missing(builder, fresh)
     _bypass_dots(builder)    # moveNodesTo takes nodes only, so a wire through a network dot would be lost with the old container
     if movers:
         hou.moveNodesTo(movers, fresh)
     terminal = nodes.redshift_terminal(fresh)
     for input_name, (source_name, index) in feeds.items():
-        source = fresh.node(source_name)
-        if source is None or terminal is None:
-            continue
-        try:
-            terminal.setNamedInput(input_name, source, index)
-        except hou.Error as exc:    # an input the USD terminal does not have (Shadow, Photon) is dropped, not fatal
-            debug.event("redshift", "legacy feed not carried",
-                        input=input_name, error=str(exc))
+        if input_name in terminal.inputNames():
+            terminal.setNamedInput(input_name, fresh.node(source_name), index)
+        else:    # Shadow and Photon, which the USD terminal has no input for
+            without.append(messages.REBUILT_OUTPUT % (input_name, source_name))
     builder.destroy()
     fresh.setName(name, unique_name=True)
     return fresh
+
+

@@ -281,6 +281,12 @@ NO_NODES_SELECTED_TO_SAVE = "No nodes selected — nothing to save."
 NETWORK_EMPTY_NOTHING_TO_SAVE = "The network is empty — nothing to save."
 OCIO_NOT_SET = "Set $OCIO first."
 MATERIAL_USES_IMAGE_SEQUENCE = "\"%s\" uses an image sequence. Its images are not copied into the library, and the material reads them where they are:\n%s"
+
+REBUILT_WITHOUT = '"%s" is in the library as a builder for Solaris, which has no %s.'
+
+REBUILT_OUTPUT = '%s output (fed by "%s")'
+
+REBUILT_CONTROLS = 'control %s'
 NODE_TYPE_NOT_AVAILABLE = "\"%s\" was not imported: a node type in it is not available in this session. %s"
 LINKED_NETWORK_MISSING = "\"%s\" was not imported: its linked nodes were saved from %s, and that network could not be made in this scene."
 NODE_IS_NOT_A_MATERIAL_BUILDER = "The selected node is not a Material Builder."
@@ -340,29 +346,145 @@ MATX_NO_RESOLUTION_OFFERED = 'None of the downloads offered for "%s" names a res
 
 MATX_RESOLUTION_SETTING_UNREADABLE = 'The texture resolution set in Preferences, %s, is not a resolution, so "%s" was not imported.'
 
-CONVERSION_NO_WIRED_SURFACE = "nothing is wired into the material's surface output"
+CONVERSION_NO_WIRED_SURFACE = "nothing is wired into the material's surface output, so there is no surface to convert"
 
-CONVERSION_NO_SURFACE = 'the network has no surface output and holds %d surface shaders instead of one'
+CONVERSION_NO_SURFACE = 'the network has no surface output and holds %d surface shaders, so there is no one surface to convert'
 
-CONVERSION_OUTPUT_UNMAPPED = '"%s" feeds from its %s output, which has no conversion mapping yet'
+CONVERSION_NO_MAPPING = '"%s" (%s) has no MaterialX form'
+
+CONVERSION_NO_REDSHIFT = '"%s" (%s) has no Redshift equivalent'
+
+CONVERSION_REFUSED = '"%s" is %s'
+
+CONVERSION_FEEDS_DEFAULT = ': the input it feeds has the MaterialX default'
+
+CONVERSION_FEEDS_SHADER_VALUE = ": the input it feeds has the shader's own value"
+
+CONVERSION_OUTPUT_UNMAPPED = '"%s" feeds from its %s output, which has no MaterialX form: the input it feeds has its default value'
+
+CONVERSION_OPERATION = '"%s" runs operation %s, which has no MaterialX form: the input it feeds has the MaterialX default'
+
+CONVERSION_NO_FORM = '"%s" uses %s, which MaterialX has no form for: the new material is made without it'
+
+CONVERSION_NOT_CORRECTED = '"%s" corrects by %s, which MaterialX has no form for: the new texture is uncorrected'
 
 CONVERSION_METAL = '"%s": the measured complex index of refraction became a metalness-1 Standard Surface with its normal-incidence reflectance as base colour'
 
-CONVERSION_METAL_IN_MIX = '"%s" is a measured metal mixed in "%s", which the rebuilt metal cannot join, so it is left out of that mix'
+CONVERSION_METAL_IN_MIX = '"%s" is a measured metal mixed in "%s", and the rebuilt metal is a whole surface: the new material has that mix without it'
 
-CONVERSION_INPUT_WIRED_NOT_CARRIED = '"%s" feeds %s, which %s has no input for, so it is left out'
+CONVERSION_METAL_VALUE = '"%s" feeds %s on the measured metal "%s": the rebuilt metal has the value set there'
 
-CONVERSION_INPUT_SET_NOT_CARRIED = '"%s" sets %s, which %s has no input for, so it is left out'
+CONVERSION_METAL_WITHOUT = '"%s" feeds %s on "%s": the rebuilt metal is made without it'
 
-CONVERSION_VALUE_NOT_COPIED = 'the value of %s could not be copied to "%s": %s'
+CONVERSION_INPUT_WIRED_NOT_CARRIED = '"%s" feeds %s: %s has no such input, so the new material is made without it'
 
-CONVERSION_CONTROL_NOT_CARRIED = '"%s" is a promoted control: its value crossed, the control itself did not'
+CONVERSION_INPUT_SET_NOT_CARRIED = '"%s" sets %s: %s has no such input, so the new material is made without it'
 
-CONVERSION_PLACEMENT_NOT_CARRIED = '"%s" is placed by "%s", which the Texture Sampler cannot hold, so the texture keeps the sampler\'s own placement'
+CONVERSION_CLASSIC_SET = '"%s" is set (%s): Standard Surface has no input for %s, so the new material is made without it'
 
-CONVERSION_UV_SET_NOT_CARRIED = '"%s" reads UV set %d, and the Texture Sampler reads its own UV Channel'
+CONVERSION_CLASSIC_MODEL = '"%s" is not at its default, and Standard Surface shades it by its own GGX model'
 
-CONVERSION_OUTPUT_BUMP_LEFT_OUT = 'the material output\'s bump "%s" is left out: the shader has its own bump, which crossed'
+CONVERSION_VALUE_NOT_COPIED = '%s: "%s" has its own value there, as Houdini refused this one: %s'
+
+CONVERSION_VALUE_AT_FRAME = '"%s" is animated or linked: the new material is made from %s, its value at frame %s'
+
+CONVERSION_RAMP_AT_FRAME = 'the ramp of "%s" is animated or linked: the new material is made from the ramp at frame %s'
+
+CONVERSION_CONTROL_VALUE = '"%s" is a promoted control: the new material has its value on the input it feeds'
+
+CONVERSION_WIRE_REFUSED = '"%s" cannot be wired to %s on "%s", so that input has its own value'
+
+CONVERSION_PLACEMENT_NOT_CARRIED = '"%s" is placed by "%s", which the Texture Sampler has no setting for: the new texture has the sampler\'s default placement'
+
+CONVERSION_UV_SET_NOT_CARRIED = '"%s" reads UV set %d, and the Texture Sampler reads the UVs its UV Channel names'
+
+CONVERSION_OUTPUT_BUMP_LEFT_OUT = 'the new material has the shader\'s own bump and is made without the bump "%s" on the material output'
+
+CONVERSION_BUMP_SCALE = 'the bump height of "%s" is the same number in the copy, and the two may not mean the same distance'
+
+CONVERSION_NO_TEXTURE = '"%s" (%s) has no texture, so the new one has none either'
+
+CONVERSION_NOISE = '"%s" (Maxon Noise) is now a MaterialX fractal noise, which has another pattern'
+
+CONVERSION_RAMP_MAPPING = '"%s" (RS Ramp) has a %s input mapping, and the Karma ramp runs along V in its place'
+
+CONVERSION_RAMP_ALT = '"%s" (RS Ramp) reads the Alt input source, and the Karma ramp reads the UVs in its place'
+
+CONVERSION_RAMP_NO_NODE = '"%s" (RS Ramp): Houdini made no Karma ramp (%s), so the input it feeds has the MaterialX default'
+
+CONVERSION_RAMP_ONE_COLOUR = '"%s" (RS Ramp): what feeds its input has no MaterialX form, so the new ramp shows one colour'
+
+CONVERSION_GRADIENT_LINEAR = '"%s" has a curved gradient, and the new one runs straight from knot to knot'
+
+CONVERSION_LAYER_WITHOUT = 'what feeds layer %d of "%s" has no MaterialX form, so the new material is made without that layer'
+
+CONVERSION_LAYER_NORMAL = 'layer %d of "%s" blends by %s, which MaterialX has no node for: the new layer blends as Normal'
+
+CONVERSION_EXTINCTION = '"%s" has an extinction coefficient, which MaterialX has no form for: the new blend goes by the index of refraction alone'
+
+CONVERSION_CONTRAST = "the contrast %s of \"%s\" is now MaterialX's own contrast around 0.5, which has another curve"
+
+CONVERSION_ATTRIBUTE = 'the particle attribute "%s" is now read by a MaterialX geometry property, from the geometry that has it'
+
+CONVERSION_NO_ATTRIBUTE = '"%s" (Particle Attribute Lookup) names no attribute, so the input it feeds has the MaterialX default'
+
+CONVERSION_GLOSSY_TEXTURE = '"%s" is on, and "%s" has a texture: the new material reads that texture as roughness'
+
+CONVERSION_GLOSSINESS = '"%s" is on, so the new "%s" is one minus the glossiness'
+
+CONVERSION_BLEND_WITHOUT = '"%s" (%s) feeds a material blend and has no MaterialX form, so the new blend is made without it'
+
+CONVERSION_BLEND_LUMINANCE = 'the blend colour "%s" is not grey (%s), and MaterialX mixes surfaces by one weight: the new weight is its luminance'
+
+CONVERSION_BLEND_NO_BASE = '"%s" blends materials and has no base material, so there is no surface to convert'
+
+CONVERSION_BLEND_ADDS = '"%s" adds the layer %s, and MaterialX mixes it in by its weight'
+
+CONVERSION_BLEND_BASE_ONLY = 'no layer of the material blend "%s" has a MaterialX form, so the new material is its base material'
+
+CONVERSION_MIX_ONE = '"%s" mixes two materials and not both have a MaterialX form, so the new material is the one that has'
+
+CONVERSION_VECTOR_MAP = '"%s" displaces by a vector, written as a tangent-space vector map'
+
+CONVERSION_VECTOR_AXES = '"%s" displaces by a vector map, read with the axes and the space of MaterialX'
+
+CONVERSION_BARE_DISPLACEMENT = '"%s" displaces "%s" without a displacement node: the new displacement has height 1'
+
+CONVERSION_LOBES = "\"%s\": %s is now a Standard Surface, lobe by lobe"
+
+CONVERSION_LEGACY_GAMMA = '"%s" has a legacy gamma of %s, and the new image is read as linear'
+
+CONVERSION_COLOUR_SPACE = '"%s" reads its file as %s, and the new image has the default colour space'
+
+CONVERSION_PROJECTION = '"%s" is a %s projection, and the new image reads the UVs of the mesh'
+
+CONVERSION_TRANSFORM = '"%s" is a %s, which MaterialX has no form for: the new image is placed without it'
+
+CONVERSION_INVERT_LINEAR = '"%s" inverts before it is made linear, and MaterialX inverts the linear value'
+
+CONVERSION_RANGE_LINEAR = '"%s" interpolates by %s, and MaterialX\'s range is linear'
+
+CONVERSION_CHANNELS_AS_READ = '"%s" converts colour spaces (%s), which MaterialX has no node for: the new channels are as they were read'
+
+CONVERSION_MODULO = '"%s" keeps the sign of a negative remainder, and MaterialX\'s modulo is always positive'
+
+CONVERSION_NORMAL_WORLD = '"%s" reads the normal in a space MaterialX has no node for: the new one reads it in world space'
+
+CONVERSION_OCTANE_WITHOUT = '"%s" is a %s, which Octane\'s builder does not take: the new material is made without it'
+
+CONVERSION_OCTANE_OWN_VALUE = ', and %s has its own value'
+
+CONVERSION_OCTANE_MIX = '"%s" mixes two surfaces, which Octane shows in its error colour'
+
+CONVERSION_OCTANE_IGNORES = '"%s" uses %s, which Octane has no place for: it renders without it'
+
+CONVERSION_OCTANE_WIRE_ONLY = '"%s" sets %s by value, and Octane reads that from a wire alone: it renders with its own default'
+
+CONVERSION_DIFFERS_LINE = '  [differs] %s'
+
+CONVERSION_APPROXIMATED_LINE = '  [approximated] %s'
+
+CONVERSION_WHOLE_LINE = '  every input is converted'
 
 ASSET_FAILED_TO_IMPORT_LINE = '"%s" failed to import: %s'
 
@@ -602,13 +724,11 @@ NODES_SWAPPED = 'Converted %d materials to %s in their place.'
 
 NODE_NOT_A_MATERIAL = '"%s" is not a material Amaze can convert.'
 
-NODE_SKIPPED_LINE = '"%s":\n  [skipped] %s'
-
 CONVERSION_FAILED = 'the conversion failed, so no copy was made: %s'
 
 COPY_NOT_PLACED = 'the copy was made, but it could not be put in its place: %s'
 
-SWAP_KEPT_OLD_NODE ='not swapped: the old node is kept, and the copy is beside it'
+SWAP_KEPT_OLD_NODE = 'the old node is kept, and the copy is beside it'
 
 CONVERT_ASK = 'Convert "%s" to %s?'
 

@@ -412,6 +412,20 @@ def apply_builder(node, data: dict) -> None:
                     data.get("values") or {})
 
 
+def carry_look(old, fresh) -> None:
+    """The colour, position and user data of `old`, its asset id included, on the node replacing it."""
+    fresh.setColor(old.color())
+    fresh.setPosition(old.position())
+    for key, value in old.userDataDict().items():
+        fresh.setUserData(key, value)
+
+
+def controls_missing(old, fresh) -> list:
+    """What to tell of each control the user gave `old` that `fresh` does not have."""
+    return [messages.REBUILT_CONTROLS % held.parmTemplate().label() for held in old.parmTuples()
+            if held.isSpare() and fresh.parmTuple(held.name()) is None]
+
+
 def _restore_values(parms, values: dict, points=False) -> None:
     """`values` set on `parms`, a count before the rows it makes; a ramp's unnamed `points` at default."""
     for parm in parms:
@@ -904,6 +918,7 @@ class NodeHandler:
         self._hou_parent = None
         self._cop_info = {}
         self.texture_inventory, self.sequence_paths = [], []    # what the last save copied and left
+        self.rebuilt_without = []    # what the last save's classic builder has that the Solaris one has not
         self.files = {}    # {suffix: path} a load reads instead of the asset's own, such as a version's
         self.own_dir = ""    # where a load reads `$AMAZEASSET/` paths; "" for the asset's own folder
         self.lacks = ""    # the node type this session lacks, when the last import was refused for it
@@ -1187,6 +1202,7 @@ class NodeHandler:
                 + " VOP material and cannot be imported into a LOP/Solaris "
                 + "context. Open /mat in the network editor and import it there.",
             )
+        self._import_path = shown[0]
         return (True, "")
 
     def _saved_builder(self, mat: material.Material) -> dict:
@@ -1202,7 +1218,6 @@ class NodeHandler:
     def _read_builder(self, mat: material.Material) -> dict:
         """The builder of the record in `files`, else of the asset's own `<id>.json`."""
         record = self.files.get(library_files.RECORD_SUFFIX)
-        self._import_path = shown[0]
         if record:
             return asset_record.builder_section(asset_record.read(record)[asset_record.BUILDER])
         return asset_record.saved_builder(self._preferences, mat.mat_id, MATERIALS)
@@ -1919,6 +1934,7 @@ class NodeHandler:
         from amaze.helpers import helpers
         self.texture_inventory = []    # filled by the save; add_asset/update copy it onto the row
         self.sequence_paths = []    # the paths that change over time, left as written and not copied
+        self.rebuilt_without = []
         if not ocio_set():
             raise SaveRefused(messages.OCIO_NOT_SET)
         renderer = renderers.get(renderer_of(node))
@@ -1960,7 +1976,7 @@ class NodeHandler:
                 root = (copy_network(sources, staging) if loose
                         else hou.copyNodesTo((node,), staging)[0])  # type: ignore
                 if kind == renderer.classic_container:    # saved as the USD builder; the scene node stays
-                    root = renderer_api.ready_for_solaris(root, renderer.key)
+                    root = renderer_api.ready_for_solaris(root, renderer.key, self.rebuilt_without)
                     if root.type().name() != renderer.usd_builder:
                         raise hou.OperationFailed("it could not be rebuilt as %s" % renderer.usd_builder)
                 self._copy_textures(    # on the copy: the scene node stays untouched

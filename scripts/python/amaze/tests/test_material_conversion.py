@@ -132,21 +132,19 @@ class _RedshiftNode:
                              "inputNode.return_value": node, "outputIndex.return_value": output})
                 for name, (node, output) in self.wired.items()]
 
+    @staticmethod
+    def _held(value):
+        """One parameter holding the plain `value`, off its default."""
+        return mock.Mock(**{"eval.return_value": value, "evalAsString.return_value": str(value),
+                            "rawValue.return_value": str(value), "unexpandedString.return_value": str(value),
+                            "keyframes.return_value": (), "isAtDefault.return_value": False})
+
     def parmTuple(self, name: str):
         held = {**self.settings, **self.values}
-        if name not in held:
-            return None
-        found = mock.MagicMock(**{"eval.return_value": held[name]})
-        found.__iter__.side_effect = lambda: iter([mock.Mock(**{"isAtDefault.return_value": False})])
-        return found
+        return tuple(self._held(value) for value in held[name]) if name in held else None
 
     def parm(self, name: str):
-        held = {**self.settings, **self.values}
-        if name not in held:
-            return None
-        value = held[name][0]
-        return mock.Mock(**{"eval.return_value": value, "evalAsString.return_value": str(value),
-                            "unexpandedString.return_value": str(value)})
+        return (self.parmTuple(name) or (None,))[0]
 
 
 class _RedshiftBuilt:
@@ -166,7 +164,7 @@ class _RedshiftBuilt:
         return self._name
 
     def parmTuple(self, name: str):
-        held = mock.MagicMock(**{"set.side_effect": lambda value: self.values.update({name: value})})
+        held = mock.MagicMock(**{"set.side_effect": lambda value, **how: self.values.update({name: value})})
         held.__len__.return_value = 3
         return held
 
@@ -581,8 +579,10 @@ class ConvertTest(_Convert):
             control.parm("parmscope").set("subnet")    # the control is the builder's own
             karma.parm(control.parm("parmname").eval()).set(0.9)
             made = engine.convert(karma, "Karma", "Redshift", scratch, "controlled_rs")
-            self.assertEqual(0.9, round(made.shader.parm("refl_roughness").eval(), 3))
-            self.assertTrue([line for line in made.report.skipped if "promoted control" in line])
+            rough = round(made.shader.parm("refl_roughness").eval(), 3)
+            made.builder.parm(control.parm("parmname").eval()).set(0.2)    # the copy has the same control
+            self.assertEqual((0.9, 0.2), (rough, round(made.shader.parm("refl_roughness").eval(), 3)))
+            self.assertEqual([], [line for line in made.report.skipped if "promoted control" in line])
         with self.subTest("a mix of two surfaces becomes a Material Blender"):
             scratch = self.scratch()
             karma = nodes.make_karma_builder(scratch, "blend")
@@ -683,6 +683,86 @@ class ConvertTest(_Convert):
                         self.assertEqual(tuple(round(v, 4) for v in place2d_uv(scale, rotate, offset, uv)),
                                          tuple(round(v, 4) for v in sampler_uv(sampler, uv)))
                 self.assertEqual(not holds or bool(index), bool(named), made.report.summary_lines())
+
+    def animated(self, shader_type: str = "redshift::StandardMaterial"):
+        """A Redshift material in motion, with controls of its own: (network, builder, shader)."""
+        scratch = self.scratch()
+        self.addCleanup(hou.setFrame, hou.frame())
+        hou.setFrame(1)
+        builder, shader = redshift_material(scratch, shader_type)
+        controls = builder.parmTemplateGroup()
+        controls.append(hou.FloatParmTemplate("wear", "Wear", 1))
+        controls.append(hou.StringParmTemplate("map", "Map", 1))
+        builder.setParmTemplateGroup(controls)
+        for frame, value in ((1, 0.1), (25, 0.7)):
+            for parm in (builder.parm("wear"), shader.parm("refl_roughness")):
+                parm.setKeyframe(hou.Keyframe(value, hou.frameToTime(frame)))
+        return scratch, builder, shader
+
+    def test_mc46_an_animated_or_linked_value_stays_animated_or_linked(self):
+        scratch, builder, shader = self.animated()
+        outside = hou.node("/obj").createNode("null", "mc46")
+        self.addCleanup(test_support.drop_node, outside)
+        builder.parm("map").set(self.texture)
+        shader.parm("refl_weight").setExpression("$F/100")
+        shader.parm("coat_weight").set(builder.parm("wear"))
+        shader.parm("sheen_weight").setExpression('ch("../wear")*0.5')
+        shader.parm("ms_amount").set(outside.parm("tx"))
+        sampler = builder.createNode("redshift::TextureSampler")
+        sampler.parm("tex0").set('`chs("../map")`')
+        sampler.parm("color_multiplierr").setExpression("$F/50")
+        shader.setNamedInput("base_color", sampler, 0)
+
+        def values(material, names) -> list:
+            """The material's own values at two frames, its outside link moved in between."""
+            found = []
+            for frame, moved in ((1, 0.2), (25, 0.4)):
+                hou.setFrame(frame)
+                outside.parm("tx").set(moved)
+                found.append([round(material.parm(name).eval(), 3) for name in names])
+            hou.setFrame(1)
+            return found
+        moving = [[0.1, 0.01, 0.1, 0.05, 0.2], [0.7, 0.25, 0.7, 0.35, 0.4]]
+        names = {"Karma": ("specular_roughness", "specular", "coat", "sheen", "subsurface"),
+                 "Redshift": ("refl_roughness", "refl_weight", "coat_weight", "sheen_weight", "ms_amount")}
+        self.assertEqual(moving, values(shader, names["Redshift"]), "premise")
+        for source, target in (("Redshift", "Karma"), ("Karma", "Redshift")):
+            with self.subTest(target=target):
+                made = engine.convert(builder, source, target, scratch, "moving_" + target)
+                builder.destroy()    # as a swap does
+                builder = made.builder
+                self.assertEqual(moving, values(made.shader, names[target]), made.report.summary_lines())
+                self.assertEqual([], [line for line in made.report.approximated if "frame" in line])
+                images = [node.parm({"Karma": "file", "Redshift": "tex0"}[target])
+                          for node in builder.children()
+                          if node.type().name() in ("mtlximage", "redshift::TextureSampler")]
+                self.assertEqual([self.texture], [parm.evalAsString() for parm in images])
+                builder.parm("map").set("other.png")
+                self.assertEqual(["other.png"], [parm.evalAsString() for parm in images])
+                builder.parm("map").set(self.texture)
+                if target == "Karma":
+                    tint = next(node for node in builder.children() if node.type().name() == "mtlxmultiply"
+                                and "in1" in wires(node) and "image" in wires(node)["in1"][0].type().name())
+                    self.assertEqual("$F/50", tint.parm("in2_color3r").expression())
+
+    def test_mc47_a_calculated_value_is_reported_with_the_frame_it_was_read_at(self):
+        scratch, builder, shader = self.animated()
+        shader.parm("refl_isGlossiness").set(1)
+        made = engine.convert(builder, "Redshift", "Karma", scratch, "glossy")
+        self.assertEqual((0.9, ()), (round(made.shader.parm("specular_roughness").eval(), 3),
+                                     made.shader.parm("specular_roughness").keyframes()))
+        self.assertIn(messages.CONVERSION_VALUE_AT_FRAME % (shader.name() + ".refl_roughness", "0.1", 1),
+                      made.report.approximated)
+
+    def test_mc48_a_save_names_what_the_builder_for_solaris_has_no_input_for(self):
+        classic = self.scratch().createNode("redshift_vopnet", "lit")
+        terminal = next(node for node in classic.children() if node.type().name() == "redshift_material")
+        glow = classic.createNode("redshift::StandardMaterial", "glow")
+        for name in ("Surface", "Shadow"):
+            terminal.setNamedInput(name, glow, 0)
+        saved = material_actions.add_asset(self.model, classic, "", "", name="Lit")
+        self.assertEqual("Redshift", saved)
+        self.assertEqual(messages.REBUILT_WITHOUT % ("Lit", messages.REBUILT_OUTPUT % ("Shadow", "glow")), saved.told)
 
     def test_mc27_one_message_for_the_selection_and_a_failure_stops_nothing(self):
         second, real = self.saved(), material_actions.add_asset

@@ -33,13 +33,13 @@ class RendererAPI:
         """This renderer's material for the MaterialX `container`, built under `parent`."""
         raise NotImplementedError
 
-    def for_solaris(self, container):
-        """`container` ready for a LOP material library; a classic one is rebuilt in its place."""
+    def for_solaris(self, container, without: list):
+        """`container` for a LOP material library, a classic one rebuilt; `without` gets what it lost."""
         return container
 
     def classic_into(self, parent, classic):
         """A `classic` container's copy inside the LOP material library `parent`, ready for it."""
-        return self.for_solaris(hou.copyNodesTo((classic,), parent)[0])
+        return self.for_solaris(hou.copyNodesTo((classic,), parent)[0], [])
 
 
 _registry: dict = {}
@@ -59,7 +59,7 @@ def api(renderer):
     return apis().get(renderer)
 
 
-def ready_for_solaris(container, renderer):
-    """`container`, a `renderer` material, as one a LOP material library renders."""
+def ready_for_solaris(container, renderer, without: list):
+    """`container`, a `renderer` material, as a LOP material library renders it; see `for_solaris`."""
     each = api(renderer)
-    return each.for_solaris(container) if each is not None else container
+    return each.for_solaris(container, without) if each is not None else container

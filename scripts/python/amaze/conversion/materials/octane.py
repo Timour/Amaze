@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hou
 
+from amaze import messages
 from amaze.conversion.materials import Converted, materialx, octane_reader, renderer_api, walker
 from amaze.core import debug, renderers
 from amaze.render import nodes
@@ -50,9 +51,8 @@ def _drop(node: hou.Node, report) -> None:
     """A child Octane's builder refuses, removed and named; what it fed keeps its own value."""
     fed = ['"%s" %s' % (consumer.name(), consumer.inputNames()[slot])
            for consumer, slot in walker.consumers(node) if isinstance(consumer, hou.Node)]
-    report.skip('"%s" is a %s, which Octane\'s builder does not take, so it was left out%s' % (
-        node.name(), node.type().name(),
-        " and %s keeps its own value" % ", ".join(fed) if fed else ""))
+    report.skip(messages.CONVERSION_OCTANE_WITHOUT % (node.name(), node.type().name())
+                + (messages.CONVERSION_OCTANE_OWN_VALUE % ", ".join(fed) if fed else ""))
     walker.rewire(node, None, 0, "octane")    # destroy() alone hands the node's input wire on
     node.destroy()
 
@@ -93,8 +93,7 @@ def report_ignored(container: hou.Node, report) -> None:
     for node in container.allSubChildren(recurse_in_locked_nodes=False):
         kind = node.type().name().split("::")[0]
         if kind == "mtlxmix" and _mixes_surfaces(node):
-            report.skip('"%s" mixes two surfaces, which Octane cannot render - it shows its '
-                        "error colour there" % node.name())
+            report.skip(messages.CONVERSION_OCTANE_MIX % node.name())
         if kind not in DROPPED and kind not in WIRED_ONLY:
             continue
         names = node.inputNames()
@@ -102,12 +101,10 @@ def report_ignored(container: hou.Node, report) -> None:
                  if conn.inputIndex() < len(names)}
         for name in DROPPED.get(kind, ()):
             if name in wired or not octane_reader.at_default(node, name):
-                report.skip('"%s" uses %s, which Octane has no place for, so it renders '
-                            "without it" % (node.name(), name))
+                report.skip(messages.CONVERSION_OCTANE_IGNORES % (node.name(), name))
         for name in WIRED_ONLY.get(kind, ()):
             if name not in wired and not octane_reader.at_default(node, name):
-                report.skip('"%s" sets %s by value, which Octane reads only from a wire, so '
-                            "it uses its own default" % (node.name(), name))
+                report.skip(messages.CONVERSION_OCTANE_WIRE_ONLY % (node.name(), name))
 
 
 def classic_into(parent: hou.Node, vopnet: hou.Node, name: str = "") -> hou.Node:
@@ -130,19 +127,14 @@ def classic_into(parent: hou.Node, vopnet: hou.Node, name: str = "") -> hou.Node
     return builder
 
 
-def upgrade_to_solaris_builder(container: hou.Node) -> hou.Node:
+def upgrade_to_solaris_builder(container: hou.Node, without: list) -> hou.Node:
     """A classic container rebuilt beside itself as the Solaris one, which takes its name."""
     if container.type().name() != renderers.OCTANE.classic_container:
         return container
     name = container.name()
     fresh = classic_into(container.parent(), container, name + "_usd")
-    try:    # its look and stamps come along: the row's colour and id ride the container
-        fresh.setColor(container.color())
-        fresh.setPosition(container.position())
-        for key, value in container.userDataDict().items():
-            fresh.setUserData(key, value)
-    except hou.Error as exc:
-        debug.event("octane", "container look not carried", error=str(exc))
+    nodes.carry_look(container, fresh)
+    without += nodes.controls_missing(container, fresh)
     container.destroy()
     fresh.setName(name, unique_name=True)
     return fresh
@@ -174,8 +166,8 @@ class OctaneAPI(renderer_api.RendererAPI):
         fed = materialx.surface(copy, report)
         return Converted(copy, fed[0] if fed else None, nodes.surface_terminal_wired(copy), report)
 
-    def for_solaris(self, container):
-        return upgrade_to_solaris_builder(container)
+    def for_solaris(self, container, without):
+        return upgrade_to_solaris_builder(container, without)
 
     def classic_into(self, parent, classic):
         return classic_into(parent, classic)    # rebuilt from its own network, never copied whole first

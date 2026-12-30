@@ -26,8 +26,8 @@ class RedshiftAPI(renderer_api.RendererAPI):
     def from_materialx(self, container, parent, name, report):
         return redshift_writer.convert_karma_builder(container, parent, name, report=report)
 
-    def for_solaris(self, container):
-        return redshift_writer.upgrade_to_usd_builder(container)
+    def for_solaris(self, container, without):
+        return redshift_writer.upgrade_to_usd_builder(container, without)
 
 
 API = RedshiftAPI()

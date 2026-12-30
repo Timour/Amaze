@@ -187,28 +187,28 @@ class Saving:
             if saved and saved.no_version:
                 no_version.append(saved.no_version)
             return saved
-        refused, _silent, sequences = self.save_batch(    # a save that did not complete showed its own message
+        refused, _silent, told = self.save_batch(    # a save that did not complete showed its own message
             messages.UPDATING_MATERIALS, existing, update, material_actions.UpdateRefused, name_of)
         lines = [messages.MATERIAL_NOT_UPDATED_LINE % (name, reason) for name, reason in refused]
         if len(refused) == 1:    # once the progress window is gone
-            self.tell_batch(messages.MATERIAL_NOT_UPDATED % (refused[0][0], refused[0][1]), no_version, sequences)
+            self.tell_batch(messages.MATERIAL_NOT_UPDATED % (refused[0][0], refused[0][1]), no_version, told)
         elif refused:
-            self.tell_batch(messages.MATERIALS_NOT_UPDATED, lines + no_version, sequences)
+            self.tell_batch(messages.MATERIALS_NOT_UPDATED, lines + no_version, told)
         else:
-            self.tell_batch("\n\n".join(no_version), [], sequences)
+            self.tell_batch("\n\n".join(no_version), [], told)
 
     @staticmethod
-    def tell_batch(failed: str, lines: list, sequences: list) -> None:
-        """A batch's one closing window: `failed` over `lines` and its image sequences, or those alone."""
+    def tell_batch(failed: str, lines: list, told: list) -> None:
+        """A batch's one closing window: `failed` over `lines` and what its saves tell, or those alone."""
         if failed:
-            rc_calls.warn(failed, "\n".join(lines + sequences) or None)
-        elif sequences:
-            debug.alert("\n\n".join(sequences), key="\n".join(sequences))    # the same ones once a session
+            rc_calls.warn(failed, "\n".join(lines + told) or None)
+        elif told:
+            debug.alert("\n\n".join(told), key="\n".join(told))    # the same ones once a session
 
     @staticmethod
     def save_batch(title: str, steps, save, refusal, name_of=None) -> tuple:
-        """`save(key, node)` per (key, node) in one progress window: (refused, incomplete, sequences)."""
-        total, done, refused, incomplete, sequences = len(steps), 0, [], [], []
+        """`save(key, node)` per (key, node) in one progress window: (refused, incomplete, told)."""
+        total, done, refused, incomplete, told = len(steps), 0, [], [], []
         try:
             with helpers.batch_operation(title) as step:
                 for key, node in steps:
@@ -218,8 +218,8 @@ class Saving:
                         saved = save(key, node)
                         if not saved:    # falsy: a save that did not complete and told why itself
                             incomplete.append(name)
-                        elif saved.sequence:
-                            sequences.append(saved.sequence)
+                        elif saved.told:
+                            told.append(saved.told)
                     except hou.OperationInterrupted:
                         raise
                     except refusal as refused_save:
@@ -230,7 +230,7 @@ class Saving:
                     done += 1
         except hou.OperationInterrupted:
             debug.status(messages.SAVE_STOPPED % (done, total))
-        return refused, incomplete, sequences
+        return refused, incomplete, told
 
     def _update_existing_asset(self, mat_id: str, node: hou.Node) -> str:
         """Overwrite asset `mat_id`'s files from the scene node: its renderer, "" when not saved."""
@@ -369,7 +369,7 @@ class Saving:
             text = messages.GALLERY_IMPORT_FINISHED_RENDERING % (imported, skipped, failed)
         else:
             text = messages.GALLERY_IMPORT_FINISHED_IMPORTED_SKIPPED % (imported, skipped, failed)
-        told = (summary.get("failures") or []) + (summary.get("sequences") or [])
-        if ui is not None:    # the one message, naming every failure and image sequence
+        told = (summary.get("failures") or []) + (summary.get("told") or [])
+        if ui is not None:    # the one message, naming every failure and what a save told
             ui.displayMessage(text, details="\n".join(told), title=messages.TITLE_AMAZE,
                               severity=hou.severityType.Warning if told else hou.severityType.Message)

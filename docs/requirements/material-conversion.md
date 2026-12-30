@@ -23,7 +23,7 @@ engine and has its own list, [node menu](node-menu.md). The levels and the rules
 - MC-23 Wrong output: The copy's surface output is wired; when it cannot be, the report says the material renders black.
 - MC-24 Wrong output: The copy uses every texture file the source uses, from its own copies in its own folder.
 - MC-25 Wrong output: The copy keeps the source's name, categories, tags and licence; it is not a favorite and has no comments.
-- MC-26 Wrong output: Every input the conversion leaves out or only approximates is named in its report.
+- MC-26 Wrong output: The report names every input that is different in the copy or that the copy has none for, and says what the copy has there.
 - MC-27 Wrong output: After Convert to, one message says how many selected materials were converted, with each one's report, each refused save and each image sequence. One that fails does not stop the others.
 - MC-28 Wrong output: A Redshift material's Color Mix, Color Splitter and math nodes convert to their MaterialX nodes, so a material converted to Redshift converts back with its packed texture's channels and its products wired.
 - MC-29 Wrong output: A math, mix or channel-split node that Redshift cannot be given every input of is left out of the Redshift copy, so the input it fed keeps the shader's own value as the report says, and a geometry input lost this way is named.
@@ -34,3 +34,6 @@ engine and has its own list, [node menu](node-menu.md). The levels and the rules
 - MC-44 Wrong output: A Redshift Change Range with Clamp on whose New Min is above its New Max converts with its inverted range: it is clamped between the lower and the higher of the two, not to one value.
 - MC-45 Wrong output: A Redshift Color Correction on a colour converts with its contrast and gamma set on the values the MaterialX colour nodes use.
 - MC-34 Wrong output: A Redshift texture on an input that is a colour but not colour-managed, such as the subsurface radius, the transmission scatter or the opacity, converts with its three channels read untransformed, not as one grey value.
+- MC-46 Wrong output: A value that goes unchanged into the new material keeps its keyframes, its expression or its link. A link to a control of the material goes to the same control on the copy, so the copy works after the source is deleted.
+- MC-47 Wrong output: A value that is animated or linked and has to be calculated for the new material is set as a number, and the report names the input, that number and the frame it was read at.
+- MC-48 Wrong output: Saving a classic Redshift or Octane builder says, with the save's other messages, which of its outputs and controls the builder for Solaris in the library has none for.

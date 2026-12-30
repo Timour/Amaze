@@ -24,17 +24,21 @@ def connect(model) -> None:
 
 
 class Saved(str):
-    """A save's renderer, "" when nothing was saved; `sequence`: its sentence on an image sequence."""
+    """A save's renderer, "" when nothing was saved; `told`: what the user is told of it."""
 
-    sequence = ""    # told by whoever started the save, once for one save or a batch of them
+    told = ""    # shown by whoever started the save, once for one save or a batch of them
     no_version = ""    # a save-over's sentence when its new version was not written, told the same way
 
 
-def _saved(renderer: str, name: str, paths) -> Saved:
-    """A save's answer: its renderer, and the sentence naming the image sequences in `paths`."""
-    saved = Saved(renderer)
-    if paths:
-        saved.sequence = messages.MATERIAL_USES_IMAGE_SEQUENCE % (name, "\n".join(dict.fromkeys(paths)))
+def _saved(renderer: str, name: str, handler) -> Saved:
+    """A save's answer: its renderer, and what the user is told of the copy `handler` wrote."""
+    saved, told = Saved(renderer), []
+    if handler.sequence_paths:
+        told.append(messages.MATERIAL_USES_IMAGE_SEQUENCE % (
+            name, "\n".join(dict.fromkeys(handler.sequence_paths))))
+    if handler.rebuilt_without:
+        told.append(messages.REBUILT_WITHOUT % (name, ", ".join(handler.rebuilt_without)))
+    saved.told = "\n\n".join(told)
     return saved
 
 
@@ -66,7 +70,7 @@ def add_asset(model, node: hou.Node, cats: str, tags: str,
         return Saved()
     handler.committed()
     nodes.stamp_asset_id(node, new_mat.mat_id)    # a later save can offer Update Existing
-    return _saved(renderer, new_mat.name, handler.sequence_paths)
+    return _saved(renderer, new_mat.name, handler)
 
 
 def keep_textures(mat, inventory) -> None:
@@ -159,7 +163,7 @@ def update_asset_content(model, row: int, node: hou.Node) -> Saved:
     model.rebase_content(mat.mat_id)  # our own write is the new baseline for this id
     handler.committed()
     model.content_updated(model.find_asset_row_by_id(mat.mat_id))    # the save may have moved the row
-    saved = _saved(renderer, mat.name, handler.sequence_paths)
+    saved = _saved(renderer, mat.name, handler)
     if keeps_versions:    # after the row and its companion are settled: the version keeps both
         made = versions.create_version(model.preferences, mat.mat_id)  # the new state, active
         model.versions_changed(mat.mat_id)
@@ -315,7 +319,7 @@ def convert_rows(model, ids, target: str):
             report.skip(outcome.why)
         if outcome.made is not None:
             converted += 1
-            told += [outcome.made.sequence] if outcome.made.sequence else []
+            told += [outcome.made.told] if outcome.made.told else []
         clean = clean and report.is_clean() and not report.refused    # as the node menu does
         lines += report.refused
         if outcome.made is not None or not report.refused:    # a refused copy has no conversion to report

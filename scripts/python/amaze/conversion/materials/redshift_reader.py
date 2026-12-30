@@ -5,7 +5,6 @@ import hou
 from amaze import messages
 from amaze.conversion.materials import walker
 from amaze.core import debug
-from amaze.core import texstore
 
 from amaze.render import nodes
 
@@ -180,7 +179,7 @@ def _inputs_across(w, rs_node, made, pairs, role) -> None:
     for mtlx_name, rs_name in pairs:
         held, target = rs_node.parmTuple(rs_name), walker.input_parm(made, mtlx_name, signature)
         if rs_name not in fed and held is not None and target is not None:
-            walker.set_values(target, held.eval(), w.report, "%s.%s" % (rs_node.name(), rs_name))
+            walker.carry(held, target, w.report, "%s.%s" % (rs_node.name(), rs_name))
 
 
 def read_math(w, rs_node, role):
@@ -213,55 +212,38 @@ def read_color_splitter(w, rs_node, role, output):
     return (w.shared((rs_node.path(), SPLITTER), build), output)
 
 
-def _uv_chain(w, scale: tuple):
-    """The UV multiply for `scale`: one shared mtlxtexcoord, one mtlxmultiply per distinct scale."""
+def _uv_chain(w, rs_node):
+    """The UV multiply for the sampler's scale: one shared texcoord, one multiply per distinct scale."""
+    held = tuple(rs_node.parmTuple("scale") or ())[:2]
+    scale = walker.fitted(walker.now(held), 2) if held else (1.0, 1.0)
+
     def build():
         texcoord = w.shared("texcoord", lambda: w.make("mtlxtexcoord"))
         multiply = w.make("mtlxmultiply")
         multiply.setNamedInput("in1", texcoord, 0)
-        if (not walker.set_poly_parm(multiply, "in2", scale, "vector2")
-                and tuple(scale) != (1.0, 1.0)):    # in2 defaults to 1
-            w.report.approximate(
-                "couldn't set UV scale %.6g,%.6g on the texture-scale multiply - "
-                "set its second input by hand" % scale)
+        if held:    # in2 defaults to 1
+            walker.carry_poly(held, multiply, "in2", "vector2", w.report, rs_node.name() + ".scale")
         return (multiply, 0)
-    return w.shared(("uv", "%.6g,%.6g" % scale), build)
+    return w.shared(("uv", "%.6g,%.6g" % scale, *(parm.path() for parm in held if walker.live(parm))), build)
 
 
-def _multiply_add(w, made, factor, offset, named: str):
-    """`made` times `factor` plus `offset`, at the width `made` has; a neutral one adds no node."""
-    for category, values, neutral in (("mtlxmultiply", factor, 1.0), ("mtlxadd", offset, 0.0)):
-        if made is not None and any(abs(value - neutral) > 1e-6 for value in values):
-            node = w.make(category)
-            w.wire(node, "in1", made)    # first: the wire sets the signature the values go on
-            walker.set_values(walker.input_parm(node, "in2", walker.effective_signature(node)),
-                              values, w.report, named)
-            made = (node, 0)
-    return made
+def _by_second(w, made, category: str):
+    """`made` into a new `category` node: (the node, its second input's parm at the width `made` has)."""
+    node = w.make(category)
+    w.wire(node, "in1", made)    # first: the wire sets the signature the values go on
+    return node, walker.input_parm(node, "in2", walker.effective_signature(node))
 
 
-def _apply_image_colorspace(image_node, role: str, report, label: str) -> None:
+def _apply_image_colorspace(image_node, role: str) -> None:
     """Set the image's signature by role: colour as sRGB, float and vector3 untransformed."""
     signature, colorspace = {
-        "color": ("color3", "srgb_texture"),
-        "data": ("float", None),
-        "normal": ("vector3", None),
-        RAW_COLOUR: ("vector3", None),
+        "data": ("float", ""),
+        "normal": ("vector3", ""),
+        RAW_COLOUR: ("vector3", ""),
     }.get(role, ("color3", "srgb_texture"))
-    for parm_name, value in (
-        ("signature", signature),
-        ("filecolorspace", colorspace),
-    ):
-        parm = image_node.parm(parm_name)
-        if parm is None or value is None:
-            continue
-        try:
-            parm.set(value)
-        except hou.Error:
-            report.approximate(
-                f'{label}: could not set the texture {parm_name}={value} '
-                "- it may be read in the wrong colour space"
-            )
+    image_node.parm("signature").set(signature)
+    if colorspace:
+        image_node.parm("filecolorspace").set(colorspace)
 
 
 def _as_colour(w, image):
@@ -272,41 +254,23 @@ def _as_colour(w, image):
     return (convert, 0)
 
 
-def _tint(rs_node, fed: dict, name: str, neutral: float) -> tuple:
-    """The sampler's colour setting `name` as three values; `neutral` when it is wired or absent."""
-    held = rs_node.parmTuple(name)
-    if held is None or name in fed:
-        return (neutral,)
-    return tuple(float(value) for value in held.eval())[:3]
-
-
 def read_texture_sampler(w, rs_node, role):
     """redshift::TextureSampler -> mtlximage on its UV chain, then its multiplier and offset."""
-    space = rs_node.parm("tex0_colorSpace")
-    space = space.evalAsString() if space is not None else ""
+    space = walker.token(w.report, rs_node, "tex0_colorSpace")
     if role == "color" and space == RAW:
         role = RAW_COLOUR
     image = w.make("mtlximage")
-    path_parm = rs_node.parm("tex0")
-    if path_parm is not None:
-        image.parm("file").set(texstore.raw_path(path_parm))
-    _apply_image_colorspace(image, role, w.report, f'"{rs_node.name()}"')
-    scale = (1.0, 1.0)
-    scale_parm = rs_node.parmTuple("scale")
-    if scale_parm is not None:
-        try:
-            vals = scale_parm.eval()
-            if len(vals) >= 2:
-                scale = (float(vals[0]), float(vals[1]))
-            elif len(vals) == 1:
-                scale = (float(vals[0]), float(vals[0]))
-        except hou.Error:
-            pass
-    w.wire(image, "texcoord", _uv_chain(w, scale))
+    walker.carry_path(rs_node, "tex0", image.parm("file"), w.report)
+    _apply_image_colorspace(image, role)
+    w.wire(image, "texcoord", _uv_chain(w, rs_node))
     fed = walker.feeds(rs_node)
-    made = _multiply_add(w, _as_colour(w, image) if role == RAW_COLOUR else (image, 0),
-                         _tint(rs_node, fed, "color_multiplier", 1.0),
-                         _tint(rs_node, fed, "color_offset", 0.0), rs_node.name() + "'s colour")
+    made = _as_colour(w, image) if role == RAW_COLOUR else (image, 0)
+    for name, category, neutral in (("color_multiplier", "mtlxmultiply", 1.0), ("color_offset", "mtlxadd", 0.0)):
+        held = () if name in fed else tuple(rs_node.parmTuple(name) or ())[:3]
+        if any(walker.live(parm) or abs(parm.eval() - neutral) > 1e-6 for parm in held):
+            node, target = _by_second(w, made, category)
+            walker.carry(held, target, w.report, "%s.%s" % (rs_node.name(), name))
+            made = (node, 0)
     w.shared((rs_node.path(), "settings"), lambda: walker.report_uncarried(
         w.report, rs_node, SAMPLER_CARRIED - set(fed), image, SAMPLER_SETTINGS))
     if space and (space == SRGB) != (role == "color"):    # the copy reads it the other way: named
@@ -319,36 +283,33 @@ def read_maxon_noise(w, rs_node, role):
     position = w.make("mtlxposition")
     fractal = w.make("mtlxfractal3d")
     fractal.setNamedInput("position", position, 0)
-    w.report.approximate(
-        f'"{rs_node.name()}" (redshift::MaxonNoise) has no MaterialX equivalent - '
-        "substituted a generic fractal noise; review visually, it will not match exactly"
-    )
+    w.report.approximate(messages.CONVERSION_NOISE % rs_node.name())
     return fractal
 
 
 def read_bump_map(w, rs_node, role):
     """redshift::BumpMap: a height field through mtlxbump, a normal map through mtlxnormalmap."""
-    input_type = rs_node.parm("inputType")
-    kind = input_type.evalAsString() if input_type is not None else ""
+    kind = walker.token(w.report, rs_node, "inputType")
     fed = walker.feeds(rs_node).get("input")
     if fed is None:
-        w.report.skip(f'"{rs_node.name()}": bump map has no texture input to convert')
+        w.report.skip(messages.CONVERSION_NO_TEXTURE % (rs_node.name(), "bump map"))
     carried = {"input", "scale"}
     if kind == HEIGHT_FIELD:    # a height is one float; read as a normal it gives no relief
-        scale = rs_node.parm("scale")
         made = walker.bump_from_height(
             w, w.read(fed[0], "data", fed[1]) if fed is not None else None,
-            scale.eval() if scale is not None else 1.0, rs_node.name(), rs_node)
+            rs_node.parm("scale"), rs_node.name(), rs_node)
     else:
         made = w.make("mtlxnormalmap")
         carried.add("flipY")
         if kind == TANGENT_SPACE_NORMAL:    # a height scale like 0.001 flattens a normal map
             walker.copy_constant_parm(rs_node, "scale", made, "scale", w.report)
         if fed is not None:    # a normal map is data: Vector3, Raw
-            texture, flip = w.read(fed[0], "normal", fed[1]), rs_node.parm("flipY")
-            if flip is not None and flip.eval():    # a DirectX map: green is 1 - green
-                texture = _multiply_add(w, texture, (1.0, -1.0, 1.0), (0.0, 1.0, 0.0),
-                                        rs_node.name() + ".flipY")
+            texture = w.read(fed[0], "normal", fed[1])
+            if texture is not None and walker.value(w.report, rs_node, "flipY"):    # DirectX: green is 1 - green
+                for category, values in (("mtlxmultiply", (1.0, -1.0, 1.0)), ("mtlxadd", (0.0, 1.0, 0.0))):
+                    node, target = _by_second(w, texture, category)
+                    walker.set_values(target, values, w.report, rs_node.name() + ".flipY")
+                    texture = (node, 0)
             w.wire(made, "in", texture)
     if made is not None:
         walker.report_uncarried(w.report, rs_node, carried, made, BUMP_SETTINGS)
@@ -366,31 +327,23 @@ def read_displacement(w, rs_node, role):
     """redshift::Displacement -> mtlxdisplacement, a Change Range rebuilt as mtlxremap."""
     disp = w.make("mtlxdisplacement")
     walker.copy_constant_parm(rs_node, "scale", disp, "scale", w.report)
-    defaults = (("oldrange_min", 0.0), ("oldrange_max", 1.0),
-                ("newrange_min", 0.0), ("newrange_max", 1.0))
-    ranges = {}
-    for pname, default in defaults:
-        parm = rs_node.parm(pname)
-        ranges[pname] = parm.eval() if parm is not None else default
     fed = walker.feeds(rs_node).get("texMap")
     height = w.read(fed[0], "data", fed[1]) if fed is not None else None
     if height is None:
         return disp
-    if any(abs(ranges[p] - d) > 1e-6 for p, d in defaults):    # oldrange -> in, newrange -> out
+    ranges = [(name, mtlx_name, default, rs_node.parm(name)) for name, mtlx_name, default in (
+        ("oldrange_min", "inlow", 0.0), ("oldrange_max", "inhigh", 1.0),
+        ("newrange_min", "outlow", 0.0), ("newrange_max", "outhigh", 1.0))]
+    if any(held is not None and (walker.live(held) or abs(held.eval() - default) > 1e-6)
+           for _name, _mtlx, default, held in ranges):
         remap = w.make("mtlxremap")
-        wired = w.wire(remap, "in", height)    # first: the wire sets the signature the values go on
+        w.wire(remap, "in", height)    # first: the wire sets the signature the values go on
         signature = walker.effective_signature(remap)
-        ok = all([walker.set_poly_parm(remap, base, ranges[key], signature) for base, key in (
-            ("inlow", "oldrange_min"), ("inhigh", "oldrange_max"),
-            ("outlow", "newrange_min"), ("outhigh", "newrange_max"))]) and wired
-        if wired:
-            height = (remap, 0)
-        if not ok:
-            w.report.approximate(
-                f'"{rs_node.name()}" uses a Change Range remap that '
-                "couldn't be fully rebuilt as mtlxremap - check the remap "
-                "node's values (or displacement levels) by hand"
-            )
+        for name, mtlx_name, _default, held in ranges:
+            if held is not None:
+                walker.carry_poly((held,), remap, mtlx_name, signature, w.report,
+                                  "%s.%s" % (rs_node.name(), name))
+        height = (remap, 0)
     w.wire(disp, "displacement", height)
     return disp
 
@@ -418,116 +371,40 @@ _RAMP_MAPPING_LABELS = {
 
 
 def _build_ramp_uv_driver(w, rs_node):
-    """The UV driver for an unwired RSRamp as (node, output_index), or None if it cannot be built."""
-    mapping = ""
-    parm = rs_node.parm("inputMapping")
-    if parm is not None:
-        try:
-            mapping = str(parm.eval())
-        except hou.Error:
-            mapping = ""
-    out_index = _RAMP_MAPPING_OUTPUT.get(mapping)
-    if out_index is None:
-        w.report.approximate(
-            f'"{rs_node.name()}" (RSRamp) uses a '
-            f"{_RAMP_MAPPING_LABELS.get(mapping, mapping)} input mapping - "
-            "MaterialX has no direct equivalent, so the ramp is driven by "
-            "V instead; adjust by hand if it matters"
-        )
-        out_index = 1
-    try:
-        texcoord = w.make("mtlxtexcoord")
-        separate = w.make("mtlxseparate2")
-        separate.setNamedInput("in", texcoord, 0)
-    except hou.Error:
-        w.report.skip(
-            f'"{rs_node.name()}" (RSRamp): could not build the UV driver - '
-            "wire the ramp's input by hand"
-        )
-        return None
-    driver = (separate, out_index)
-    invert = rs_node.parm("inputInvert")
-    try:
-        if invert is not None and invert.eval():
-            inv = w.make("mtlxinvert")
-            inv.setNamedInput("in", separate, out_index)
-            driver = (inv, 0)
-    except hou.Error:
-        w.report.approximate(
-            f'"{rs_node.name()}" (RSRamp) has Invert Input enabled - it '
-            "couldn't be reproduced; flip the ramp by hand"
-        )
+    """The UV driver for an unwired RSRamp as (node, output_index)."""
+    mapping = str(walker.value(w.report, rs_node, "inputMapping", ""))
+    if mapping not in _RAMP_MAPPING_OUTPUT:
+        w.report.approximate(messages.CONVERSION_RAMP_MAPPING % (
+            rs_node.name(), _RAMP_MAPPING_LABELS.get(mapping, mapping)))
+    separate = w.make("mtlxseparate2")
+    separate.setNamedInput("in", w.make("mtlxtexcoord"), 0)
+    driver = (separate, _RAMP_MAPPING_OUTPUT.get(mapping, 1))
+    if walker.value(w.report, rs_node, "inputInvert"):
+        inverted = w.make("mtlxinvert")
+        inverted.setNamedInput("in", *driver)
+        driver = (inverted, 0)
     return driver
 
 
 def read_ramp(w, rs_node, role):
     """redshift::RSRamp -> kma_rampconst; the builder must be a real Karma Material Builder."""
-    ramp = None
-    src_parm = rs_node.parm("ramp")
-    if src_parm is not None:
-        try:
-            ramp = src_parm.evalAsRamp()
-        except hou.Error:
-            ramp = None
-
     try:
         node = w.make("kma_rampconst")
     except hou.Error as exc:
-        w.report.skip(
-            f'"{rs_node.name()}" (RSRamp): the Karma ramp node could not '
-            f"be created here ({exc}) - rebuild the ramp by hand"
-        )
+        w.report.skip(messages.CONVERSION_RAMP_NO_NODE % (rs_node.name(), exc))
         return None
-
-    is_color = True    # colour ramps use `vramp`, float ramps use `framp`
+    ramp = walker.ramp(w.report, rs_node, "ramp")
     if ramp is not None:
-        try:
-            values = ramp.values()
-            if values:
-                is_color = isinstance(values[0], (tuple, list))
-        except hou.Error:
-            pass
-    if ramp is not None:
-        target = "vramp" if is_color else "framp"
-        parm = node.parm(target)
-        if parm is not None:
-            try:
-                parm.set(ramp)
-            except hou.Error:
-                w.report.approximate(
-                    f'"{rs_node.name()}" (RSRamp): the gradient could not '
-                    "be copied - rebuild the ramp by hand"
-                )
-        try:
-            if any(b != hou.rampBasis.Linear for b in ramp.basis()):    # the Karma ramp is linear-only
-                w.report.approximate(
-                    f'"{rs_node.name()}" (RSRamp) uses non-linear knot '
-                    "interpolation - the Karma ramp only supports Linear, "
-                    "so the gradient is rebuilt as linear"
-                )
-        except (hou.Error, AttributeError):
-            pass
-
+        node.parm("vramp" if ramp.isColor() else "framp").set(ramp)    # one slot for each kind of ramp
+        if any(basis != hou.rampBasis.Linear for basis in ramp.basis()):    # the Karma ramp is linear-only
+            w.report.approximate(messages.CONVERSION_GRADIENT_LINEAR % rs_node.name())
     fed = walker.feeds(rs_node)    # a wired input is converted; else the UV driver is built
-    driver = (_read_input(w, fed, "input", "data") if "input" in fed
-              else _build_ramp_uv_driver(w, rs_node))
-    if driver is not None:
-        w.wire(node, "t", driver)
-    else:
-        w.report.approximate(
-            f'"{rs_node.name()}" (RSRamp): nothing drives the gradient - '
-            "wire the ramp's t input by hand or it reads flat"
-        )
-
-    source = rs_node.parm("inputSource")    # "Alt" has no MaterialX equivalent; UV Map and Auto use UV
-    try:
-        if source is not None and str(source.eval()) == "1":
-            w.report.approximate(
-                f'"{rs_node.name()}" (RSRamp) uses the "Alt" input source '
-                "- no Karma equivalent, so it is driven by UV instead"
-            )
-    except hou.Error:
-        pass
+    driver = _read_input(w, fed, "input", "data") if "input" in fed else _build_ramp_uv_driver(w, rs_node)
+    if driver is None:
+        w.report.approximate(messages.CONVERSION_RAMP_ONE_COLOUR % rs_node.name())
+    w.wire(node, "t", driver)
+    if str(walker.value(w.report, rs_node, "inputSource", "")) == "1":    # Alt; UV Map and Auto use UV
+        w.report.approximate(messages.CONVERSION_RAMP_ALT % rs_node.name())
     return node
 
 
@@ -554,19 +431,17 @@ _LAYER_BLEND_UNSUPPORTED = {    # modes MaterialX has no node for, named in the 
 _LAYER_COUNT = 7    # how many layers an RSColorLayer exposes
 
 
-def _constant_color(w, values, name="layer_color"):
-    """A colour constant as a (node, output), for feeding blend inputs."""
-    const = w.builder.createNode("mtlxconstant", name)
-    walker.set_poly_parm(const, "value", tuple(values)[:3], "color3")
-    return (const, 0)
-
-
 def _input_or_constant(w, rs_node, fed, name, role, default, label):
     """Input `name` read for `role`, else the node's own colour as a constant; None if refused."""
     if name in fed:
         return _read_input(w, fed, name, role)
-    parm = rs_node.parmTuple(name)
-    return _constant_color(w, parm.eval() if parm else default, label)
+    constant, held = w.builder.createNode("mtlxconstant", label), rs_node.parmTuple(name)
+    if held is None:
+        walker.set_poly_parm(constant, "value", default, "color3")
+    else:
+        walker.carry_poly(tuple(held)[:3], constant, "value", "color3", w.report,
+                          "%s.%s" % (rs_node.name(), name))
+    return (constant, 0)
 
 
 def read_color_layer(w, rs_node, role):
@@ -578,22 +453,17 @@ def read_color_layer(w, rs_node, role):
 
     used = 0
     for index in range(1, _LAYER_COUNT + 1):
-        enable = rs_node.parm("layer%d_enable" % index)
-        if enable is None or not enable.eval():
+        if not walker.value(w.report, rs_node, "layer%d_enable" % index):
             continue
         layer_node = _input_or_constant(w, rs_node, fed, "layer%d_color" % index, role,
                                         (0.0, 0.0, 0.0), "layer%d_color" % index)
         if layer_node is None:
-            w.report.skip(
-                "colour layer %d's input could not be converted - "
-                "the layer was dropped" % index
-            )
+            w.report.skip(messages.CONVERSION_LAYER_WITHOUT % (index, rs_node.name()))
             continue
 
-        mode_parm = rs_node.parm("layer%d_blend_mode" % index)
-        mode = str(mode_parm.eval()) if mode_parm is not None else "0"
+        mode = str(walker.value(w.report, rs_node, "layer%d_blend_mode" % index, "0"))
         blended = layer_node
-        if mode in _LAYER_BLEND_NODES and _LAYER_BLEND_NODES[mode]:
+        if _LAYER_BLEND_NODES.get(mode):
             blend = w.make(_LAYER_BLEND_NODES[mode])
             names = [n for n in blend.inputNames() if n]    # compositing nodes take (fg, bg), the math ones (in1, in2) - both mean layer over result here
             if "fg" in names and "bg" in names:
@@ -604,16 +474,12 @@ def read_color_layer(w, rs_node, role):
                 w.wire(blend, names[1], layer_node)
             blended = (blend, 0)
         elif mode in _LAYER_BLEND_UNSUPPORTED:
-            w.report.skip(
-                'colour layer %d uses blend mode "%s", which MaterialX '
-                "has no node for - converted as Normal"
-                % (index, _LAYER_BLEND_UNSUPPORTED[mode])
-            )
+            w.report.skip(messages.CONVERSION_LAYER_NORMAL % (
+                index, rs_node.name(), _LAYER_BLEND_UNSUPPORTED[mode]))
 
         mask_name = "layer%d_mask" % index
-        mask_parm = rs_node.parm(mask_name)
-        mask_value = float(mask_parm.eval()) if mask_parm is not None else 1.0
-        if mask_name not in fed and mask_value >= 0.999:
+        mask = rs_node.parm(mask_name)
+        if mask_name not in fed and (mask is None or not walker.live(mask) and mask.eval() >= 0.999):
             current = blended          # fully opaque layer - no mix
         else:
             mix = w.make("mtlxmix")
@@ -622,9 +488,7 @@ def read_color_layer(w, rs_node, role):
             if mask_name in fed:
                 w.wire(mix, "mix", _read_input(w, fed, mask_name, "data"))
             else:
-                mix_parm = mix.parm("mix")
-                if mix_parm is not None:
-                    mix_parm.set(mask_value)
+                walker.copy_constant_parm(rs_node, mask_name, mix, "mix", w.report)
             current = (mix, 0)
         used += 1
 
@@ -645,51 +509,30 @@ def read_fresnel(w, rs_node, role):
 
     ratio = w.make("mtlxfacingratio")
     inverted = w.make("mtlxsubtract")    # 1 - facingratio: the Fresnel term rises toward grazing angles
-    in1 = inverted.parm("in1")
-    if in1 is not None:
-        in1.set(1.0)
+    inverted.parm("in1").set(1.0)
     inverted.setNamedInput("in2", ratio, 0)
 
-    use_ior = rs_node.parm("fresnel_useior")
-    curve = rs_node.parm("user_curve")
-    exponent = 5.0
-    if use_ior is not None and not use_ior.eval() and curve is not None:
-        exponent = max(float(curve.eval()), 0.001)
-    power = w.make("mtlxpower")
-    power.setNamedInput("in1", inverted, 0)
-    in2 = power.parm("in2")
-    if in2 is not None:
-        in2.set(exponent)
-
-    term = power
-    if use_ior is None or use_ior.eval():
-        ior_parm = rs_node.parm("ior")
-        ior = float(ior_parm.eval()) if ior_parm is not None else 1.4
+    by_ior = bool(walker.value(w.report, rs_node, "fresnel_useior", 1))
+    curve = 5.0 if by_ior else walker.value(w.report, rs_node, "user_curve", 5.0)
+    term = w.make("mtlxpower")
+    term.setNamedInput("in1", inverted, 0)
+    term.parm("in2").set(max(float(curve), 0.001))
+    if by_ior:
+        ior = float(walker.value(w.report, rs_node, "ior", 1.4))
         f0 = ((ior - 1.0) / (ior + 1.0)) ** 2 if ior + 1.0 else 0.04
-        scaled = w.make("mtlxmultiply")    # F = F0 + (1 - F0) * (1 - cos)^exponent
-        scaled.setNamedInput("in1", power, 0)
-        scaled_in2 = scaled.parm("in2")
-        if scaled_in2 is not None:
-            scaled_in2.set(1.0 - f0)
-        biased = w.make("mtlxadd")
-        biased.setNamedInput("in1", scaled, 0)
-        biased_in2 = biased.parm("in2")
-        if biased_in2 is not None:
-            biased_in2.set(f0)
-        term = biased
-        if rs_node.parm("extinction_coeff") is not None and \
-                float(rs_node.parm("extinction_coeff").eval()) > 0:
-            w.report.skip(
-                "the Fresnel node's extinction coefficient (metallic "
-                "medium) has no MaterialX facing-ratio equivalent"
-            )
+        for category, amount in (("mtlxmultiply", 1.0 - f0), ("mtlxadd", f0)):    # F0 + (1 - F0) * (1 - cos)^exponent
+            step = w.make(category)
+            step.setNamedInput("in1", term, 0)
+            step.parm("in2").set(amount)
+            term = step
+        if walker.value(w.report, rs_node, "extinction_coeff", 0.0) > 0:
+            w.report.skip(messages.CONVERSION_EXTINCTION % rs_node.name())
 
     mix = w.make("mtlxmix")
     w.wire(mix, "fg", perp_node)    # at grazing (term -> 1) the result is the perpendicular colour
     w.wire(mix, "bg", facing_node)
     mix.setNamedInput("mix", term, 0)
-    debug.event("convert", "fresnel", node=rs_node.path(),
-                mode="ior" if (use_ior is None or use_ior.eval()) else "curve")
+    debug.event("convert", "fresnel", node=rs_node.path(), mode="ior" if by_ior else "curve")
     return mix
 
 
@@ -699,17 +542,15 @@ def read_math_range(w, rs_node, role):
     _inputs_across(w, rs_node, remap, (
         ("in", "input"), ("inlow", "old_min"), ("inhigh", "old_max"),
         ("outlow", "new_min"), ("outhigh", "new_max")), role)
-    result = remap
-    clamp_parm = rs_node.parm("clamp")
-    if clamp_parm is not None and clamp_parm.eval():
-        clamp = w.make("mtlxclamp")
-        clamp.setNamedInput("in", remap, 0)
-        signature = walker.effective_signature(clamp)
-        ends = sorted(float(rs_node.parm(name).eval()) for name in ("new_min", "new_max"))
-        for name, value in zip(("low", "high"), ends):    # New Min is above New Max in an inverted range
-            walker.set_poly_parm(clamp, name, value, signature)
-        result = clamp
-    return result
+    if not walker.value(w.report, rs_node, "clamp"):
+        return remap
+    clamp = w.make("mtlxclamp")
+    clamp.setNamedInput("in", remap, 0)
+    signature = walker.effective_signature(clamp)
+    ends = sorted(float(walker.value(w.report, rs_node, name)) for name in ("new_min", "new_max"))
+    for name, value in zip(("low", "high"), ends):    # New Min is above New Max in an inverted range
+        walker.set_poly_parm(clamp, name, value, signature)
+    return clamp
 
 
 def read_color_correction(w, rs_node, role):
@@ -719,41 +560,37 @@ def read_color_correction(w, rs_node, role):
     if current is None:
         return None
 
-    def _value(name, default):
-        parm = rs_node.parm(name)
-        try:
-            return float(parm.eval()) if parm is not None else default
-        except hou.Error:
-            return default
+    def changed(held, neutral) -> bool:
+        return held is not None and (walker.live(held) or abs(held.eval() - neutral) > 1e-4)
 
-    hue = _value("hue", 0.0)
-    saturation = _value("saturation", 1.0)
-    level = _value("level", 1.0)
-    if (hue, saturation, level) != (0.0, 1.0, 1.0):
+    amounts = [(rs_node.parm(name), neutral) for name, neutral in (
+        ("hue", 0.0), ("saturation", 1.0), ("level", 1.0))]
+    if any(changed(held, neutral) for held, neutral in amounts):
         hsv = w.make("mtlxhsvadjust")
         w.wire(hsv, "in", current)
-        walker.set_poly_parm(hsv, "amount", (hue, saturation, level), "vector3")
+        target, named = walker.poly_parm(hsv, "amount", "vector3"), rs_node.name() + " (hue, saturation, level)"
+        walker.set_values(target, [held.eval() if held is not None else neutral
+                                   for held, neutral in amounts], w.report, named)
+        walker.carry_channels([(held, parm) for (held, _neutral), parm in zip(amounts, target)
+                               if held is not None], w.report, named)
         current = (hsv, 0)
 
-    contrast = _value("contrast", 0.5)
+    contrast = walker.value(w.report, rs_node, "contrast", 0.5)
     if abs(contrast - 0.5) > 1e-4:
         node = w.make("mtlxcontrast")
         w.wire(node, "in", current)
         signature = walker.effective_signature(node)    # after the wire: it picks the parms in use
         walker.set_poly_parm(node, "amount", contrast * 2.0, signature)
         walker.set_poly_parm(node, "pivot", 0.5, signature)
-        w.report.approximate(
-            "colour-correction contrast %.3g mapped onto MaterialX's "
-            "contrast around a 0.5 pivot - the two curves are not "
-            "identical" % contrast
-        )
+        w.report.approximate(messages.CONVERSION_CONTRAST % ("%.3g" % contrast, rs_node.name()))
         current = (node, 0)
 
-    gamma = _value("gamma", 1.0)
-    if abs(gamma - 1.0) > 1e-4:
+    gamma = rs_node.parm("gamma")
+    if changed(gamma, 1.0):
         node = w.make("mtlxrange")
         w.wire(node, "in", current)
-        walker.set_poly_parm(node, "gamma", gamma, walker.effective_signature(node))
+        walker.carry_poly((gamma,), node, "gamma", walker.effective_signature(node), w.report,
+                          rs_node.name() + ".gamma")
         current = (node, 0)
     return current
 
@@ -761,53 +598,32 @@ def read_color_correction(w, rs_node, role):
 def read_particle_attribute(w, rs_node, role, output):
     """redshift::ParticleAttributeLookup -> mtlxgeompropvalue, a colour or a float by its output."""
     attribute = rs_node.parm("attribute")
-    name = str(attribute.eval()).strip() if attribute is not None else ""
-    if not name:
-        w.report.skip(
-            "a particle-attribute lookup has no attribute name set"
-        )
+    if attribute is None or not str(attribute.eval()).strip():
+        w.report.skip(messages.CONVERSION_NO_ATTRIBUTE % rs_node.name())
         return None
     lookup = w.make("mtlxgeompropvalue")
-    signature = lookup.parm("signature")
-    if signature is not None:
-        try:
-            signature.set("color3" if output == 0 else "default")    # outColor, then outScalar
-        except hou.Error:
-            pass
-    prop = lookup.parm("geomprop")
-    if prop is not None:
-        prop.set(name)
-    w.report.approximate(
-        'particle attribute "%s" reads through mtlxgeompropvalue - it '
-        "resolves only where the geometry actually carries that "
-        "attribute" % name
-    )
+    lookup.parm("signature").set("color3" if output == 0 else "default")    # outColor, then outScalar
+    walker.copy_constant_parm(rs_node, "attribute", lookup, "geomprop", w.report)
+    w.report.approximate(messages.CONVERSION_ATTRIBUTE % str(attribute.eval()).strip())
     return lookup
 
 
 def _apply_glossiness_inversion(rs_node, mtlx, report) -> None:
     """Invert each roughness whose *_isGlossiness toggle is on; a textured one is reported."""
-    for toggle, mtlx_name in (
-        ("refl_isGlossiness", "specular_roughness"),
-        ("coat_isGlossiness", "coat_roughness"),
-        ("refr_isGlossiness", "transmission_extra_roughness"),
+    for toggle, rs_name, mtlx_name in (
+        ("refl_isGlossiness", "refl_roughness", "specular_roughness"),
+        ("coat_isGlossiness", "coat_roughness", "coat_roughness"),
+        ("refr_isGlossiness", "refr_roughness", "transmission_extra_roughness"),
     ):
-        parm = rs_node.parm(toggle)
-        if parm is None or not parm.eval():
-            continue
-        target = mtlx.parm(mtlx_name)
-        if target is None:
+        if not walker.value(report, rs_node, toggle):
             continue
         if mtlx_name in walker.feeds(mtlx):
-            report.skip(
-                '"%s" is on and "%s" is textured - the glossiness->'
-                "roughness inversion was NOT applied to the texture"
-                % (toggle, mtlx_name)
-            )
+            report.skip(messages.CONVERSION_GLOSSY_TEXTURE % (toggle, rs_name))
             continue
-        if walker.set_values(target.tuple(), (max(0.0, 1.0 - float(target.eval())),), report,
-                             "%s.%s" % (mtlx.name(), mtlx_name)):
-            report.approximate('"%s" was on - "%s" inverted to roughness' % (toggle, mtlx_name))
+        gloss = walker.value(report, rs_node, rs_name, 0.0)
+        if walker.set_values(mtlx.parmTuple(mtlx_name), (max(0.0, 1.0 - gloss),), report,
+                             "%s.%s" % (rs_node.name(), rs_name)):
+            report.approximate(messages.CONVERSION_GLOSSINESS % (toggle, mtlx_name))
 
 
 def _surface(w, rs_node, kind, pairs, carried=()):
@@ -850,34 +666,19 @@ def read_classic_material(w, rs_node, role):
                     [name for name, _default, _what in valued])
     _apply_glossiness_inversion(rs_node, mtlx, w.report)
     for parm_name, default, what in valued:
-        parm = rs_node.parmTuple(parm_name)
-        if parm is None:
+        held = rs_node.parmTuple(parm_name)
+        if held is None:
             continue
-        try:
-            value = parm.eval()
-        except hou.Error:
-            continue
+        value = walker.now(held)
         expected = default if isinstance(default, tuple) else (default,)
         if tuple(round(float(v), 4) for v in value) != tuple(
                 round(float(v), 4) for v in expected):
-            w.report.skip(
-                '"%s" is set (%s) - %s has no Standard Surface '
-                "equivalent and was not converted"
-                % (parm_name, ", ".join("%.3g" % float(v) for v in value),
-                   what)
-            )
-    for parm_name, default, what in (    # only the default Fresnel/BRDF modes map onto GGX + IOR
-        ("refl_fresnel_mode", "3", "reflection Fresnel mode"),
-        ("refl_brdf", "0", "reflection BRDF"),
-        ("coat_brdf", "0", "coat BRDF"),
-    ):
-        parm = rs_node.parm(parm_name)
-        if parm is not None and str(parm.eval()) != default:
-            w.report.skip(
-                '"%s" is not the default - %s cannot be reproduced '
-                "exactly by Standard Surface's GGX model"
-                % (parm_name, what)
-            )
+            w.report.skip(messages.CONVERSION_CLASSIC_SET % (
+                parm_name, ", ".join("%.3g" % float(v) for v in value), what))
+    for parm_name, default in (    # only the default Fresnel/BRDF modes map onto GGX + IOR
+            ("refl_fresnel_mode", "3"), ("refl_brdf", "0"), ("coat_brdf", "0")):
+        if str(walker.value(w.report, rs_node, parm_name, default)) != default:
+            w.report.skip(messages.CONVERSION_CLASSIC_MODEL % parm_name)
     return mtlx
 
 
@@ -887,43 +688,37 @@ def _shader_input(w, fed, name):
         return None
     kind = fed[name][0].type().name()
     if kind not in SHADER_TYPES:
-        w.report.skip("%s feeds a material blend but has no conversion mapping" % kind)
+        w.report.skip(messages.CONVERSION_BLEND_WITHOUT % (fed[name][0].name(), kind))
         return None
     return _read_input(w, fed, name, "surface")
 
 
-def _blend_weight(w, rs_node, fed, name):
-    """A blend mask as mtlxmix's float, by luminance: ((node, out), None) or (None, weight)."""
+def _blend_weight(w, rs_node, fed, name, mix) -> None:
+    """A blend mask onto `mix`'s one float: a texture or a colour by its luminance, a number as it is."""
+    held = rs_node.parmTuple(name)
     if name in fed:
         converted = _read_input(w, fed, name, "data")
         if converted is None:
-            return None, 1.0
-        lum = w.make("mtlxluminance")
-        w.wire(lum, "in", converted)
-        return (lum, 0), None
-    parm = rs_node.parmTuple(name)
-    values = tuple(float(v) for v in parm.eval())[:3] if parm else (1.0,)
-    if len(values) == 3:
-        if max(values) - min(values) > 0.01:
-            w.report.approximate(
-                'blend colour "%s" is not grey (%s) - MaterialX mixes '
-                "surfaces by a single weight, so its luminance was used"
-                % (name, ", ".join("%.2g" % v for v in values))
-            )
-        weight = 0.2126 * values[0] + 0.7152 * values[1] + 0.0722 * values[2]
+            mix.parm("mix").set(1.0)
+            return
+        luminance = w.make("mtlxluminance")
+        w.wire(luminance, "in", converted)
+        w.wire(mix, "mix", (luminance, 0))
+    elif held is not None and len(held) == 1:
+        walker.copy_constant_parm(rs_node, name, mix, "mix", w.report)
     else:
-        weight = values[0] if values else 1.0
-    return None, weight
+        red, green, blue = walker.values(w.report, rs_node, name, (1.0, 1.0, 1.0))[:3]
+        if max(red, green, blue) - min(red, green, blue) > 0.01:
+            w.report.approximate(messages.CONVERSION_BLEND_LUMINANCE % (
+                name, "%.2g, %.2g, %.2g" % (red, green, blue)))
+        mix.parm("mix").set(max(0.0, min(1.0, 0.2126 * red + 0.7152 * green + 0.0722 * blue)))
 
 
 def read_material_blend(w, rs_node, role):
     """redshift::MaterialBlender or MaterialLayer -> an mtlxmix chain; additive layers are reported."""
     fed = walker.feeds(rs_node)
     if "baseColor" not in fed:
-        w.report.skip(
-            "a material blend has no base material connected - nothing "
-            "to convert"
-        )
+        w.report.skip(messages.CONVERSION_BLEND_NO_BASE % rs_node.name())
         return None
     current = _shader_input(w, fed, "baseColor")
     if current is None:
@@ -939,33 +734,18 @@ def read_material_blend(w, rs_node, role):
         layer_shader = _shader_input(w, fed, layer_input)
         if layer_shader is None:
             continue
-        weight_node, weight_value = _blend_weight(w, rs_node, fed, blend_input)
-        if additive_parm:
-            additive = rs_node.parm(additive_parm)
-            if additive is not None and additive.eval():
-                w.report.approximate(
-                    "layer %s is ADDITIVE - MaterialX's surface mix "
-                    "interpolates rather than sums, so it converted as "
-                    "a blend" % layer_input
-                )
+        if additive_parm and walker.value(w.report, rs_node, additive_parm):
+            w.report.approximate(messages.CONVERSION_BLEND_ADDS % (rs_node.name(), layer_input))
         mix = w.make("mtlxmix")
         if not (w.wire(mix, "fg", layer_shader) and w.wire(mix, "bg", current)):
             continue
-        if weight_node is not None:
-            w.wire(mix, "mix", weight_node)
-        else:
-            mix_parm = mix.parm("mix")
-            if mix_parm is not None:
-                mix_parm.set(max(0.0, min(1.0, float(weight_value))))
+        _blend_weight(w, rs_node, fed, blend_input, mix)
         current = (mix, 0)
         blended += 1
     debug.event("convert", "material blend", node=rs_node.path(),
                 layers=blended)
     if not blended:
-        w.report.approximate(
-            "a material blend had no convertible layers - only its base "
-            "material was converted"
-        )
+        w.report.approximate(messages.CONVERSION_BLEND_BASE_ONLY % rs_node.name())
     return current
 
 
@@ -994,42 +774,18 @@ class RedshiftReader(walker.Walker):
     OUTPUTS = {"redshift::ParticleAttributeLookup": read_particle_attribute,
                SPLITTER: read_color_splitter}
     REFUSED = {    # Redshift nodes MaterialX can never express, each with the reason shown
-        "redshift::Flakes":
-            "a procedural metallic-flake generator (car paint) - it "
-            "perturbs the specular normal with its own flake distribution, "
-            "which MaterialX has no node for; approximating it with noise "
-            "would invent a different look rather than convert this one",
-        "redshift::rsOSL":
-            "an OSL node - its behaviour lives in shader source code, "
-            "which has no parameter-level equivalent to convert",
-        "redshift::RSShaderSwitch":
-            "a shader switch selects between whole networks at render "
-            "time; MaterialX has no runtime switch, so the chosen branch "
-            "would have to be baked in by hand",
-        "redshift::RaySwitch":
-            "a ray switch feeds different shading to camera, reflection "
-            "and refraction rays - MaterialX shades one way for all rays",
-        "redshift::CameraMap":
-            "camera-projected mapping depends on a scene camera, which a "
-            "material-level MaterialX graph cannot reference",
-        "redshift::WireFrame":
-            "wireframe shading needs primitive-edge data MaterialX does "
-            "not expose",
-        "redshift::ToonMaterial":
-            "a non-photorealistic Toon material - MaterialX Standard "
-            "Surface has no cel/outline model, so there is nothing "
-            "faithful to convert it to",
-        "redshift::Hair2":
-            "a hair shader - Standard Surface has no hair BSDF (Karma's "
-            "own kma_fur would be the target, not standard_surface)",
-        "redshift::Volume":
-            "a volume shader - this converter handles surfaces only",
-        "redshift::AmbientOcclusion":
-            "an ambient-occlusion utility shader, not a surface material",
-        "redshift::Sprite":
-            "a sprite/cutout shader, not a surface material",
+        "redshift::Flakes": "a flake generator for car paint, which MaterialX has no node for",
+        "redshift::rsOSL": "an OSL node, and MaterialX reads no shader source code",
+        "redshift::RSShaderSwitch": "a switch between whole networks, which MaterialX has no node for",
+        "redshift::RaySwitch": "a switch by ray type, and MaterialX shades every ray one way",
+        "redshift::CameraMap": "a camera projection, and a MaterialX material reads no camera",
+        "redshift::WireFrame": "a wireframe shader, and MaterialX reads no primitive edges",
+        "redshift::ToonMaterial": "a Toon material, and Standard Surface has no cel or outline model",
+        "redshift::Hair2": "a hair shader, and Standard Surface has no hair model",
+        "redshift::Volume": "a volume shader, and this conversion is for surfaces",
+        "redshift::AmbientOcclusion": "an ambient-occlusion shader, not a surface material",
+        "redshift::Sprite": "a sprite or cutout shader, not a surface material",
     }
-    REFUSED_LINE = '"%s": %s'
 
 
 def convert_redshift_container(vopnet, builder, report):
@@ -1040,7 +796,7 @@ def convert_redshift_container(vopnet, builder, report):
         return None, None
     kind = fed[0].type().name()
     if kind not in SHADER_TYPES and kind not in RedshiftReader.REFUSED:
-        report.skip(f"shader is {kind}, which has no conversion mapping yet")
+        report.skip(messages.CONVERSION_NO_MAPPING % (fed[0].name(), kind))
         return None, None
     reader = RedshiftReader(builder, report)
     made = reader.read(fed[0], "surface", fed[1])

@@ -69,29 +69,27 @@ def _standard_metal(conductor, surfaces, report) -> None:
     metal.setPosition(conductor.position())
     metal.parmTuple("base_color").set(tuple(
         normal_incidence_reflectance(float(n), float(k)) for n, k in zip(
-            conductor.parmTuple("ior").eval(), conductor.parmTuple("extinction").eval())))
-    metal.parm("base").set(conductor.parm("weight").eval())
+            walker.values(report, conductor, "ior"), walker.values(report, conductor, "extinction"))))
+    walker.copy_constant_parm(conductor, "weight", metal, "base", report)
     metal.parm("metalness").set(1.0)
-    alpha = conductor.parmTuple("roughness").eval()    # roughness squared per axis ▸r/conductor-roughness
+    alpha = walker.values(report, conductor, "roughness")    # roughness squared per axis ▸r/conductor-roughness
     metal.parm("specular_roughness").set((alpha[0] * alpha[1]) ** 0.25)
-    if conductor.parm("thinfilm_thickness").eval():
-        metal.parm("thin_film_thickness").set(conductor.parm("thinfilm_thickness").eval())
-        metal.parm("thin_film_IOR").set(conductor.parm("thinfilm_ior").eval())
+    walker.copy_constant_parm(conductor, "thinfilm_thickness", metal, "thin_film_thickness", report)
+    walker.copy_constant_parm(conductor, "thinfilm_ior", metal, "thin_film_IOR", report)
     fed = walker.feeds(conductor)
     if "normal" in fed:
         metal.setInput(metal.inputIndex("normal"), *fed["normal"])
     for name in ("weight", "ior", "extinction", "roughness", "thinfilm_thickness",
                  "thinfilm_ior", "tangent"):
         if name in fed:
-            report.skip('"%s" feeds %s on the measured metal "%s", which the rebuilt metal '
-                        "takes as a value" % (fed[name][0].name(), name, conductor.name()))
+            report.skip(messages.CONVERSION_METAL_VALUE % (fed[name][0].name(), name, conductor.name()))
     report.approximate(messages.CONVERSION_METAL % conductor.name())
     for consumer in surfaces:
         carried = walker.feeds(consumer)
         for name in ("edf", "opacity"):
             if name in carried:
-                report.skip('"%s" feeds %s on "%s", which the rebuilt metal does not carry'
-                            % (carried[name][0].name(), name, consumer.name()))
+                report.skip(messages.CONVERSION_METAL_WITHOUT % (
+                    carried[name][0].name(), name, consumer.name()))
         walker.rewire(consumer, metal, 0, "convert")
         consumer.destroy()
 
