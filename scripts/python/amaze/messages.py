@@ -143,7 +143,9 @@ COPY_LINKED_FOLDER = 'a linked folder is not copied'    # ▸ MOVE_FAILED's reas
 
 MOVE_KEPT_BOTH ='the copy is in place, but the original could not be removed (%s)'
 
-MOVE_OPEN_SCENE = '%s is the scene open in Houdini, so it was not moved.'
+MOVE_OPEN_SCENE = '%s is the scene open in Houdini, so it stays as it is.'
+
+FOLDER_IS_LOCATION = '%s is a location, so it stays as it is.'
 
 FOLDER_HOLDS = '%s holds %s, so it stays as it is.'    # a folder not moved, renamed or trashed, and why
 

@@ -1333,36 +1333,40 @@ class FolderTilesTest(_Folders):
                          "(by Name A to Z, then Z to A; the tile's art, second line and Type; under Images)")
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
-    def test_fi41_a_folder_tile_opens_on_a_double_click_and_its_menu_is_its_sidebar_rows(self):
+    def test_fi41_a_folder_tile_opens_on_a_double_click_and_its_menu_is_the_files(self):
         panel, state, section = self.pane_on(self.a)
         pane, sub = panel.pane, hostos.canonical_path_key(self.at("a", "sub"))
-        rows = {row["text"]: row for row in state.tileMenu(self.tile(state, "sub").row()) if "text" in row}
-        lit = {text: rows[text]["enabled"] for text in ("Copy", "Copy Path", "Show Location",
-                                                        "Rename", "Move To Trash") if text in rows}
-        apart = ["Settings" in rows]
-        with mock.patch.object(pane.files, "copy_as_paths") as folder_path:
+
+        def menu(name) -> dict:
+            return {row["text"]: row for row in state.tileMenu(self.tile(state, name).row()) if "text" in row}
+        rows = menu("sub")
+        offered, greyed = list(rows), [text for text, row in rows.items() if not row["enabled"] and text != "Paste"]
+        with mock.patch.object(pane.files, "copy_as_paths") as paths:
             state.pickMenu(rows["Copy Path"]["key"])
-        state.clickTile(self.tile(state, "notes.txt").row(), 0)
-        state.clickTile(self.tile(state, "sub").row(), QtCore.Qt.KeyboardModifier.ControlModifier.value)
-        rows = {row["text"]: row for row in state.tileMenu(self.tile(state, "notes.txt").row()) if "text" in row}
-        apart += ["Add Location" in rows, "Settings" in rows]
+            state.clickTile(self.tile(state, "notes.txt").row(), 0)
+            state.clickTile(self.tile(state, "sub").row(), QtCore.Qt.KeyboardModifier.ControlModifier.value)
+            state.pickMenu(menu("sub")["Copy Path"]["key"])
         with mock.patch.object(file_section.pane_files, "copy_files", return_value=True) as copied:
-            state.pickMenu(rows["Copy"]["key"])
-            rows = {row["text"]: row for row in state.tileMenu(self.tile(state, "sub").row()) if "text" in row}
-            state.pickMenu(rows["Copy"]["key"])
+            state.pickMenu(menu("notes.txt")["Copy"]["key"])
+            state.pickMenu(menu("sub")["Copy"]["key"])
+        with mock.patch.object(pane.assets, "edit_tile_icon") as settings:
+            state.pickMenu(menu("sub")["Settings"]["key"])
+        settled = [index.data() for index in settings.call_args.args[2]]
+        same = list(menu("sub")) == list(menu("notes.txt"))
         exported = section.export_package_to(section.grid_selection(), self.at("out.amaze"))
         state.doubleClickTile(self.tile(state, "sub").row())
         opened = test_support.pump_until(lambda: pane.file_files_model.browsing() == sub and [
             index.data(folders.FolderTreeModel.BrowseRole) for index in pane.sidebar.rows()] == [sub])
-        both = sorted([os.path.normpath(sub), hostos.canonical_path_key(self.at("a", "notes.txt"))])
-        self.assertEqual((dict.fromkeys(("Copy", "Copy Path", "Show Location", "Rename", "Move To Trash"),
-                                        True), [False, False, True], [os.path.normpath(sub)],
-                          [both, both], 1, True),
-                         (lit, apart, folder_path.call_args.args[0],
-                          [sorted(call.args[0]) for call in copied.call_args_list], exported, opened),
-                         "(the folder's rows; the two menus apart; its Copy Path; Copy of a selected file and "
-                         "folder, from the menu of either; Export Package; the double-click shows it, its "
-                         "sidebar row selected)")
+        both = sorted(os.path.normpath(self.at("a", name)) for name in ("notes.txt", "sub"))
+        self.assertEqual((["New Folder", "Rename", "Copy", "Paste", "Move To Trash", "Save Scene Here", "Copy Path",
+                           "Show Location", "Favorite"], [], [[os.path.normpath(sub)], both], [both, both],
+                          ["notes.txt"], True, 1, True),
+                         (offered, greyed, [sorted(call.args[0]) for call in paths.call_args_list],
+                          [sorted(call.args[0]) for call in copied.call_args_list],
+                          settled, same, exported, opened),
+                         "(the folder's rows, those greyed; Copy Path of the folder, then of the file and folder "
+                         "selected; Copy of both, from the menu of either; Settings of the file alone; one menu for "
+                         "both; Export Package; the double-click shows it, its sidebar row selected)")
 
         panel, state, _section = self.pane_on(self.a)    # the list's headings are no row: no menu, no pick
         state.clickTile(self.tile(state, "notes.txt").row(), 0)
@@ -1459,13 +1463,38 @@ class FolderTilesTest(_Folders):
         return model.index_of(hostos.canonical_path_key(path))
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
-    def test_fi66_rename_gives_the_folder_its_new_name_on_disk_wherever_it_is_picked(self):
+    def test_fi66_rename_gives_a_file_or_folder_its_new_name_on_disk_wherever_it_is_picked(self):
         panel, state, section = self.pane_on(self.a)
-        pane = panel.pane
+        pane, asked = panel.pane, []
 
         def rename(index, name) -> list:
-            with mock.patch.object(pane.ui, "ask_name", lambda _title, _start, then: then(name)):
+            def ask(title, start, then):
+                asked.append((title, start))
+                then(name)
+            with mock.patch.object(pane.ui, "ask_name", ask):
                 return self.on_disk(lambda: section.menu_rename([index], index))
+        section.toggle_favourite([self.tile(state, "cube.bgeo")])
+        said = []
+        for old, name in (("notes.txt", "text"), ("cube.bgeo", "box.bgeo")):    # the ending is kept, typed or not
+            said += rename(self.tile(state, old), name)
+            test_support.listed(pane.file_files_model)
+        hearts = [locations.is_favourite(pane.prefs, self.at("a", "box.bgeo"))]
+        self.on_disk(lambda: section.menu_undo_move([], None))
+        test_support.listed(pane.file_files_model)
+        hearts += [locations.is_favourite(pane.prefs, self.at("a", name)) for name in ("cube.bgeo", "box.bgeo")]
+        self.assertEqual(([True, True, False], True), (hearts, "cube.bgeo" in self.names(state.gridModel)),
+                         "(the heart on the renamed file, on it after Undo Move, on the name given up; its tile)")
+        rename(self.tile(state, "cube.bgeo"), "box")
+        test_support.listed(pane.file_files_model)
+        del asked[2:]
+        self.assertEqual(([("Rename File", "notes"), ("Rename File", "cube")], True, True, False,
+                          [messages.RENAME_DONE % ("notes.txt", "text.txt"),
+                           messages.RENAME_DONE % ("cube.bgeo", "box.bgeo")]),
+                         (asked, os.path.isfile(self.at("a", "text.txt")), os.path.isfile(self.at("a", "box.bgeo")),
+                          section.can_rename([self.tile(state, "text.txt"), self.tile(state, "sub")],
+                                             self.tile(state, "sub")), said),
+                         "(each window's title and name, the two files under their new names, Rename offered on "
+                         "two tiles, what the user was told)")
         said = rename(self.tile(state, "sub"), "wood")
         test_support.listed(pane.file_files_model)
         said += rename(self.sidebar_row(pane, self.a), "shots")    # the location shown
@@ -1518,14 +1547,27 @@ class FolderTilesTest(_Folders):
                          "(a location's, a subfolder's and `$HIP`'s entry; what a drag of the first two and of a "
                          "folder tile does)")
         with mock.patch.object(file_moves, "to_trash", self._trashed):
-            wood = self.tile(state, "wood")
-            said = self.on_disk(lambda: section.menu_trash([wood], wood))    # a location is in it
+            tiles = [self.tile(state, name) for name in ("wood", "plates.exr", "notes.txt")]
+            said = self.on_disk(lambda: section.menu_trash(tiles, tiles[1]))    # a location is in `wood`
+            self.on_disk(lambda: section.menu_undo_move([], None))
+            back = os.path.isdir(self.at("a", "plates.exr")) and os.path.isfile(self.at("a", "notes.txt"))
             self.on_disk(lambda: section.menu_trash([sub], sub))
-        self.assertEqual((True, False, [messages.FOLDER_HOLDS % ("wood", messages.HOLDS_LOCATION % "oak")]),
-                         (os.path.isdir(self.at("a", "wood")), os.path.exists(self.at("a", "sub")), said),
-                         "(the folder with a location in it, the trashed folder still on disk, what the user was told)")
+        trash = messages.TRASH_WINDOWS if hostos.is_windows() else messages.TRASH
+        self.assertEqual(([messages.MOVE_DONE % ("1 file and 1 folder", trash) + " "
+                           + messages.FOLDER_HOLDS % ("wood", messages.HOLDS_LOCATION % "oak")], True, True, False),
+                         (said[-1:], back, os.path.isdir(self.at("a", "wood")), os.path.exists(self.at("a", "sub"))),
+                         "(what the user was told of a file and two folders trashed, one with a location in it; "
+                         "the file and the folder back; the folder that stayed, the trashed folder still on disk)")
         self.on_disk(lambda: section.menu_undo_move([], None))
         self.assertEqual(["buried.txt"], os.listdir(self.at("a", "sub")))
+        test_support.file_section_on(pane, self.at("a", "wood"))
+        oak = self.tile(state, "oak")
+        with mock.patch.object(file_moves, "to_trash", self._trashed):
+            said = self.on_disk(lambda: section.menu_trash([oak], oak))
+        self.assertEqual((False, [messages.FOLDER_IS_LOCATION % "oak"], True),
+                         ("Move To Trash" in [row.get("text") for row in state.tileMenu(oak.row())], said,
+                          os.path.isdir(self.at("a", "wood", "oak"))),
+                         "(a location's tile: Move To Trash in its menu, what the user is told, still on disk)")
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fi68_the_librarys_own_folders_are_never_renamed_moved_or_trashed(self):

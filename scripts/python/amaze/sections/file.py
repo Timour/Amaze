@@ -32,8 +32,8 @@ def _counted(sources, folders=()) -> str:
     return wording.and_list(wording.count(count, noun) for count, noun in counts if count)
 
 
-class MenuFiles(list):
-    """The files a Grid menu acts on, with their `kinds`, read once as the menu opens."""
+class MenuRows(list):
+    """The rows a Grid menu acts on, with their files' `kinds`, read once as the menu opens."""
 
     kinds: set = frozenset()
 
@@ -165,12 +165,18 @@ class FolderSection(base.Section):
         return self._p(self.files_attr), self._p(self.proxy_attr)
 
     def selected_kinds(self, indexes) -> set:
-        """Every kind in the selection: a Grid menu's own files know theirs, any other list is read."""
-        return indexes.kinds if isinstance(indexes, MenuFiles) else set(self._kinds_of(indexes))
-
-    def _kinds_of(self, indexes) -> list:
+        """Every kind of file selected, a folder being none: a Grid menu's own rows know theirs."""
+        if isinstance(indexes, MenuRows):
+            return indexes.kinds
         files = self._p(self.files_attr)
-        return [index.data(files.KindRole) or "" for index in indexes] if files is not None else []
+        rows = indexes if files is not None else ()
+        return {index.data(files.KindRole) or "" for index in rows} - {locations.KIND_FOLDER}
+
+    def offers_picture(self, indexes, current) -> bool:
+        return not indexes or bool(self.selected_kinds(indexes))    # a folder has no picture of its own
+
+    def menu_customize(self, indexes, current, payload=None) -> None:
+        super().menu_customize([index for index in indexes if not self.tile_folder(index)], current)
 
     def _path_of(self, index) -> str:
         files = self._p(self.files_attr)
@@ -237,9 +243,9 @@ class FolderSection(base.Section):
         self.open_hip_scene(current)
 
     def _menu_paths(self, indexes, current) -> list:
-        """The folder a menu opened on, else the selected files."""
-        folder = self.drop_folder(current)
-        paths = [folder] if folder else [self._path_of(index) for index in indexes]
+        """What a menu acts on: the grid's selected files and folders, or the sidebar row's folder."""
+        paths = ([self._path_of(index) for index in indexes] if self._is_tile(current)
+                 else [self.drop_folder(current)])
         return [os.path.normpath(path) for path in paths if path]
 
     def menu_copy_path(self, indexes, current, payload=None) -> None:
@@ -345,7 +351,7 @@ class FolderSection(base.Section):
 
     def _is_tile(self, index) -> bool:
         """A row of the grid's, not of the sidebar's: the two models' role numbers differ."""
-        return index.model() in (self._p(self.files_attr), self._p(self.proxy_attr))
+        return index is not None and index.model() in (self._p(self.files_attr), self._p(self.proxy_attr))
 
     def tile_folder(self, index) -> str:
         """The folder a grid row is; "" for a file."""
@@ -364,13 +370,10 @@ class FolderSection(base.Section):
         self.pane.sidebar.reveal(folder)    # its row selected once read, the tree opened down to it
 
     def tile_menu(self, indexes, current) -> tuple:
-        """A folder tile's menu is its sidebar row's, on that folder; the grid's menu takes the files."""
-        if self.tile_folder(current):
-            return self.SIDEBAR_MENU, [current], current
-        kinds = self._kinds_of(indexes)    # read once: the files kept, and the kinds the menu's rows ask for
-        files = MenuFiles(index for index, kind in zip(indexes, kinds) if kind != locations.KIND_FOLDER)
-        files.kinds = {kind for kind in kinds if kind != locations.KIND_FOLDER}
-        return self.GRID_MENU, files, current
+        """One menu for files and folders, on all that is selected."""
+        rows = MenuRows(indexes)
+        rows.kinds = self.selected_kinds(indexes)
+        return self.GRID_MENU, rows, current
 
     def _is_scene_row(self, index) -> bool:
         """The sidebar's `$HIP` row, never a tile."""
@@ -400,46 +403,58 @@ class FolderSection(base.Section):
         return bool(indexes) and not file_moves.mover.busy()
 
     def menu_trash(self, indexes, current, payload=None) -> None:
-        """The selected files, or the folder clicked, to the system's trash; Undo Move brings them back."""
-        folder = self.folder_on_disk(current)
-        inner = locations.location_in(self.pane.prefs, folder) if folder else ""
-        if inner:    # no location's row is left without its folder
-            debug.refuse(messages.FOLDER_HOLDS % (os.path.basename(folder), messages.HOLDS_LOCATION
-                                                  % self._folder_name(inner)))
-            return
-        going, kept = file_moves.leave_scene(
-            [folder] if folder else [self._path_of(index) for index in indexes],
-            scene_captures.current_scene_path())
+        """What the menu acts on, to the system's trash; Undo Move brings it back."""
+        going, stays = [], []
+        for path in self._menu_paths(indexes, current):
+            said = self._location_keeps(path)
+            (stays if said else going).append(said or path)
+        going, kept = file_moves.leave_scene(going, scene_captures.current_scene_path())
         self._start_moves([(path, "") for path in going], kept,
                           messages.TRASH_WINDOWS if hostos.is_windows() else messages.TRASH,
-                          trashing=True)
+                          stays=stays, trashing=True)
+
+    def _location_keeps(self, path: str) -> str:
+        """Why `path` stays for a location, whose row would lose its folder; "" when it may go."""
+        inner = locations.location_in(self.pane.prefs, path) if os.path.isdir(path) else ""
+        if not inner:
+            return ""
+        name = os.path.basename(path)
+        return (messages.FOLDER_IS_LOCATION % name if file_moves.same_file(inner, path)
+                else messages.FOLDER_HOLDS % (name, messages.HOLDS_LOCATION % self._folder_name(inner)))
 
     def can_rename(self, indexes, current) -> bool:
-        """Every folder but `$HIP`'s, which holds the open scene, and a whole drive's, which has no name."""
-        return bool(os.path.basename(os.path.normpath(self.drop_folder(current) or os.sep))
+        """One file or folder, not `$HIP`'s, which holds the open scene, nor a drive, which has no name."""
+        paths = self._menu_paths(indexes, current)
+        return bool(len(paths) == 1 and os.path.basename(paths[0])
                     and not self._is_scene_row(current) and not file_moves.mover.busy())
 
     def menu_rename(self, indexes, current, payload=None) -> None:
-        folder = os.path.normpath(self.drop_folder(current))
-        self.pane.ui.ask_name("Rename Folder", os.path.basename(folder),
-                              lambda name: self._rename(folder, (name or "").strip()))
+        """A new name asked for; a file's ending is not in the field and is kept."""
+        path, = self._menu_paths([current], current)
+        name, folder = os.path.basename(path), self.drop_folder(current)
+        asked = name if folder else file_library.name_and_format(name)[0]
+        self.pane.ui.ask_name("Rename Folder" if folder else "Rename File", asked,
+                              lambda typed: self._rename(path, (typed or "").strip(), name[len(asked):]))
 
-    def _rename(self, folder: str, name: str) -> None:
-        """`folder` gets the name `name` on disk, a move of its own; Undo Move gives the old one back."""
-        if not name or name == os.path.basename(folder):
+    def _rename(self, path: str, name: str, ending: str) -> None:
+        """`path` gets the name `name` on disk, a move of its own; Undo Move gives the old one back."""
+        if not name.lower().endswith(ending.lower()):
+            name = name and name + ending
+        if name in ("", os.path.basename(path)):
             return
         refusal = file_library.new_name_refusal(name)
         if refusal:
             debug.refuse(refusal)
             return
-        going, kept = file_moves.leave_scene([folder], scene_captures.current_scene_path())
-        self._start_moves([(path, os.path.join(os.path.dirname(path), name)) for path in going], kept,
+        going, kept = file_moves.leave_scene([path], scene_captures.current_scene_path())
+        self._start_moves([(each, os.path.join(os.path.dirname(each), name)) for each in going], kept,
                           name, "rename")
 
-    def _start_moves(self, pairs, kept, name: str, kind: str = "move", **start) -> bool:
-        """A move of `pairs` into `name` started; what stays, `kept` for the scene, on the status line."""
-        notices = [(messages.FOLDER_HOLDS % (os.path.basename(path), messages.HOLDS_SCENE)
-                    if os.path.isdir(path) else messages.MOVE_OPEN_SCENE % os.path.basename(path)) for path in kept]
+    def _start_moves(self, pairs, kept, name: str, kind: str = "move", stays=(), **start) -> bool:
+        """A move of `pairs` into `name` started; `stays` and `kept`, for the scene, on the status line."""
+        notices = list(stays) + [
+            messages.FOLDER_HOLDS % (os.path.basename(path), messages.HOLDS_SCENE)
+            if os.path.isdir(path) else messages.MOVE_OPEN_SCENE % os.path.basename(path) for path in kept]
         folders = {source for source, _dest in pairs if os.path.isdir(source)}
         staying = {folder: said for folder, said in ((each, self._library_keeps(each)) for each in folders) if said}
         notices += staying.values()
@@ -478,10 +493,8 @@ class FolderSection(base.Section):
                           undo=True, restoring=self._last_job["trashed"])
 
     def menu_copy(self, indexes, current, payload=None) -> None:
-        """The selected files and folders, or the sidebar row's folder, go on the system clipboard."""
-        paths = ([self._path_of(index) for index in self.grid_selection()] if self._is_tile(current)
-                 else [self.drop_folder(current)])
-        paths = [os.path.normpath(path) for path in paths if path]
+        """What the menu acts on goes on the system clipboard."""
+        paths = self._menu_paths(indexes, current)
         if pane_files.copy_files(paths):
             debug.event("file", "copied", count=len(paths))
 
@@ -701,11 +714,12 @@ class FileSection(FolderSection):
     GRID_MENU = UNDO_MOVE + (  # the selection's KINDS decide the actions
         base.MenuEntry("New Folder", handler="menu_new_folder", needs="menu_new_enabled",
                        opens="ask_name", glyph="folder"),
+        base.MenuEntry("Rename", handler="menu_rename", needs="can_rename", opens="ask_name", glyph="textbox"),
         base.SEPARATOR,
         base.MenuEntry("Copy", handler="menu_copy", glyph="copy"),
         base.MenuEntry("Paste", handler="menu_paste", needs="can_paste", glyph="arrow_bend_right_down"),
         base.MenuEntry("Move To Trash", handler="menu_trash", needs="menu_trash_enabled",
-                       glyph="trash"),
+                       shown="any_can_go", glyph="trash"),
         base.SEPARATOR,
         base.MenuEntry("Open Scene", handler="menu_load_scene", needs="one",
                        shown="selection_has_scene", glyph="files"),
@@ -882,8 +896,12 @@ class FileSection(FolderSection):
         return bool(self.drop_folder(current))
 
     def offers_trash(self, indexes, current) -> bool:
-        """A subfolder or a folder tile; a location is removed from the sidebar instead."""
+        """On a sidebar's subfolder; a location is removed from the sidebar instead."""
         return bool(self.folder_on_disk(current))
+
+    def any_can_go(self, indexes, current) -> bool:
+        """On any tile but a location's; greyed with none selected."""
+        return not indexes or any(self.drags_row(index) for index in indexes)
 
     def offers_remove(self, indexes, current) -> bool:
         return not self.offers_trash(indexes, current)

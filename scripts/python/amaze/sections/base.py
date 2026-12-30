@@ -60,8 +60,9 @@ GRID_MENU_TAIL = (    # the tile's picture rows, Render Image only where one ren
     MenuEntry("Render Image", handler="menu_update_preview", shown="menu_offers_preview",
               glyph="film_slate"),
     MenuEntry("Capture Image", handler="menu_capture", needs="menu_capture_enabled",
-              glyph="rectangle_dashed"),
-    MenuEntry("Settings", handler="menu_customize", opens="open_customize", glyph="toggle_left"),
+              shown="offers_picture", glyph="rectangle_dashed"),
+    MenuEntry("Settings", handler="menu_customize", shown="offers_picture", opens="open_customize",
+              glyph="toggle_left"),
     SEPARATOR,
     MenuEntry("Versions", handler="menu_versions", needs="menu_versions_enabled",
               shown="menu_offers_versions", glyph="stack"),
@@ -409,6 +410,7 @@ class Section:
             model.toggle_favs(rows)
 
     offers_preview_update = False  # False where a preview is DERIVED, not rendered
+    offers_picture = True    # Capture Image and Settings in the grid's menu; File's folders have neither
 
     def update_preview(self, indexes) -> None:
         """Re-render the thumbnail for every row in `indexes`."""

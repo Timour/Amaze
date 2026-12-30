@@ -501,8 +501,8 @@ Browses folders on disk.
 
 - **Folders** in the folder you are looking at come first, each a tile with
   the folder icon. **Double-click** opens the folder in the grid and selects
-  it in the sidebar. Right-clicking a folder tile opens the
-  [sidebar's menu](#locations) for that folder. Files and folders dragged
+  it in the sidebar. Files and folders have the same right-click menu, and
+  it acts on everything selected. Files and folders dragged
   onto a folder tile move into that folder.
   A folder can be a favorite and have comments, like a file, and it stays in
   the grid whichever kind the Filter shows.
@@ -548,6 +548,9 @@ Browses folders on disk.
   are looking at. **Save Scene Here** asks for a name and saves the open
   scene as a new file there, with the extension your license writes, and
   that file becomes the one you are working in.
+- **Rename** renames the selected file or folder on disk. The window shows
+  a file's name without its ending, and the ending is kept. Rename is greyed
+  while more than one is selected.
 - **Copy** puts the selected files and folders on the system clipboard.
   **Paste** copies what is on the clipboard into the folder you are
   looking at, or into the folder you right-clicked. The clipboard is the
@@ -561,11 +564,13 @@ Browses folders on disk.
   comment and tile icon. Paste is greyed while the clipboard holds no
   files or folders.
 
-The right-click menu: **New Folder**, **Copy**, **Paste**, **Move To
-Trash**, **Open Scene**, **Save Scene Here**, **Import**, **Copy Path**, **Convert
-Image**, **Show Location**, **Render Image**, **Capture Image**,
-**Settings** and **Favorite**. Open Scene is offered on scenes, Import
-and Render Image on images and geometry, and Convert Image on images.
+The right-click menu: **New Folder**, **Rename**, **Copy**, **Paste**,
+**Move To Trash**, **Open Scene**, **Save Scene Here**, **Import**,
+**Copy Path**, **Convert Image**, **Show Location**, **Render Image**,
+**Capture Image**, **Settings** and **Favorite**. Open Scene is offered on
+scenes, Import and Render Image on images and geometry, and Convert Image
+on images. Capture Image and Settings are offered on files. Move To Trash
+is not offered on a folder that is itself a location.
 The menu of a scene:
 
 <img src="docs/images/menu_file_tile.png" width="202">
@@ -599,16 +604,15 @@ The sidebar's right-click menu:
 - **Add Location** registers a folder.
 - **Locate** points a registered folder at its new place on disk and
   keeps its favorites and settings.
-- **Rename** renames the folder on disk, whether it is a location, a folder
-  inside one or a folder tile. Everyone who has the location sees the new
-  name.
+- **Rename** renames the folder on disk, whether it is a location or a folder
+  inside one. Everyone who has the location sees the new name.
 - **Remove** unregisters the folder for you and clears the
   colour you gave it and its cached thumbnails. The favorites, comments
   and tile icons of its files are cleared for every user. While another
   user of the library has the folder as a location too, they are kept.
   Captures are kept.
-- **Move To Trash** is there instead of Remove on a folder inside a location
-  and on a folder tile. It moves the folder to the system's trash.
+- **Move To Trash** is there instead of Remove on a folder inside a
+  location. It moves the folder to the system's trash.
 - **Copy** puts the folder on the system clipboard, and **Paste** copies the
   files and folders on the clipboard into it.
 - **Copy Path** copies the folder's path, and **Show Location** opens it
@@ -651,9 +655,8 @@ changes, so a scene that reads it from the old path finds nothing there. After
 a move or a rename, **Undo Move** at the top of the right-click menu puts
 everything back.
 
-**Move To Trash** on the right-click menu moves the selected files, or the
-folder you clicked, to the
-system's trash: the Trash on macOS and Linux, the Recycle Bin on Windows.
+**Move To Trash** on the right-click menu moves the selected files and
+folders to the system's trash: the Trash on macOS and Linux, the Recycle Bin on Windows.
 On macOS the Finder moves them, so the first time, macOS asks whether
 Houdini may control the Finder. The answer is kept in System Settings ▸
 Privacy & Security ▸ Automation.
