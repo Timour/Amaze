@@ -19,7 +19,8 @@ import zipfile
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6 import QtWidgets  # noqa: E402
+import shiboken6  # noqa: E402
+from PySide6 import QtCore, QtWidgets  # noqa: E402
 
 from amaze import amazetheme, messages  # noqa: E402
 from amaze.core import (debug, guard, library_db, library_policy, library_settings,  # noqa: E402
@@ -318,6 +319,7 @@ class UpdateTest(_Install):
         shelf = os.path.join(os.path.dirname(__file__), *[os.pardir] * 4, "toolbar", "Amaze.shelf")
         script = [tool for tool in ET.parse(shelf).getroot().findall("tool")
                   if tool.get("name") == "amaze_check_updates"][0].find("script").text
+        from amaze.core import background
         from amaze.dialogs import prefs_window
         from amaze.pane import library as pane_library
         app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -357,6 +359,7 @@ class UpdateTest(_Install):
                         mock.patch.object(updater, "configured_library", return_value=library), \
                         mock.patch.object(updater, "install", return_value=[]) as install:
                     start()
+                    test_support.finish_imports(works=background.checks)
                     self.assertEqual([messages.LIBRARY_UPDATE_WARNING % "9.9"], warned)
                     self.assertEqual(installs, install.called)
 
@@ -409,6 +412,45 @@ class UpdateTest(_Install):
                 self.assertEqual(verdict, updater.check("1.0.0").verdict)
                 self.assertEqual(["https://amazelib.com/store/amaze/latest.json"], asked)
                 self.assertEqual(before, self.state())
+
+    def test_up31_a_check_runs_beside_houdini_and_ends_with_its_window(self):
+        from amaze.core import addons, background
+        from amaze.dialogs import prefs_window
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        found = updater.Update(updater.UP_TO_DATE, sentence="the newest")
+        checks = {"update": (updater, "check", found, "the newest"),
+                  "addons": (addons, "store_versions", {}, messages.ADDONS_UP_TO_DATE)}
+        for name, (module, asked_by, reply, said) in checks.items():
+            asked, answer = [], threading.Event()
+
+            def ask(*_args, **_how):
+                asked.append(threading.current_thread() is threading.main_thread())
+                answer.wait(5)
+                return reply
+            with self.subTest(name), mock.patch.object(module, asked_by, ask), \
+                    mock.patch.object(debug, "exception") as failed:
+                window = prefs_window.AmazePrefsWindow(test_support.fixture_prefs(self))
+                window.show()
+                shown = window.sharedState()
+                press = {"update": shown.pressUpdate, "addons": shown.pressAddons}[name]
+                line = {"update": "versionLine", "addons": "addonsLine"}[name]
+                press()
+                press()
+                self.assertTrue(getattr(shown, name + "Busy"), "the button does not show the check")
+                self.assertNotEqual(said, getattr(shown, line), "the press waited for the answer")
+                answer.set()
+                test_support.finish_imports(works=background.checks)
+                self.assertEqual([False], asked, "asked twice, or on Houdini's main thread")
+                self.assertEqual((said, False), (getattr(shown, line), getattr(shown, name + "Busy")))
+                answer.clear()
+                press()
+                test_support.pump_until(lambda: len(asked) == 2)
+                window.close()
+                app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+                self.assertFalse(shiboken6.isValid(window), "premise: the window is still there")
+                answer.set()    # the answer arrives now
+                test_support.finish_imports(works=background.checks)
+                self.assertEqual([], failed.call_args_list)
 
     def test_up21_only_a_newer_release_is_offered_compared_as_numbers(self):
         self.assertTrue(updater.is_newer("1.10.0", "1.9.0"))

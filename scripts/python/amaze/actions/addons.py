@@ -5,13 +5,12 @@ from amaze.core import addons, packages, updater
 from amaze.helpers import hostver
 
 
-def check(betas: bool) -> tuple:
-    """What the store has newer than what is installed, as (name, version, url), and the message."""
+def check(betas: bool, root: str) -> tuple:
+    """What the store has newer than the Amaze at `root`, as (name, version, url), and the message."""
     try:
         store = addons.store_versions(betas)
     except (OSError, ValueError) as exc:
         return [], messages.ADDONS_STORE_UNREACHABLE % exc
-    root = updater.install_root()
     have = {m["name"]: m["version"] for _f, m in (addons.installed_all(root) if root else [])}
     found = [(name, version, url) for name, (version, url) in sorted(store.items())
              if addons.wanted(have.get(name), version)]

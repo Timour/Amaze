@@ -980,7 +980,7 @@ def stop_panel_workers(panel) -> None:
     """Every thread a panel may have started, stopped as quitting would. ▸p/harness-isolation"""
     from amaze.core import background, matx_library, thumbnails
 
-    for works in (background.works, background.library_works):
+    for works in (background.works, background.library_works, background.checks):
         works.cancel(now=True)
         finish_imports(works=works)
     try:

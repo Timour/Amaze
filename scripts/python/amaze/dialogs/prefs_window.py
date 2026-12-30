@@ -1,6 +1,7 @@
 """Preferences as Houdini builds its own: a QML window on Houdini's prefs state and its rows."""
 
 import contextlib
+import functools
 import html
 import os
 
@@ -11,7 +12,7 @@ from amaze import amazetheme, branding, messages, tooltips
 from amaze.actions import check as check_actions
 from amaze.actions import library as library_actions
 from amaze.conversion import stored
-from amaze.core import (check_library, debug, library_db, library_settings, model_registry,
+from amaze.core import (background, check_library, debug, library_db, library_settings, model_registry,
                         renderers, section_list, texture_library, tile_icons, updater, users)
 from amaze.helpers import hostos, ui_helpers
 from amaze.pane import files as pane_files
@@ -882,6 +883,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         self.addonsBusy = False
 
     def _forget_addon_check(self) -> None:
+        background.checks.cancel((self, "addons"), now=True)
         self._addons_found = []
         self._show_addons_offer()
 
@@ -898,11 +900,13 @@ class AmazePrefsState(mainprefs.PrefsState):
         """Query the store, on request only, for the kind the beta switch shows; the line says what."""
         from amaze.actions import addons as addon_actions
         self.addonsBusy, self.addonsLabel = True, "Checking..."
-        self._draw_now()
-        found, sentence = addon_actions.check(self.getBool("addon_betas"))
-        self._addons_found = found
-        self._show_addons_offer()
-        self.addonsLine = sentence
+        background.ask(
+            messages.CHECKING_FOR_ADDONS,
+            functools.partial(addon_actions.check, self.getBool("addon_betas"), updater.install_root()),
+            self._addons_checked, ended=self._show_addons_offer, owner=(self, "addons"))
+
+    def _addons_checked(self, answer) -> None:
+        self._addons_found, self.addonsLine = answer
 
     @debug.guarded("prefs.install_addons")
     def _install_addons(self) -> None:
@@ -927,10 +931,9 @@ class AmazePrefsState(mainprefs.PrefsState):
         return found if found and getattr(found, "url", "") else None
 
     def _show_busy(self, label: str) -> None:
-        """The update button off, showing `label`, drawn before the call that blocks."""
+        """The update button off, showing `label`."""
         self.updateBusy = True
         self.updateLabel = label
-        self._draw_now()
 
     def _show_update_offer(self) -> None:
         """One button, two labels: Install Update once a check has found a release with a file."""
@@ -951,14 +954,19 @@ class AmazePrefsState(mainprefs.PrefsState):
             self._install_update()
 
     def _check_for_updates(self) -> None:
-        """Query the release feed and show the result in the version line; blocks until done."""
-        from amaze.core import updater
+        """Query the release feed; the version line shows the result once it arrives."""
         self._show_busy("Checking...")
-        try:
-            self._last_update = updater.check()
-        finally:
-            self._show_update_offer()
-        self.versionLine = updater.offer_line(self._last_update, self._prefs.dir)
+        background.ask(messages.CHECKING_FOR_UPDATES, updater.check, self._update_checked,
+                       ended=self._show_update_offer, owner=(self, "update"))
+
+    def _update_checked(self, found) -> None:
+        self._last_update = found
+        self.versionLine = updater.offer_line(found, self._prefs.dir)
+
+    def stop_checks(self) -> None:
+        """The window closes: a check that runs ends, and its answer is dropped."""
+        for kind in ("addons", "update"):
+            background.checks.cancel((self, kind), now=True)
 
     def _install_update(self) -> None:
         """Fetch the release the last check found; Continue or Cancel first if it updates the library."""
@@ -968,6 +976,7 @@ class AmazePrefsState(mainprefs.PrefsState):
         if not update_dialog.confirmed(found, self._prefs.dir):    # the shelf tool asks the same
             return
         self._show_busy("Installing...")
+        self._draw_now()
         try:
             ok, self.versionLine = updater.try_install(found)    # the SAME call the shelf tool makes
             if ok:
@@ -1089,6 +1098,7 @@ class AmazePrefsWindow(dialog_window.ScreenView):
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         super().closeEvent(event)
+        self.sharedState().stop_checks()
         self.closed.emit()
         self.deleteLater()    # as Houdini's window does: Qt deletes it, on the main thread
 

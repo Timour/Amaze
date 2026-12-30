@@ -203,10 +203,10 @@ class AddOnTest(_AddOns):
             return [("Example", version, url)], messages.ADDONS_AVAILABLE % ("Example " + version)
 
         with mock.patch.object(updater, "install_root", lambda: self.amaze):
-            self.assertEqual(offered("1.10.0"), addon_actions.check(False))
-            self.assertEqual(offered("1.11.0-beta"), addon_actions.check(True))
+            self.assertEqual(offered("1.10.0"), addon_actions.check(False, self.amaze))
+            self.assertEqual(offered("1.11.0-beta"), addon_actions.check(True, self.amaze))
             self.install(self.package("1.10.0"))
-            self.assertEqual(([], messages.ADDONS_UP_TO_DATE), addon_actions.check(False))
+            self.assertEqual(([], messages.ADDONS_UP_TO_DATE), addon_actions.check(False, self.amaze))
 
     def test_ao21_update_names_each_one_installed_when_an_error_or_esc_stops_the_rest(self):
         import hou

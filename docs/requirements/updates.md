@@ -28,6 +28,7 @@ must do. The engine is `core/updater.py`, `dialogs/update_dialog.py`, the versio
 ## Wrong output
 
 - UP-20 Wrong output: Amaze looks for an update only when the user asks, with one call to the release list, and a check never installs anything.
+- UP-31 Wrong output: Houdini keeps responding while Amaze looks for an update or for newer add-ons. The button is busy until the answer arrives, a second press asks nothing more, and closing Preferences ends the check.
 - UP-21 Wrong output: Only a release newer than this Amaze is offered, versions compared as numbers (1.10 is newer than 1.9); a release list that cannot be reached, or holds no release, says so.
 - UP-22 Wrong output: The offer says whether the library's format will change and to which, counting a step in the database or record format too; when the release's format cannot be read, no change is announced.
 - UP-23 Wrong output: Opening a 3.x library that an older Amaze wrote records this Amaze's format at once, with no question.
