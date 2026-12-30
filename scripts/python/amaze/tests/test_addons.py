@@ -94,27 +94,27 @@ class AddOnTest(_AddOns):
         self.assertEqual(before, outside(), "a member path left the add-on's folder")
         self.assertEqual("1.3.0", addons.installed(self.amaze, "example")["version"])
 
-    def test_ao10_an_update_cut_off_anywhere_leaves_one_whole_version(self):
+    def test_ao10_an_update_that_fails_changes_nothing_or_is_finished_by_the_next_one(self):
         old, new = self.package("1.0.0"), self.package("2.0.0")
         counting = faults.FaultDisk()
         self.install(old)
         self.install(new, disk=counting)
-        cuts = [("swap step %d" % step, faults.FaultDisk(cut_at=step), contextlib.nullcontext())
-                for step in range(1, counting.steps + 1)]
-        cuts.append(("unpacking", None,
-                     mock.patch.object(packages, "copy_member", side_effect=faults.Cut)))
-        for where, disk, during in cuts:
-            with self.subTest(cut=where):
-                shutil.rmtree(os.path.join(self.amaze, addons.ROOT, "example"), True)
+        for step in range(1, counting.steps + 1):
+            with self.subTest(crash_at=step):
                 self.install(old)
-                with during, self.assertRaises(faults.Cut):
-                    self.install(new, disk=disk)
-                listed = [m for folder, m in addons.installed_all(self.amaze)
-                          if folder == "example"]
-                self.assertEqual(1, len(listed), "no version, or two, after the next read")
-                version = listed[0]["version"]
+                with self.assertRaises(faults.Cut):
+                    self.install(new, disk=faults.FaultDisk(cut_at=step))
+                self.assertEqual("1.0.0", addons.installed(self.amaze, "example")["version"])
+                self.install(new)
+                self.assertEqual("2.0.0", addons.installed(self.amaze, "example")["version"])
                 with open(self.hda("three"), encoding="utf-8") as handle:
-                    self.assertEqual("otls/three.hda of %s" % version, handle.read())
+                    self.assertEqual("otls/three.hda of 2.0.0", handle.read())
+        self.install(old)
+        before = self.state()
+        with mock.patch.object(packages, "copy_member", side_effect=faults.Cut), \
+                self.assertRaises(faults.Cut):    # while unpacking
+            self.install(new)
+        self.assertEqual(before, self.state())
         from amaze.helpers import hostos
         with self.subTest(cut="another Houdini installs into this Amaze"):
             shutil.rmtree(os.path.join(self.amaze, addons.ROOT, "example"), True)
@@ -126,6 +126,17 @@ class AddOnTest(_AddOns):
                     self.install(new)
             self.assertEqual(messages.ADDON_INSTALL_RUNNING % "Example", str(refused.exception))
             self.assertEqual("1.0.0", addons.installed(self.amaze, "example")["version"])
+
+    def test_ao26_an_update_touches_only_the_files_that_differ(self):
+        icon = os.path.join(self.amaze, addons.ROOT, "example", "icons", "one.svg")
+        self.install(self.package())
+        test_support.put(os.path.dirname(icon), "one 2.svg", "a copy iCloud made")
+        before = os.stat(icon).st_ino, os.stat(icon).st_mtime_ns
+        self.install(self.package())
+        self.assertEqual(before, (os.stat(icon).st_ino, os.stat(icon).st_mtime_ns))
+        self.assertEqual(["one.svg"], os.listdir(os.path.dirname(icon)))
+        self.assertEqual(["example", "example.json", "other", "other.json"],
+                         sorted(os.listdir(os.path.join(self.amaze, addons.ROOT))))
 
     def test_ao11_a_package_that_cannot_install_whole_changes_nothing(self):
         self.install(self.package())

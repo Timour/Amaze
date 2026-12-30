@@ -53,15 +53,8 @@ def latest(archive: bytes, version="9.9", library=None) -> dict:
             "library": library}
 
 
-def full_disk(under: str):
-    """`shutil.copytree` that fails as on a full disk for a source in a folder named `under`."""
-    real = shutil.copytree
-
-    def copy(source, target, *args, **how):
-        if under in source.replace(os.sep, "/").split("/"):
-            raise OSError(errno.ENOSPC, "No space left on device", target)
-        return real(source, target, *args, **how)
-    return copy if under else mock.Mock(side_effect=OSError(errno.ENOSPC, "No space left"))
+def full_disk(*_args, **_how):
+    raise OSError(errno.ENOSPC, "No space left on device")
 
 
 @contextlib.contextmanager
@@ -85,7 +78,6 @@ class _Install(unittest.TestCase):
     def reset(self) -> None:
         """The old Amaze, whole, with its add-on, and nothing beside it."""
         shutil.rmtree(self.install, True)
-        shutil.rmtree(self.install + guard.ASIDE, True)
         self.lay_out(self.install, "old")
         test_support.put(self.install, "addons/example/otls/one.hda", "add-on")
 
@@ -124,35 +116,46 @@ class _Install(unittest.TestCase):
 
 class UpdateTest(_Install):
 
-    def test_up01_an_update_cut_off_anywhere_leaves_one_whole_amaze(self):
-        staged = os.path.join(self.dir, "Amaze.update", "staged")
-        counting = faults.FaultDisk()
+    def test_up01_an_update_that_fails_changes_nothing_or_is_finished_by_the_next_one(self):
+        staged = os.path.join(self.dir, "staged")
         self.lay_out(staged, "new")
+        version = os.path.join(self.install, updater.VERSION_FILE)
+        test_support.put(staged, updater.VERSION_FILE, "new")
+        counting = faults.FaultDisk()
         updater.apply_update(staged, self.install, disk=counting)
-        between = []
+        self.assertEqual(len(ENTRIES) + 1, counting.steps)
         for step in range(1, counting.steps + 1):
             with self.subTest(crash_at=step):
                 self.reset()
-                self.lay_out(staged, "new")
                 with self.assertRaises(faults.Cut):
                     updater.apply_update(staged, self.install, faults.FaultDisk(cut_at=step))
-                if os.path.isdir(self.install):
-                    self.assertIn(self.version_in(self.install), ("old", "new"))
-                else:
-                    between.append(step)
-                    self.assertEqual("old", self.version_in(self.install + guard.ASIDE))
-        self.assertEqual(1, len(between), "more than the one instant between the two renames")
-        shutil.rmtree(staged, True)
+                self.assertFalse(os.path.exists(version), "the new version shows before every file is in")
+                updater.apply_update(staged, self.install)
+                self.assertEqual("new", self.version_in(self.install))
+        shutil.rmtree(staged)
         self.reset()
         self.refused(self.found(release()), (helpers, "download_operation", esc_during_download))
-        self.refused(self.found(release()), (shutil, "copytree", full_disk("")))
-        test_support.put(self.dir, "Amaze.update/staged/scripts/a.txt", "another Houdini's")
-        with hostos.file_lock(self.install) as held:    # that Houdini is installing now
+        self.refused(self.found(release()), (shutil, "copytree", full_disk))
+        self.assertEqual(messages.UPDATE_NOT_COMPLETE % "No space left on device", self.refused(
+            self.found(release()), (guard.Disk, "write", full_disk)))
+        with hostos.file_lock(self.install) as held:    # another Houdini is installing now
             self.assertTrue(held)
             self.assertEqual(messages.UPDATE_ALREADY_RUNNING, self.refused(self.found(release())))
-        updater.install(self.found(release()), self.install)
-        self.assertEqual(["Amaze", "Amaze.update", "the user's.txt"], sorted(os.listdir(self.dir)),
-                         "another update's folder was removed, or this one's left")
+
+    def test_up60_an_update_touches_only_the_files_that_differ(self):
+        for name in ("same.txt", "same 2.txt", "gone/old.txt"):    # `same 2`: a copy iCloud made
+            test_support.put(self.install, "scripts/" + name, "same")
+        scripts = os.path.join(self.install, "scripts")
+
+        def identity():
+            found = [os.stat(path) for path in (self.install, scripts, os.path.join(scripts, "same.txt"))]
+            return [one.st_ino for one in found] + [found[-1].st_mtime_ns]
+
+        before = identity()
+        updater.install(self.found(release(extra={"Amaze/scripts/same.txt": "same"})), self.install)
+        self.assertEqual("9.9", self.version_in(self.install))
+        self.assertEqual(before, identity(), "an unchanged file or folder was made again")
+        self.assertEqual(["a.txt", "same.txt"], sorted(os.listdir(scripts)))
 
     def test_up02_only_a_complete_download_matching_the_release_installs(self):
         payload = release()
@@ -186,18 +189,16 @@ class UpdateTest(_Install):
         self.assertEqual(sorted(ENTRIES + ("addons",)), sorted(os.listdir(self.install)))
         self.refused(self.found(release("9.10", drop=("toolbar",))))
 
-    def test_up27_an_update_goes_in_while_another_program_holds_a_new_file_a_moment(self):
-        staged = os.path.join(self.dir, "Amaze.update", "staged")
-        self.lay_out(staged, "new")
-        held = open(os.path.join(staged, "scripts", "a.txt"))    # no delete sharing ▸r/held-file-blocks-folder-rename
+    def test_up27_an_update_goes_in_while_another_program_holds_a_file_a_moment(self):
+        held = open(os.path.join(self.install, "scripts", "a.txt"))    # no delete sharing on Windows
         self.addCleanup(held.close)
         threading.Timer(0.2, held.close).start()
-        updater.apply_update(staged, self.install)
-        self.assertEqual("new", self.version_in(self.install))
+        updater.install(self.found(release()), self.install)
+        self.assertEqual("9.9", self.version_in(self.install))
 
     @contextlib.contextmanager
     def undeletable(self, folder):
-        """While inside, `folder` cannot be deleted, though it can be renamed with what it is in."""
+        """While inside, the file `held.dll`, made in `folder`, cannot be deleted."""
         if hostos.is_windows():    # it deletes no library in use ▸r/undeletable-folder-renames
             import _ctypes
             import ctypes
@@ -209,35 +210,32 @@ class UpdateTest(_Install):
             finally:
                 _ctypes.FreeLibrary(loaded._handle)
             return
-        held = os.open(folder, os.O_RDONLY)    # by its handle: an update renames it meanwhile
-        os.fchmod(held, 0o500)
+        test_support.put(folder, "held.dll", "x")
+        os.chmod(folder, 0o500)
         try:
             yield
         finally:
-            os.fchmod(held, 0o700)
-            os.close(held)
+            os.chmod(folder, 0o700)
 
-    def test_up99_an_old_folder_that_cannot_be_deleted_fails_and_blocks_no_update(self):
+    def test_up99_an_old_file_that_cannot_be_deleted_fails_and_blocks_no_update(self):
         def update(version):
             found = self.found(release(version))
             found.version = version
             with mock.patch.object(updater, "install_root", lambda: self.install):
                 return updater.try_install(found)
-        stays = self.install + guard.ASIDE
-        installed, named = messages.UPDATE_INSTALLED, messages.UPDATE_OLD_FOLDER_STAYS % stays
-        with self.undeletable(os.path.join(self.install, "scripts")):
-            for version in ("9.9", "9.10"):    # the second meets the folder the first one left
+        gone = os.path.join(self.install, "scripts", "gone")
+        os.makedirs(gone)
+        installed = messages.UPDATE_INSTALLED
+        named = messages.UPDATE_OLD_FILES_STAY % os.path.join(gone, "held.dll")
+        with self.undeletable(gone):
+            for version in ("9.9", "9.10"):    # the second meets the file the first one left
                 self.assertEqual((True, installed % version + named), update(version))
                 self.assertEqual(version, self.version_in(self.install))
-                self.assertEqual(["Amaze", "Amaze.replacing", "the user's.txt"], sorted(os.listdir(self.dir)))
-            os.rename(self.install, stays + ".2")    # the next update crashes between its two renames
-            guard.finish_swap(self.install)
-            self.assertEqual("9.10", self.version_in(self.install), "an older folder was put back")
         if hostos.is_windows():
-            for path in (self.install, os.path.join(self.install, "scripts", "a.txt")):
-                os.chmod(path, stat.S_IREAD)    # the read-only flag, which stops a delete there
+            for name in ("a.txt", "gone/held.dll"):    # the read-only flag, which stops a delete there
+                os.chmod(os.path.join(self.install, "scripts", name), stat.S_IREAD)
         self.assertEqual((True, installed % "9.11"), update("9.11"))
-        self.assertEqual(["Amaze", "the user's.txt"], sorted(os.listdir(self.dir)))
+        self.assertEqual(["a.txt"], os.listdir(os.path.join(self.install, "scripts")))
 
     def test_up26_an_update_installs_no_test_suite(self):
         material = "Amaze/scripts/python/amaze/tests/assets/library/materials/a__1/1.mat"
@@ -246,16 +244,14 @@ class UpdateTest(_Install):
             [here for here, _folders, _files in os.walk(self.install) if os.path.basename(here) == "tests"],
             os.path.isfile(os.path.join(self.install, "scripts", "a.txt"))))
 
-    def test_up28_the_next_update_removes_the_folder_a_cut_off_update_left(self):
-        test_support.put(self.dir, "Amaze.update.k3x9_a1b/staged.unpacked/Amaze/scripts/a.txt", "half")
-        test_support.put(self.dir, "Amaze.update.q7w2_c3d/staged/scripts/a.txt", "half")
-        test_support.put(self.dir, "Amaze2.update.z8y7_e5f/staged/scripts/a.txt", "another install's")
-        with hostos.file_lock(self.install) as held:    # an update of this install is running
-            self.assertTrue(held)
-            self.refused(self.found(release()))
-        updater.install(self.found(release()), self.install)
-        self.assertEqual(["Amaze", "Amaze2.update.z8y7_e5f", "the user's.txt"],
-                         sorted(os.listdir(self.dir)))
+    def test_up28_an_update_works_in_the_temporary_folder_and_leaves_nothing_there(self):
+        with mock.patch.object(updater, "fetch_and_stage", wraps=updater.fetch_and_stage) as staged:
+            self.refused(self.found(release()), (shutil, "copytree", full_disk))
+            updater.install(self.found(release()), self.install)
+        used = [call.args[1] for call in staged.call_args_list]
+        self.assertEqual([(tempfile.gettempdir(), False)] * 2,
+                         [(os.path.dirname(folder), os.path.exists(folder)) for folder in used])
+        self.assertEqual(["Amaze", "the user's.txt"], sorted(os.listdir(self.dir)))
 
     def other_houdini(self) -> subprocess.Popen:
         """Another process that has the Amaze at `self.install` open, killed when the test ends."""
@@ -293,25 +289,15 @@ class UpdateTest(_Install):
             updater.install(self.found(release("9.10")), self.install)
             self.assertEqual("9.10", self.version_in(self.install))
 
-    def test_up05_an_update_keeps_every_add_on_or_installs_nothing(self):
-        updater.install(self.found(release()), self.install)
-        self.assertEqual("9.9", self.version_in(self.install), "the add-on was not kept")
-        self.refused(self.found(release("9.10")), (shutil, "copytree", full_disk("addons")))
-
-    def test_up58_an_update_keeps_what_else_is_in_the_install_folder_or_installs_nothing(self):
-        users_own = {".git/objects/ab/cd": b"an object", "my shelves/mine.shelf": b"shelf",
-                     "notes.txt": b"notes"}
-        for name, data in users_own.items():
+    def test_up05_up58_an_update_leaves_add_ons_and_the_users_own_files_alone(self):
+        others = {"addons/example/otls/one.hda": b"add-on", ".git/objects/ab/cd": b"an object",
+                  "my shelves/mine.shelf": b"shelf", "notes.txt": b"notes"}
+        for name, data in others.items():
             test_support.put(self.install, name, data)
         updater.install(self.found(release()), self.install)
         self.assertEqual("9.9", self.version_in(self.install))
         after = test_support.library_state(self.install)
-        self.assertEqual(users_own, {name: after.get(name) for name in users_own})
-        said = self.refused(self.found(release("9.10")), (shutil, "copytree", full_disk(".git")))
-        self.assertIn("No space left on device", said)
-        test_support.put(self.install + guard.ASIDE, "only here/a.txt", "x")    # an older Amaze's cut-off swap
-        updater.install(self.found(release("9.11")), self.install)
-        self.assertTrue(os.path.isfile(os.path.join(self.install, "only here", "a.txt")))
+        self.assertEqual(others, {name: after.get(name) for name in others})
 
     def test_up06_a_library_changing_update_installs_only_on_continue(self):
         import hou

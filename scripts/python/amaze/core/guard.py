@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import errno
 import hashlib
 import itertools
 import json
 import os
-import re
+import stat
 import threading
 import uuid
 
@@ -181,50 +182,45 @@ class Disk:
         hostos.remove_folder(path)
 
 
-ASIDE = ".replacing"    # beside a folder being swapped: the old one, until the new one is in
-_ASIDE = re.compile(r"(.+)%s(?:\.(\d+))?$" % re.escape(ASIDE))    # numbered while an older one stays
+def _tree(root: str, names=None) -> tuple:
+    """(files, folders) in `root`, only inside its items `names` when given; a link is a file."""
+    files, folders = set(), set()
+    for name in os.listdir(root) if names is None else names:
+        path = os.path.join(root, name)
+        if os.path.isdir(path) and not os.path.islink(path):
+            inner = _tree(path)
+            files.update(os.path.join(name, one) for one in inner[0])
+            folders.update([name], (os.path.join(name, one) for one in inner[1]))
+        elif os.path.lexists(path):
+            files.add(name)
+    return files, folders
 
 
-def set_aside(name: str) -> tuple:
-    """(the folder's own name, its number) for one a swap set aside as `name`; else ("", 0)."""
-    found = _ASIDE.match(name)
-    return (found.group(1), int(found.group(2) or 1)) if found else ("", 0)
-
-
-def swap_folder(staged: str, target: str, disk: Disk = None) -> list:
-    """The one folder swap: `staged` takes `target`'s place; the old folders that would not delete."""
+def put_in_place(staged: str, target: str, last: str, names=None, disk: Disk = None) -> list:
+    """Make `target` hold `staged`, file `last` last; the old files that stay ▸p/updater-shape"""
     disk = disk or Disk()
-    stay = finish_swap(target, disk)
-    aside = target + ASIDE
-    if stay:    # numbered above them all: the newest is the one a cut-off swap puts back
-        aside += ".%d" % (set_aside(os.path.basename(stay[-1]))[1] + 1)
-    if disk.exists(target):
-        disk.move(target, aside)
-    try:
-        disk.move(staged, target)
-    except OSError:
-        if disk.exists(aside):
-            disk.move(aside, target)
-        raise
-    return finish_swap(target, disk)
-
-
-def finish_swap(target: str, disk: Disk = None) -> list:
-    """Put the newest old folder back if none took its place, delete the others; those that stay."""
-    disk = disk or Disk()
-    beside, name = os.path.split(target)
-    asides = [target + found[len(name):]
-              for found in sorted(disk.names(beside), key=lambda found: set_aside(found)[1])
-              if set_aside(found)[0] == name]
-    if asides and not disk.exists(target):
-        disk.move(asides.pop(), target)
+    files, folders = _tree(staged, names)
+    old_files, old_folders = _tree(target, names) if os.path.isdir(target) else (set(), set())
     stay = []
-    for aside in asides:
+    for name in sorted(old_files - files):    # first: a name that changed only its case is one file
+        path = os.path.join(target, name)
         try:
-            disk.remove_folder(aside)
-        except OSError as exc:    # the new folder is in: an old one that stays fails nothing
-            debug.event("guard", "an old folder was not deleted", folder=aside, error=str(exc))
-            stay.append(aside)
+            disk.remove(path)
+        except OSError as exc:    # an old file that stays fails nothing
+            debug.event("guard", "an old file was not deleted", file=path, error=str(exc))
+            stay.append(path)
+    for name in sorted(old_folders - folders, reverse=True):    # the deepest first
+        with contextlib.suppress(OSError):    # one that holds a file that stays
+            disk.remove_folder(os.path.join(target, name))
+    for name in sorted(files, key=lambda name: (name == last, name)):
+        path, data = os.path.join(target, name), disk.read(os.path.join(staged, name))
+        if name in old_files:
+            if disk.read(path) == data:
+                continue
+            os.chmod(path, os.stat(path).st_mode | stat.S_IWUSR)    # Windows replaces no read-only file
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with hostos.scratch_beside(path) as scratch:
+            disk.write(scratch, data)
     return stay
 
 

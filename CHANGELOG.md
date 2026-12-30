@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.37.1
+
+- An update or an add-on install writes only the files that changed and deletes those the new version no longer has. Before, it replaced the whole folder. With Amaze in iCloud Drive, that left duplicates such as `name 2.py`.
+- If an update stops before every file is written, a message says so. Installing it again completes it.
+
 ## 2.37.0
 
 - Files and folders in the File grid have the same right-click menu. Before, a folder had the sidebar's menu, with **Add Location** in it.

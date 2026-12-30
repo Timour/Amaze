@@ -368,11 +368,11 @@ def _refuse_while_open_elsewhere(install: str) -> None:
         raise OSError(messages.UPDATE_AMAZE_OPEN_ELSEWHERE)
 
 
-WORKSPACE = ".update."    # between an install's name and a random one: the folder one update works in
+VERSION_FILE = os.path.join("scripts", "python", "amaze", "branding.py")    # written last: a cut-off update is offered again
 
 
 def install(found, into: str = "") -> list:
-    """Swap in a checked `found`, or OSError and no change; the old folders left ▸p/updater-shape"""
+    """Install a checked `found`; OSError says why not; the old files that stay ▸p/updater-shape"""
     from amaze import messages
 
     if not found or not getattr(found, "url", ""):
@@ -381,26 +381,19 @@ def install(found, into: str = "") -> list:
     if not into or not os.path.isdir(into):
         raise OSError(messages.INSTALL_LOCATION_UNKNOWN)
     into = into.rstrip("/\\")
-    from amaze.core import addons, guard
+    from amaze.core import addons
     from amaze.helpers import helpers
     with addons.install_lock(into) as held:    # one update of an install at a time on this computer
         if not held:
             raise OSError(messages.UPDATE_ALREADY_RUNNING)
         _refuse_while_open_elsewhere(into)
-        beside, prefix = os.path.dirname(into), os.path.basename(into) + WORKSPACE
-        for name in guard.Disk().names(beside):    # under the lock each is a cut-off update's
-            if name.startswith(prefix):
-                shutil.rmtree(os.path.join(beside, name), ignore_errors=True)
-        workspace = tempfile.mkdtemp(    # beside the install, so the swap never crosses a drive
-            prefix=prefix, dir=beside)
-        try:
+        with tempfile.TemporaryDirectory(prefix="amaze_update_",
+                                         ignore_cleanup_errors=True) as workspace:
             with helpers.download_operation(messages.DOWNLOADING_UPDATE) as on_bytes:
                 staged = fetch_and_stage(found.url, workspace,
                                          digest=getattr(found, "digest", ""),
                                          size=getattr(found, "size", 0), on_bytes=on_bytes)
-            return apply_update(staged, into)    # Esc cannot cancel this: a stopped rename leaves a partial install
-        finally:    # the workspace is always removed
-            shutil.rmtree(workspace, ignore_errors=True)
+            return apply_update(staged, into)    # Esc cannot cancel this
 
 
 def try_install(found) -> tuple:
@@ -414,21 +407,22 @@ def try_install(found) -> tuple:
         debug.exception("update install", exc)
         return False, messages.UPDATE_FAILED_UNEXPECTED % exc
     said = messages.UPDATE_INSTALLED % found.version
-    return True, said + (messages.UPDATE_OLD_FOLDER_STAYS % ", ".join(stay) if stay else "")
+    return True, said + (messages.UPDATE_OLD_FILES_STAY % ", ".join(stay) if stay else "")
 
 
 def apply_update(staged: str, install: str, disk=None) -> list:
-    """Put `staged`, with all it lacks of `install`, in its place; the old folders not deleted."""
+    """Make Amaze's own files in `install` those of `staged`; the old files that stay."""
+    from amaze import messages
     from amaze.core import guard
     if not os.path.isdir(staged):
         raise OSError("the staged update is not there: %s" % staged)
-    install = install.rstrip("/\\")
-    if os.path.isdir(install + guard.ASIDE) and os.path.isdir(install):
-        _copy_missing(install + guard.ASIDE, install)    # an older build left the only copy there
-    _copy_missing(install, staged)    # before the swap: if this copy fails, nothing is installed
     _load_running_release()
     _refuse_while_open_elsewhere(install)    # a Houdini that opened Amaze during the download
-    stay = guard.swap_folder(staged, install, disk)
+    try:
+        stay = guard.put_in_place(staged, install, VERSION_FILE, INSTALL_ENTRIES, disk)
+    except OSError as exc:
+        debug.event("updater", "update not complete", install=install, error=str(exc))
+        raise OSError(messages.UPDATE_NOT_COMPLETE % (exc.strerror or exc)) from exc
     debug.event("updater", "update applied", install=install)
     return stay
 
@@ -446,20 +440,8 @@ def _load_running_release(package=None) -> None:
         try:
             module = importlib.import_module(found.name)
         except Exception as exc:                              # noqa: BLE001 - it fails the same after
-            debug.event("updater", "module not loaded before the swap", module=found.name,
+            debug.event("updater", "module not loaded before the update", module=found.name,
                         error=str(exc))
             continue
         if found.ispkg:
             _load_running_release(module)
-
-
-def _copy_missing(old: str, new: str) -> None:
-    """Copy the add-ons and other items `new` lacks out of `old`; OSError with a complete sentence."""
-    from amaze.core import addons
-    try:
-        addons.copy_missing(old, new)
-    except OSError as exc:
-        debug.event("updater", "add-ons or other files not copied", error=str(exc), kept=old)
-        raise OSError(
-            "the add-ons and other files in the install folder could not be copied into the "
-            "update (%s), so it was not installed. Nothing has been changed." % exc) from exc

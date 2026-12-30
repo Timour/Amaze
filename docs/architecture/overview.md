@@ -1536,9 +1536,7 @@ core/addons.py            add-on packages (format 6, a Houdini package;
                           rows, the store's newest versions, the installer
                           into $AMAZE/addons/<folder> with the package file
                           Amaze.json's package_path reads, the on/off
-                          switch (off/ is not loaded), the updater's copy
-                          of what a release lacks: every add-on and
-                          whatever else is in the install folder
+                          switch (off/ is not loaded)
 actions/addons.py         the add-on check and install the Add-On tab
                           runs: which store versions are newer, then
                           fetching and installing them, each result
@@ -1618,7 +1616,11 @@ dialogs/check_dialog.py   Check Library's one flow: the report, Fix All,
                           that cannot be read); never imports the pane
 core/updater.py           is a newer Amaze released, and can this one
                           update to it - checked only on request, never at
-                          launch (shelf tool + the About tab button). No
+                          launch (shelf tool + the About tab button). An
+                          update and an add-on install write only the files
+                          that differ and delete those the new version
+                          lacks (`guard.put_in_place`); nothing is made
+                          beside the install, which may be in iCloud. No
                           install holds the test suite (`NOT_INSTALLED`):
                           the updater and `tools/sync-install.sh` leave
                           `tests/` out, and `.gitattributes` keeps it out of

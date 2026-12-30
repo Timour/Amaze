@@ -8,11 +8,12 @@ in the [README](README.md).
 
 ## Catastrophe
 
-- AO-01 Catastrophe: An install, update or switch writes and removes only inside `addons/`: its own folder, its scratch folders and its package file; a member path that leaves its folder refuses the package.
+- AO-01 Catastrophe: An install, update or switch writes and removes only inside `addons/`: its own folder and its package file; a member path that leaves its folder refuses the package.
 
 ## Severe
 
-- AO-10 Severe: An update is all or nothing: cut off at any moment, a crash included, it leaves one whole version installed, the old or the new, never none; a crash between the swap's two renames is put right the next time the add-ons are read.
+- AO-10 Severe: An install or update that fails before its files are written changes nothing. One that is cut off while they are written is completed by installing it again.
+- AO-26 Severe: Installing an add-on again or updating it writes only the files of its folder that differ and deletes only those the new version no longer has. Nothing is made beside its folder and its package file.
 - AO-11 Severe: A package that cannot be installed whole changes nothing: a damaged zip, a missing or unlisted member, a newer format, a wrong field, more than 512 MB unpacked, or a Houdini older than it needs is refused with the reason before the first write.
 - AO-12 Severe: A package never replaces an installed add-on of another name: it is refused, naming both, and the installed one stays.
 

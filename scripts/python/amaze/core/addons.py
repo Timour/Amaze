@@ -5,11 +5,12 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import zipfile
 import zlib
 
 from amaze import branding, messages
-from amaze.core import debug, guard, packages
+from amaze.core import guard, packages
 from amaze.helpers import hostos, wording
 
 MAX_UNPACKED_BYTES = 512 * 1024 * 1024    # the largest unpacked size of an add-on, as of a release ▸r/zip-declared-size
@@ -178,7 +179,7 @@ def install_lock(amaze_root: str):
 
 
 def install(path: str, amaze_root: str, running=None, disk=None) -> dict:
-    """Install `path` as `<amaze_root>/addons/<folder>`, all or nothing; `running`: Houdini's version."""
+    """Install `path` as `<amaze_root>/addons/<folder>`; `running`: Houdini's version."""
     with packages.open_bundle(path) as bundle:
         manifest = _checked(bundle, path)
         needed = tuple(int(part) for part in manifest["houdini_min"].split("."))
@@ -186,22 +187,19 @@ def install(path: str, amaze_root: str, running=None, disk=None) -> dict:
             raise packages.PackageError("%s %s needs Houdini %s or newer" % (
                 manifest["name"], manifest["version"], manifest["houdini_min"]))
         target = os.path.join(amaze_root, ROOT, manifest["folder"])
-        staging = target + ".installing"
-        hostos.check_sandbox(staging)
         with install_lock(amaze_root) as locked:    # the updater's lock
             if not locked:
                 raise packages.PackageError(messages.ADDON_INSTALL_RUNNING % manifest["name"])
+            held = installed(amaze_root, manifest["folder"]) or {}
+            if held and held.get("name") != manifest["name"]:
+                raise packages.PackageError(messages.ADDON_FOLDER_TAKEN % (
+                    manifest["name"], manifest["folder"], held.get("name")))
             try:
-                guard.finish_swap(target, disk)
-                held = installed(amaze_root, manifest["folder"]) or {}
-                if held and held.get("name") != manifest["name"]:
-                    raise packages.PackageError(messages.ADDON_FOLDER_TAKEN % (
-                        manifest["name"], manifest["folder"], held.get("name")))
-                shutil.rmtree(staging, ignore_errors=True)
-                _unpack(bundle, manifest, staging, _off_types(amaze_root, manifest["folder"]))
-                guard.swap_folder(staging, target, disk)
+                with tempfile.TemporaryDirectory(prefix="amaze_addon_",
+                                                 ignore_cleanup_errors=True) as staging:
+                    _unpack(bundle, manifest, staging, _off_types(amaze_root, manifest["folder"]))
+                    guard.put_in_place(staging, target, packages.MANIFEST, disk=disk)
             except (OSError, zipfile.BadZipFile, zlib.error) as exc:
-                shutil.rmtree(staging, ignore_errors=True)
                 raise packages.PackageError("%s did not install: %s"
                                             % (manifest["name"], exc)) from None
             try:
@@ -250,49 +248,9 @@ def installed_all(amaze_root: str) -> list:
         folders = sorted(os.listdir(os.path.join(amaze_root, ROOT)))
     except OSError:
         return []
-    for name in sorted({guard.set_aside(folder)[0] for folder in folders} - {""}):
-        try:    # a swap a crash cut off: one whole version is put back in place
-            guard.finish_swap(os.path.join(amaze_root, ROOT, name))
-        except OSError as exc:
-            debug.event("addons", "swap not finished", folder=name, error=str(exc))
-    folders = sorted(os.listdir(os.path.join(amaze_root, ROOT)))
     found = [(folder, installed(amaze_root, folder)) for folder in folders if _FOLDER.match(folder)]
     found = [(folder, manifest) for folder, manifest in found if manifest and not problems(manifest)]
     return sorted(found, key=lambda pair: str(pair[1]["name"]).lower())
-
-
-def copy_missing(old_root: str, new_root: str) -> list:
-    """Copy each item, and each add-on, `new_root` lacks out of `old_root`, all or none; their paths."""
-    if not os.path.isdir(old_root):
-        return []
-    hostos.check_sandbox(new_root)
-    names = []
-    for folder in ("", ROOT):    # an `addons` both hold is compared one add-on at a time
-        source, dest = os.path.join(old_root, folder), os.path.join(new_root, folder)
-        if os.path.isdir(source) and os.path.isdir(dest):
-            names += [os.path.join(folder, name) for name in sorted(os.listdir(source))
-                      if not os.path.lexists(os.path.join(dest, name))]
-    copied = []
-    try:
-        for name in names:
-            copied.append(name)
-            src, dst = os.path.join(old_root, name), os.path.join(new_root, name)
-            if os.path.isdir(src) and not os.path.islink(src):
-                shutil.copytree(src, dst, symlinks=True)
-            else:
-                shutil.copy2(src, dst, follow_symlinks=False)
-    except OSError as exc:
-        for path in [os.path.join(new_root, name) for name in copied]:
-            if os.path.isdir(path) and not os.path.islink(path):
-                shutil.rmtree(path, ignore_errors=True)
-            elif os.path.lexists(path):
-                with contextlib.suppress(OSError):
-                    os.remove(path)
-        gathered = exc.args[0] if isinstance(exc, shutil.Error) and exc.args else None
-        if isinstance(gathered, list) and gathered:    # copytree's (src, dst, why) per file
-            raise OSError(gathered[0][-1]) from exc
-        raise
-    return names
 
 
 def is_beta(version) -> bool:
