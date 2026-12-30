@@ -689,11 +689,11 @@ class SavingTest(unittest.TestCase):
                 companion.node("picture").parm("filename").unexpandedString(),
                 [name for name in os.listdir(os.path.join(own, "textures")) if name.startswith("seq")],
                 said))
-            self.assertIn(sequence, saved.sequence)
+            self.assertIn(sequence, saved.told)
             from amaze.pane import saving
             with mock.patch.object(debug, "alert", lambda text, **how: said.append(text)):
-                saving.Saving.tell_batch("", [], [saved.sequence, "another material's"])    # a batch of two
-            self.assertEqual([saved.sequence + "\n\nanother material's"], said, "(one window for the batch)")
+                saving.Saving.tell_batch("", [], [saved.told, "another material's"])    # a batch of two
+            self.assertEqual([saved.told + "\n\nanother material's"], said, "(one window for the batch)")
 
     def test_sl49_a_record_in_another_amazes_format_is_not_loaded_without_its_builder(self):
         self.add()
@@ -793,8 +793,8 @@ class SavingTest(unittest.TestCase):
         for shown in (library_node, network, hou.node("/mat"), geometry, hou.node("/obj"), hou.node("/out")):
             editor = types.SimpleNamespace(pwd=lambda shown=shown: shown)
             before = scene()
-            with mock.patch.object(nodes.NodeHandler, "get_active_network_editor",
-                                   lambda handler, editor=editor: editor):
+            with mock.patch.object(nodes.NodeHandler, "network_editors",
+                                   lambda editor=editor: [editor]):
                 for _time in range(2):
                     ok, reason, created = material_actions.import_asset_to_scene(
                         self.model, self.model.index(row, 0))
@@ -811,12 +811,83 @@ class SavingTest(unittest.TestCase):
                          "outside a material network an import made something or said another thing")
         with self.subTest("no network editor at all"):
             before = scene()
-            with mock.patch.object(nodes.NodeHandler, "get_active_network_editor", lambda handler: None):
+            with mock.patch.object(nodes.NodeHandler, "network_editors", lambda: []):
                 ok, reason, created = material_actions.import_asset_to_scene(self.model, self.model.index(row, 0))
             for made in created:
                 self.addCleanup(test_support.drop_node, made)
             self.assertEqual((False, messages.NO_MATERIAL_DESTINATION_NETWORK, True),
                              (ok, str(reason), before == scene()), "with no editor an import was made")
+
+    def test_sl52_a_saved_selection_shows_the_node_its_own_wires_end_in(self):
+        model = cop_library.CopLibrary(preferences=self.prefs)
+        with hou.undos.disabler():
+            net = hou.node("/obj").createNode("copnet", "sl52")
+            first = net.createNode("constant", "outer_shell")
+            second = first.createOutputNode("blur", "second")
+            second.createOutputNode("blur", "third").setDisplayFlag(True)
+        self.addCleanup(test_support.drop_node, net)
+
+        def shown(node, items=None) -> str:
+            node_actions.add_asset(model, node, "", "", items=items)
+            return model.assets[model.find_asset_row_by_id(
+                node.userData("assetlib_id"))].cop_net["thumb_node"]
+        self.assertEqual(["second", "second", "third"], [
+            shown(first, [first, second]), shown(second, [second, first]), shown(net)],
+            "(either order of picking, the whole network)")
+
+    def test_sl53_a_setup_houdini_refuses_a_network_for_is_not_put_elsewhere(self):
+        model = cop_library.CopLibrary(preferences=self.prefs)
+        with hou.undos.disabler():
+            setup = hou.node("/obj").createNode("copnet", "sl53")
+            setup.createNode("constant")
+            geo = hou.node("/obj").createNode("geo", "sl53_geo")
+            locked = geo.createNode("testgeometry_pighead")
+        for made in (setup, geo):
+            self.addCleanup(test_support.drop_node, made)
+        node_actions.add_asset(model, setup, "", "")
+        index = model.index(model.find_asset_row_by_id(setup.userData("assetlib_id")), 0)
+        before = scene()
+        ok, reason, created = node_actions.import_asset_to_scene(model, index, context_node=locked)
+        for made in created:
+            self.addCleanup(test_support.drop_node, made)
+        self.assertEqual((False, [], True), (ok, created, before == scene()), reason)
+        self.assertTrue(reason.startswith(messages.HOLDER_NOT_MADE % ("copnet", locked.path(), "")), reason)
+
+    def test_sl54_an_import_takes_the_first_network_shown_that_can_hold_it(self):
+        from amaze.pane import file_imports
+        pane = test_support.fixture_pane(self)
+        with hou.undos.disabler():
+            made = {kind: hou.node("/obj").createNode(kind, "sl54_" + kind)
+                    for kind in ("geo", "matnet", "copnet", "lopnet")}
+            made["copnet"].createNode("constant")
+        for node in made.values():
+            self.addCleanup(test_support.drop_node, node)
+        node_actions.add_asset(pane.cop_model, made["copnet"], "", "")
+        setup = pane.cop_model.index(pane.cop_model.find_asset_row_by_id(
+            made["copnet"].userData("assetlib_id")), 0)
+        gold = next(row for row, asset in enumerate(pane.material_model.assets) if asset.name == "gold")
+
+        def placed(action, *shown) -> str:
+            """The type of the network `action` adds a node to, the editors showing `shown`."""
+            before = {kind: set(node.children()) for kind, node in made.items()}
+            editors = [types.SimpleNamespace(pwd=lambda kind=kind: made[kind]) for kind in shown]
+            with mock.patch.object(nodes.NodeHandler, "network_editors", staticmethod(lambda: editors)):
+                action()
+            return " ".join(kind for kind, node in made.items() if set(node.children()) - before[kind])
+
+        def material_import():
+            material_actions.import_asset_to_scene(pane.material_model, pane.material_model.index(gold, 0))
+
+        def as_reference():
+            pane.material_model.assets[gold].import_as = "reference"
+            material_import()
+        for what, action, holds, first in (
+                ("material", material_import, "matnet", "geo"),
+                ("setup", lambda: node_actions.import_asset_to_scene(pane.cop_model, setup), "copnet", "geo"),
+                ("file", lambda: file_imports.FileImports(pane).import_files(["/no/cube.bgeo"]), "geo", "matnet"),
+                ("Reference", as_reference, "lopnet", "geo")):
+            with self.subTest(what):
+                self.assertEqual((holds, holds), (placed(action, holds, first), placed(action, first, holds)))
 
     def test_sl26_a_picture_that_fails_to_render_costs_only_the_picture(self):
         self.prefs.render_on_import = 1

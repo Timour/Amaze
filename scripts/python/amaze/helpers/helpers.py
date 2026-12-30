@@ -458,7 +458,7 @@ def _box_depth(item) -> int:
         while box is not None:
             depth += 1
             box = box.parentNetworkBox()
-    except (AttributeError, hou.ObjectWasDeleted):
+    except hou.ObjectWasDeleted:
         pass
     return depth
 
@@ -482,7 +482,7 @@ def bounds(items):
     for item in items:
         try:
             (x, y), (w, h) = item.position(), item.size()
-        except (AttributeError, hou.ObjectWasDeleted):
+        except hou.ObjectWasDeleted:
             continue
         rects.append((x, y, x + w, y + h))
     if not rects:

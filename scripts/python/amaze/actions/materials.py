@@ -10,7 +10,7 @@ from amaze import conversion, messages
 from amaze.core import asset_record, debug, geo_library, library, library_db, lop_assign, material
 from amaze.core import renderers, texstore, usd_files, versions
 from amaze.helpers import helpers
-from amaze.render import asset_usd, husk_job, nodes
+from amaze.render import asset_usd, cop_nodes, husk_job, nodes
 from amaze.conversion.materials import ConversionReport, summary
 
 
@@ -194,14 +194,9 @@ def reference_file(preferences, mat, section=nodes.MATERIALS):
 
 
 def reference_network(network=None):
-    """`network`, by default the one the editor shows, when its nodes are LOPs; else None."""
-    if network is None:
-        editors = nodes.NodeHandler.network_editors()
-        network = editors[0].pwd() if editors else None
-    try:
-        return network if network.childTypeCategory() == hou.lopNodeTypeCategory() else None
-    except (AttributeError, hou.Error):
-        return None
+    """`network`, by default the first shown, when its nodes are LOPs; else None."""
+    shown = [network] if network is not None else nodes.NodeHandler.shown_networks()
+    return next((network for network in shown if cop_nodes.context_of(network) == "Lop"), None)
 
 
 def goes_in_as_reference(network, mat) -> bool:

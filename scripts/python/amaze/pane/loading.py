@@ -55,7 +55,7 @@ class Loading:
         else:
             create = section_base.drop_handler(section, rule.on_space) if rule.on_space else None
             applied = create is not None and any(
-                create(index, network) for network in self._view_create_networks())
+                create(index, network) for network in nodes.NodeHandler.shown_networks())
         for reason, data in () if applied else held:
             debug.refuse(reason, **data)
         return applied
@@ -66,22 +66,10 @@ class Loading:
     def _visible_selected_nodes(self) -> list:
         """Selected nodes in a visible editor's network, for the click actions ▸r/matlib-entries"""
         from amaze.helpers import helpers
-        networks = self._view_create_networks()
+        networks = nodes.NodeHandler.shown_networks()
         sel = helpers.selected_in(networks)
         debug.event("interact", "click_on_row selection", visible=len(sel), networks=len(networks))
         return sel
-
-    def _view_create_networks(self) -> list:
-        """Every visible network editor's pwd, current tabs first; create in the first that can hold it."""
-        networks = []
-        for editor in nodes.NodeHandler.network_editors():
-            try:
-                pwd = editor.pwd()
-            except AttributeError:
-                continue
-            if pwd is not None and pwd not in networks:
-                networks.append(pwd)
-        return networks
 
     def import_materials(self) -> None:
         """Import the selected materials into the network the editor shows, the tile's double-click."""
@@ -235,10 +223,10 @@ class Loading:
 
     def scene_material_network(self):
         """The network a new scene material goes in, made if needed; None once a window said why."""
-        destination = nodes.NodeHandler(self.pane.prefs).material_network()
-        if destination is None:
+        found = nodes.NodeHandler(self.pane.prefs).material_networks()
+        if not found:
             rc_calls.warn(messages.NO_MATERIAL_DESTINATION_NETWORK)
-        return destination
+        return found[0] if found else None
 
     def generate_random_material(self) -> None:
         """One random plausible material, built in the scene's material network, not the library."""

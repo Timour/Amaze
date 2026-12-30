@@ -219,7 +219,7 @@ def custom_node_color(node) -> list:
     """The node's chosen color as [r, g, b]; [] when it is default grey."""
     try:
         rgb = [float(c) for c in node.color().rgb()]
-    except (AttributeError, TypeError, ValueError, hou.Error):
+    except (TypeError, ValueError, hou.Error):
         return []
     if all(abs(c - 0.8) < 0.001 for c in rgb):
         return []
@@ -253,7 +253,7 @@ def is_marked_builder(node, renderer) -> bool:
     try:
         return (bool(renderer.builder_mark) and node.type().name() == "subnet"
                 and node.userData(renderer.builder_mark) == "1")
-    except (AttributeError, hou.Error):
+    except hou.Error:
         return False
 
 
@@ -466,8 +466,8 @@ def clear_inherited_stamps(container: hou.Node, include_self=False) -> int:
             if item.userData("assetlib_id") is None:
                 continue
             item.destroyUserData("assetlib_id")
-        except (AttributeError, hou.OperationFailed, hou.ObjectWasDeleted):
-            continue    # a dot or box carries no userData at all, and a deleted node has nothing left to clear
+        except (hou.OperationFailed, hou.ObjectWasDeleted):
+            continue    # a deleted node has nothing left to clear
         cleared += 1
     return cleared
 
@@ -599,15 +599,8 @@ def copy_with_dots(nodes, parent) -> tuple:
 
 def node_type_available(type_name: str) -> bool:
     """Is this type instantiable here? EVERY category is searched, as types span several."""
-    if not type_name:
-        return True
-    try:
-        for category in hou.nodeTypeCategories().values():
-            if category.nodeType(type_name) is not None:
-                return True
-    except (AttributeError, hou.Error):
-        return True
-    return False
+    return not type_name or any(category.nodeType(type_name) is not None
+                                for category in hou.nodeTypeCategories().values())
 
 
 def place_built(builder, destination) -> tuple:
@@ -932,23 +925,16 @@ class NodeHandler:
         editors.sort(key=lambda editor: not editor.isCurrentTab())
         return editors
 
-    def get_active_network_editor(self):
-        """The visible NetworkEditor, else any, else None when headless."""
-        editors = self.network_editors()
-        return editors[0] if editors else None
+    @classmethod
+    def shown_networks(cls) -> list:
+        """The network of every Network Editor, current tabs first; an import takes the first that fits."""
+        shown = [editor.pwd() for editor in cls.network_editors()]
+        return [network for at, network in enumerate(shown) if network not in shown[:at]]
 
-    def get_current_network_node(self) -> None | hou.Node:
-        """The displayed network: an explicit override if set, else pwd()."""
-        if self._context_override is not None:
-            return self._context_override
-        editor = self.get_active_network_editor()
-        if editor is None:
-            return None
-        return editor.pwd()
-
-    def material_network(self):
-        """Where a material is made: the shown network `material_destination` takes; None with no editor."""
-        return material_destination(self.get_current_network_node())
+    def material_networks(self) -> list:
+        """The shown networks a material can be made in; during an import, the network it was given."""
+        shown = [self._context_override] if self._context_override is not None else self.shown_networks()
+        return [network for network in map(material_destination, shown) if network is not None]
 
     @property
     def builder_node(self) -> hou.Node:
@@ -1184,12 +1170,14 @@ class NodeHandler:
 
     def update_context(self, mat: material.Material, target: str = "auto",
                        saved_type=None):
-        """Set _import_path: /mat for `mat`, else `material_network`'s answer; (ok, refusal)."""
-        from amaze import messages
-        self._import_path = hou.node("/mat") if target == "mat" else self.material_network()
-        if self._import_path is None or (target == "lop" and not is_material_library(self._import_path)):
+        """Set _import_path: /mat for `mat`, else the first shown network that takes it; (ok, refusal)."""
+        shown = [hou.node("/mat")] if target == "mat" else [
+            network for network in self.material_networks() if target != "lop" or is_material_library(network)]
+        if not shown:
             return (False, messages.NO_MATERIAL_DESTINATION_NETWORK)
-        if is_material_library(self._import_path) and "lop" not in self.import_targets(mat, saved_type):
+        if is_material_library(shown[0]) and "lop" not in self.import_targets(mat, saved_type):
+            shown = [network for network in shown if not is_material_library(network)]
+        if not shown:
             return (
                 False,
                 '"'
@@ -1214,6 +1202,7 @@ class NodeHandler:
     def _read_builder(self, mat: material.Material) -> dict:
         """The builder of the record in `files`, else of the asset's own `<id>.json`."""
         record = self.files.get(library_files.RECORD_SUFFIX)
+        self._import_path = shown[0]
         if record:
             return asset_record.builder_section(asset_record.read(record)[asset_record.BUILDER])
         return asset_record.saved_builder(self._preferences, mat.mat_id, MATERIALS)
@@ -1884,45 +1873,27 @@ class NodeHandler:
         net_type = builder.get("type") or cop_nodes.CONTAINER_FOR.get(context, "copnet")
         setup = str((getattr(mat, "cop_net", None) or {}).get(SAVED_FROM) or "")
 
-        dest = context_node
+        shown = [context_node] if context_node is not None else self.shown_networks()
+        dest = next((network for network in shown if cop_nodes.context_of(network) == context), None)
+        if dest is not None:
+            return self._import_among(mat, dest, file_name, context, net_type, setup)
+
+        shown = shown or [hou.node("/obj")]    # no network editor is open
+        dest, build_type = next(
+            ((network, kind) for network in shown
+             if (kind := cop_nodes.container_type_in(network, context, net_type))), (None, None))
         if dest is None:
-            editor = self.get_active_network_editor()
-            dest = editor.pwd() if editor is not None else None
-
-        dest_context = cop_nodes.context_of(dest) if dest is not None else ""
-        if dest is not None:
-            if dest_context == context:
-                return self._import_among(mat, dest, file_name, context, net_type, setup)
-
-        container = None
-        if dest is not None:
-            build_type = cop_nodes.container_type_in(
-                dest, context, net_type
+            return (
+                False,
+                '"%s" holds %s nodes and a %s network cannot hold '
+                "them - open a matching context first."
+                % (mat.name, context.upper(),
+                   (cop_nodes.context_of(shown[0]) or "that").upper()),
             )
-            if build_type is None:
-                return (
-                    False,
-                    '"%s" holds %s nodes and a %s network cannot hold '
-                    "them - open a matching context first."
-                    % (mat.name, context.upper(),
-                       (dest_context or "that").upper()),
-                )
-            try:
-                container = dest.createNode(build_type)
-            except hou.Error:
-                container = None
-        if container is None:
-            home = hou.node("/obj")
-            fallback = cop_nodes.container_type_in(
-                home, context, net_type) or net_type
-            try:
-                container = home.createNode(fallback)
-            except hou.Error:
-                return (
-                    False,
-                    '"%s": could not create a %s node in the current '
-                    "network or /obj." % (mat.name, fallback),
-                )
+        try:
+            container = dest.createNode(build_type)
+        except hou.Error as refusal:    # a locked network raises PermissionError
+            return False, messages.HOLDER_NOT_MADE % (build_type, dest.path(), refusal)
         try:
             name_after_material(container, mat.name)
         except hou.OperationFailed:

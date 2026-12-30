@@ -866,8 +866,8 @@ class OnlineSourceTest(unittest.TestCase):
                 for made in (network, chosen):
                     self.addCleanup(test_support.drop_node, made)
                 editor, undos = types.SimpleNamespace(pwd=lambda: network), hou.undos.undoLabels()
-                with mock.patch.object(nodes.NodeHandler, "get_active_network_editor",
-                                       lambda handler: editor):
+                with mock.patch.object(nodes.NodeHandler, "network_editors",
+                                       lambda: [editor]):
                     pane.online_import.import_records_to_scene(
                         [measured("one", "Red stone"), measured("two", "Blue stone")])
                 test_support.finish_imports()    # in the network shown when it was asked
@@ -1719,9 +1719,9 @@ def where_made(test, command) -> tuple:
         test.addCleanup(test_support.drop_node, made)
     seen = {}
     for shown in (network, geometry, hou.node("/obj"), hou.node("/out"), None):    # None: no editor at all
-        editor = types.SimpleNamespace(pwd=lambda shown=shown: shown) if shown is not None else None
+        editors = [types.SimpleNamespace(pwd=lambda shown=shown: shown)] if shown is not None else []
         before, test.said[:] = {node.path() for node in hou.node("/").allSubChildren()}, []
-        with mock.patch.object(nodes.NodeHandler, "get_active_network_editor", lambda handler, editor=editor: editor):
+        with mock.patch.object(nodes.NodeHandler, "network_editors", lambda editors=editors: editors):
             command()
             test_support.finish_imports()
         made = {node.path() for node in hou.node("/").allSubChildren()} - before

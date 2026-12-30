@@ -20,6 +20,7 @@ try:    # without Houdini every test here skips
     from amaze.actions import code as code_actions
     from amaze.core import debug
     from amaze.pane import drop_placement, loading
+    from amaze.render import nodes as render_nodes
     from amaze.sections import code as code_section
     REFUSE = debug.refuse    # the real one: `_Snippets` puts a list in its place
 except ImportError:
@@ -139,7 +140,7 @@ class SetTest(_Snippets):
         with mock.patch.object(placement, "tile_index", lambda *_a: index), \
                 mock.patch.object(placement, "node_under_cursor", lambda *_a: self.wrangle), \
                 mock.patch.object(click, "_visible_selected_nodes", lambda: [self.wrangle]), \
-                mock.patch.object(click, "_view_create_networks", lambda: [self.geo]):
+                mock.patch.object(render_nodes.NodeHandler, "shown_networks", lambda: [self.geo]):
             for how, act in (("drop", lambda: placement.release("code", "cd-id")),
                              ("double-click", lambda: click.click_on_row(section, index))):
                 with self.subTest(how):
@@ -167,7 +168,7 @@ class SetTest(_Snippets):
         for network, made_there in ((self.geo, True), (hou.node("/obj"), False)):
             with mock.patch.object(debug, "refuse", REFUSE), mock.patch.object(debug, "_ui", shown), \
                     mock.patch.object(click, "_visible_selected_nodes", lambda: [self.geo.createNode("box")]), \
-                    mock.patch.object(click, "_view_create_networks", lambda network=network: [network]):
+                    mock.patch.object(render_nodes.NodeHandler, "shown_networks", lambda network=network: [network]):
                 del said[:]
                 self.assertEqual(made_there, click._apply_click_rule(section, rule, index))
             self.assertEqual(not made_there, bool(said), "a refusal shown though the node was made")

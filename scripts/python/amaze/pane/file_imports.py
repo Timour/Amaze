@@ -40,12 +40,9 @@ def holds_sops(node) -> bool:
 
 
 def shown_network():
-    """The network the editor the user most likely looks at shows, or None."""
-    editors = nodes.NodeHandler.network_editors()
-    try:
-        return editors[0].pwd() if editors else None
-    except AttributeError:
-        return None
+    """The first shown network a file's node goes in, else the first shown, or None."""
+    shown = nodes.NodeHandler.shown_networks()
+    return next((network for network in shown if category_of(network) in MAKERS), shown[0] if shown else None)
 
 
 def image_node_type(network) -> str:

@@ -40,11 +40,12 @@ def load_target_in(container: hou.Node, context: str) -> hou.Node:
     if accepts_context(container, context):
         return container
 
+    definition = container.type().definition()    # None for a node that is no digital asset
+    sections = definition.sections() if definition is not None else {}
     for section in ("EditableNodes", "DiveTarget"):    # the network the HDA declares in its sections, in preference order
         try:
-            definition = container.type().definition()
-            path = definition.sections()[section].contents().strip()
-        except (AttributeError, KeyError, hou.Error):
+            path = sections[section].contents().strip() if section in sections else ""
+        except hou.Error:
             continue
         if not path:
             continue
@@ -63,7 +64,7 @@ def container_type_in(dest: hou.Node, context: str,
     """The node type to create in `dest` to hold `context` nodes, or None to refuse ▸r/node-graph"""
     try:
         category = dest.childTypeCategory()
-    except (AttributeError, hou.OperationFailed):
+    except hou.OperationFailed:
         return None
     if category is None or not context:
         return None
@@ -74,7 +75,7 @@ def container_type_in(dest: hou.Node, context: str,
             return False
         try:
             child = node_type.childTypeCategory()
-        except (AttributeError, hou.OperationFailed):
+        except hou.OperationFailed:
             return False
         return child is not None and child.name() == context
 
