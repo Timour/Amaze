@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.36.0
+
+- Pasting a file or folder where it already is makes a duplicate beside it. `wood` gives `wood copy`, then `wood copy 2`. Before, it was not pasted.
+
 ## 2.35.0
 
 - **Rename** renames the folder on disk. It works on a location, on a folder inside one and on a folder tile. Everyone who has the location sees the new name.
