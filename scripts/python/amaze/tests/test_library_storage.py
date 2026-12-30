@@ -311,7 +311,7 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(library_settings.THIS_AMAZE, library_settings.library_formats(folder))
         this = library_settings.THIS_AMAZE
         for at in range(3):    # an Amaze one behind in the version, the database or the record format
-            behind = {library_settings.STAMPED[at]: this[at] - 1}
+            behind = {list(stored.STORES)[at]: this[at] - 1}
             with mock.patch.dict(stored.STORES, behind):
                 self.assertEqual(this[0], library_actions.newer_version(preferences),
                                  "an Amaze behind in number %d would open it" % at)
@@ -464,7 +464,7 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual((1, 0), (reads["A1.json"], writes["A1.json"]), "a record already current")
 
     def test_ls99_a_library_whose_records_are_current_is_updated_without_opening_one(self):
-        this = dict(zip(library_settings.STAMPED, library_settings.THIS_AMAZE))
+        this = dict(stored.STORES)
         reads, writes, _folder = self.update_counting(dict(this, version=this["version"] - 1))
         self.assertEqual(({}, {}), (reads, writes))
 
@@ -1848,6 +1848,41 @@ class TwoSessionsTest(_TwoUsers):
         self.assertEqual((None, False), (self.anna.get(ASSETS, "A4"), self.anna.dirty),
                          "a restored backup was undone")
 
+    def test_ls88_a_failed_save_of_an_asset_takes_back_its_own_change_only(self):
+        prefs = types.SimpleNamespace(dir=test_support.with_fixture_user(self.dir),
+                                      library_user=test_support.FIXTURE_USER)
+        self.addCleanup(library_db.release, prefs)
+        held, seen = library_db.document(prefs, MATERIALS), []
+        held.put("comments", "A2", {"text": "grain"})
+        self.assertTrue(library_db.save(prefs, MATERIALS))
+        with library_db.library_for(prefs).holding():
+            held.edit(ASSETS, "A1", name="Brick, unsaved")
+        other = self.open(ERIK).document(MATERIALS)
+
+        def deleted():
+            other.drop("comments", "A2")
+            return other.drop(ASSETS, "A2")
+        library_db.guard_of(prefs).disk = faults.FaultDisk(full_from=1)
+        with mock.patch.object(library_db.debug, "alert") as alert, \
+                mock.patch.dict(library_db._listeners, {"test": lambda _key, _name: seen.append(
+                    held.get(ASSETS, "A1")["renderer"])}):
+            for key, change in (("A1", lambda: other.edit(ASSETS, "A1", tags=["erik"], renderer="Arnold")),
+                                ("A2", deleted)):
+                self.assertTrue(change() and other.save())
+                saved = usd_files.save_asset(prefs, MATERIALS, key, usd_files.entry("no"),
+                                             row=dict(held.get(ASSETS, key), renderer="Octane"))
+                self.assertEqual((False, documents.DENIED), (saved.ok, saved.reason))
+            library_db.guard_of(prefs).disk = faults.FaultDisk()
+            self.assertTrue(library_db.save(prefs, MATERIALS))
+            library_db.flush(prefs)
+        disk = self.on_disk()
+        self.assertEqual(("Brick, unsaved", ["erik"], "Arnold"),
+                         tuple(disk[ASSETS]["A1"][field] for field in ("name", "tags", "renderer")))
+        self.assertEqual(["A1"], list(disk[ASSETS]))
+        self.assertEqual(({}, {}), (disk["comments"], disk[usd_files.NO_USD]))
+        self.assertEqual({"Arnold"}, set(seen), "the models were given the change that failed")
+        alert.assert_not_called()
+
     def test_ls95_an_amaze_without_the_record_of_saves_keeps_it_when_it_saves(self):
         with mock.patch.object(guard, "SAVES", "unknown:here"):    # keeps the record as any unknown key
             older = self.open(ERIK).document(MATERIALS)
@@ -2165,7 +2200,7 @@ class ThroughThePreferencesTest(_Settings):
         from amaze.core import library, notes
         prefs, gold, turn = test_support.fixture_prefs(self), "139888336889814930", itertools.count(1)
         model = library.MaterialLibrary(prefs)
-        self.assertEqual(1, versions.create_version(prefs, gold))
+        self.assertEqual([1, 2], [versions.create_version(prefs, gold) for _ in range(2)])
         shot = put(tempfile.mkdtemp(prefix="amaze_storage_shot_"), "shot.png", b"pasted")
         self.addCleanup(shutil.rmtree, os.path.dirname(shot), True)
         picture = os.path.join(material.asset_dir(prefs, MATERIALS, gold), gold + ".png")
@@ -2175,11 +2210,12 @@ class ThroughThePreferencesTest(_Settings):
                 handle.write(b"picture %d" % next(turn))
         acts = {"tag edit": lambda: model.set_tile_tags(model.find_asset_row_by_id(gold), "tag%d" % next(turn)),
                 "new version": lambda: versions.create_version(prefs, gold),
-                "renamed version": lambda: versions.rename_version(prefs, gold, 1, "Hero %d" % next(turn)),
+                "deleted version": lambda: versions.delete_version(
+                    prefs, gold, versions.list_versions(prefs, gold)[0]["n"]),
                 "tile picture": lambda: guard.put_rendered(picture, drawn, prefs.library_user),
                 "pasted picture": lambda: notes.copy_image_into_library(
                     prefs, shot, notes.note_key("material", gold))}
-        this, told = dict(zip(library_settings.STAMPED, library_settings.THIS_AMAZE)), []
+        this, told = dict(stored.STORES), []
         with mock.patch.object(library_db.debug, "alert", lambda text, **_how: told.append(text)):
             for number in this:
                 for what, act in acts.items():
@@ -2239,7 +2275,7 @@ class ThroughThePreferencesTest(_Settings):
         self.addCleanup(app.processEvents)
         pane, gold = test_support.fixture_pane(self), "139888336889814930"
         prefs, model, sidebar = pane.prefs, pane.material_model, pane.category_model
-        this, told, repainted = dict(zip(library_settings.STAMPED, library_settings.THIS_AMAZE)), [], []
+        this, told, repainted = dict(stored.STORES), [], []
         pane.choose_tab("file")
         files = pane.file_files_model
         pane.sections["file"].select_sidebar_key(prefs.file_folders[0])

@@ -193,6 +193,7 @@ class Document:
         self._base = self._snapshot()
         self._dirty = False
         self.kept = set()    # the assets others deleted and this session edited: the next save puts them back
+        self._before = None    # inside `one_change`: (data, kept, collisions) without that change
         self._own_save = ""    # the id of this document's last save, "" for none
         self._bases = {}    # save id of this computer -> the data of the file while it was the last
         self._contains(guard.saves_in(reading.document or {}))
@@ -411,33 +412,63 @@ class Document:
         theirs, extra = self._split(theirs_document)
         saves = guard.saves_in(theirs_document)
         lost = self._replaced_at(saves)    # our changes since are ours again, not removed by others
-        merged = {}
-        for section, how in self.kind.sections.items():
-            ours, base = self._data[section], (lost or self._base)[section]
-
-            def collide(key, field, by, theirs, section=section):
-                self.collisions.append(Collision(self.name, section, key, field, by, theirs))
-            if how == guard.PER_USER:    # each user's table three ways: one this session did not change takes theirs
-                table = {}
-                for uid in list(ours) + [one for one in theirs[section] if one not in ours]:
-                    own = merge_table(ours.get(uid) or {}, theirs[section].get(uid) or {},
-                                       base.get(uid) or {}, None)
-                    if own:
-                        table[uid] = own
-            else:
-                table = merge_table(ours, theirs[section], base, collide)
-            merged[section] = table
-        if "assets" in merged:
-            self.kept |= _keep_whole(merged, lost or self._base, self._data, theirs)
-            self.kept = {key for key in self.kept if key in merged["assets"] and key not in theirs["assets"]}
-        was = self._data
-        self._data, self._base, self._extra = merged, theirs, extra    # never edited here: the disk's
+        base, was = lost or self._base, self._data
+        self._data, self.kept, self.collisions = self._merged(
+            (self._data, self.kept, self.collisions), theirs, base)
+        if self._before is not None:    # it stays what memory holds without the change being saved
+            self._before = self._merged(self._before, theirs, base)
+        self._base, self._extra = theirs, extra    # never edited here: the disk's
         self._note_reread(was)
         self._contains(saves)
         self._count(self.kind.sections)
         if lost is not None:
             self._dirty = True
             debug.event("documents", "a save another computer replaced is put back", file=self.name)
+
+    def _merged(self, held: tuple, theirs: dict, base: dict) -> tuple:
+        """`held`, (data, assets to put back, collisions), with `theirs` merged in; all new."""
+        (data, kept, collisions), merged = held, {}
+        collisions = list(collisions)
+        for section, how in self.kind.sections.items():
+            ours, was = data[section], base[section]
+
+            def collide(key, field, by, theirs, section=section):
+                collisions.append(Collision(self.name, section, key, field, by, theirs))
+            if how == guard.PER_USER:    # each user's table three ways: one this session did not change takes theirs
+                table = {}
+                for uid in list(ours) + [one for one in theirs[section] if one not in ours]:
+                    own = merge_table(ours.get(uid) or {}, theirs[section].get(uid) or {},
+                                       was.get(uid) or {}, None)
+                    if own:
+                        table[uid] = own
+            else:
+                table = merge_table(ours, theirs[section], was, collide)
+            merged[section] = table
+        if "assets" in merged:
+            kept = {key for key in kept | _keep_whole(merged, base, data, theirs)
+                    if key in merged["assets"] and key not in theirs["assets"]}
+        return merged, kept, collisions
+
+    @contextlib.contextmanager
+    def one_change(self):
+        """A change and its save made inside: a save that fails takes back this change and no other."""
+        self._before = self._snapshot(), self.kept, self.collisions
+        try:
+            yield
+        except BaseException:
+            self.take_back()
+            raise
+        finally:
+            self._before = None
+
+    def take_back(self) -> None:
+        """Inside `one_change`: the data as it is without the change, other sessions' saves merged in."""
+        if self._before is None:
+            return
+        was, (self._data, self.kept, self.collisions) = self._data, self._before
+        self._before, self._dirty = None, self._data != self._base
+        self._note_reread(was)
+        self._count(self.kind.sections)
 
     def _read_only(self, reading: guard.Reading) -> bool:
         """Take no change: a newer Amaze's file replaces memory, else memory stays; whether it moved."""

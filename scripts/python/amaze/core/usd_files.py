@@ -65,21 +65,12 @@ def note(preferences, section: str, asset_id, found) -> None:
 
 def save_asset(preferences, section: str, asset_id, found, also=None, row=None):
     """The entry `found`, a new `row` and the files of `also` saved as ONE change, or none of them."""
-    held, key = library_db.document(preferences, section), str(asset_id)
-    was, lacked = held.get("assets", key), listed(preferences, section, key)
-
-    def give(its_row, its_entry) -> None:
-        with library_db.library_for(preferences).holding():    # the save is made here, at once
-            if its_row is not None:
-                held.put("assets", key, its_row)
-            elif row is not None:    # another session deleted it meanwhile
-                held.drop("assets", key)
-            note(preferences, section, key, its_entry)
-    give(row, found)
-    saved = library_db.save(preferences, section, also=also, report=False)    # the caller tells
-    if not saved:
-        give(was, lacked)
-    return saved
+    held = library_db.document(preferences, section)
+    with library_db.library_for(preferences).holding(), held.one_change():    # saved here, at once
+        if row is not None:
+            held.put("assets", str(asset_id), row)
+        note(preferences, section, asset_id, found)
+        return library_db.save(preferences, section, also=also, report=False)    # the caller tells
 
 
 def listed(preferences, section: str, asset_id):

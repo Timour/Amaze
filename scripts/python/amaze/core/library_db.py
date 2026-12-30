@@ -268,6 +268,8 @@ def _save_one(key: str, held: documents.Document, also=None, report=True) -> doc
         for step in steps:
             step(change)
     saved = held.save(also=every if steps else None)
+    if not saved:
+        held.take_back()    # before the models load what the save merged in
     report_save(saved, held.name, report)
     alert_put_back(held, saved.kept)
     alert_database_problem(key, held)
