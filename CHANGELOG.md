@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.35.0
+
+- **Rename** renames the folder on disk. It works on a location, on a folder inside one and on a folder tile. Everyone who has the location sees the new name.
+- A location always shows its folder's name. A name you had given a location in Amaze is no longer shown, and **Set to Default** is gone.
+- Folder tiles can be dragged to another folder, and so can the folders inside a location in the sidebar. Selected files and folders move together, and **Undo Move** puts them back.
+- **Move To Trash** also works on a folder tile and on a folder inside a location.
+- **Copy** and **Paste** work the same for files and folders, in the grid and in the sidebar. They replace **Copy Folder** and **Paste Folder**.
+- Files in a folder that was moved or renamed keep their favorites, comments, tile icons, captures and thumbnails.
+
 ## 2.34.0
 
 - A converted material keeps the keyframes, expressions and links of its values. A link to one of the material's own controls goes to the same control on the copy. A value that has to be calculated for the new renderer is set as a number, and the report gives that number and its frame.
