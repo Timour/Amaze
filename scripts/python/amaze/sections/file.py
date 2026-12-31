@@ -483,11 +483,11 @@ class FolderSection(base.Section):
                     and not file_moves.mover.busy())
 
     def menu_undo_move(self, indexes, current, payload=None) -> None:
-        """The last move's files back where they were; the open scene's move stays to undo later."""
+        """The last move's files back where they were; what cannot go back now can be undone later."""
         if not self.can_undo_move(indexes, current):
             return
         pairs, kept = file_moves.back(self._last_move, scene_captures.current_scene_path())
-        self._last_move, kind = tuple(kept), self._last_job["kind"]
+        kind = self._last_job["kind"]
         to = (pairs[0][1] if kind == "rename" else os.path.dirname(pairs[0][1])) if pairs else ""
         self._start_moves(pairs, [dest for _source, dest in kept], self._folder_name(to), kind,
                           undo=True, restoring=self._last_job["trashed"])
@@ -591,7 +591,10 @@ class FolderSection(base.Section):
         self.refresh_shown()    # first: a moved location has its new row before it is selected
         if shown:
             self.select_sidebar_key(shown)
-        if moves and result.moved and not job["undo"]:    # any other job keeps what is undoable
+        if job["undo"]:    # what did not go back can be undone once its reason is gone
+            gone_back = {source for source, _dest in result.moved}
+            self._last_move = tuple(pair for pair in self._last_move if pair[1] not in gone_back)
+        elif moves and result.moved:    # any other job keeps what is undoable
             self._last_move, self._last_job = tuple(result.moved), job
         lines = list(job["notices"])
         if result.moved:

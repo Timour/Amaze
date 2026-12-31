@@ -1692,11 +1692,16 @@ class FolderTilesTest(_Folders):
         self.assertEqual((["notes.txt", "plate.exr"], True),
                          (sorted(os.listdir(self.b)), os.path.exists(self.at("a", "plate.exr"))),
                          "premise: (the files in `b`, the refused file still in `a`)")
-        offered = section.can_undo_move([], None)
-        section.menu_undo_move([], None)
-        test_support.pump_until(lambda: not file_moves.mover.busy())
-        self.assertEqual((True, True), (offered, os.path.exists(self.at("a", "notes.txt"))),
-                         "(Undo Move offered after the refused move, the first move's file back in `a`)")
+        offered, back = [section.can_undo_move([], None)], self.at("a", "notes.txt")
+        test_support.write_text(back, "another file")    # Undo Move is refused while its name is taken
+        self.on_disk(lambda: section.menu_undo_move([], None))
+        offered.append(section.can_undo_move([], None))
+        os.remove(back)
+        self.on_disk(lambda: section.menu_undo_move([], None))
+        offered.append(section.can_undo_move([], None))
+        self.assertEqual(([True, True, False], True), (offered, os.path.exists(back)),
+                         "(Undo Move offered after the refused move, after its own refusal and once done; "
+                         "the first move's file back in `a`)")
 
     @unittest.skipUnless(hou, "Houdini is not loaded")
     def test_fi62_render_image_is_shown_only_where_a_selected_file_can_be_rendered(self):

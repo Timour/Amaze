@@ -654,7 +654,8 @@ folder it is in. A moved file keeps its favorite, comment, tile icon, capture
 and thumbnail, also when the folder it is in was moved or renamed. Its path
 changes, so a scene that reads it from the old path finds nothing there. After
 a move or a rename, **Undo Move** at the top of the right-click menu puts
-everything back.
+everything back. If the old name of a file is in use, that file stays, and
+**Undo Move** can be chosen again.
 
 **Move To Trash** on the right-click menu moves the selected files and
 folders to the system's trash: the Trash on macOS and Linux, the Recycle Bin on Windows.

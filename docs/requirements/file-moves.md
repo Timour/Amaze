@@ -23,7 +23,7 @@ The levels and the rules for tests are in the [README](README.md).
 - FM-20 Wrong output: A moved file keeps its comments, tile picture, capture and every user's heart; a copy gets none of them.
 - FM-34 Wrong output: The files in a moved or renamed folder keep their comments, tile pictures, captures and every user's hearts. A location in that folder follows it for every user who has it.
 - FM-21 Wrong output: After a move, the user is told which files moved, which were skipped because the name was taken, and which failed and why.
-- FM-22 Wrong output: Undo moves the last move's files back to where they were.
+- FM-22 Wrong output: Undo moves the last move's files back to where they were. It is still offered for a file that could not go back.
 - FM-23 Wrong output: Only one move or copy runs at a time; a second one started while the first runs is refused with a message.
 - FM-24 Wrong output: A file already in the destination folder is left where it is.
 - FM-25 Wrong output: A moved or copied file keeps its dates.
