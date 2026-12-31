@@ -7,6 +7,8 @@
 - **Undo Move** stays in the menu for a file that could not go back.
 - A save that was cut off is finished later when another program has its recovery file open. Before, the rest of that save was dropped.
 - Switching versions keeps your changes as a new version, also when the changed file has the same size and date as before.
+- **Check for Updates** offers an add-on again when it was not installed completely. Before, it could count as up to date while Houdini did not load it.
+- **Update** installs no add-ons when a second Houdini opens Amaze during the download. After an update, the line names the old files that could not be deleted.
 
 ## 2.37.1
 

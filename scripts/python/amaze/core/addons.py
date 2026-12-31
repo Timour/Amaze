@@ -178,38 +178,39 @@ def install_lock(amaze_root: str):
     return hostos.file_lock(amaze_root.rstrip("/\\"))
 
 
-def install(path: str, amaze_root: str, running=None, disk=None) -> dict:
-    """Install `path` as `<amaze_root>/addons/<folder>`; `running`: Houdini's version."""
+def install(path: str, amaze_root: str, running=None, disk=None, refuse=lambda: "") -> tuple:
+    """Install `path` in `addons/`, unless `refuse()` says why not: (manifest, old files that stay)."""
     with packages.open_bundle(path) as bundle:
         manifest = _checked(bundle, path)
         needed = tuple(int(part) for part in manifest["houdini_min"].split("."))
         if running and tuple(running[:2]) < needed:    # an unknown Houdini version is allowed
             raise packages.PackageError("%s %s needs Houdini %s or newer" % (
                 manifest["name"], manifest["version"], manifest["houdini_min"]))
-        target = os.path.join(amaze_root, ROOT, manifest["folder"])
+        folder = manifest["folder"]
         with install_lock(amaze_root) as locked:    # the updater's lock
             if not locked:
                 raise packages.PackageError(messages.ADDON_INSTALL_RUNNING % manifest["name"])
-            held = installed(amaze_root, manifest["folder"]) or {}
+            held = installed(amaze_root, folder) or {}
             if held and held.get("name") != manifest["name"]:
                 raise packages.PackageError(messages.ADDON_FOLDER_TAKEN % (
-                    manifest["name"], manifest["folder"], held.get("name")))
+                    manifest["name"], folder, held.get("name")))
             try:
                 with tempfile.TemporaryDirectory(prefix="amaze_addon_",
                                                  ignore_cleanup_errors=True) as staging:
-                    _unpack(bundle, manifest, staging, _off_types(amaze_root, manifest["folder"]))
-                    guard.put_in_place(staging, target, packages.MANIFEST, disk=disk)
+                    _unpack(bundle, manifest, os.path.join(staging, folder), _off_types(amaze_root, folder))
+                    own = os.path.basename(package_file(amaze_root, folder))
+                    hostos.write_json_atomic(os.path.join(staging, own),
+                                             {"hpath": ["$HOUDINI_PACKAGE_PATH/" + folder]})
+                    why = refuse()    # asked last: the download and the unpacking take a while
+                    if why:
+                        raise packages.PackageError(why)
+                    stay = guard.put_in_place(    # the manifest last: without it Update offers this again
+                        staging, os.path.join(amaze_root, ROOT), os.path.join(folder, packages.MANIFEST),
+                        names=(folder, own), disk=disk)
             except (OSError, zipfile.BadZipFile, zlib.error) as exc:
                 raise packages.PackageError("%s did not install: %s"
                                             % (manifest["name"], exc)) from None
-            try:
-                folder = manifest["folder"]
-                hostos.write_json_atomic(package_file(amaze_root, folder),
-                                         {"hpath": ["$HOUDINI_PACKAGE_PATH/" + folder]})
-            except OSError as exc:
-                raise packages.PackageError("%s is installed, but Houdini will not load it: %s"
-                                            % (manifest["name"], exc)) from None
-    return manifest
+    return manifest, stay
 
 
 def _unpack(bundle, manifest, staging: str, off: set) -> None:
@@ -288,8 +289,8 @@ def store_versions(betas: bool = False) -> dict:
 
 
 def fetch_and_install(url: str, amaze_root: str, running=None, temp_dir=None,
-                      downloading=contextlib.nullcontext) -> dict:
-    """Download one package into `temp_dir` and install it; `downloading()` wraps only the download."""
+                      downloading=contextlib.nullcontext, refuse=lambda: "") -> tuple:
+    """Download one package into `temp_dir` and `install` it; `downloading()` wraps only the download."""
     import tempfile
     from amaze.core import matx_sources
     scratch = tempfile.mkdtemp(prefix="amaze_addon_", dir=temp_dir or None)
@@ -297,7 +298,7 @@ def fetch_and_install(url: str, amaze_root: str, running=None, temp_dir=None,
         with downloading() as on_bytes:
             path = matx_sources.download(url, os.path.join(scratch, url.rsplit("/", 1)[-1]),
                                          on_bytes)
-        return install(path, amaze_root, running)
+        return install(path, amaze_root, running, refuse=refuse)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 

@@ -11,7 +11,7 @@ from unittest import mock
 
 from amaze import messages
 from amaze.actions import addons as addon_actions
-from amaze.core import addons, packages, updater
+from amaze.core import addons, guard, packages, updater
 from amaze.tests import faults, test_support
 
 HOUDINI = (22, 0, 466)
@@ -64,7 +64,7 @@ class _AddOns(unittest.TestCase):
         return copy
 
     def install(self, path, running=HOUDINI, disk=None) -> dict:
-        return addons.install(path, self.amaze, running, disk=disk)
+        return addons.install(path, self.amaze, running, disk=disk)[0]
 
     def state(self) -> dict:
         return test_support.library_state(self.dir)
@@ -109,6 +109,12 @@ class AddOnTest(_AddOns):
                 self.assertEqual("2.0.0", addons.installed(self.amaze, "example")["version"])
                 with open(self.hda("three"), encoding="utf-8") as handle:
                     self.assertEqual("otls/three.hda of 2.0.0", handle.read())
+        for write in range(1, 7):    # a first install: four files, the package file and the manifest
+            with self.subTest(disk_full_at=write):
+                shutil.rmtree(os.path.join(self.amaze, addons.ROOT))
+                with self.assertRaises(packages.PackageError):
+                    self.install(old, disk=faults.FaultDisk(full_from=write))
+                self.assertIsNone(addons.installed(self.amaze, "example"), "Update would not offer it again")
         self.install(old)
         before = self.state()
         with mock.patch.object(packages, "copy_member", side_effect=faults.Cut), \
@@ -190,6 +196,10 @@ class AddOnTest(_AddOns):
             self.assertEqual(messages.ADDONS_AMAZE_OPEN_ELSEWHERE,
                              addon_actions.install(found, self.amaze))
         self.assertEqual(([self.amaze], before), (asked, self.state()))
+        answers = iter((False, True))    # a Houdini that opens Amaze during the download
+        with mock.patch.object(updater, "open_elsewhere", lambda _root: next(answers)):
+            self.assertEqual(messages.ADDONS_AMAZE_OPEN_ELSEWHERE, addon_actions.install(found, self.amaze))
+        self.assertEqual(before, self.state())
         self.assertEqual(messages.ADDONS_INSTALLED % "Example 2.0.0",
                          addon_actions.install(found, self.amaze), "that Houdini has quit")
 
@@ -245,6 +255,11 @@ class AddOnTest(_AddOns):
                 self.assertIsNone(addons.installed(self.amaze, "later"))
         store["store/Later.amazepkg"] = stops["an error"][0]
         self.assertEqual(refused, addon_actions.install(found[1:], self.amaze))
+        self.install(old)
+        held = test_support.put(os.path.dirname(self.hda("one")), "retired.hda", "of the old version")
+        with mock.patch.object(guard.Disk, "remove", side_effect=PermissionError(13, "in use")):
+            self.assertEqual(messages.ADDONS_INSTALLED % "Example 1.3.0" + messages.UPDATE_OLD_FILES_STAY % held,
+                             addon_actions.install(found[:1], self.amaze))
 
     def test_ao22_off_moves_a_rows_files_and_an_update_keeps_it_off(self):
         pair = addons.rows(self.install(self.package()))[0]

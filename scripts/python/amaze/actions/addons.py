@@ -23,19 +23,24 @@ def install(found, root: str) -> str:
     import functools
     import hou
     from amaze.helpers import helpers
-    if updater.open_elsewhere(root):    # that Houdini may have the add-on's files loaded
-        return messages.ADDONS_AMAZE_OPEN_ELSEWHERE
-    done = []
+
+    def busy() -> str:    # a second Houdini may have the add-on's files loaded
+        return messages.ADDONS_AMAZE_OPEN_ELSEWHERE if updater.open_elsewhere(root) else ""
+    why = busy()
+    if why:
+        return why
+    done, stay, rest = [], [], ""
     running = hostver.houdini_version()
     temp_dir = hou.getenv("HOUDINI_TEMP_DIR")    # Houdini's temp folder, which the thumbnail jobs also use
     downloading = functools.partial(helpers.download_operation, messages.DOWNLOADING_ADDONS)
     try:
         for name, version, url in found:
-            addons.fetch_and_install(url, root, running, temp_dir=temp_dir, downloading=downloading)
+            stay += addons.fetch_and_install(url, root, running, temp_dir=temp_dir,
+                                             downloading=downloading, refuse=busy)[1]
             done.append("%s %s" % (name, version))
     except (packages.PackageError, OSError) as exc:
         if not done:
             return str(exc)
-        rest = messages.ADDONS_REST_STOPPED if str(exc) == messages.DOWNLOAD_STOPPED else str(exc)
-        return "%s %s" % (messages.ADDONS_INSTALLED % ", ".join(done), rest)    # the add-ons installed before the error are named
-    return messages.ADDONS_INSTALLED % ", ".join(done)
+        rest = " " + (messages.ADDONS_REST_STOPPED if str(exc) == messages.DOWNLOAD_STOPPED else str(exc))
+    return (messages.ADDONS_INSTALLED % ", ".join(done) + rest    # what was installed before an error is named
+            + (messages.UPDATE_OLD_FILES_STAY % ", ".join(stay) if stay else ""))

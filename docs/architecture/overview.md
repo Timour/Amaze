@@ -1537,13 +1537,15 @@ core/addons.py            add-on packages (format 6, a Houdini package;
                           the one writer, the reader, the Add-On tab's
                           rows, the store's newest versions, the installer
                           into $AMAZE/addons/<folder> with the package file
-                          Amaze.json's package_path reads, the on/off
-                          switch (off/ is not loaded)
+                          Amaze.json's package_path reads, the manifest
+                          written last, the on/off switch (off/ is not
+                          loaded)
 actions/addons.py         the add-on check and install the Add-On tab
                           runs: which store versions are newer, then
                           fetching and installing them, each result
-                          shown in one sentence; nothing is fetched while
-                          another Houdini has Amaze open (AO-25)
+                          shown in one sentence; nothing is fetched or
+                          written while another Houdini has Amaze open
+                          (AO-25)
 actions/check.py          Check Library in the panel: `save_before_check`
                           saves every model and the settings before the
                           check acts, `reload_after_check` re-reads the
