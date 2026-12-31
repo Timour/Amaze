@@ -141,6 +141,10 @@ MOVE_FAILED = '%s could not be moved: %s.'
 
 COPY_LINKED_FOLDER = 'a linked folder is not copied'    # ▸ MOVE_FAILED's reason for a folder that is a link
 
+COPY_CHANGED = 'it was saved again while it was being copied'
+
+COPY_SAME_NAME = "its name differs from another file's only in capitals, and the other drive reads them as one"
+
 MOVE_KEPT_BOTH ='the copy is in place, but the original could not be removed (%s)'
 
 MOVE_OPEN_SCENE = '%s is the scene open in Houdini, so it stays as it is.'

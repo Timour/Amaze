@@ -244,8 +244,9 @@ def _part_for(dest: str):
             _forget_parts([part])
 
 
-def write_copy(source: str, dest: str, tick=None, stopped=lambda: False, replace=False) -> bool:
-    """Copy `source` to a part file, rename it to `dest`; False if `dest` exists and not `replace`."""
+def write_copy(source: str, dest: str, tick=None, stopped=lambda: False, replace=False,
+               check=lambda: None) -> bool:
+    """Copy `source` to a part file, `check()`, rename it `dest`; False if that exists unreplaced."""
     if os.path.lexists(dest) and not replace:
         return False
     with _part_for(dest) as part:
@@ -261,6 +262,7 @@ def write_copy(source: str, dest: str, tick=None, stopped=lambda: False, replace
                     tick(len(block))
             writer.flush()
             os.fsync(writer.fileno())
+        check()
         if not _put(part, dest, replace):
             return False
     try:
@@ -299,10 +301,20 @@ def copy_across(source: str, dest: str, tick=None, stopped=lambda: False) -> boo
     files = [os.path.join(source, name) for name in files_in(source, stopped)] if folder else [source]
     for path in files:    # open elsewhere on Windows: the copy would leave two files
         _patiently(hostos.check_deletable, path)
-    if not (_copy_whole if folder else write_copy)(source, dest, tick, stopped):
+    before = {path: hostos.disk_state(path) for path in files}    # read before the first byte is copied
+
+    def check(*paths) -> None:
+        """OSError for the first of `paths` saved since: the copy lacks that save."""
+        for path in paths:
+            if hostos.disk_state(path) != before[path]:
+                raise OSError(errno.EBUSY, _named(path, messages.COPY_CHANGED) if folder
+                              else messages.COPY_CHANGED)
+    copied = (_copy_whole if folder else write_copy)(source, dest, tick, stopped, check=lambda: check(*files))
+    if not copied:
         return False
     try:
         for path in files:
+            check(path)    # again: deleting a folder's files takes a while
             hostos.remove_file(path)    # a read-only source is removed too, as on POSIX
         for root, _folders, _files in os.walk(source, topdown=False) if folder else ():
             os.rmdir(root)    # fails on a folder with a file written since: that one stays
@@ -311,15 +323,21 @@ def copy_across(source: str, dest: str, tick=None, stopped=lambda: False) -> boo
     return True
 
 
-def _copy_whole(source: str, dest: str, tick, stopped) -> bool:
-    """`copy` a folder to a part folder, then name that `dest`; one file that fails stops it all."""
+def _named(path: str, why: str) -> str:
+    """The reason `why` a folder stays, after the name of the file in it that is the cause."""
+    return "%s: %s" % (os.path.basename(path), why)
+
+
+def _copy_whole(source: str, dest: str, tick, stopped, check) -> bool:
+    """`copy` a folder to a part folder, `check()`, name it `dest`; one file not copied stops it."""
     with _part_for(dest) as part:
-        failed = copy([(source, part)], tick, stopped).failed
+        done = copy([(source, part)], tick, stopped)
         if stopped():
             raise Stopped()
+        failed = done.failed + [(path, messages.COPY_SAME_NAME) for path, _dest in done.skipped]
         if failed:
-            path, why = failed[0]
-            raise OSError(errno.EIO, "%s: %s" % (os.path.basename(path), why))
+            raise OSError(errno.EIO, _named(*failed[0]))
+        check()
         return place(part, dest)
 
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.37.2
+
+- A file saved again while it is being moved to another drive stays where it is, and so does the folder it is in. Before, the older version was moved and the new save was deleted.
+- A folder with both `Plate.exr` and `plate.exr` in it stays where it is when the other drive reads the two names as one. Before, one of the two files was lost.
+
 ## 2.37.1
 
 - An update or an add-on install writes only the files that changed and deletes those the new version no longer has. Before, it replaced the whole folder. With Amaze in iCloud Drive, that left duplicates such as `name 2.py`.

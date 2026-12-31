@@ -160,6 +160,30 @@ class AFileIsNeverLostTest(_Folders):
         self.assertNotIn(True, half, "a crash mid-copy would leave a half file under the real name")
 
     def test_fm03_a_move_across_drives_keeps_both_files_when_the_original_cannot_go(self):
+        def saved_over(_count=0):    # as Houdini saves: a new file, renamed over the old one
+            test_support.write_text(self.plate + ".new", "a newer save")
+            os.replace(self.plate + ".new", self.plate)
+
+        def written_into(_count):
+            test_support.write_text(self.plate, "written into")
+        for newer, save in (("a newer save", saved_over), ("written into", written_into)):
+            with self.subTest(newer):
+                test_support.write_text(self.plate, "plate")
+                failed = [(self.plate, messages.COPY_CHANGED)]
+                with mock.patch.object(file_moves, "same_drive", return_value=False):
+                    self.assertEqual(failed, file_moves.move([(self.plate, self.moved_to)], save).failed)
+                self.assertEqual((newer, []), (_read(self.plate), os.listdir(self.b)))
+        test_support.write_text(self.plate, "plate")
+        real_place = file_moves.place
+
+        def saved_after(source, dest):    # the copy has its name, the original is not deleted yet
+            return real_place(source, dest) and not saved_over()
+        with mock.patch.object(file_moves, "place", saved_after), self.assertRaises(OSError) as raised:
+            file_moves.copy_across(self.plate, self.moved_to)
+        self.assertEqual((messages.MOVE_KEPT_BOTH % messages.COPY_CHANGED, "a newer save", "plate"),
+                         (raised.exception.strerror, _read(self.plate), _read(self.moved_to)))
+        os.remove(self.moved_to)
+        test_support.write_text(self.plate, "plate")
         real = hostos.remove_file
 
         def held(path):    # the original alone is held; Amaze's own scratch files still go
@@ -285,6 +309,17 @@ class AFolderMovesWholeTest(_Folders):
                 file_moves.copy_across(self.a, to, stopped=lambda: True)
             self.assertIn("deep.exr", failed[0][1])
             self.assertEqual((held, []), (_tree(self.a), os.listdir(self.b)))
+
+            def one_name(source, *args, **options):    # a drive that reads `Deep.exr` and `deep.exr` as one
+                return not source.endswith("deep.exr") and real(source, *args, **options)
+
+            def saved(_count):    # another program saves over a file of the folder during the copy
+                test_support.write_text(os.path.join(self.a, "inner", "deep.exr"), "a newer save")
+            for write, tick, why in ((one_name, None, messages.COPY_SAME_NAME), (real, saved, messages.COPY_CHANGED)):
+                with self.subTest(why), mock.patch.object(file_moves, "write_copy", write):
+                    self.assertEqual([(self.a, "deep.exr: " + why)], file_moves.move([(self.a, to)], tick).failed)
+                    self.assertEqual((held, []), (_tree(self.a), os.listdir(self.b)))
+            self.assertEqual("a newer save", _read(os.path.join(self.a, "inner", "deep.exr")))
 
             def late(_count):    # another program saves into the folder during the copy
                 test_support.write_text(os.path.join(self.a, "late.exr"), "late")

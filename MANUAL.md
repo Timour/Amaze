@@ -649,8 +649,9 @@ A file or folder whose name is already taken in that folder stays where it is,
 and the status line names it. The scene open in Houdini also stays, and so does
 a folder it is in. On another drive the files are copied first, with the
 progress on the status line, and the originals are removed once the copy is
-complete. A moved file keeps its favorite, comment, tile icon, capture and
-thumbnail, also when the folder it is in was moved or renamed. Its path
+complete. A file saved again during the copy stays where it is, and so does the
+folder it is in. A moved file keeps its favorite, comment, tile icon, capture
+and thumbnail, also when the folder it is in was moved or renamed. Its path
 changes, so a scene that reads it from the old path finds nothing there. After
 a move or a rename, **Undo Move** at the top of the right-click menu puts
 everything back.

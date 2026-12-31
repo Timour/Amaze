@@ -1595,6 +1595,8 @@ prefs/persistence.py      how it is STORED - save/load/merge,
 core/folders.py           FolderTreeModel (shared Folder-archetype base over SidebarModel, locations and subfolders)
 core/file_moves.py        moves files between folders on a worker, never over an existing
                           name; a file's star, comment, icon and capture move with it.
+                          To another drive it copies, then deletes the original if no
+                          save changed it since.
                           Copies files too (Paste); a copy replaces a name only when told to.
                           `part-files.json` in `log_root()` names each part file while it is
                           written; the next start removes those a crashed Houdini left
