@@ -4,6 +4,7 @@
 
 - A file saved again while it is being moved to another drive stays where it is, and so does the folder it is in. Before, the older version was moved and the new save was deleted.
 - A folder with both `Plate.exr` and `plate.exr` in it stays where it is when the other drive reads the two names as one. Before, one of the two files was lost.
+- A save that was cut off is finished later when another program has its recovery file open. Before, the rest of that save was dropped.
 
 ## 2.37.1
 

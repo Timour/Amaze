@@ -371,9 +371,13 @@ class Guard:
         if not self.disk.exists(journal) or self.before_2_0():
             return False
         try:
-            steps = json.loads(self.disk.read(journal).decode("utf-8"))["steps"]
+            raw = self.disk.read(journal)    # OSError: in use now, so it stays for a later run
+        except FileNotFoundError:    # another run finished it
+            return False
+        try:
+            steps = json.loads(raw.decode("utf-8"))["steps"]
             runs = self._runnable(steps)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
             debug.event("guard", "journal unreadable - set aside", error=str(exc))
             self._quietly(self.disk.move, journal, journal + UNREADABLE_MARK + "journal")
             return False

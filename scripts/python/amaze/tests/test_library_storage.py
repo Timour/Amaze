@@ -1010,6 +1010,17 @@ class LibraryFilesTest(_Library):
         self.assertTrue(change.waiting)
         self.assertEqual(guard.HELD, held.read(MATERIALS).verdict)
         disk.free = True
+        read = disk.read
+
+        def journal_held(path):
+            if os.path.basename(path) == guard.JOURNAL:
+                raise PermissionError(13, "in use", path)
+            return read(path)
+        with mock.patch.object(disk, "read", journal_held):
+            self.assertEqual(guard.HELD, held.read(MATERIALS).verdict)
+            with self.assertRaises(PermissionError):
+                held.recover()
+        self.assertTrue(os.path.exists(self.at(guard.JOURNAL)), "a journal in use was given up")
         reading = held.read(MATERIALS)
         self.assertEqual((guard.FINE, tickets[MATERIALS].raw), (reading.verdict, reading.ticket.raw))
         self.assertFalse(os.path.exists(self.at("materials", "A002.mat")))
