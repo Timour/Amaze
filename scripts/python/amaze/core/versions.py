@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import filecmp
 import json
 import os
 import time
@@ -259,8 +258,7 @@ def same_files(base: dict, archive: dict) -> bool:
         if in_base != in_archive:
             return False
         try:
-            if in_base and not filecmp.cmp(base_path, archive_path,
-                                           shallow=False):
+            if in_base and not hostos.same_bytes(base_path, archive_path):
                 return False
         except OSError:
             return False
@@ -388,8 +386,7 @@ def record_render(preferences, mat_id: str) -> bool:
         if not source or not os.path.exists(source):
             return False
         target = _archive_paths(preferences, mat_id, active)[kind]
-        if os.path.exists(target) and filecmp.cmp(source, target,
-                                                  shallow=False):
+        if os.path.exists(target) and hostos.same_bytes(source, target):
             return True
         with open(source, "rb") as handle:
             data = handle.read()

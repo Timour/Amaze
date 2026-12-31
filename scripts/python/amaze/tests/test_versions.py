@@ -94,6 +94,13 @@ class StoreTest(unittest.TestCase):
         for number in (3, 1):
             self.assertTrue(model.switch_version(GOLD, number, USD))
         self.assertEqual(b"a capture", read(self.files["thumbnail"]))
+        self.assertEqual(1, versions.active_version(self.prefs, GOLD), "premise: the files were compared once")
+        was = os.stat(self.files["mat"]).st_mtime_ns
+        with open(self.files["mat"], "wb") as handle:    # another save of the same size and time
+            handle.write(b"network X")
+        os.utime(self.files["mat"], ns=(was, was))
+        self.assertTrue(versions.switch_active(self.prefs, GOLD, 2))
+        self.assertEqual(b"network X", read(self.archive(4, ".mat")))
 
     def cut(self, act, disk) -> dict:
         """A new library's state after `act` ran on `disk` and the library was opened again."""

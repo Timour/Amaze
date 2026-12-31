@@ -778,6 +778,8 @@ test `sys.platform` or hardcode an OS path convention.
   not there: the cheap stat the content stale-write guard keeps per
   asset (`AssetLibrary._content_stat`). The stores compare content
   fingerprints instead, through `file_fingerprint` and `peer_read`.
+- **`same_bytes(one, other)`** — whether two files hold the same bytes,
+  both read at the call. Every comparison of two whole files uses it.
 - **`why_failed(exc, path)` → `(cause, sentence)`** — the ONE place an
   `OSError` becomes something a user can act on: unreachable /
   read-only / full / held, from the errno. Like every reason, it has no

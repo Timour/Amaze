@@ -1,6 +1,5 @@
 """Check Library: a library surveyed, the report it reads as, and its fixes. ▸docs/requirements"""
 
-import filecmp
 import os
 import time
 
@@ -322,8 +321,7 @@ def _copy_kept(library_dir: str, copy: str, original: str) -> str:
     if library_files.classify(original)[0] in library_files.COPIES:
         return ""
     try:
-        same = filecmp.cmp(first, os.path.join(library_dir, *library_files.split(copy)),
-                           shallow=False)
+        same = hostos.same_bytes(first, os.path.join(library_dir, *library_files.split(copy)))
     except OSError:
         same = False
     return "" if same else "differs"

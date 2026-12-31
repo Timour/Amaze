@@ -3,6 +3,7 @@
 import atexit
 import contextlib
 import errno
+import filecmp
 import functools
 import hashlib
 import itertools
@@ -960,6 +961,12 @@ def disk_state(path: str):
     except OSError:
         return None
     return (stat.st_mtime_ns, stat.st_size)  # mtime and size together: cheap, not sound
+
+
+def same_bytes(one: str, other: str) -> bool:
+    """Whether two files hold the same bytes, both read now; OSError when one cannot be read."""
+    filecmp.clear_cache()    # it answers from memory for files of the same size and time
+    return filecmp.cmp(one, other, shallow=False)
 
 
 def canonical_path_key(path: str) -> str:

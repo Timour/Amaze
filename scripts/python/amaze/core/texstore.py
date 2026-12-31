@@ -1,6 +1,5 @@
 """A material's textures: its own copies in its folder, saved as `$AMAZEASSET/...`. ▸r/texture-refs"""
 
-import filecmp
 import functools
 import os
 import re
@@ -221,7 +220,7 @@ def _target_path(destination: str, source: str, found: dict, waiting=None) -> st
         for tile, file in found.items():
             place = _tile_place(target, tile)
             there = (waiting or {}).get(place.casefold()) or (place if os.path.exists(place) else "")
-            if there and not filecmp.cmp(file, there, shallow=False):
+            if there and not hostos.same_bytes(file, there):
                 return True
         return False
     spelling = tile_spelling(source)
