@@ -124,7 +124,7 @@ PANEL_COMMENTS = 'Comments for the selected tile.'
 
 PANEL_ONLINE = 'Browse materials online.'
 
-PANEL_VIEW_MENU = 'Import a gallery file or a package, or export one.'
+PANEL_VIEW_MENU = 'Import a gallery, a MaterialX file or a package, or export a package.'
 
 PANEL_INFO = 'Details of the selected tile.'
 

@@ -173,6 +173,14 @@ def store_files(folder: str) -> list:
     return [path for path in paths if path.startswith(folder + "/")]
 
 
+def mtlx_document(mtlx_path: str):
+    """The MaterialX document in a .mtlx file; raises MaterialX's own error when it cannot be read."""
+    import MaterialX as mx
+    document = mx.createDocument()
+    mx.readFromXmlFile(document, mtlx_path)
+    return document
+
+
 def repair_mtlx_references(mtlx_path: str, dest_dir: str) -> list:
     """Repoint a downloaded .mtlx at the files fetched; a list of every change. ▸r/matx-source-quirks"""
     repairs = []

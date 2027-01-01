@@ -86,7 +86,7 @@ The **toolbar**, from left to right:
 | | | |
 |:--:|---|---|
 | <img src="scripts/python/amaze/ui/icon_categories.svg" width="20"> | **Show Categories** | Shows and hides the sidebar. |
-| <img src="scripts/python/amaze/ui/icon_renderer.svg" width="20"> | **Import/Export** | [Generate Material](#generate-material), Gallery Import (.gal), Import Package (.amazepkg), Export Asset (.amazepkg) and Export Category (.amazepkg). |
+| <img src="scripts/python/amaze/ui/icon_renderer.svg" width="20"> | **Import/Export** | [Generate Material](#generate-material), Gallery Import (.gal), [MaterialX Import (.mtlx)](#materialx-import-mtlx), Import Package (.amazepkg), Export Asset (.amazepkg) and Export Category (.amazepkg). |
 | <img src="scripts/python/amaze/ui/icon_view.svg" width="20"> | **Filter** | Filters the grid: Material by renderer, Color by the number of colors, Node by network type, Code by language and File by kind. |
 | <img src="scripts/python/amaze/ui/icon_online.svg" width="20"> | **Online** | Switches between the library and the online sources. Yellow while the online sources are showing. |
 | <img src="scripts/python/amaze/ui/favourite_on.svg" width="20"> | **Favorites** | Shows favorites only. |
@@ -343,6 +343,21 @@ Every import records its source, author, link and license.
 file, including the Material Palette's own, and adds every material
 preset in it to the library. **Render Image**, on the tile menu, renders
 their previews.
+
+### MaterialX Import (.mtlx)
+
+**Import/Export ▸ MaterialX Import (.mtlx)** adds the materials in one or
+more `.mtlx` files to the library as MaterialX materials. A file with
+several materials gives one tile for each. They go into the category
+selected in the Material sidebar.
+
+The textures a material uses are copied into the library with it, also
+when they are in another folder than the `.mtlx` file. When the import
+ends, a message names the textures that were not found and the files that
+could not be read. With **Render Thumbnails on Import** on, the previews
+render then.
+
+**Convert ▸**, on the tile menu, makes a Redshift or Octane copy.
 
 ---
 

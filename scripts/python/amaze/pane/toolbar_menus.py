@@ -17,6 +17,8 @@ class ToolbarMenus:
                        glyph="sphere"),
         base.MenuEntry("Gallery Import (.gal)", handler="menu_import_galleries", needs="always",
                        glyph="arrow_square_in"),
+        base.MenuEntry("MaterialX Import (.mtlx)", handler="menu_import_materialx", needs="always",
+                       glyph="arrow_square_in"),
         base.MenuEntry("Import Package (.amazepkg)", handler="menu_import_package", needs="always",
                        glyph="arrow_square_in"),
         base.MenuEntry("Export Asset (.amazepkg)", handler="menu_export_asset", needs="exports_asset",
@@ -84,6 +86,9 @@ class ToolbarMenus:
 
     def menu_import_galleries(self, indexes, current, payload=None) -> None:
         self.pane.saving.import_galleries()
+
+    def menu_import_materialx(self, indexes, current, payload=None) -> None:
+        self.pane.saving.import_materialx()
 
     def menu_import_package(self, indexes, current, payload=None) -> None:
         self.pane.package_import.import_package()

@@ -255,6 +255,12 @@ def _downloaded_sources(folder: str, builder) -> list:
     return sorted(found)
 
 
+def _textures_not_found(builder) -> list:
+    """Each path `builder` reads that is no file on the disk, nor a tile of one."""
+    paths = {hou.text.expandString(raw) for _parm, raw in texstore.references(builder)}
+    return sorted(path for path in paths if not texstore.files_of(path))
+
+
 def _unreached(source, exc) -> str:
     """The message naming `source` when `exc` is a request it did not answer, else ""."""
     return messages.ONLINE_SOURCES_NOT_REACHED % source.name if isinstance(exc, matx_sources.NO_ANSWER) else ""
@@ -329,12 +335,30 @@ def _producer_for(record, source, resolution, dest, progress=None):
         unresolved = sorted(os.path.basename(r["reference"]) for r in repairs if not r["fixed_to"])
         if unresolved:    # the only message about the effect; repair_mtlx_references reports the cause
             debug.note(messages.DOWNLOAD_TEXTURES_MISSING % (name, wording.and_list(unresolved)))
+    return (functools.partial(_build_file, mtlx_path, name), "", "")
 
-    def produce(builder):
-        return conversion.convert_one(conversion.MATERIAL_FILE, conversion.Item(
-            mtlx_path, conversion.MTLX, name), renderers.INTERMEDIATE.key, {"builder": builder})
 
-    return (produce, "", "")
+def _build_file(mtlx_path: str, name: str, builder, **options):
+    """The nodes of a .mtlx file in `builder`, by the Conversion Engine."""
+    return conversion.convert_one(
+        conversion.MATERIAL_FILE, conversion.Item(mtlx_path, conversion.MTLX, name),
+        renderers.INTERMEDIATE.key, {"builder": builder, **options})
+
+
+def materials_in(path: str, category: str) -> list:
+    """A record for each material of the local .mtlx file `path`; raises the reason when it gives none."""
+    names = [each.getName() for each in matx_sources.mtlx_document(path).getMaterialNodes()]
+    if not names:
+        raise NotFetched(messages.MATERIALX_FILE_EMPTY)
+    return [matx_sources.MatxRecord(source="", uid=path, title=name, category=category, kind="file")
+            for name in names]
+
+
+def from_folder(record) -> Fetched:
+    """A record of `materials_in` for `save_fetched`: no source to credit, no download to remove."""
+    fetched = Fetched(record, None, "", lambda: None)
+    fetched.produce = functools.partial(_build_file, record.uid, record_name(record), only=record.title)
+    return fetched
 
 
 def to_renderer(builder, scratch, name: str, renderer: str):
@@ -434,7 +458,9 @@ def save_fetched(fetched: Fetched, library, preferences,
             _staged_build(fetched, renderer) as (builder, error):    # all scratch ▸r/undo-groups
         if error:
             return (False, error)
-        sources = _downloaded_sources(fetched.dest, builder)    # the save copies each file the network reads
+        local = fetched.source is None    # `from_folder`
+        sources = [record.uid] if local else _downloaded_sources(fetched.dest, builder)    # the save copies each file the network reads
+        missing = _textures_not_found(builder) if local else []    # a download's were told when it was fetched
         saved = save(   # the new row is found by its stamped id, never by position
             builder,
             record.category,
@@ -449,19 +475,27 @@ def save_fetched(fetched: Fetched, library, preferences,
             return (False, "%s could not be saved to your library, so "
                            "it was not added. Your scene is unchanged."
                            % name)
-        try:
-            credited = library.assets[row]
-            credited.license = record.licence or ""
-            extra = credited._extra
-            extra["source"] = record.source or ""    # where it came from and which one, on the row
-            extra["online_uid"] = str(record.uid or "")    # not `uid`: that spelling is the pre-connector id, which packages.py strips on import
-            library.save()    # stages the credit; the add has just passed the same write gate
-            from amaze.core import notes
-            notes.set_note(preferences, notes.note_key(library.NOTES_SECTION, stamped), [
-                {"t": "text", "text": text}
-                for text in (_credit_text(record, fetched.source), fetched.note) if text])    # ▸p/d03-retired
-        except Exception as exc:
-            debug.exception("credit the import", exc)
-            debug.event("import", "credit not written", error=str(exc))
+        if not local:
+            _credit(fetched, library, preferences, row)
         debug.event("import", "registered", name=name, rows=library.rowCount())
-        return (True, getattr(saved, "sequence", ""))    # a save's `Saved` names its image sequence
+        told = [messages.MATERIAL_TEXTURES_NOT_FOUND % (name, "\n".join(missing))] if missing else []
+        return (True, "\n\n".join(told + ([saved.told] if saved.told else [])))
+
+
+def _credit(fetched: Fetched, library, preferences, row: int) -> None:
+    """The source, the licence and the credit comment of a saved download, on its row."""
+    record = fetched.record
+    try:
+        credited = library.assets[row]
+        credited.license = record.licence or ""
+        extra = credited._extra
+        extra["source"] = record.source or ""    # where it came from and which one, on the row
+        extra["online_uid"] = str(record.uid or "")    # not `uid`: that spelling is the pre-connector id, which packages.py strips on import
+        library.save()    # stages the credit; the add has just passed the same write gate
+        from amaze.core import notes
+        notes.set_note(preferences, notes.note_key(library.NOTES_SECTION, str(credited.mat_id)), [
+            {"t": "text", "text": text}
+            for text in (_credit_text(record, fetched.source), fetched.note) if text])    # ▸p/d03-retired
+    except Exception as exc:
+        debug.exception("credit the import", exc)
+        debug.event("import", "credit not written", error=str(exc))

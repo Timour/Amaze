@@ -285,7 +285,7 @@ class Works(QtCore.QObject):
 
     @staticmethod
     def _name_item(work: Work) -> None:
-        """The item in work in the status line, once: `Importing online materials 3/15  Oak`."""
+        """The item in work in the status line, once: `Importing materials 3/15  Oak`."""
         if work.named != work.taken and work.taken < len(work.items):    # none left, or none at all: no name
             work.named = work.taken
             debug.status(work.title if work.name is None else "%s %d/%d  %s" % (

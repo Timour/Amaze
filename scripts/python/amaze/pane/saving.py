@@ -298,27 +298,34 @@ class Saving:
         finally:
             packages.drop_unused_categories({"material": self.pane.material_model}, made)
 
+    def _pick_import(self, title: str, pattern: str, **how) -> str:
+        """What Houdini's file dialog gives to import, "" for Cancel; without a library it says so."""
+        ui = getattr(hou, "ui", None)
+        if not self.pane.material_model:
+            rc_calls.warn(messages.NO_LIBRARY_CONFIGURED)
+            return ""
+        picked = ui.selectFile(
+            title=title, file_type=hou.fileType.Any, pattern=pattern,
+            chooser_mode=hou.fileChooserMode.Read, **how) if ui is not None else ""
+        return hou.text.expandString((picked or "").strip())
+
+    def import_materialx(self) -> None:
+        """Each material of the picked .mtlx files saved as one, in the category Material shows."""
+        pane = self.pane
+        picked = self._pick_import(messages.TITLE_IMPORT_MATERIALX, "*.mtlx", multiple_select=True)
+        paths = [path.strip() for path in picked.split(";") if path.strip()]    # as Houdini joins several
+        if paths:
+            pane.online_import.import_files(
+                paths, pane.category_model.name_of(pane.sections["material"].sidebar_category()))
+
     def import_galleries(self) -> None:
         """Every material preset in a .gal file saved as a material; ONE render batch after it."""
         from amaze.core import gallery_import
-        pane = self.pane
-        ui = getattr(hou, "ui", None)
-        if not pane.material_model:
-            rc_calls.warn(messages.NO_LIBRARY_CONFIGURED)
-            return
-        picked = ui.selectFile(
-            start_directory=gallery_import.default_gallery_dir(),    # opens where Houdini keeps its galleries
-            title=messages.TITLE_IMPORT_GALLERY,
-            file_type=hou.fileType.Any,
-            pattern="*.gal",
-            chooser_mode=hou.fileChooserMode.Read,
-        ) if ui is not None else ""
-        picked = (picked or "").strip()
-        if not picked:
-            return
-        picked = hou.text.expandString(picked)
-        with gallery_import.opened(picked) as entries:
-            self._import_gallery(picked, entries)
+        picked = self._pick_import(    # opens where Houdini keeps its galleries
+            messages.TITLE_IMPORT_GALLERY, "*.gal", start_directory=gallery_import.default_gallery_dir())
+        if picked:
+            with gallery_import.opened(picked) as entries:
+                self._import_gallery(picked, entries)
 
     def _import_gallery(self, picked: str, entries) -> None:
         """The materials of one opened gallery, asked first, saved, then rendered in one batch."""

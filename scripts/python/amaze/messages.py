@@ -79,6 +79,8 @@ PACKAGE_MANIFEST_TOO_LARGE = '"%s" is not a package Amaze can read: its package.
 PACKAGE_TOO_LARGE = "This package unpacks to %s, more than the %s Amaze imports at once."
 DOWNLOAD_TOO_LARGE = "This download is larger than the %s Amaze imports at once."
 DOWNLOAD_TEXTURES_MISSING = "These textures for %s were not downloaded and could not be matched, so their inputs render black: %s. The rest of the material came through."
+MATERIALX_FILE_EMPTY = "There is no material in this file."
+MATERIAL_TEXTURES_NOT_FOUND = "These textures of %s were not found:\n%s"
 MATERIAL_PRESETS_FOUND = "No material presets found in: %s"
 IMPORT_MATERIAL_PRESETS_FROM = "Import %d material presets from:\n%s\n\n%s\n\nPreviews aren't generated during import — select the new materials afterwards and use Render Image."
 IMPORT_MATERIAL_PRESETS_FROM_RENDERING = 'Import %d material presets from:\n%s\n\n%s\n\nNote: Thumbnails are rendered in one batch once the import finishes.'
@@ -242,7 +244,7 @@ USD_LACKS_NODE_TYPE = 'a node type in it is not available on the computer that t
 
 NO_MATERIAL_DESTINATION_NETWORK = "No place to create the material — dive into a Material Library, /mat or a Material Network first."
 
-IMPORTING_ONLINE_MATERIALS = 'Importing online materials'
+IMPORTING_MATERIALS = 'Importing materials'
 
 SAVING_MATERIALS = 'Saving materials'
 
@@ -250,7 +252,7 @@ UPDATING_MATERIALS = 'Updating materials'
 
 UPDATING_LIBRARY = 'Updating the library'
 
-WORK_IMPORTS = IMPORTING_ONLINE_MATERIALS    # ▸ the tab strip's work label, at most 30 characters each
+WORK_IMPORTS = IMPORTING_MATERIALS    # ▸ the tab strip's work label, at most 30 characters each
 
 WORK_RENDERS = 'Rendering thumbnails'
 
@@ -651,6 +653,7 @@ TITLE_ADD_COMMENT_PICTURE = 'Add a picture to this comment'
 TITLE_IMPORT_PACKAGE = 'Import Amaze Package'
 TITLE_EXPORT_PACKAGE = 'Export Amaze Package'
 TITLE_IMPORT_GALLERY = 'Import Gallery (.gal)'
+TITLE_IMPORT_MATERIALX = 'Import MaterialX (.mtlx)'
 
 DELETE_ONE = 'Delete %s? %s deleted permanently. %s not affected.'    # a section's DeleteWords fill it
 DELETE_MANY = 'Delete %d %s? %s deleted permanently. %s not affected.'

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import functools
 import os
 
 import hou
 
 from amaze.conversion.materials import walker
-from amaze.core import debug
+from amaze.core import debug, matx_sources, texstore
 from amaze.helpers import hostos
 
 
@@ -18,15 +19,6 @@ _TYPE_OVERRIDES = {  # categories whose VOP type is not mtlx<category> or its ::
 _BY_INPUT_TYPE = {  # (category, type of input `in`) -> VOP type: Houdini has one VOP per type here
     ("separate3", "color3"): "mtlxseparate3c", ("separate3", "vector3"): "mtlxseparate3v",
     ("separate4", "color4"): "mtlxseparate4c", ("separate4", "vector4"): "mtlxseparate4v",
-}
-
-_TYPE_TO_SIGNATURE = {  # mtlx `type` -> mtlximage `signature`; a color3 image reads sRGB, others raw
-    "color3": "color3",
-    "color4": "color4",
-    "float": "default",
-    "vector2": "vector2",
-    "vector3": "vector3",
-    "vector4": "vector4",
 }
 
 
@@ -47,12 +39,21 @@ def _vop_type_for(mnode, parent: hou.Node) -> str | None:
     return "mtlx" + category      # let createNode fail and be reported
 
 
-def _signature(mnode) -> str | None:
-    """A node's VOP signature; for `convert`, its input type then its own type. ▸r/simready-graph"""
-    inp = mnode.getInput("in") if mnode.getCategory() == "convert" else None
-    if inp is not None:
-        return inp.getType() + mnode.getType()
-    return _TYPE_TO_SIGNATURE.get(mnode.getType())
+@functools.lru_cache(maxsize=1)
+def _definitions():
+    """The node definitions of Houdini and its plugins, read once."""
+    import MaterialX as mx
+    library = mx.createDocument()
+    mx.loadLibraries([], mx.FileSearchPath(), library)    # by folder name, only the first plugin's is read
+    return library
+
+
+def _signature(mnode, vnode: hou.Node) -> str | None:
+    """The signature of `vnode` with the input types of `mnode`; None when it has none."""
+    definition = mnode.getNodeDef("", True)    # an exact match of the types, else the nearest
+    name = definition.getName() if definition is not None else ""
+    return next((token for token in ("default", "".join(name.split("_")[2:]))    # ND_mix_color3: color3
+                 if name and vnode.shaderNameForSignature(token) == name), None)
 
 
 def _holder(inp):
@@ -60,26 +61,19 @@ def _holder(inp):
     return inp.getInterfaceInput() if inp.getInterfaceName() else inp
 
 
-def _resolve_file(value: str, mtlx_dir: str, prefix: str) -> str:
-    """A .mtlx file value as a path inside `mtlx_dir`; empty when outside it, logged, never raised."""
+def _resolve_file(value: str, mtlx_dir: str, prefix: str, anywhere: bool = False) -> str:
+    """A .mtlx file value as a path, of a download only inside `mtlx_dir`: else empty and logged."""
     if not value:
         return value
     value = value.replace("\\", "/")    # a Windows-authored `textures\map.png` must resolve on Unix
-    candidates = [os.path.join(mtlx_dir, prefix, value) if prefix else None,
-                  os.path.join(mtlx_dir, value)]
-    contained = []
-    for base in candidates:
-        if not base:
-            continue
+    allowed = []
+    for base in ([os.path.join(mtlx_dir, prefix, value)] if prefix else []) + [os.path.join(mtlx_dir, value)]:
         try:
-            contained.append(hostos.contained_join(mtlx_dir, base))
+            allowed.append(os.path.normpath(base if anywhere else hostos.contained_join(mtlx_dir, base)))
         except hostos.PathOutsideBase:
             continue
-    for base in contained:
-        if os.path.exists(base):
-            return os.path.normpath(base)
-    if contained:
-        return os.path.normpath(contained[-1])
+    if allowed:
+        return next((path for path in allowed if texstore.files_of(path)), allowed[0])
     debug.event("matx", "texture reference refused - outside the "
                         "downloaded package", value=str(value)[:120])
     return ""
@@ -101,8 +95,10 @@ def _set_value(node: hou.Node, parm_name: str, mtlx_type: str, value_str: str):
     parts = value_str.split(",") if mtlx_type in _TUPLE_TYPES else [value_str]
     try:
         values = [_TYPED.get(mtlx_type, float)(part) for part in parts]
-        held = walker.input_parm(node, parm_name, mtlx_type, len(values))
-        if held is not None:
+        held = walker.input_parm(node, parm_name, walker.effective_signature(node), len(values))
+        if held is None:
+            _DROPPED.append("%s.%s" % (node.name(), parm_name))
+        else:
             held.set(tuple(values[: len(held)]))
     except (hou.Error, ValueError) as exc:  # collected in _DROPPED for the caller to report
         _DROPPED.append("%s.%s (%s)" % (node.name(), parm_name, exc))
@@ -127,27 +123,35 @@ def _named_few(items, limit: int = 6) -> str:
     return "%s, and %d more" % (shown, len(names) - limit)
 
 
-def convert_one(item, _stopped, _to, builder: hou.Node):
+def convert_one(item, _stopped, _to, builder: hou.Node, only: str = ""):
     """The Conversion Engine's call: the .mtlx `item.source` in `builder`: (shader, displacement)."""
-    built = build_material(item.source, builder, item.name)
+    built = build_material(item.source, builder, item.name, only)
     return built if built[0] is not None else None
 
 
-def build_material(mtlx_path: str, builder: hou.Node, name: str):
-    """Translate a .mtlx into VOP nodes inside `builder`; (shader, displacement), either may be None."""
+def _read_by(material) -> set:
+    """The name paths of the nodes `material` reads, directly or through others."""
+    found, waiting = set(), [material]
+    while waiting:
+        for inp in waiting.pop().getInputs():
+            source = inp.getConnectedNode()
+            if source is not None and source.getNamePath() not in found:
+                found.add(source.getNamePath())
+                waiting.append(source)
+    return found
+
+
+def build_material(mtlx_path: str, builder: hou.Node, name: str, only: str = ""):
+    """A download's .mtlx, or `only` that material of a local one, as VOPs: (shader, displacement)."""
     _DROPPED.clear()  # an early return below must not carry entries into the next material's report
     try:
-        import MaterialX as mx
+        doc = matx_sources.mtlx_document(mtlx_path)
     except ImportError as exc:
         debug.note(
             "Houdini's MaterialX support could not be loaded (%s), so "
             "this material could not be built. Your scene is "
             "unchanged." % exc)
         return (None, None)
-
-    doc = mx.createDocument()
-    try:
-        mx.readFromXmlFile(doc, mtlx_path)
     except Exception as exc:
         debug.note(  # the path goes in the data, not the sentence
             "the downloaded MaterialX file for this material could "
@@ -161,6 +165,11 @@ def build_material(mtlx_path: str, builder: hou.Node, name: str):
                       if node.getCategory() != "surfacematerial"]
     for graph in doc.getNodeGraphs():
         all_mtlx_nodes.extend(graph.getNodes())
+    material = doc.getNode(only) if only else next(iter(doc.getMaterialNodes()), None)
+    if only:
+        wanted = _read_by(material)
+        all_mtlx_nodes = [node for node in all_mtlx_nodes if node.getNamePath() in wanted]
+    doc.setDataLibrary(_definitions())    # after the lists: it adds its own nodegraphs to them
 
     vop_by_path = {}               # mtlx name path -> VOP node
     skipped = []                   # name (category) pairs with no VOP type here
@@ -180,13 +189,13 @@ def build_material(mtlx_path: str, builder: hou.Node, name: str):
             pass
         vop_by_path[mnode.getNamePath()] = vnode
 
-        sig = _signature(mnode)
         sig_parm = vnode.parm("signature")
-        if sig is not None and sig_parm is not None:
-            try:
-                sig_parm.set(sig)
-            except hou.Error as exc:    # a type this node has no signature for
-                _DROPPED.append("%s signature %s (%s)" % (vnode.name(), sig, exc))
+        if sig_parm is not None:
+            signature = _signature(mnode, vnode)
+            if signature is None:
+                _DROPPED.append("%s.signature (%s %s)" % (vnode.name(), mnode.getCategory(), mnode.getType()))
+            else:
+                sig_parm.set(signature)
 
         for inp in mnode.getInputs():
             held = _holder(inp)
@@ -196,9 +205,8 @@ def build_material(mtlx_path: str, builder: hou.Node, name: str):
             if held.getValue() is None:
                 continue            # a connection, handled in pass 2
             if inp.getType() == "filename":
-                resolved = _resolve_file(
-                    held.getValueString(), mtlx_dir, held.getActiveFilePrefix()
-                )
+                resolved = _resolve_file(held.getValueString(), mtlx_dir, held.getActiveFilePrefix(),
+                                         anywhere=bool(only))
                 fp = vnode.parm(inp.getName())
                 if fp is not None:
                     fp.set(resolved)
@@ -255,7 +263,6 @@ def build_material(mtlx_path: str, builder: hou.Node, name: str):
                            _named_few(_DROPPED)))
         _DROPPED.clear()
 
-    material = next(iter(doc.getMaterialNodes()), None)
     shader, displacement = (_named_by(material, slot, vop_by_path)
                             for slot in ("surfaceshader", "displacementshader"))
 

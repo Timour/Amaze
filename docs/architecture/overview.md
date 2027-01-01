@@ -379,7 +379,7 @@ what only one kind does.
 | picture | a render's EXR | the tile's PNG | `pictures/render_to_tile.py` | `render/husk_job.py`, as each frame is written |
 | material | each renderer | each other renderer | `materials/engine.py` | Convert to on tiles and on nodes, an online import |
 | material file | `.usda` | `.mtlx` | `materials/usd_to_mtlx.py` | the SimReady download |
-| material file | `.mtlx` | MaterialX nodes | `materials/mtlx_to_nodes.py` | an online import |
+| material file | `.mtlx` | MaterialX nodes | `materials/mtlx_to_nodes.py` | an online import, MaterialX Import |
 | library | each older format | this Amaze's format | `stored/library.py` | `library_settings.bring_to_format`, at open |
 | asset | its saved nodes | its `<id>.usd` | `stored/asset_usd.py` | `actions/usd_files.py`, once the library is open |
 
@@ -612,7 +612,7 @@ handles the container, the wiring, activation and verification; each input is an
   `make` is `make_karma_builder` or `redshift_writer.make_redshift_builder`
 - **Adapter API:** `produce(builder) -> (shader, displacement)`
 - **Adapters:**
-  - **MaterialX Translator** (`conversion/materials/mtlx_to_nodes.py`) — online `.mtlx`
+  - **MaterialX Translator** (`conversion/materials/mtlx_to_nodes.py`) — a `.mtlx`, downloaded or local,
     → clean VOP nodes, via Houdini's MaterialX Python API.
   - **USD Reader** (`conversion/materials/usd_to_mtlx.py`) — a SimReady USD material's
     composed OpenPBR graph → the flat `.mtlx` the translator builds; the
@@ -1487,7 +1487,7 @@ core/renderers.py         the renderer table: names, icons, switches, samples, c
 core/category.py          Categories Model + Sidebar Proxy
 core/sidebar_model.py     SidebarModel: what every sidebar list is (All, top rows, rows under a row)
 core/multifilterproxy_model.py   Filter Proxy
-conversion/materials/mtlx_to_nodes.py     Adapter: online .mtlx -> clean VOP
+conversion/materials/mtlx_to_nodes.py     Adapter: a .mtlx -> clean VOP
 conversion/materials/usd_to_mtlx.py       Adapter: a USD OpenPBR material -> that .mtlx
 conversion/materials/redshift_reader.py   Adapter: Redshift -> Karma
 conversion/materials/redshift_writer.py   Engine + adapter: Karma -> Redshift

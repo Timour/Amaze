@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.38.0
+
+- **MaterialX Import (.mtlx)**, in the Import/Export menu, adds the materials in your `.mtlx` files to the library. Their textures are copied into the library too.
+- An online MaterialX material keeps the single numbers set on its color and vector inputs, such as a texture tiling. Before, they were left at their default.
+- An online import names the materials that use an image sequence in its closing message. Before, that part was missing.
+
 ## 2.37.2
 
 - A file saved again while it is being moved to another drive stays where it is, and so does the folder it is in. Before, the older version was moved and the new save was deleted.

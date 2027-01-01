@@ -26,9 +26,10 @@ _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 import hou  # noqa: E402
 
 from amaze import messages  # noqa: E402
+from amaze.actions import materials as material_actions  # noqa: E402
 from amaze.conversion.materials import mtlx_to_nodes  # noqa: E402
-from amaze.core import (background, check_library, debug, downloads, library_db, material,  # noqa: E402
-                        matx_import, matx_library, matx_sources, notes, packages, workers)
+from amaze.core import (background, check_library, debug, downloads, library_db, library_files,  # noqa: E402
+                        material, matx_import, matx_library, matx_sources, notes, packages, workers)
 from amaze.dialogs import check_dialog, prefs_window  # noqa: E402
 from amaze.helpers import hostos  # noqa: E402
 from amaze.pane import pane as pane_mod  # noqa: E402
@@ -78,6 +79,23 @@ PARTS = """<?xml version="1.0"?>
   </surfacematerial>
 </materialx>
 """    # separate3 read from one output, directly and through a nodegraph, and an interface input
+LOCAL = '<?xml version="1.0"?><materialx version="1.39" fileprefix="../Images/">%s</materialx>'
+LOCAL_MATERIAL = """<convert name="%(name)s_tiles" type="vector2"><input name="in" type="float" value="3"/></convert>
+  <tiledimage name="%(name)s_map" type="color3">
+    <input name="file" type="filename" value="%(file)s"/>
+    <input name="uvtiling" type="vector2" nodename="%(name)s_tiles"/>
+  </tiledimage>
+  <multiply name="%(name)s_darker" type="color3">
+    <input name="in1" type="color3" nodename="%(name)s_map"/>
+    <input name="in2" type="float" value="0.5"/>
+  </multiply>
+  <standard_surface name="%(name)s_surface" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="%(name)s_darker"/>
+  </standard_surface>
+  <surfacematerial name="%(name)s" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="%(name)s_surface"/>
+  </surfacematerial>
+"""    # one material of a file whose textures are in a folder beside its own
 
 
 def _read(*parts) -> bytes:
@@ -537,14 +555,16 @@ class OnlineSourceTest(unittest.TestCase):
 
         def save(builder, *args, **how):
             builder.setUserData("assetlib_id", "new")
-            return "Karma"
+            saved = material_actions.Saved("Karma")
+            saved.told = "an image sequence"
+            return saved
 
         scene = [node.path() for node in hou.node("/").allSubChildren()]
         undos = hou.undos.undoLabels()
         with mock.patch.object(notes, "set_note"):
             ok, why = test_support.import_into_library(
                 self.record("values"), source, None, library, None, save=save)
-        self.assertTrue(ok, why)
+        self.assertEqual((True, "an image sequence"), (ok, why), "what the save tells is lost")
         self.assertEqual(scene, [node.path() for node in hou.node("/").allSubChildren()])
         self.assertEqual(undos, hou.undos.undoLabels(), "the import left an undo step")
         with self.subTest("a refused save leaves no hosted picture behind"):
@@ -612,7 +632,7 @@ class OnlineSourceTest(unittest.TestCase):
                 displayMessage=lambda *a, **k: None, setStatusMessage=lambda text, **k: shown.append(text),
                 paneTabs=lambda: (test_support.network_editor(hou.node("/mat")),))
             stones = [measured("a", "Granite"), measured("b", "Marble"), measured("c", "Slate")]
-            model, title = pane.material_model, messages.IMPORTING_ONLINE_MATERIALS
+            model, title = pane.material_model, messages.IMPORTING_MATERIALS
             names = [messages.STATUS_LINE % ("%s %d/3  %s" % (title, number, name)) for number, name in (
                 (1, "Granite"), (2, "Marble"), (3, "Slate"))]
             stopped = [messages.STATUS_LINE % (messages.ONLINE_IMPORT_STOPPED % (done, 3)) for done in (0, 1)]
@@ -1290,6 +1310,55 @@ class InThePaneTest(unittest.TestCase):
                 self.bring([refused])
             self.assertEqual(names, [categories.name_of(key) for key in categories.top_keys()])
 
+    def pick(self, *paths) -> list:
+        """MaterialX Import with `paths` picked in Houdini's file dialog: the materials it saved."""
+        before, hou.ui.selectFile = test_support.asset_ids(self.model), lambda **how: " ; ".join(paths)
+        self.bring(None, lambda _none: self.pane.saving.import_materialx())
+        return sorted(test_support.arrived(self.model, before), key=lambda made: made.name)
+
+    def test_on67_materialx_import_saves_each_material_of_a_file_with_its_own_nodes_and_textures(self):
+        folder = test_support.scratch_dir("amaze_on67_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        images = {name: name.encode("utf-8") for name in ("oak.png", "red.1001.png", "red.1002.png")}
+        for name, body in images.items():
+            test_support.put(folder, "Images/" + name, body)
+        two = test_support.put(folder, "Sets/two.mtlx", LOCAL % (
+            LOCAL_MATERIAL % {"name": "Oak", "file": "oak.png"}
+            + LOCAL_MATERIAL % {"name": "Brick", "file": "red.&lt;UDIM&gt;.png"}))
+        one = test_support.put(folder, "one.mtlx", PARTS)
+        picked, floors = test_support.library_state(folder), self.pane.category_model.check_add_category("Floors")
+        with mock.patch.object(type(self.pane.sections["material"]), "sidebar_category", lambda section: floors):
+            made = self.pick(two, one)
+        self.assertEqual(([], [(name, "Karma", ["Floors"]) for name in ("Brick", "Oak", "Parts")]), (self.said, [
+            (each.name, each.renderer, self.model.named_categories(each)) for each in made]))
+        self.assertEqual(sorted(str(each.mat_id) for each in made), sorted(self.rendered))
+        kept = {os.path.basename(path): body for path, body in test_support.library_state(
+            self.pane.prefs.dir).items() if "/textures/" in path}
+        self.assertEqual(images, {name: kept.get(name) for name in images})
+        for each, surface in zip(made, ("Brick_surface", "Oak_surface", "surface")):
+            with self.subTest(each.name), material_actions.rebuilt(self.pane.prefs, each) as (node, _network):
+                self.assertEqual([surface], [
+                    child.name() for child in node.children() if child.type().name() == "mtlxstandard_surface"])
+            if each.name != "Parts":    # a float on inputs whose node makes a vector2 and a colour
+                values = test_support.usd_material(material.payload_path(
+                    self.pane.prefs, each.mat_id, library_files.USD_SUFFIX, self.model.DB_FILENAME))[1]
+                self.assertEqual((3.0, 0.5), (values[each.name + "_tiles.in"], values[each.name + "_darker.in2"]))
+        self.assertEqual(picked, test_support.library_state(folder), "the picked files were changed")
+
+    def test_on68_a_file_or_texture_that_fails_is_named_and_the_rest_are_imported(self):
+        folder = test_support.scratch_dir("amaze_on68_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        broken = test_support.put(folder, "broken.mtlx", "<materialx")
+        empty = test_support.put(folder, "empty.mtlx", LOCAL % "")
+        lacking = test_support.put(folder, "Sets/lacking.mtlx", LOCAL % (
+            LOCAL_MATERIAL % {"name": "Lacking", "file": "gone.png"}))
+        self.assertEqual(["Lacking"], [each.name for each in self.pick(broken, empty, lacking)])
+        (text, details), = self.said
+        self.assertEqual(messages.AMAZE_COULD_NOT % (2, 3), text)
+        for named in ("broken.mtlx: ", "empty.mtlx: " + messages.MATERIALX_FILE_EMPTY,
+                      messages.MATERIAL_TEXTURES_NOT_FOUND % ("Lacking", os.path.join(folder, "Images", "gone.png"))):
+            self.assertIn(named, details)
+
     def havens(self, *uids, **includes) -> list:
         """A PolyHaven record per uid at 2k: its .mtlx and `a.png` and `b.png`, or the names given."""
         self.pane.prefs.matx_resolution = "2k"
@@ -1331,9 +1400,9 @@ class InThePaneTest(unittest.TestCase):
         """`before_build(name)` is called on the main thread as each material is about to be built."""
         real = mtlx_to_nodes.build_material
 
-        def build(path, builder, name):
+        def build(path, builder, name, *only):
             before_build(name)
-            return real(path, builder, name)
+            return real(path, builder, name, *only)
         return mock.patch.object(mtlx_to_nodes, "build_material", build)
 
     def test_on36_files_come_together_up_to_the_setting_and_the_next_ones_while_one_is_built(self):

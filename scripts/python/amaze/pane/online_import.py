@@ -1,6 +1,7 @@
 """The online import: catalogue records into the library or the scene, for one pane."""
 
 import contextlib
+import os
 
 import hou
 
@@ -185,7 +186,7 @@ class _SceneImport:
     def _build(self, destination, built, failures):
         """Every download built in `destination` as one undo step; the count done when Esc stops it."""
         last = stopped_after = None
-        with helpers.batch_operation(messages.IMPORTING_ONLINE_MATERIALS) as step, \
+        with helpers.batch_operation(messages.IMPORTING_MATERIALS) as step, \
                 hou.undos.group("Amaze Import to Scene"):
             for number in range(self.total):
                 record, outcome = self.fetched[0]
@@ -237,7 +238,7 @@ class OnlineImport:
                 debug.status(text)
             finished(work.taken if stopped else None)
         work = background.Work(
-            messages.IMPORTING_ONLINE_MATERIALS, enumerate(records), outside,
+            messages.IMPORTING_MATERIALS, enumerate(records), outside,
             lambda item, outcome: take(item[1], outcome), ended,
             parallel=lookups.connections, name=lambda item: item[1].title,
             discard=matx_import.discard, owner=id(self.pane))
@@ -252,6 +253,24 @@ class OnlineImport:
             return
         steps = _LibraryImport(self.pane, records, renderer)
         self.submit(records, steps.fetch, steps.take, steps.finished)
+
+    def import_files(self, paths, category: str) -> None:
+        """Every material of the local .mtlx files `paths` into the library, as background work."""
+        records, unread = [], []
+        for path in paths:
+            try:
+                records += matx_import.materials_in(path, category)
+            except Exception as exc:                  # noqa: BLE001 - its line in the closing window
+                debug.event("import", "materialx file not read", path=path, error=str(exc))
+                unread.append("%s: %s" % (os.path.basename(path), exc))
+        steps = _LibraryImport(self.pane, records, renderers.INTERMEDIATE.key)
+        steps.total, steps.failures = len(records) + len(unread), unread
+        work = background.Work(
+            messages.IMPORTING_MATERIALS, records, None,    # nothing to fetch
+            lambda record, _none: steps.take(record, matx_import.from_folder(record)),
+            lambda stopped: steps.finished(work.taken if stopped else None),
+            parallel=1, name=lambda record: record.title, owner=id(self.pane))
+        background.works.submit(work)
 
     def import_records_to_scene(self, records,
                                 renderer=renderers.INTERMEDIATE.key) -> None:

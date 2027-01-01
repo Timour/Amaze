@@ -1,7 +1,7 @@
 # Online sources: requirements
 
 What importing from the online sources must do: the catalogues, a download saved into the library,
-and a build in the scene. The engine is `core/matx_sources.py`, `core/stoppable.py`, `core/background.py`, `core/downloads.py`,
+and a build in the scene. MaterialX Import is here too: it saves `.mtlx` files from a folder the same way. The engine is `core/matx_sources.py`, `core/stoppable.py`, `core/background.py`, `core/downloads.py`,
 `core/matx_import.py`, `conversion/materials/mtlx_to_nodes.py`,
 `conversion/materials/usd_to_mtlx.py`, `core/matx_library.py`,
 `render/generator.py` and `pane/online_import.py`; the bar is in `pane/pane.py`. A store `.amazepkg` is in [packages](packages.md); the save is SL; the
@@ -56,3 +56,5 @@ import's report is MC-26. The levels and the rules for tests are in the [README]
 - ON-62 Wrong output: The bar shows one kind of work at a time: an online import before thumbnail renders, those before the File section's pictures, those before the loading of the Online section, that before a library's USD files, and those before online previews. The stop button stops the kind shown and no other, a library's USD files and online previews not at all, and the bar then shows the next one still going on.
 - ON-59 Wrong output: A message or status text that comes while an import works in the background is shown by Houdini on its main thread, as every other message.
 - ON-66 Severe: Houdini's exit waits once for downloads still running, 3 seconds at most: a queue of background work that fetched nothing does not wait for them.
+- ON-67 Wrong output: MaterialX Import saves each material of the picked `.mtlx` files as one new MaterialX material, named as in its file, in the category the Material sidebar shows. It holds the nodes that material reads, with their values, and no others. Every texture it reads is copied into the library from wherever the file points. The files and their folders stay as they were.
+- ON-68 Wrong output: A `.mtlx` file that cannot be read or holds no material is named in the import's one message, and the rest are imported. A texture that is not found is named too, and its material is still saved.
