@@ -12,7 +12,7 @@ import hou
 
 from amaze import conversion, messages
 from amaze.conversion.materials import ConversionReport
-from amaze.core import debug, library_files, material, matx_sources, renderers
+from amaze.core import check_library, debug, library_files, material, matx_sources, renderers
 from amaze.core import texstore
 from amaze.helpers import helpers, hostos, wording
 from amaze.render import nodes as nodes_mod
@@ -350,7 +350,8 @@ def materials_in(path: str, category: str) -> list:
     names = [each.getName() for each in matx_sources.mtlx_document(path).getMaterialNodes()]
     if not names:
         raise NotFetched(messages.MATERIALX_FILE_EMPTY)
-    return [matx_sources.MatxRecord(source="", uid=path, title=name, category=category, kind="file")
+    return [matx_sources.MatxRecord(source="", uid=path, title=name, kind="file",
+                                    category=category or check_library.UNCATEGORIZED)
             for name in names]
 
 

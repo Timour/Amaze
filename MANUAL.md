@@ -349,7 +349,8 @@ their previews.
 **Import/Export ▸ MaterialX Import (.mtlx)** adds the materials in one or
 more `.mtlx` files to the library as MaterialX materials. A file with
 several materials gives one tile for each. They go into the category
-selected in the Material sidebar.
+selected in the Material sidebar, or into Uncategorized when **All** is
+selected.
 
 The textures a material uses are copied into the library with it, also
 when they are in another folder than the `.mtlx` file. When the import

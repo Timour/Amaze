@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.38.1
+
+- **MaterialX Import (.mtlx)** puts the materials in Uncategorized when **All** is selected in the sidebar. Before, they got no category.
+
 ## 2.38.0
 
 - **MaterialX Import (.mtlx)**, in the Import/Export menu, adds the materials in your `.mtlx` files to the library. Their textures are copied into the library too.

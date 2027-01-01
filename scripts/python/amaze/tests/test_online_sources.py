@@ -1352,7 +1352,8 @@ class InThePaneTest(unittest.TestCase):
         empty = test_support.put(folder, "empty.mtlx", LOCAL % "")
         lacking = test_support.put(folder, "Sets/lacking.mtlx", LOCAL % (
             LOCAL_MATERIAL % {"name": "Lacking", "file": "gone.png"}))
-        self.assertEqual(["Lacking"], [each.name for each in self.pick(broken, empty, lacking)])
+        self.assertEqual([("Lacking", ["Uncategorized"])], [    # the sidebar shows All
+            (each.name, self.model.named_categories(each)) for each in self.pick(broken, empty, lacking)])
         (text, details), = self.said
         self.assertEqual(messages.AMAZE_COULD_NOT % (2, 3), text)
         for named in ("broken.mtlx: ", "empty.mtlx: " + messages.MATERIALX_FILE_EMPTY,
